@@ -47,6 +47,9 @@ export interface CaretSegment { line: number; file: number; start: number; end: 
  */
 export interface CellPlace { page: number; file: number; start: number; end: number; grid: number }
 
+/** A rectangle of a page: its left, top, right and bottom. */
+type Box = readonly [number, number, number, number];
+
 /** The caret map as JSON gives it. */
 export interface CaretData {
   paths: string[];
@@ -304,27 +307,36 @@ export class CaretMap {
   }
 
   /**
-   * Whether stop `to` stands in a table cell under the left edge of the
-   * cell that stop `from` is in, on its page or a later one.
+   * Whether `below`, the table cell written at a place that stop `to`
+   * stands in, is under the left edge of `cell`, that of stop `from`, on
+   * its page or a later one.
    */
-  isBelow(from: number, to: number): boolean {
-    const boxes = (stop: number) => {
-      const { page, x, line } = this.stops[stop]!;
-      const { top, bottom, cell } = this.lines[line]!;
-      const y = (top + bottom) / 2;
-      const around = this.cells.filter((c) => c.page === page).map((c) => c.box)
-        .filter((b) => b[0] <= x && x <= b[2] && b[1] <= y && y <= b[3]);
-      return cell ? [cell, ...around] : around;
-    };
-    const area = (b: readonly number[]) => (b[2]! - b[0]!) * (b[3]! - b[1]!);
-    const [own, ...around] = boxes(from).sort((a, b) => area(a) - area(b));
+  isBelow(from: number, cell: CellPlace, to: number, below: CellPlace): boolean {
+    const [own, ...around] = this.boxesAround(from, cell);
     if (!own) return false;
     // The cell itself, not one of a table in it, nor one around both.
-    const cell = boxes(to).filter((b) => ![own, ...around].includes(b)).sort((a, b) => area(b) - area(a))[0];
-    if (!cell) return false;
+    const box = this.boxesAround(to, below).filter((b) => ![own, ...around].includes(b)).at(-1);
+    if (!box) return false;
     const x = own[0] + Math.min(1, (own[2] - own[0]) / 2);
     const later = this.stops[to]!.page - this.stops[from]!.page;
-    return cell[0] <= x && x <= cell[2] && (later > 0 || later === 0 && cell[1] >= own[3] - 1);
+    return box[0] <= x && x <= box[2] && (later > 0 || later === 0 && box[1] >= own[3] - 1);
+  }
+
+  /** The boxes of table cells around stop `stop`, which stands in `cell`, the smallest first. */
+  private boxesAround(stop: number, cell: CellPlace): Box[] {
+    const { page, line, file } = this.stops[stop]!;
+    const { top, bottom, cell: empty } = this.lines[line]!;
+    // Just after the start of the cell's text on the line, as its ends may
+    // stand on an edge that two cells share.
+    const xs = this.lineStops[line]!.map((i) => this.stops[i]!)
+      .filter((s) => s.file === file && s.offset >= cell.start && s.offset <= cell.end).map((s) => s.x);
+    const left = Math.min(...xs);
+    const x = left + Math.min(1, (Math.max(...xs) - left) / 2);
+    const y = (top + bottom) / 2;
+    const area = (b: Box) => (b[2] - b[0]) * (b[3] - b[1]);
+    const around = this.cells.filter((c) => c.page === page).map((c) => c.box)
+      .filter((b) => b[0] <= x && x <= b[2] && b[1] <= y && y <= b[3]);
+    return (empty ? [empty, ...around] : around).sort((a, b) => area(a) - area(b));
   }
 
   /** The stop after `index` in reading order. */

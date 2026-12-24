@@ -23,7 +23,7 @@ import type { Overlay } from "@folio/viewer";
 import type { FolioPageElement } from "@folio/viewer/element";
 
 import type { EditEvent } from "../shared/messages.ts";
-import type { OverlayLayers } from "./drawing.ts";
+import { keepClipboard, type OverlayLayers } from "./drawing.ts";
 import { MathAnnouncer, MathSourceBar } from "./math-access.ts";
 
 /** What the maths editor calls of the core process (`windowApi` in `studio-core.ts`). */
@@ -88,18 +88,7 @@ export class MathEditing {
     on("dblclick", (e) => void this.openAt(e).catch(this.onError));
     on("pointerdown", (e) => this.down(e));
     on("keydown", (e) => this.key(e));
-    // The page's caret is not the formula's: with one open, the clipboard
-    // does nothing to the page (`EditorInput` takes the body's events).
-    const clipboard = (e: Event) => {
-      if (this.open && e.target === document.body && document.activeElement === editor) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-      }
-    };
-    for (const type of ["copy", "cut", "paste"]) {
-      document.addEventListener(type, clipboard, { capture: true });
-      this.stops.push(() => document.removeEventListener(type, clipboard, { capture: true }));
-    }
+    this.stops.push(keepClipboard(editor, () => this.open));
     this.stops.push(session.subscribe((change) => {
       const math = this.math;
       if (!math) return;

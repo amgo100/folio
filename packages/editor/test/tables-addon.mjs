@@ -357,6 +357,7 @@ assert.equal(session.text(source), original);
     "",
     "#grid(column-tracks: 2)[",
     "  | s | t |",
+    "  | $[0, 1)$ u | v |",
     "]",
     "",
     "A *strong* b _em_ c",
@@ -391,7 +392,8 @@ assert.equal(session.text(source), original);
     ["| k", "| k"], // The last row.
     ["| n", "| n"],
     ["| r", "| r"],
-    ["| s", "| s"],
+    ["| s", "$ u"],
+    ["$ u", "$ u"],
   ]) {
     await put(from);
     await session.splitBlock();
@@ -426,6 +428,7 @@ assert.equal(session.text(source), original);
     ["| a", "1\n2 \r\n\n 3\n", "| a1 2 3b |"],
     ["| cd | ", "x | y\nz\n", "| cd | x \\| y z |"],
     ["| t", "\n", "| t |"],
+    ["$ u", "1\n2", "$ u1 2 | v |"],
   ]) {
     await put(from);
     await session.paste(text);
@@ -479,6 +482,27 @@ assert.equal(session.text(source), original);
     }
   }
 
+  // Lines pasted beside bold text, each a paragraph.
+  for (const [from, was, made] of [
+    ["A ", "A *strong*", "A one\n\n*twostrong*"],
+    ["*strong*", "*strong* b", "*strongone*\n\ntwob"],
+  ]) {
+    await put(from);
+    await session.paste("one\ntwo");
+    await session.settled();
+    assert.equal(session.text(source), doc.replace(was, made));
+    await restore();
+  }
+  // Composed after bold text, the caret stays outside it, as after a key.
+  await put("*strong*");
+  await session.compositionStart();
+  await session.compositionUpdate("´");
+  await session.compositionCommit("é");
+  for (const c of " x") await session.insertText(c);
+  await session.settled();
+  assert.equal(session.text(source), doc.replace("*strong*", "*strongé* x"));
+  await restore();
+
   // While the pages cannot be laid out, a row's pipes stay too.
   await put("| c");
   const failed = [];
@@ -488,7 +512,35 @@ assert.equal(session.text(source), original);
   assert.ok(session.text(source).includes("| ab |d |"), session.text(source));
   for (let i = 0; i < 6; i++) await session.deleteForward();
   assert.ok(session.text(source).includes("| ab ||  |"), session.text(source));
+  // In a row the pages have never shown as well.
+  const end = after("| gh | #cell(colspan: 2)[ij] |", session.text(source));
+  await session.edit(source, "Insert row", [{ op: "editSource", range: { start: end, end }, text: "\n  | y | z | w |" }]);
+  await session.select(source, end + 6, end + 6);
+  await session.paste("1\n2");
+  for (let i = 0; i < 3; i++) await session.deleteForward();
+  assert.ok(session.text(source).includes("\n  | y1 2| z | w |"), session.text(source));
+  await session.compositionStart();
+  await session.compositionCommit("3");
+  assert.ok(session.text(source).includes("\n  | y1 23| z | w |"), session.text(source));
   assert.ok(failed.length > 0);
+}
+
+// Enter goes down its own column where cells share their edges.
+{
+  const doc = "#grid(column-tracks: (10pt, 60pt, 1fr))[\n  | a | bc | d |\n  | e | fg | h |\n]\n";
+  const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\nstyles = ["tight.fsty"]\n', null);
+  project.setSource("tight.fsty", "cell { padding: 0pt; }\n");
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor()));
+  session.onError = (e) => failures.push(e);
+  await session.open(source);
+  await session.settled();
+  for (const [from, to] of [["a", "e"], ["| b", "fg"], ["| ", "e"], ["a | ", "fg"], ["bc", "fg"], ["bc | ", "h"]]) {
+    const after = (text) => doc.indexOf(text, 40) + text.length;
+    await session.select(source, after(from), after(from));
+    await session.splitBlock();
+    assert.equal(session.focus.offset, after(to), `Enter after ${from}`);
+  }
 }
 
 assert.deepEqual(failures, []);

@@ -1148,20 +1148,36 @@ export class EditorSession {
     return event;
   }
 
-  /**
-   * Types text at the caret, which ends after it: also where the core put
-   * it inside the bold or italic text that starts there, `*strong*`.
-   */
+  /** Types text at the caret, which ends after it. */
   private async write(label: string, text: string, group: number | null): Promise<EditEvent> {
     const event = await this.transact(label, [{ op: "insertText", at: this.focus!.offset, text }], group);
+    this.afterTyped(event);
+    return event;
+  }
+
+  /**
+   * Puts the caret after the text an edit typed, where it is not there yet:
+   * the core puts a letter typed right before bold or italic text inside it
+   * (`*strong*`). After a letter typed right behind such text the caret
+   * stays outside, so that the next word is as the text around.
+   */
+  private afterTyped(event: EditEvent): void {
     const last = event.changes[event.changes.length - 1];
     const end = last ? endOfEdit(last) : null;
-    if (end !== null && end > this.focus!.offset) {
-      this.focus = { path: this.focus!.path, offset: end };
-      this.anchor = { ...this.focus };
-      this.emit({ kind: "selection" });
-    }
-    return event;
+    if (end === null || end <= this.focus!.offset) return;
+    this.focus = { path: this.focus!.path, offset: end };
+    this.anchor = { ...this.focus };
+    this.emit({ kind: "selection" });
+  }
+
+  /**
+   * A line of text that a new block follows, typed before `at`: right
+   * before bold or italic text with a space, which the split takes away,
+   * so that it stays outside that text, which the split would cut.
+   */
+  private lineBefore(line: string, path: string, at: number): string {
+    const text = this.texts.get(path) ?? "";
+    return line !== "" && /[*_]/u.test(text.charAt(utf16At(text, at))) ? `${line} ` : line;
   }
 
   /** Deletes the selection, in `group`; whether there was one. */
@@ -1274,7 +1290,8 @@ export class EditorSession {
     try {
       for (let i = 0; i < parts.length; i++) {
         if (i > 0) await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus.offset }], group);
-        const part = parts[i]!;
+        const { path, offset } = this.focus;
+        const part = i + 1 < parts.length ? this.lineBefore(parts[i]!, path, offset) : parts[i]!;
         if (part !== "") await this.write(label, part, group);
       }
     } catch (error) {
@@ -1503,32 +1520,21 @@ export class EditorSession {
 
   /**
    * Whether the caret stands in a cell of a table's pipe row, which is one
-   * line of the source: not in a `#cell[..]`, nor in brackets in the cell,
-   * as a note's.
+   * line of the source: in a cell where the core starts no paragraph, as it
+   * does in a `#cell[..]` and in brackets inside a pipe row's cell.
    */
   private async inPipeRow(): Promise<boolean> {
     if (!this.focus || !this.inCell()) return false;
-    const find = () => {
-      const { path, offset } = this.focus!;
-      return this.map.cellAt(path, this.back(path, offset, this.mapSeq));
-    };
-    let cell = find();
-    if (!cell) {
-      // In a row the pages do not show yet.
-      await this.fresh();
-      cell = find();
+    const { path, offset: at } = this.focus;
+    // The core is asked by a step it always refuses, which changes nothing:
+    // for its line break, once the split before it was made.
+    const ops: Op[] = [{ op: "splitBlock", at }, { op: "insertText", at: 0, text: "\n" }];
+    try {
+      await this.core.transact(path, LABELS.split, ops, null);
+      return false;
+    } catch (error) {
+      return !/cannot hold a line break/u.test(error instanceof Error ? error.message : String(error));
     }
-    if (!cell) return false;
-    const { path, offset } = this.focus;
-    const text = this.texts.get(path) ?? "";
-    const start = this.through(path, cell.start, this.mapSeq, Infinity, "before");
-    if (sliceBytes(text, 0, start).at(-1) !== "|") return false;
-    let depth = 0;
-    for (const [mark] of sliceBytes(text, start, offset).matchAll(/\\.|[[\]]/gsu)) {
-      if (mark === "[") depth++;
-      else if (mark === "]") depth--;
-    }
-    return depth === 0;
   }
 
   /**
@@ -1550,7 +1556,7 @@ export class EditorSession {
         if (!this.stale) await this.fetch({ range: { path, start: cell.start, end: cell.end } });
         const here = this.stop();
         const stop = here === null ? null : this.map.lastIn(cell, here);
-        if (here === null || stop === null || !this.map.isBelow(here, stop)) continue;
+        if (here === null || stop === null || !this.map.isBelow(here, from, stop, cell)) continue;
         await this.placeEnd(stop, false);
         return;
       }
@@ -1640,7 +1646,7 @@ export class EditorSession {
         const end = Math.max(offset, other);
         if (!this.deletable(path, start, end)) return;
         // A pipe between two cells stays; one of a cell's text is escaped.
-        if (/(?<!\\)\|$/u.test(sliceBytes(text, 0, end)) && await this.inPipeRow()) return;
+        if (/(?:^|[^\\])(?:\\\\)*\|$/u.test(sliceBytes(text, 0, end)) && await this.inPipeRow()) return;
         this.focus = { path, offset: start };
         this.anchor = { ...this.focus };
         await this.transact(LABELS.delete, [{ op: "editSource", range: { start, end }, text: "" }], this.nextGroup());
@@ -1834,7 +1840,8 @@ export class EditorSession {
     if (comp.row) text = oneLine(text);
     // The provisional text goes, and the committed text is typed in its
     // place, a line break splitting the block, in the composition's group.
-    const [first = "", ...rest] = text.split(/\r\n|\r|\n/u);
+    const [head = "", ...rest] = text.split(/\r\n|\r|\n/u);
+    const first = rest.length > 0 ? this.lineBefore(head, comp.path, comp.end) : head;
     const ops: Op[] = [];
     if (comp.end > comp.start) ops.push({ op: "editSource", range: { start: comp.start, end: comp.end }, text: "" });
     if (first !== "") ops.push({ op: "insertText", at: comp.start, text: first });
@@ -1854,13 +1861,12 @@ export class EditorSession {
         throw error;
       }
       this.apply(event);
-      const last = event.changes[event.changes.length - 1];
-      const end = last ? endOfEdit(last) : null;
-      this.focus = { path: comp.path, offset: end !== null && first !== "" ? end : comp.start };
       this.anchor = { ...this.focus };
+      if (first !== "") this.afterTyped(event);
     }
-    for (const part of rest) {
+    for (const [i, line] of rest.entries()) {
       event = await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus!.offset }], comp.group);
+      const part = i + 1 < rest.length ? this.lineBefore(line, comp.path, this.focus!.offset) : line;
       if (part !== "") event = await this.write(LABELS.type, part, comp.group);
     }
     this.emit({ kind: "selection" });
