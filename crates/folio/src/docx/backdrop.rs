@@ -328,7 +328,8 @@ pub(super) fn slices<'p>(
 /// all of it above lines at least as high as Folio's, and none above a
 /// multiple of single spacing. At the element's own start (`first`), where
 /// the margin of its cell or its frame's edge makes up for the side Word
-/// sets it on, the half that Folio drops.
+/// sets it on, the half that Folio drops. An exact line has as much more
+/// above its text as Word sets that lower, twice which is its `extra`.
 fn page_leading(
     (cx, made): (&Cx<'_>, &super::styles::Made),
     drafts: &[Draft],
@@ -346,6 +347,10 @@ fn page_leading(
     };
     let style = &drafts[draft].style;
     let leading = cx.styles.extra(style);
+    if let Some(dropped) = cx.styles.dropped(style) {
+        let lower = if first { 0 } else { leading / 2 };
+        return super::styles::points(dropped + lower);
+    }
     super::styles::points(match (first, made.spaced_below(style)) {
         (true, _) => leading / 2,
         (false, false) => leading,

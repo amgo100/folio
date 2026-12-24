@@ -90,6 +90,48 @@ impl LineStrut {
         (strut, (height - own).max(Abs::zero()))
     }
 
+    /// How far text at `size` makes a line reach above and below its
+    /// baseline: larger text takes a line as much taller, with what its lines
+    /// have of leading beyond the paragraph's.
+    pub fn text(&self, style: &ParagraphStyle, size: Abs) -> (Abs, Abs) {
+        if size <= style.font_size {
+            return (self.ascent, self.descent);
+        }
+        let scale = size.to_pt() / style.font_size.to_pt();
+        let more = style.leading * ((scale - 1.0) / 2.0);
+        (self.ascent * scale + more, self.descent * scale + more)
+    }
+
+    /// How far the text of a segment makes its line reach above and below
+    /// its baseline, as far as the line's own at least.
+    pub fn segment(&self, style: &ParagraphStyle, m: &SegmentMetrics) -> (Abs, Abs) {
+        let (above, below) = if m.size > style.font_size {
+            let (above, below) = self.text(style, m.size);
+            (above + m.shift, below - m.shift)
+        } else if m.shift != Abs::zero() {
+            // Raised and lowered text counts by its capitals, so that
+            // a note's marker does not move the lines apart.
+            (m.cap_height + m.shift, -m.shift)
+        } else {
+            (self.ascent, self.descent)
+        };
+        (self.ascent.max(above), self.descent.max(below))
+    }
+
+    /// The same for an object that reaches `up` above and `down` below the
+    /// baseline.
+    pub fn object(&self, style: &ParagraphStyle, (up, down): (Abs, Abs)) -> (Abs, Abs) {
+        let gap = (style.font_size * OBJECT_CLEARANCE - style.leading / 2.0).max(Abs::zero());
+        let (mut ascent, mut descent) = (self.ascent, self.descent);
+        if up > self.font.0 {
+            ascent = ascent.max(up + gap);
+        }
+        if down > self.font.1 {
+            descent = descent.max(down + gap);
+        }
+        (ascent, descent)
+    }
+
     /// How far a line reaches above and below its baseline, whose text is
     /// that of `segments` in `range` and which holds objects reaching as
     /// far as `objects` say.
@@ -107,28 +149,12 @@ impl LineStrut {
             if !overlaps || matches!(segment.kind, SegmentKind::Object) {
                 continue;
             }
-            if m.size > style.font_size {
-                // Larger text takes a line as much taller.
-                let scale = m.size.to_pt() / style.font_size.to_pt();
-                // What its lines have of leading beyond the paragraph's.
-                let more = style.leading * ((scale - 1.0) / 2.0);
-                ascent = ascent.max(self.ascent * scale + more + m.shift);
-                descent = descent.max(self.descent * scale + more - m.shift);
-            } else if m.shift != Abs::zero() {
-                // Raised and lowered text counts by its capitals, so that
-                // a note's marker does not move the lines apart.
-                ascent = ascent.max(m.cap_height + m.shift);
-                descent = descent.max(-m.shift);
-            }
+            let (above, below) = self.segment(style, m);
+            (ascent, descent) = (ascent.max(above), descent.max(below));
         }
-        let gap = (style.font_size * OBJECT_CLEARANCE - style.leading / 2.0).max(Abs::zero());
-        for (up, down) in objects {
-            if up > self.font.0 {
-                ascent = ascent.max(up + gap);
-            }
-            if down > self.font.1 {
-                descent = descent.max(down + gap);
-            }
+        for object in objects {
+            let (up, down) = self.object(style, object);
+            (ascent, descent) = (ascent.max(up), descent.max(down));
         }
         (ascent, descent)
     }

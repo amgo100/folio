@@ -8,7 +8,7 @@ const MAIN: &str = "= Forces\n\n#figure(placement: top, class: \"wide\")[A] <fig
 
 fn host() -> Host {
     let mut host = Host::new(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.3\"\n\
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.4\"\n\
          styles = [\"main.fsty\"]\n",
         None,
     )
@@ -109,7 +109,7 @@ fn the_insert_menu_and_a_check() {
 #[test]
 fn a_bundled_packages_declarations_have_no_place() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                    compiler = \"0.1.0-alpha.3\"\nlang = \"en\"\n\n[components]\nexam = {}\n";
+                    compiler = \"0.1.0-alpha.4\"\nlang = \"en\"\n\n[components]\nexam = {}\n";
     let mut host = Host::new(manifest, None).unwrap();
     host.set_source("main.fol", "#question[Text]\n").unwrap();
     let styles = host

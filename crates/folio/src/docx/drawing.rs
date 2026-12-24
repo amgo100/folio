@@ -588,7 +588,9 @@ pub(super) fn word_line(
     use folio_ooxml::docx::LineHeight;
     let text = ascent + descent;
     match (exact, height) {
-        (Some(exact), _) => (points(exact) * 0.8, points(exact)),
+        (Some(exact), _) | (None, Some(LineHeight::Exact(exact))) => {
+            (points(exact) * super::styles::EXACT_BASELINE, points(exact))
+        }
         (None, Some(LineHeight::AtLeast(least))) => {
             let height = points(least).max(text);
             (height - descent, height)

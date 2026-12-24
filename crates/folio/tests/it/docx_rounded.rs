@@ -220,6 +220,46 @@ fn a_long_block_is_drawn_on_every_page() {
     }
 }
 
+/// Word sets the first line of a page four fifths down an exact line, and
+/// Folio at the page's top without its half leading: what is drawn behind a
+/// block that goes on there is as much higher (#2052).
+#[test]
+fn a_slice_reaches_down_to_exact_lines() {
+    let sentence = "A step of the reasoning that runs on for several lines of the block. ";
+    let w = world(
+        &format!("field {{ breakable: true; line-height: 2; }}\n{SQUARES}"),
+        &format!("#field[\n  {}\n]\n", sentence.repeat(35)),
+    );
+    let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(pages.pages.len(), 2);
+    let page = &pages.pages[1];
+    /// How far down the page's body the baselines of `fragment` stand.
+    fn baselines(fragment: &folio::Fragment, y: f64, out: &mut Vec<f64>) {
+        for (at, item) in &fragment.items {
+            match item {
+                folio::FragmentItem::Group(group) => baselines(group, y + at.y.to_pt(), out),
+                folio::FragmentItem::Text(_) => out.push(y + at.y.to_pt()),
+                _ => {}
+            }
+        }
+    }
+    let mut lines = Vec::new();
+    baselines(
+        &page.fragment,
+        -page.master.body.origin.y.to_pt(),
+        &mut lines,
+    );
+    let (first, last) = (lines[0], lines[lines.len() - 1]);
+    let (document, _) = document(&w);
+    let slices = placed(&document);
+    assert_eq!(slices.len(), 2, "{slices:#?}");
+    let height = between(&slices[1].xml, "<wp:extent ", "/>");
+    let height = between(height, "cy=\"", "\"").parse::<f64>().unwrap() / 12_700.0;
+    // As far below Word's last baseline as the font reaches, as in Folio.
+    let below = height - (last - first + 0.8 * 20.0);
+    assert!((below - 3.36).abs() < 0.1, "{below}");
+}
+
 /// The width of the text of a one-line box in Folio, against the room its
 /// Word text box leaves it: more, as Word sets text at its own widths.
 #[test]

@@ -195,6 +195,16 @@ impl Font {
             .collect()
     }
 
+    /// How far the tails of the face's Latin letters reach below the
+    /// baseline, as a fraction of the em: less than its descender, which
+    /// leaves room below them.
+    pub fn tails(&self) -> f64 {
+        let charmap = self.font_ref().charmap();
+        let glyphs = "gjpqyQ,;".chars().filter_map(|c| charmap.map(c));
+        let glyphs = glyphs.filter_map(|glyph| u16::try_from(glyph.to_u32()).ok());
+        (self.depths(glyphs).into_iter().flatten()).fold(0.0, f64::max)
+    }
+
     /// The outline of a glyph, as fractions of the em from its origin, `y`
     /// up, in its default instance: what draws text that no writer can set
     /// as text, such as a turned label (SPEC §7.1). Empty for a glyph that

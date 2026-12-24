@@ -7,7 +7,7 @@ use folio_render::{HandleKind, Mark};
 
 fn host(text: &str) -> Host {
     let mut host = Host::new(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.3\"\n",
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.4\"\n",
         None,
     )
     .expect("a manifest");

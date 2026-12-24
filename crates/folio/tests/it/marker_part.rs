@@ -246,17 +246,164 @@ fn left_out(world: &World, target: Target) -> Vec<(String, String, u32)> {
         .collect()
 }
 
-/// Until Word's and PowerPoint's labels take the look of markers, the export
-/// report says that they do not.
+/// The text of the part `name` of the file `world` builds for `target`.
+fn part(world: &World, target: Target, name: &str) -> String {
+    let compiled = folio::compile(world, target, None).unwrap();
+    let parts = parts(&compiled.output.unwrap());
+    parts.into_iter().find(|p| p.0 == name).unwrap().1
+}
+
+/// Word's label takes the marker's look, and the text of the item none of
+/// it: the run properties of the list's level.
 #[test]
-fn office_labels_report_the_look_they_leave_out() {
-    let main = "#slide[\n- One\n- Two\n]\n";
-    let look = "list-item > marker { color: #0000ff; }";
-    let entry = [("marker".to_owned(), "list-item".to_owned(), 2)];
-    assert_eq!(left_out(&world(main, look), Target::Pptx), entry);
-    let main = "- One\n- Two\n";
-    assert_eq!(left_out(&world(main, look), Target::Docx), entry);
-    assert_eq!(left_out(&world(main, ""), Target::Docx), []);
+fn words_labels_take_the_look_of_markers() {
+    let look = "marker { color: #0000fe; font-size: 14pt; font-weight: bold; }";
+    for main in ["- One\n- Two\n", "+ One\n+ Two\n"] {
+        let w = world(main, look);
+        let numbering = part(&w, Target::Docx, "word/numbering.xml");
+        let level = numbering.split("<w:lvl ").nth(1).unwrap();
+        let level = level.split("</w:lvl>").next().unwrap();
+        for property in ["<w:b/>", "w:val=\"0000FE\"", "<w:sz w:val=\"28\"/>"] {
+            assert!(level.contains(property), "{property}: {level}");
+        }
+        assert!(!part(&w, Target::Docx, "word/document.xml").contains("0000FE"));
+        assert_eq!(left_out(&w, Target::Docx), []);
+    }
+}
+
+/// Items whose numbers look otherwise go on counting.
+#[test]
+fn a_number_of_another_look_goes_on_counting_in_word() {
+    let main = "+ One\n+ Two <second>\n+ Three\n";
+    let w = world(main, "#{second} > marker { color: #0000fe; }");
+    let texts: Vec<_> = runs(&w)
+        .iter()
+        .map(|r| r.0.text.trim().to_owned())
+        .collect();
+    assert_eq!(texts[2], "2.", "{texts:?}");
+    let numbering = part(&w, Target::Docx, "word/numbering.xml");
+    assert!(numbering.contains("0000FE"), "{numbering}");
+    assert!(
+        numbering.contains("w:startOverride w:val=\"2\"")
+            && numbering.contains("w:startOverride w:val=\"3\""),
+        "{numbering}"
+    );
+    assert_eq!(left_out(&w, Target::Docx), []);
+}
+
+/// PowerPoint's bullet takes the colour, size and font of the marker. Its
+/// weight is its text's, which the export report says.
+#[test]
+fn powerpoints_bullets_take_the_look_of_markers() {
+    let look = "marker { color: #0000fe; font-size: 15pt; }";
+    for main in ["#slide[\n- One\n- Two\n]\n", "#slide[\n+ One\n+ Two\n]\n"] {
+        let w = world(main, look);
+        let slide = part(&w, Target::Pptx, "ppt/slides/slide1.xml");
+        let bullet = "<a:buClr><a:srgbClr val=\"0000FE\"/></a:buClr><a:buSzPct val=\"150000\"/>";
+        assert_eq!(slide.matches(bullet).count(), 2, "{slide}");
+        assert_eq!(slide.matches("0000FE").count(), 2, "{slide}");
+        assert_eq!(left_out(&w, Target::Pptx), []);
+    }
+    let bold = world("#slide[\n- One\n]\n", "marker { font-weight: bold; }");
+    let entry = [("marker".to_owned(), "list-item".to_owned(), 1)];
+    assert_eq!(left_out(&bold, Target::Pptx), entry);
+}
+
+/// PowerPoint sizes a bullet by the first run, and draws it in that run's
+/// colour where it says none; Word takes the paragraph's look.
+#[test]
+fn a_label_is_set_against_the_text_it_starts() {
+    let look =
+        "marker { font-size: 15pt; color: #000001; }\nstrong { font-size: 20pt; color: #fe0000; }";
+    let w = world("#slide[\n- *One* two\n]\n", look);
+    let slide = part(&w, Target::Pptx, "ppt/slides/slide1.xml");
+    assert!(slide.contains("<a:buSzPct val=\"75000\"/>"), "{slide}");
+    let sheet = "enum-item { color: #000001; }\nenum-item paragraph { color: #c00000; }\n\
+                 enum-item > marker { color: #000001; font-weight: bold; }";
+    let w = world("+ One\n\n  Two\n", sheet);
+    let numbering = part(&w, Target::Docx, "word/numbering.xml");
+    assert!(numbering.contains("000001"), "{numbering}");
+}
+
+/// The spaces above the paragraphs of a file, in its own units.
+fn spaces(xml: &str, key: &str) -> Vec<i64> {
+    let values = xml.split(key).skip(1);
+    let number = |v: &str| v.split('"').next().unwrap().parse().unwrap();
+    values.map(number).collect()
+}
+
+/// A marker larger than its text makes layout's line higher, and not Word's
+/// or PowerPoint's: the spaces around its paragraph make up for it.
+#[test]
+fn the_room_of_a_larger_marker_is_in_the_spaces() {
+    let look = "marker { font-size: 30pt; }";
+    let main = "#slide[\n- One\n- Two\n- Three\n]\n";
+    // From one item's baseline to the next's in layout.
+    let step = |w: &World| {
+        let runs = runs(w);
+        (run(&runs, "Three").1.y - run(&runs, "Two").1.y).to_pt()
+    };
+    let (plain, large) = (world(main, ""), world(main, look));
+    let more = step(&large) - step(&plain);
+    assert!(more > 5.0, "{more}");
+    let slide = |w: &World| {
+        let key = "<a:spcPts val=\"";
+        let own = spaces(&part(w, Target::Pptx, "ppt/slides/slide1.xml"), key);
+        // The master has the space that all of them share.
+        let master = part(w, Target::Pptx, "ppt/slideMasters/slideMaster1.xml");
+        let shared = master.split("<p:bodyStyle>").nth(1).unwrap();
+        let space = own.last().copied().unwrap_or(spaces(shared, key)[0]);
+        space as f64 / 100.0
+    };
+    let added = slide(&large) - slide(&plain);
+    assert!((added - more).abs() < 0.3, "{added} for {more}");
+
+    // Nor does a marker in another font change the lines of the text.
+    let other = world(main, "marker { font: \"Source Code Pro\"; }");
+    let lines = |w: &World| {
+        let master = part(w, Target::Pptx, "ppt/slideMasters/slideMaster1.xml");
+        let slide = part(w, Target::Pptx, "ppt/slides/slide1.xml");
+        let key = "<a:spcPct val=\"";
+        (spaces(&master, key), spaces(&slide, key))
+    };
+    assert_eq!(lines(&other), lines(&plain));
+
+    let main = "- One\n- Two\n- Three\n";
+    let (plain, large) = (world(main, ""), world(main, look));
+    let word = |w: &World| {
+        let xml = part(w, Target::Docx, "word/styles.xml");
+        let most = |key| spaces(&xml, key).into_iter().max().unwrap() as f64 / 20.0;
+        (most("w:before=\""), most("w:after=\""))
+    };
+    let (was, is) = (word(&plain), word(&large));
+    assert!(is.0 > was.0 && is.1 > was.1, "{was:?} {is:?}");
+    // The first item stands on the page as the others do.
+    let first = |w: &World| {
+        let xml = part(w, Target::Docx, "word/document.xml");
+        let id = xml.split("w:pStyle w:val=\"").nth(1);
+        let id = id.map_or("Normal", |id| id.split('"').next().unwrap());
+        let styles = part(w, Target::Docx, "word/styles.xml");
+        let style = styles
+            .split(&format!("w:styleId=\"{id}\""))
+            .nth(1)
+            .unwrap()
+            .to_owned();
+        spaces(style.split("</w:style>").next().unwrap(), "w:before=\"")
+    };
+    assert!(first(&large)[0] as f64 / 20.0 > more / 2.0);
+    // Colour alone moves nothing.
+    let blue = world(main, "marker { color: #0000fe; }");
+    assert_eq!(word(&blue), was);
+}
+
+/// What neither file has for a label is named in the export report.
+#[test]
+fn a_look_no_label_has_is_reported() {
+    let w = world("- One\n", "marker { tracking: 1pt; }");
+    let entry = [("marker".to_owned(), "list-item".to_owned(), 1)];
+    assert_eq!(left_out(&w, Target::Docx), entry);
+    let w = world("#slide[\n- One\n]\n", "marker { baseline-shift: 3pt; }");
+    assert_eq!(left_out(&w, Target::Pptx), entry);
 }
 
 /// Every mode that shows no marker leaves it out, and the element stays
@@ -313,13 +460,16 @@ fn a_step_keeps_a_numbers_look_in_powerpoint() {
     assert!(slides.contains("FE0000"));
 }
 
-/// A figure's number is a field in Word, in the look of its caption: the
-/// export report says that the marker's is left out.
+/// A figure's number is a field in Word, in the look of the word before it.
 #[test]
-fn a_captions_field_reports_the_look_it_leaves_out() {
-    let sheet = "figure { numbering: \"1\"; }\nfigure marker { color: #0000ff; }";
-    let left = left_out(&world("#figure[Body][The set-up]\n", sheet), Target::Docx);
-    assert_eq!(left, [("marker".to_owned(), "figure".to_owned(), 1)]);
+fn a_captions_field_takes_the_look_of_its_marker() {
+    let sheet = "figure { numbering: \"1\"; }\nfigure marker { color: #0000fe; }";
+    let w = world("#figure[Body][The set-up]\n", sheet);
+    let document = part(&w, Target::Docx, "word/document.xml");
+    let number = document.split(">1</w:t>").next().unwrap();
+    let run = &number[number.rfind("<w:r>").unwrap()..];
+    assert!(run.contains("0000FE"), "{document}");
+    assert_eq!(left_out(&w, Target::Docx), []);
 }
 
 /// The XML parts of an Office file, by name.

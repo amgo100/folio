@@ -447,10 +447,6 @@ pub struct TextParagraph {
     /// paragraph is: its paragraph properties (`leading`, `indent`,
     /// `align`, `justify`) are the paragraph's.
     pub style: ComputedStyle,
-    /// Whether `line-height` sets how far apart its lines are: not yet in
-    /// Word and PowerPoint files, whose text layout sets as if it were
-    /// `auto` (SPEC §7.2, #2052).
-    pub line_height: bool,
     /// The element whose content the paragraph is.
     pub span: Span,
     /// The location of that element. The paragraphs of its body and of its
@@ -671,7 +667,6 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
     let shaped = db
         .text_cache()
         .shape_all_checked(&inputs, &mut || db.unwind_if_revision_cancelled());
-    let line_height = lays_out(build.target(db));
     let paragraphs = collected
         .paragraphs
         .iter()
@@ -680,7 +675,6 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
             hung_from: p.hung_from.filter(|&from| hangs(&shaped, from)),
             shaped,
             style: p.style.clone(),
-            line_height,
             span: p.span,
             location: p.location,
             segments: p.segments.clone(),
@@ -958,7 +952,6 @@ fn collected_alone(db: &dyn Db, mut collector: Collector<'_>) -> Option<Text> {
         .map(|p| p.paragraph.clone())
         .collect();
     let shaped = db.text_cache().shape_all_checked(&inputs, &mut || {});
-    let line_height = collector.laid_out;
     let paragraphs = collector
         .pending
         .into_iter()
@@ -967,7 +960,6 @@ fn collected_alone(db: &dyn Db, mut collector: Collector<'_>) -> Option<Text> {
             hung_from: p.hung_from.filter(|&from| hangs(&shaped, from)),
             shaped,
             style: p.style,
-            line_height,
             span: p.span,
             location: p.location,
             segments: p.segments,

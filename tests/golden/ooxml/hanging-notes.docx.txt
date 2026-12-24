@@ -338,6 +338,10 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal6"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="6"/>
+        </w:numPr>
         <w:ind w:hanging="567" w:left="567"/>
       </w:pPr>
       <w:r>
@@ -360,6 +364,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
         <w:numPr>
           <w:ilvl w:val="1"/>
           <w:numId w:val="6"/>
@@ -381,7 +386,12 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal6"/>
+        <w:pStyle w:val="Normal8"/>
+        <w:keepNext/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="6"/>
+        </w:numPr>
         <w:ind w:hanging="567" w:left="567"/>
       </w:pPr>
       <w:r>
@@ -528,11 +538,7 @@
     <w:next w:val="Normal6"/>
     <w:qFormat/>
     <w:pPr>
-      <w:numPr>
-        <w:ilvl w:val="0"/>
-        <w:numId w:val="6"/>
-      </w:numPr>
-      <w:spacing w:before="200"/>
+      <w:spacing w:after="114" w:before="241"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal7" w:type="paragraph">
@@ -555,6 +561,15 @@
       <w:b/>
       <w:bCs/>
     </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal8" w:type="paragraph">
+    <w:name w:val="Normal 8"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal8"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="179" w:before="241"/>
+    </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="FolioTable" w:type="table">
     <w:name w:val="Folio Table"/>
@@ -780,9 +795,15 @@
     <w:lvl w:ilvl="0">
       <w:start w:val="1"/>
       <w:numFmt w:val="decimal"/>
-      <w:pStyle w:val="Normal6"/>
       <w:lvlText w:val="%1"/>
       <w:lvlJc w:val="left"/>
+      <w:rPr>
+        <w:b/>
+        <w:bCs/>
+        <w:color w:val="1F5FA8"/>
+        <w:sz w:val="24"/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
     </w:lvl>
     <w:lvl w:ilvl="1">
       <w:start w:val="1"/>

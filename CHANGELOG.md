@@ -15,7 +15,7 @@ write with it, starting with [Getting started](docs/guide/getting-started.md).
 "Folio" is a working name: the project is renamed before anything is
 published (SPEC §16.1).
 
-The version is `0.1.0-alpha.3`, a pre-release: `folio --version` and
+The version is `0.1.0-alpha.4`, a pre-release: `folio --version` and
 Folio Studio's *Help > About Folio Studio…* name it with the commit it was
 built from. A project made with one pre-release builds with the next, with a
 warning that offers to move its pin.
@@ -137,6 +137,12 @@ warning that offers to move its pin.
   same title. `slide-overflow: shrink`, `split` or `error` chooses one way
   for a slide or the whole deck, and `slide-fit-margin` keeps more room
   free.
+- **Keep a school's look in one package**: a theme package carries its
+  fonts, stylesheets, page and slide masters, and every project that
+  declares it looks the same. Rules reach the parts a design needs: a
+  list's numbers (`list-item > marker`), a table's header row
+  (`cell:header`), the distance between lines (`line-height`), the total
+  below a question (`trailer-position: below`) and drawings in headers.
 - **Restyle a deck from PowerPoint's theme**: `@export theme { accent1:
   $accent; major-font: $heading-font; }` maps your tokens to the Office
   theme, and text in those colours follows the theme when you change it in

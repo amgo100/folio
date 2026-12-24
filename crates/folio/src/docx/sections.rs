@@ -1429,7 +1429,8 @@ fn furniture(
     }
     let run = styles::run_format(props, style, &cx.refs);
     let mut paragraph = styles::paragraph_format(props, style);
-    paragraph.line = Some(styles::line_height(props, style, cx.faces).at_least());
+    let line = styles::line_height(props, style, cx.faces);
+    paragraph.line = Some(line.lines());
     // Out over the margin column by indents past the text, with tab stops
     // at the middle and the end of the wider line where they are used:
     // Word's alignment tabs end at the margin (D-2051-2).
@@ -1552,6 +1553,20 @@ fn furniture(
                 function,
                 element: element.clone(),
             });
+        }
+        // An exact line would cut off a drawing or an item of larger text,
+        // or raised or lowered text.
+        let size = |run: &RunFormat| styles::complete_run(run, &cx.defaults).size;
+        let larger = |item: &Item| {
+            let format = match item {
+                Item::Styled { run, .. } | Item::Inline(Inline::Run(run)) => &run.format,
+                Item::Inline(Inline::Field(field)) => &field.format,
+                _ => return false,
+            };
+            format.size > size(&run) || format.vert.is_some()
+        };
+        if super::body::grows_lines(&content) || content.iter().any(larger) {
+            paragraph.line = Some(line.at_least());
         }
         let signature = Signature::new(&run, &paragraph, &cx.defaults);
         let base = match part {

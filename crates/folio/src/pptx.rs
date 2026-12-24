@@ -27,6 +27,7 @@
 //! as numbers and references, is in it, and list markers become
 //! PowerPoint's own bullets and numbers.
 
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -39,7 +40,7 @@ use folio_component::{
 use folio_core::db::{Build, Db, Played};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node};
-use folio_core::layout::AlignContent;
+use folio_core::layout::{AlignContent, LineHeightKind, TextLineBox};
 use folio_core::mapping::ComponentExports;
 use folio_core::pipeline::slides::{Slide, SlideLayout, SlideMaster, Slides};
 use folio_core::pipeline::steps::{Effect, part_path};
@@ -51,8 +52,8 @@ use folio_core::text::{
 };
 use folio_ooxml::deck::{
     AreaPlaceholder, AreaText, Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef,
-    FooterPiece, Frame, InlineMath, Layout, LayoutPlaceholder, Master, Paragraph, PlaceholderKind,
-    Shape, Shrink, Table, TableCell, TextBody, TextStyle,
+    FooterPiece, Frame, InlineMath, Layout, LayoutPlaceholder, MarkerLook, Master, Paragraph,
+    PlaceholderKind, Shape, Shrink, Table, TableCell, TextBody, TextStyle,
 };
 use folio_ooxml::media::Image;
 use folio_ooxml::provenance::ProvenanceId;
@@ -193,6 +194,18 @@ fn emu(abs: Abs) -> i64 {
 /// document could not be styled.
 pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     deck_of(db, build, &|_| true)
+}
+
+/// Whether a deck's slide master names a PowerPoint template, which spaces
+/// its lines itself.
+pub(crate) fn on_template(db: &dyn Db, build: Build<'_>) -> bool {
+    let Some(styled) = step_styled(db, build) else {
+        return false;
+    };
+    let props = &styled.properties;
+    let named = (styled.root.style).value(props, props.builtin("slide-master"));
+    let master = styled.slides.deck_master(named);
+    master.is_some_and(|i| styled.slides.masters[i].template.is_some())
 }
 
 /// The deck of a build with only those of its slides that `wanted_slide`
@@ -1622,16 +1635,26 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     _ => Abs::zero(),
                 };
                 let laid = lines;
-                let lines = &laid.paragraphs.get(*index)?.lines;
-                let (size, leading) = (length("font-size"), length("leading"));
+                let mut lines = Cow::Borrowed(&laid.paragraphs.get(*index)?.lines[..]);
+                let size = length("font-size");
                 let paragraph = text.paragraphs.get(*index)?;
                 let mut input = folio_core::layout::input(paragraph, props, cx.render.fonts);
                 input.objects = laid.maths.metrics(&paragraph.objects);
+                // The marker that PowerPoint sets as a bullet or a number is
+                // not on its line, but in the room beside the line.
+                let starts =
+                    |m: &&EcoString| paragraph.shaped.paragraph.text.starts_with(m.as_str());
+                let marker = cx.markers.get(owner).filter(starts).map_or(0, |m| m.len());
+                let led = |range: &std::ops::Range<usize>| range.end <= marker;
+                let more = without_marker(&mut lines, &paragraph.shaped, &input, led);
+                let lines = &*lines;
+                let of_style =
+                    folio_core::layout::text_line_box(cx.render.fonts, &paragraph.style, props);
                 // Its text on the line, not raised, and no objects, which
                 // have no face.
                 let ranges = paragraph.shaped.paragraph.segments.iter();
                 let segments = paragraph.segments.iter().zip(&input.segments);
-                let texts: Vec<_> = ranges
+                let mut texts: Vec<_> = ranges
                     .zip(segments)
                     .filter(|(_, (_, m))| m.shift == Abs::zero())
                     .filter_map(|(t, (s, m))| {
@@ -1640,9 +1663,23 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                             let spacing = font.office_spacing();
                             (spacing > 0.0).then(|| 1.0 - font.office_descent() / spacing)
                         });
-                        Some((&t.range, TextLine::of(m.size, m.ascent, m.descent, drop)))
+                        // A marker beside the line is as large as the text there.
+                        let share = match led(&t.range) && m.size > size {
+                            true => size.to_pt() / m.size.to_pt(),
+                            false => 1.0,
+                        };
+                        let own = m.size * share;
+                        // A `line-height` sets how far its line reaches,
+                        // whatever its font does.
+                        let (ascent, descent) = match &input.style.strut {
+                            Some(strut) => strut.text(&input.style, own),
+                            None => (m.ascent * share, m.descent * share),
+                        };
+                        Some((&t.range, TextLine::of(own, ascent, descent, drop)))
                     })
                     .collect();
+                // A line is its text's, where its marker is no larger.
+                texts.sort_by_key(|(range, _)| led(range));
                 let texts = || texts.iter().copied();
                 // The largest text on a line is what PowerPoint spaces it by.
                 let on = |line: &folio_core::layout::Line| {
@@ -1656,7 +1693,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 let own = texts()
                     .map(|(_, text)| text)
                     .find(|t| t.size == size.to_pt());
-                let mut set = LineSet::of(lines, on, own, size, leading, scale)?;
+                let mut set = LineSet::of(lines, on, own, size, of_style, scale)?;
+                set.marker = more;
                 // A template spaces its lines itself, and the percentage would
                 // widen a line that holds a tall formula by more than
                 // layout's leading: a block without a second line does not
@@ -1706,7 +1744,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 // One line of a formula alone, which has no face.
                 let alone = collected.paragraphs.get(*index)?.objects.iter();
                 let mut alone = alone.filter(|o| o.math.is_some()).peekable();
-                if let [line] = &lines[..]
+                if let [line] = lines
                     && texts().next().is_none()
                     && alone.peek().is_some()
                     && let Some(font) =
@@ -1862,7 +1900,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         (&cx.in_text, &cx.opened),
         (before, in_lines, |text, opens| {
             let block = cx.blocks.get(&text);
-            let leading = block.and_then(|b| leading_of(props, b)).unwrap_or(0);
+            let leading = block.map_or(0, |b| leading_of(cx.render.fonts, props, b));
             let half = if opens { 0 } else { leading / 2 };
             half + line_sets.get(&text).map_or(0, LineSet::lower)
         }),
@@ -1991,9 +2029,13 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 _ => None,
             };
             let size = length("font-size")?;
-            let leading = length("leading").unwrap_or(0.0).max(0.0);
+            let line = folio_core::layout::text_line_box(cx.render.fonts, &block.style, props);
             let single = 1.2 * size;
-            (single > 0.0).then(|| (owner, single / (single + leading)))
+            let pitch = match line.set {
+                Some(_) => line.height().to_pt(),
+                None => single + line.leading.to_pt().max(0.0),
+            };
+            (single > 0.0 && pitch > 0.0).then(|| (owner, single / pitch))
         })
         .collect();
     // How tall a line of each block is in PowerPoint's single spacing.
@@ -2014,7 +2056,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         .iter()
         .flat_map(|made| made.blocks().copied().chain(made.grouped_owners()))
         .filter_map(|owner| {
-            let leading = leading_of(props, cx.blocks.get(&owner)?)? as f64;
+            let leading = leading_of(cx.render.fonts, props, cx.blocks.get(&owner)?) as f64;
             let share = shrunk_blocks.get(&owner).copied().unwrap_or(1.0);
             Some((owner, (leading * share).round() as i64))
         })
@@ -2026,12 +2068,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         .flat_map(|owner| std::iter::once(owner).chain(cx.boxed_in.get(&owner).copied()))
         .filter_map(|at| {
             let block = cx.blocks.get(&at)?;
-            let size = match block.style.value(props, props.builtin("font-size")) {
-                Some(Value::Length(l)) => emu(*l),
-                _ => 0,
-            };
-            let leading = leading_of(props, block).unwrap_or(0);
-            let pitch = (1.2 * size as f64).round() as i64 + leading;
+            let pitch = pitch_of(cx.render.fonts, props, block);
             let inside = Inside::of(props, block, cx.around.contains(&at), pitch);
             Some((at, inside))
         })
@@ -2181,12 +2218,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     if !on_template {
         let above = title_spaces(&deck_slides, &extents, &line_sets, &title_sizes, |owner| {
             let block = cx.blocks.get(&owner)?;
-            let leading = leading_of(props, block).unwrap_or(0);
-            let size = match block.style.value(props, props.builtin("font-size")) {
-                Some(Value::Length(l)) => emu(*l),
-                _ => 0,
-            };
-            let pitch = (1.2 * size as f64).round() as i64 + leading;
+            let leading = leading_of(cx.render.fonts, props, block);
+            let pitch = pitch_of(cx.render.fonts, props, block);
             Some((Inside::of(props, block, false, pitch), leading))
         });
         for (made, spaces) in deck_slides.iter_mut().zip(above) {
@@ -2447,7 +2480,6 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     align,
                     moved: moved_in(None),
                     alone: alone && below_title(&owners),
-                    least: LEAST_BODY,
                 };
                 own_lift = Some(part.set(body, body_frame, measured, scale));
                 placed_text |= moved_in(None).is_some_and(|(_, uneven)| uneven);
@@ -2467,7 +2499,6 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     align,
                     moved: moved_in(Some(part.area)),
                     alone: alone && below_title(&part.owners),
-                    least: LEAST_AREA,
                 };
                 let lift = seat.set(&mut text.body, text.frame, measured, scale);
                 if seat.moved.is_some_and(|(_, uneven)| uneven) {
@@ -2772,9 +2803,22 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             && step_laid.iter().all(Vec::is_empty)
             && !step_lined.contains(&true);
         let keeps_body = body_shared || text_alone;
+        // Below the title, not below shapes that take most of the room, which
+        // the later slides do not have (#2082).
+        let rest = match own_title.filter(|_| body_shared && !text_alone) {
+            Some(title) => {
+                let y = title.y + title.height - INSET_Y;
+                let below = lowered(first_frame, y - first_frame.y);
+                match 2 * frame.height < below.height {
+                    true => below,
+                    false => frame,
+                }
+            }
+            None => frame,
+        };
         let kept = Kept {
             title: own_title,
-            body: keeps_body.then_some(frame),
+            body: keeps_body.then_some(rest),
             lines: lines(body_area),
             there: lifts.contains(&Lift::There),
         };
@@ -2835,7 +2879,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         let later = fit(
             db,
             steps,
-            [frame, if keeps_body { frame } else { first_frame }],
+            [frame, if keeps_body { rest } else { first_frame }],
             kept,
             (fitting, laid_for.get(&group).copied()),
             span,
@@ -3919,10 +3963,22 @@ impl Fitting {
 }
 
 /// The leading of a block's lines, in EMU.
-fn leading_of(props: &Properties, block: &TextBlock) -> Option<i64> {
-    match block.style.value(props, props.builtin("leading")) {
-        Some(Value::Length(l)) => Some(emu(*l).max(0)),
-        _ => None,
+fn leading_of(fonts: &folio_core::fonts::Fonts, props: &Properties, block: &TextBlock) -> i64 {
+    let line = folio_core::layout::text_line_box(fonts, &block.style, props);
+    emu(line.leading).max(0)
+}
+
+/// How far apart a block's lines are, in EMU: its `line-height`, or
+/// PowerPoint's single spacing and its leading.
+fn pitch_of(fonts: &folio_core::fonts::Fonts, props: &Properties, block: &TextBlock) -> i64 {
+    let line = folio_core::layout::text_line_box(fonts, &block.style, props);
+    let size = match block.style.value(props, props.builtin("font-size")) {
+        Some(Value::Length(size)) => *size,
+        _ => Abs::zero(),
+    };
+    match line.set {
+        Some(_) => emu(line.height()),
+        None => emu(size * 1.2) + emu(line.leading).max(0),
     }
 }
 
@@ -4288,6 +4344,8 @@ struct LineSet {
     baselines: Vec<f64>,
     /// The space between its lines, in points.
     leading: f64,
+    /// What a `line-height` sets them apart by, if one does.
+    set: Option<LineHeightKind>,
     /// From one line's baseline to the next's, in points, where no line is
     /// taller than its text: its height and `leading`.
     pitch: f64,
@@ -4317,6 +4375,10 @@ struct LineSet {
     lowered: f64,
     /// How far below its text's descent its first line reaches, in points.
     hangs: f64,
+    /// How much further its first line reaches in layout above and below the
+    /// baseline for a larger marker, in points: PowerPoint's bullets and
+    /// numbers take no room in their line.
+    marker: (f64, f64),
     /// How much higher than `raised` PowerPoint's first line reaches above its
     /// baseline for a fraction in it, in points.
     grown: f64,
@@ -4437,6 +4499,65 @@ fn holds_tall(
     })
 }
 
+/// Takes the segments of the marker, which `led` tells, out of the reach of
+/// a paragraph's first line, and gives how much further it reached above and
+/// below its baseline for them, in points.
+fn without_marker(
+    lines: &mut Cow<'_, [folio_core::layout::Line]>,
+    shaped: &folio_text::Shaped,
+    input: &folio_core::layout::ParagraphInput<'_>,
+    led: impl Fn(&std::ops::Range<usize>) -> bool,
+) -> (f64, f64) {
+    let Some(first) = lines.first() else {
+        return (0.0, 0.0);
+    };
+    let taller = |reach: (Abs, Abs), by: (Abs, Abs)| (reach.0.max(by.0), reach.1.max(by.1));
+    let (mut marker, mut rest) = ((Abs::zero(), Abs::zero()), (Abs::zero(), Abs::zero()));
+    for (segment, m) in shaped.paragraph.segments.iter().zip(&input.segments) {
+        let on = segment.range.start < first.range.end && first.range.start < segment.range.end;
+        if !on || matches!(segment.kind, folio_text::SegmentKind::Object) {
+            continue;
+        }
+        let reach = match led(&segment.range) {
+            true => &mut marker,
+            false => &mut rest,
+        };
+        // Lines with a `line-height` reach as far as that says.
+        let own = match &input.style.strut {
+            Some(strut) => strut.segment(&input.style, m),
+            None => (m.ascent, m.descent),
+        };
+        *reach = taller(*reach, own);
+    }
+    let offsets = folio_core::layout::object_offsets(shaped);
+    for (at, object) in offsets.iter().zip(&input.objects) {
+        if first.range.contains(at) {
+            let own = (object.ascent, object.descent);
+            let own = match &input.style.strut {
+                Some(strut) => strut.object(&input.style, own),
+                None => own,
+            };
+            rest = taller(rest, own);
+        }
+    }
+    // Only where nothing else on the line reaches as far.
+    let beyond = |marker: Abs, rest: Abs, line: Abs| match marker >= line && rest > Abs::zero() {
+        true => (line - rest).max(Abs::zero()),
+        false => Abs::zero(),
+    };
+    let more = (
+        beyond(marker.0, rest.0, first.ascent),
+        beyond(marker.1, rest.1, first.descent),
+    );
+    if more == (Abs::zero(), Abs::zero()) {
+        return (0.0, 0.0);
+    }
+    let first = &mut lines.to_mut()[0];
+    first.ascent -= more.0;
+    first.descent -= more.1;
+    (more.0.to_pt(), more.1.to_pt())
+}
+
 /// The widths of a paragraph's lines, in points, from one forced break to
 /// the next.
 fn stretches(text: &str, lines: &[folio_core::layout::Line]) -> Vec<Vec<f64>> {
@@ -4554,9 +4675,10 @@ impl LineSet {
         on: impl Fn(&folio_core::layout::Line) -> Option<TextLine>,
         own: Option<TextLine>,
         size: Abs,
-        leading: Abs,
+        of_style: TextLineBox,
         scale: (f64, f64),
     ) -> Option<Self> {
+        let leading = of_style.leading;
         let (line, last) = (lines.first()?, lines.last()?);
         let tall = (line.ascent + line.descent).to_pt();
         let pitch = tall + leading.to_pt();
@@ -4574,6 +4696,7 @@ impl LineSet {
                 .map(|l| (l.baseline - line.baseline).to_pt())
                 .collect(),
             leading: leading.to_pt(),
+            set: of_style.set,
             pitch,
             ascent: line.ascent.to_pt() / tall,
             size: size.to_pt(),
@@ -4586,6 +4709,7 @@ impl LineSet {
             raised: (line.ascent.to_pt() - first.ascent).max(0.0),
             lowered: (last.descent.to_pt() - ending.descent).max(0.0),
             hangs: 0.0,
+            marker: (0.0, 0.0),
             grown: 0.0,
             lone: None,
             grows: None,
@@ -4608,8 +4732,14 @@ impl LineSet {
         (set.first.size, set.rest.size) = (size, size);
         set.more = 0;
         if !self.single && self.first.size > 0.0 && self.rest.size > 0.0 {
-            let height = self.rest.height() * size / self.rest.size;
-            set.percent = percent_for(height + self.leading, set.rest.single(set.scale).0);
+            let times = size / self.rest.size;
+            let pitch = match self.set {
+                None => self.rest.height() * times + self.leading,
+                // Of its own size, or as far apart at every size.
+                Some(LineHeightKind::Number) => (self.rest.height() + self.leading) * times,
+                Some(LineHeightKind::Length) => self.rest.height() + self.leading,
+            };
+            set.percent = percent_for(pitch, set.rest.single(set.scale).0);
             let wider = percent_share(set.percent) / percent_share(self.percent);
             for (i, height) in set.heights.iter_mut().enumerate() {
                 let own = if i == 0 { self.first } else { self.rest };
@@ -4766,6 +4896,8 @@ impl LineSet {
             &mut self.raised,
             &mut self.lowered,
             &mut self.hangs,
+            &mut self.marker.0,
+            &mut self.marker.1,
             &mut self.grown,
         ] {
             *v *= share;
@@ -4791,6 +4923,12 @@ impl LineSet {
     /// PowerPoint's is, for both to have one baseline, in EMU of layout's
     /// page.
     fn lower(&self) -> i64 {
+        emu(Abs::pt(self.marker.0)) + self.start()
+    }
+
+    /// The same without the room of a larger marker, which is no part of
+    /// its text.
+    fn start(&self) -> i64 {
         match self.of_lines(1) {
             Some((drop, _)) => emu(Abs::pt(self.first.ascent + self.raised - drop)),
             None => {
@@ -4818,13 +4956,19 @@ impl LineSet {
     /// of layout's page: room that shows nothing and may overlap what stands
     /// above the text.
     fn blank(&self) -> i64 {
-        (-self.lower()).max(0)
+        (-self.start()).max(0)
     }
 
     /// How far below the foot of its last line's text in layout the foot of
     /// PowerPoint's is, where both have one baseline, in EMU of layout's
     /// page.
     fn deeper(&self) -> i64 {
+        self.foot() - emu(Abs::pt(self.marker.1))
+    }
+
+    /// The same without the room of a larger marker, which moves the foot
+    /// down in layout whichever line it is on.
+    fn foot(&self) -> i64 {
         if self.more > 0
             && let Some((drop, lines)) = self.of_lines(self.heights.len())
         {
@@ -5649,16 +5793,12 @@ enum Lift {
     There,
     /// Where layout sets the text, in this frame.
     At(Frame),
-    /// Pictures stand above the text, but leave the body too little room
-    /// below them: the body keeps its frame.
-    Cramped,
 }
 
 impl Lift {
     /// The frame of a step's text whose lift this is, where a step of the
     /// slide is lifted to `lowest`: its own where every step has its own
-    /// layout (`stepped`). A step too cramped below its own pictures takes
-    /// the frame the others share, as before steps had their own.
+    /// layout (`stepped`).
     fn frame(self, stepped: bool, lowest: Frame) -> Option<Frame> {
         match (stepped, self) {
             (true, Self::At(own)) => Some(own),
@@ -5681,10 +5821,13 @@ fn lowest(lifts: &[Lift]) -> Option<Frame> {
     lowest
 }
 
-/// The least height of a body lifted to its text, half an inch, and of an
-/// area's text, a small line, in EMU inside the insets.
-const LEAST_BODY: i64 = 457_200;
-const LEAST_AREA: i64 = 101_600;
+/// The least height, inside its insets, of the frame of a text that is set
+/// where layout sets it with nothing above it: 8pt, a small line, in EMU.
+const LEAST_ROOM: i64 = 101_600;
+/// The height below which the frame of a text under a shape reaches past the
+/// placeholder's foot to where layout ends the text, where that is lower: half
+/// an inch.
+const LOW_ROOM: i64 = 457_200;
 
 /// A text of a step's slide, its body or an area's, and where layout sets
 /// it and what is beside it.
@@ -5708,8 +5851,6 @@ struct Seat<'a> {
     /// (D-1969-1), not where its placeholder starts, as on a template and
     /// beside a picture in its placeholder.
     alone: bool,
-    /// How tall its frame must be inside its insets.
-    least: i64,
 }
 
 impl Seat<'_> {
@@ -5749,13 +5890,12 @@ impl Seat<'_> {
                 None => (0, self.alone),
                 Some(moved) => moved,
             },
-            self.least,
         );
         // Text in columns spans its column set, which PowerPoint divides.
         let stands = match lift {
             Lift::At(at) => Some(at),
             Lift::There => Some(frame),
-            Lift::Nothing | Lift::Cramped => None,
+            Lift::Nothing => None,
         };
         let lift = match (stands, text.columns) {
             (Some(at), Some(columns)) if self.lined => {
@@ -5799,6 +5939,10 @@ impl Seat<'_> {
         if let Some(spaces) = measured.spaces {
             for (i, (paragraph, owner)) in text.paragraphs.iter_mut().zip(owners).enumerate() {
                 paragraph.own_space = match owners[..i].contains(owner) {
+                    // A trailer below its element, which keeps its own.
+                    _ if paragraph.own_space.is_some() => paragraph
+                        .own_space
+                        .map(|space| (f64::from(space) * scale.1).round() as u32),
                     true => Some(0),
                     false => spaces.get(owner).map(|space| rounded_space(*space, scale)),
                 };
@@ -5912,10 +6056,11 @@ type Sides = Option<(i64, i64)>;
 /// the text and what is placed beside it stand as on the PDF slide, and
 /// never above the foot of the pictures, tables and drawings layout sets
 /// above all its text, beside the body (D-907-1, D-1432-1). Its frame runs
-/// from there to the placeholder's foot. `Nothing` where no such content
-/// is on the slide; `There` where the text starts where the placeholder
-/// does; `Cramped` where what stands above the text leaves the body too
-/// little room.
+/// from there to the placeholder's foot, however little that leaves, as the
+/// text is fitted to it by `slide-overflow` (#2082). Text that layout sets on
+/// a later page than what stands above it starts below that. `Nothing` where
+/// no such content is on the slide; `There` where the text starts where the
+/// placeholder does.
 /// `laid` are the slide's free items, placed where layout puts them.
 /// `sides` is there where shapes stand on the text's own lines, as inline
 /// boxes do (SPEC §7.2), or behind them, which the text must then start
@@ -5925,8 +6070,6 @@ type Sides = Option<(i64, i64)>;
 /// (`align-content`), whose frame is then as tall as before the move, as far
 /// as the slide's body can be, and `alone` whether text with nothing beside it
 /// is placed too.
-/// `least` is how tall the frame must be inside its insets.
-#[allow(clippy::too_many_arguments)]
 fn body_at_text(
     frame: Frame,
     owners: &[Location],
@@ -5934,7 +6077,6 @@ fn body_at_text(
     measured: Measured<'_>,
     scale: (f64, f64),
     (moved, alone): (i64, bool),
-    least: i64,
 ) -> Lift {
     let laid = measured.laid(owners, laid);
     let lined = sides.is_some();
@@ -5950,24 +6092,31 @@ fn body_at_text(
     // Layout's positions on the slide, as `boxes` scales them.
     let x = |v: i64| (v as f64 * scale.0).round() as i64;
     let y = |v: i64| (v as f64 * scale.1).round() as i64;
-    let foot = laid
-        .iter()
-        .map(|(_, p, f)| (p, f))
-        .filter(|(p, f)| {
-            **p == page
-                && f.y + f.height <= top
-                && x(f.x) < frame.x + frame.width
-                && x(f.x + f.width) > frame.x
-        })
-        .map(|(_, f)| y(f.y + f.height))
-        .max();
+    let above_text = laid.iter().filter(|(_, p, f)| {
+        (*p < page || (*p == page && f.y + f.height <= top))
+            && x(f.x) < frame.x + frame.width
+            && x(f.x + f.width) > frame.x
+    });
+    // On a page after what stands above it, which PowerPoint's one slide
+    // does not have.
+    let later = above_text.clone().any(|(_, p, _)| *p < page);
+    // What breaks across pages is drawn where it starts.
+    let drawn = |(l, _, f): &(Location, usize, Frame)| match later {
+        true => laid.iter().find(|(of, ..)| of == l).map_or(*f, |l| l.2),
+        false => *f,
+    };
+    let foot = above_text.map(drawn).map(|f| y(f.y + f.height)).max();
     // Its first line is below half its leading, which PowerPoint leaves out
     // but where the lines have layout's spacing.
     let top = top + above;
     // The placeholder's text starts its inset below its top. What is above
     // the text in its line may overlap what stands above, its inset too.
     let over = if blank > 0 { y(blank) + INSET_Y } else { 0 };
-    let at = foot.map_or(y(top) - INSET_Y, |foot| (foot - over).max(y(top) - INSET_Y));
+    let at = match foot {
+        Some(foot) if later => foot,
+        Some(foot) => (foot - over).max(y(top) - INSET_Y),
+        None => y(top) - INSET_Y,
+    };
     // Where shapes stand on the text's lines, across the page too, as wide
     // as layout sets the text, its inset either side.
     let (left, width) = match sides.flatten() {
@@ -5988,13 +6137,34 @@ fn body_at_text(
     if starts_alike(stands, frame) {
         return Lift::There;
     }
-    match stands.height > 2 * INSET_Y + least {
-        true => Lift::At(stands),
-        false if foot.is_some_and(|foot| foot > frame.y) => Lift::Cramped,
-        // Too little room below where layout sets the text, though nothing
-        // above it pushes it there: the placeholder's frame.
-        false => Lift::Nothing,
+    let inside = stands.height - 2 * INSET_Y;
+    if foot.is_none_or(|foot| foot <= frame.y) {
+        return match inside > LEAST_ROOM {
+            true => Lift::At(stands),
+            // Too little room below where layout sets the text, though
+            // nothing above it pushes it there: the placeholder's frame.
+            false => Lift::Nothing,
+        };
     }
+    if inside > LOW_ROOM {
+        return Lift::At(stands);
+    }
+    // Near the placeholder's foot, or past that of a template's, which may
+    // end higher than layout's: down to where layout ends the text. A last line
+    // that fits there keeps its size: PowerPoint counts the whole leading
+    // above it, and `slide-fit-margin` takes less than an inset's height.
+    let ends = owners
+        .iter()
+        .filter_map(|owner| measured.extents.get(owner))
+        .flatten()
+        .filter(|(p, _)| *p == page && !later)
+        .map(|(_, f)| y(f.y + f.height + above.max(0)) + 2 * INSET_Y)
+        .max();
+    let height = ends.map_or(stands.height, |ends| stands.height.max(ends - at));
+    Lift::At(Frame {
+        height: height.max(2 * INSET_Y),
+        ..stands
+    })
 }
 
 /// For each body paragraph that starts a block after another on the same
@@ -6632,6 +6802,17 @@ fn split(
         let end = (i + 1..reference.len())
             .find(|&j| reference[j] != *owner)
             .map_or(total, |j| starts[j]);
+        // What stands above the text takes more than half its room and leaves
+        // its first block less than text that is still easy to read needs:
+        // the first slide holds no text (#2082).
+        if i == 0
+            && around.is_none()
+            && 2 * first_room < rest_room
+            && (first_room as f64) < end as f64 * WARN_SCALE
+        {
+            tops.push(0);
+            openers.push(*owner);
+        }
         let top = *tops.last().expect("never empty");
         if new_block && i > 0 && end - top > room(tops.len() - 1, &openers) && starts[i] > top {
             tops.push(starts[i]);
@@ -6726,7 +6907,7 @@ fn split(
                     None => shapes.clone(),
                 };
                 slide.behind = behind.clone();
-                slide.body_frame = body_frame;
+                slide.body_frame = body_frame.filter(|_| !paragraphs.is_empty());
                 slide.title_frame = title_frame;
             } else {
                 slide.title_frame = kept.title.filter(|_| slide.title.is_some());
@@ -9795,6 +9976,72 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// The space above paragraph `index` of `block`, in hundredths of a
+    /// point, where it starts the trailer below its element's content
+    /// (SPEC §5.1, D-2054-1), whose element's own space is another.
+    fn trailer_space(&self, block: &TextBlock, index: usize) -> Option<u32> {
+        let trailer = (block.part.as_ref())
+            .is_some_and(|part| part.as_str() == folio_core::style::TRAILER_PART);
+        if !trailer
+            || !matches!(block.children.first(), Some(TextFlow::Paragraph(i)) if *i == index)
+        {
+            return None;
+        }
+        let space = block
+            .style
+            .value(self.props, self.props.builtin("space-before"));
+        Some(match space {
+            Some(Value::Length(space)) => (space.to_pt() * 100.0).round().max(0.0) as u32,
+            _ => 0,
+        })
+    }
+
+    /// What the marker of a list item, set in `style`, has beyond `text`,
+    /// the look of its paragraph's first run, on the step being written
+    /// (SPEC §4.5, D-2050-1), as PowerPoint's bullet or number takes it.
+    /// Its weight, slant and capitals are the text's there, and it has no
+    /// tracking or shift, so where they differ, the export report says so.
+    fn marker_look(
+        &mut self,
+        item: &TextBlock,
+        style: &ComputedStyle,
+        text: Option<&TextStyle>,
+        fonts: &ThemeFonts,
+    ) -> MarkerLook {
+        // Without a rule for it, it follows its text, as PowerPoint has it.
+        if *style == item.style {
+            return MarkerLook::default();
+        }
+        let own = run_style(self.props, self.step_style(item.location, &item.style));
+        let own = fonts.refer(&own);
+        let text = text.map_or_else(|| own.clone(), |text| merge(text, &own));
+        let marker = fonts.refer(&self.step_text(item.location, style));
+        let set = |on: Option<bool>| on == Some(true);
+        if set(marker.bold) != set(text.bold)
+            || set(marker.italic) != set(text.italic)
+            || set(marker.caps) != set(text.caps)
+            || crate::docx::differ(
+                self.props,
+                style,
+                &item.style,
+                &["tracking", "features", "baseline-shift"],
+            )
+        {
+            self.leaves_out("marker", item);
+        }
+        let size = match (marker.size, text.size) {
+            (Some(own), Some(of)) if own != of && of > 0 => {
+                Some(((u64::from(own) * 100 + u64::from(of) / 2) / u64::from(of)).min(400) as u32)
+            }
+            _ => None,
+        };
+        MarkerLook {
+            color: marker.color.filter(|_| marker.color != text.color),
+            size,
+            font: marker.font.filter(|font| text.font.as_ref() != Some(font)),
+        }
+    }
+
     /// Notes a run of `text` that a step sets in `style` where the text
     /// stage set it in `plain`, which needs a face the text stage did not
     /// set it in: another family, or bold or italic where it was not
@@ -10383,8 +10630,16 @@ impl<'a> Cx<'a> {
             && let Some(blocks) = self.exports.and_then(|e| e.get(&block.location))
         {
             self.room_left_out(block);
-            self.trailer_left_out(block);
             self.export_blocks(blocks, block, base, fonts, depth, body, free, lists);
+            // The trailer below what the element holds is no part of what
+            // its component writes (SPEC §5.1, D-2054-1).
+            if let Some(TextFlow::Block(last)) = block.children.last()
+                && last.location == block.location
+                && (last.part.as_ref())
+                    .is_some_and(|part| part.as_str() == folio_core::style::TRAILER_PART)
+            {
+                self.block(last, base, fonts, depth, body, free, lists);
+            }
             return;
         }
         // The fallbacks the target mappings chose (SPEC §3.5): a picture of
@@ -10640,22 +10895,23 @@ impl<'a> Cx<'a> {
                         .entry(block.location)
                         .or_insert((*index, block));
                     if let Some(marker) = &strip {
-                        // PowerPoint's bullet takes the look of its text
-                        // (#2050).
-                        let item = self.enclosing_blocks.iter().rev().copied().find(|b| {
-                            b.part.is_none()
-                                && matches!(b.element.name.as_str(), "list-item" | "enum-item")
-                        });
-                        if paragraph.paragraph.text.starts_with(marker.as_str())
-                            && let Some(item) = item
-                            && crate::docx::marker_styled(self.props, paragraph, &item.style)
-                        {
-                            self.leaves_out("marker", item);
-                        }
                         self.markers.insert(block.location, marker.as_str().into());
                     }
                     let before = free.len();
                     let runs = self.runs(paragraph, base, fonts, strip.as_deref(), free);
+                    let item = self.enclosing_blocks.iter().rev().copied().find(|b| {
+                        b.part.is_none()
+                            && matches!(b.element.name.as_str(), "list-item" | "enum-item")
+                    });
+                    let look = match (item, paragraph.segments.first(), &strip) {
+                        (Some(item), Some(segment), Some(marker))
+                            if paragraph.paragraph.text.starts_with(marker.as_str()) =>
+                        {
+                            let first = runs.first().map(|run| merge(&run.style, base));
+                            self.marker_look(item, &segment.style, first.as_ref(), fonts)
+                        }
+                        _ => MarkerLook::default(),
+                    };
                     let around = self.enclosing.iter().rev().nth(1).copied();
                     let drawn = (paragraph.objects.iter())
                         .map(|o| o.location)
@@ -10697,12 +10953,13 @@ impl<'a> Cx<'a> {
                             runs,
                             level,
                             bullet,
+                            marker: look,
                             align: None,
                             hidden,
                             math,
                             tabs: Vec::new(),
                             space_before: None,
-                            own_space: None,
+                            own_space: self.trailer_space(block, *index),
                             inset: (0, 0),
                             line_spacing: None,
                             line_percent: None,
@@ -11949,22 +12206,6 @@ impl<'a> Cx<'a> {
                 .any(|child| matches!(child, TextFlow::Block(b) if self.keeps_space(b)))
     }
 
-    /// Notes for the export report that a component's own output has no
-    /// trailer below the element's content (`trailer-position: below`,
-    /// SPEC §5.1, #2054).
-    fn trailer_left_out(&mut self, block: &TextBlock) {
-        let trailer = folio_core::style::TRAILER_PART;
-        if let Some(TextFlow::Block(last)) = block.children.last()
-            && last.location == block.location
-            && last
-                .part
-                .as_ref()
-                .is_some_and(|part| part.as_str() == trailer)
-        {
-            self.leaves_out("trailer", block);
-        }
-    }
-
     /// Notes for the export report, once, that `property` of a block is not
     /// written.
     fn leaves_out(&mut self, property: &'static str, block: &TextBlock) {
@@ -12875,14 +13116,14 @@ impl<'a> Cx<'a> {
                         // the paragraph's text deciding where words end.
                         let lowered = *case == folio_text::Case::Lower;
                         let written = if lowered {
-                            std::borrow::Cow::Owned(folio_text::case::transform_range(
+                            Cow::Owned(folio_text::case::transform_range(
                                 text,
                                 from..to,
                                 *case,
                                 segment.lang.as_ref(),
                             ))
                         } else {
-                            std::borrow::Cow::Borrowed(&text[from..to])
+                            Cow::Borrowed(&text[from..to])
                         };
                         let piece: String = written
                             .chars()

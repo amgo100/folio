@@ -26,7 +26,7 @@ fn stderr(output: &Output) -> String {
 fn leaking(formatting: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let manifest = format!(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.3\"\n\
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.4\"\n\
          styles = [\"paper.fsty\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n\
          [variants.markscheme]\ntargets = [\"pdf\"]\n{formatting}"
     );

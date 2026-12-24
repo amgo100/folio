@@ -57,7 +57,7 @@ fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
 }
 
 const MANIFEST: &str =
-    "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.3\"\n";
+    "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.4\"\n";
 
 /// The digests the determinism check recorded, in the format of
 /// `sha256sum`, project after project. Every corpus project has a file of

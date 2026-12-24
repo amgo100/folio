@@ -702,22 +702,22 @@ fn marked(
         None => 0,
     };
     let tabbed = framed && kind != Kind::Heading && cx.place.label_inside(gutter);
+    // Word's label in the look of the marker (D-2050-1), which where it
+    // stands beside a formula is a paragraph of its own.
+    let set = marks.map_or(paragraph, |lead| &cx.collected.paragraphs[lead]);
     let look = Look {
-        run: RunFormat::default(),
+        run: match set.segments.first() {
+            // Without a rule for it, it follows its paragraph.
+            Some(segment) if segment.style != block.style => {
+                marker_run(cx, set, &set.style, block, provenance)
+            }
+            _ => RunFormat::default(),
+        },
         tabbed,
     };
     match plan(cx, block, kind, &joined, look, provenance) {
         Some(reference) => {
             format.numbering = Some(reference);
-            // Word's label is written in the look of its paragraph (#2050).
-            let set = marks.map_or(paragraph, |lead| &cx.collected.paragraphs[lead]);
-            if marker_styled(cx.props, set, &block.style) {
-                cx.omitted.push(folio_ooxml::docx::Omitted {
-                    property: "marker".into(),
-                    element: block.element.to_string(),
-                    at: Some(provenance),
-                });
-            }
             // A component's item hangs its number in its level's indent; a
             // list's stands where layout sets it, with its lines after the
             // first below it (SPEC §4.5).
@@ -743,31 +743,56 @@ fn marked(
     }
 }
 
-/// Whether the marker that starts `paragraph` is set in another look than
-/// the text of its element, styled `text`: a rule for its part `marker` gives it
-/// one (SPEC §4.5, D-2050-1), which an Office label does not take.
-pub(crate) fn marker_styled(
+/// Whether two styles differ in one of the properties `names`.
+pub(crate) fn differ(
     props: &Properties,
+    one: &folio_core::style::ComputedStyle,
+    other: &folio_core::style::ComputedStyle,
+    names: &[&str],
+) -> bool {
+    let value = |style: &folio_core::style::ComputedStyle, name: &str| {
+        style.value(props, props.builtin(name)).cloned()
+    };
+    (names.iter()).any(|name| value(one, name) != value(other, name))
+}
+
+/// What the marker of `block` that starts `paragraph` has beyond text styled
+/// `text`, that of the paragraph, where a rule for its part `marker` gives it a look
+/// of its own (SPEC §4.5, D-2050-1): the run properties of Word's label.
+/// The tracking and font features a rule gives it are left out, as in all
+/// text, and named in the export report.
+fn marker_run(
+    cx: &mut Cx<'_>,
     paragraph: &CollectedParagraph,
     text: &folio_core::style::ComputedStyle,
-) -> bool {
-    const LOOK: [&str; 9] = [
-        "font",
-        "font-size",
-        "font-weight",
-        "font-style",
-        "color",
-        "tracking",
-        "features",
-        "text-transform",
-        "baseline-shift",
-    ];
-    paragraph.segments.first().is_some_and(|segment| {
-        LOOK.iter().any(|name| {
-            let property = props.builtin(name);
-            segment.style.value(props, property) != text.value(props, property)
-        })
-    })
+    block: &TextBlock,
+    at: ProvenanceId,
+) -> RunFormat {
+    let Some(segment) = paragraph.segments.first() else {
+        return RunFormat::default();
+    };
+    if differ(cx.props, &segment.style, text, &["tracking", "features"]) {
+        cx.omitted.push(folio_ooxml::docx::Omitted {
+            property: "marker".into(),
+            element: block.element.to_string(),
+            at: Some(at),
+        });
+    }
+    let own = super::styles::run_format(cx.props, &segment.style, &cx.refs);
+    let text = super::styles::run_format(cx.props, text, &cx.refs);
+    fn beyond<T: PartialEq>(own: Option<T>, text: Option<T>) -> Option<T> {
+        own.filter(|own| Some(own) != text.as_ref())
+    }
+    RunFormat {
+        font: beyond(own.font, text.font),
+        size: beyond(own.size, text.size),
+        color: beyond(own.color, text.color),
+        bold: beyond(own.bold, text.bold),
+        italic: beyond(own.italic, text.italic),
+        vert: beyond(own.vert, text.vert),
+        caps: beyond(own.caps, text.caps),
+        ..RunFormat::default()
+    }
 }
 
 /// The paragraph of the markers `waiting`, whose text is `joined`, where
@@ -1115,7 +1140,7 @@ fn caption_field(
     let location = block.location;
     let provenance = cx.id(paragraph.span, location);
     match seq_field(cx, Target::element(location), provenance) {
-        Some((shown, field)) => {
+        Some((shown, mut field)) => {
             // The number stands after the word and its no-break space, or
             // starts the marker where there is no word.
             let at = match marker.starts_with(shown.full.as_str()) {
@@ -1129,13 +1154,9 @@ fn caption_field(
                 cx.numbers.seqs.pop();
                 return Start::default();
             };
-            // The field is written in the look of its paragraph (#2050).
-            if marker_styled(cx.props, paragraph, &paragraph.style) {
-                cx.omitted.push(folio_ooxml::docx::Omitted {
-                    property: "marker".into(),
-                    element: block.element.to_string(),
-                    at: Some(provenance),
-                });
+            // In the look of the marker, as the text beside it (D-2050-1).
+            if let Inline::Field(field) = &mut field {
+                field.format = marker_run(cx, paragraph, &paragraph.style, block, provenance);
             }
             let from = at + shown.prefix;
             Start {

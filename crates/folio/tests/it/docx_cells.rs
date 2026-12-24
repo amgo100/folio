@@ -747,6 +747,61 @@ fn a_fill_in_a_cell_is_as_wide_and_as_high_with_a_formula() {
     assert_eq!((start, end), (None, None));
 }
 
+/// Word sets the text of an exact line four fifths down it: cells of one row
+/// with lines of two heights have the margins that level them (#2052).
+#[test]
+fn exact_lines_of_two_sizes_are_level_in_a_row() {
+    let (document, styles) = compile(
+        "doc { line-height: 2; }\n.big { font-size: 30pt; }\ncell { padding: 8pt; }\n",
+        "#grid(column-tracks: (1fr, 1fr))[\n\
+         #cell[Small]#cell[#section(class: \"big\")[Large]]\n]\n",
+    );
+    let down = |text: &str| {
+        assert_eq!(spacing(&document, &styles, text, "lineRule"), "exact");
+        let line = twips(&document, &styles, text, "line");
+        let before = twips(&document, &styles, text, "before");
+        margins(&document, text).unwrap().0 + before + line * 4 / 5
+    };
+    assert!(down("Small").abs_diff(down("Large")) <= 6, "{document}");
+}
+
+/// Text on exact lines stands lower in Word, so that a fill in a cell has
+/// more below it, after a formula too (#2052).
+#[test]
+fn a_fill_in_a_cell_keeps_the_room_below_exact_lines() {
+    let foot = |style: &str, text: &str| {
+        let style = format!("{style}frame {{ background: #dde8f5; padding: 9pt; }}\n");
+        let text = format!("#grid(column-tracks: (1fr,))[\n#cell[#frame[{text}]]\n]\n");
+        let (document, styles) = compile(&style, &text);
+        side(&document, &styles, "Last.", "bottom").unwrap()
+    };
+    let formula = "First.\n\n$ v = u + a t $\n\nLast.";
+    // What Word leaves too much around the formula comes off it, as off
+    // lines as high by their leading.
+    let taken = |style: &str| foot(style, "Last.") - foot(style, formula);
+    let exact = taken("doc { line-height: 2; }\n");
+    assert!(exact.abs_diff(taken("doc { leading: 6.29pt; }\n")) <= 1);
+}
+
+/// Text on exact lines stands lower in Word than Folio sets it, and text
+/// that holds a formula, whose lines are a multiple, higher: the space
+/// between the two in a frame makes up for both (#2052).
+#[test]
+fn exact_lines_beside_growing_ones_in_a_frame() {
+    let apart = |text: &str, first: &str, second: &str| {
+        let style = "doc { line-height: 2; }\n\
+                     frame { border: 1pt solid #000000; padding: 9pt; }\n\
+                     paragraph { space-before: 12pt; space-after: 12pt; }\n";
+        let (document, styles) = compile(style, &format!("#frame[{text}]\n"));
+        twips(&document, &styles, first, "after").max(twips(&document, &styles, second, "before"))
+    };
+    let below = apart("Plain.\n\nWhere $x$ is.", "Plain.", "Where ");
+    let above = apart("Where $x$ is.\n\nPlain.", "Where ", "Plain.");
+    assert_eq!(apart("Plain.\n\nToo.", "Plain.", "Too."), 240);
+    assert!(below > 260 && above < 220, "{below}, {above}");
+    assert!((below + above).abs_diff(480) <= 2, "{below}, {above}");
+}
+
 /// Word sets the limits of a sum further out than Folio, and lines that
 /// align closer together, which the foot of their fill makes up for (#1941);
 /// the first of lines that do not align it sets higher still (#1973).

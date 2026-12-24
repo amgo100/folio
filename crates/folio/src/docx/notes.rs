@@ -140,7 +140,7 @@ impl Lines {
     /// twentieths of a point: four fifths down an exact one, in every font.
     fn baseline(self, text: TextLine) -> f64 {
         match self {
-            Self::Exact(height) => f64::from(height) * 0.8,
+            Self::Exact(height) => f64::from(height) * super::styles::EXACT_BASELINE,
             Self::Loose(line) => text.word_baseline(line),
         }
     }
@@ -1051,7 +1051,8 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
             Some(tall) => {
                 let tall = tall as f64 / EMU_PER_TWIP;
                 let height = match line {
-                    Lines::Exact(height) | Lines::Loose(LineHeight::AtLeast(height)) => {
+                    Lines::Exact(height)
+                    | Lines::Loose(LineHeight::AtLeast(height) | LineHeight::Exact(height)) => {
                         f64::from(height)
                     }
                     Lines::Loose(LineHeight::Multiple(_)) => 0.0,
@@ -1453,7 +1454,9 @@ fn places(
         let paragraph = n
             .paragraph
             .and_then(|(p, _)| cx.collected.paragraphs.get(p));
-        paragraph.map_or(Abs::zero(), |p| super::styles::leading(cx.props, &p.style))
+        paragraph.map_or(Abs::zero(), |p| {
+            super::styles::leading(cx.props, &p.style, cx.faces)
+        })
     };
     let notes = boxes
         .iter()
@@ -1928,7 +1931,12 @@ fn separator(cx: &mut Cx<'_>, notes: &[Option<(usize, bool)>], docx: &Docx) -> N
         });
         let (exact, least) = spaced.unwrap_or_default();
         let extra = text(at, line).map_or(0, |text| {
-            let (baseline, _) = super::drawing::word_line(text, exact, least);
+            let index = notes.get(at).copied().flatten().map(|(index, _)| index);
+            let own = index.and_then(|index| cx.collected.paragraphs.get(index));
+            let reach = own.map_or(text, |own| {
+                super::styles::line_height(cx.props, &own.style, cx.faces).whole(text)
+            });
+            let (baseline, _) = super::drawing::word_line(reach, exact, least);
             // On a grid of notes, which exact lines carry, Folio's first
             // baseline is a grid line.
             let ascent = match note_grid.filter(|_| exact.is_some()) {

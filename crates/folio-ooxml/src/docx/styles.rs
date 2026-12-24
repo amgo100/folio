@@ -506,7 +506,7 @@ impl ParagraphBorders {
     }
 }
 
-/// The height of a paragraph's lines, which a line that needs more passes.
+/// The height of a paragraph's lines, as a style gives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LineHeight {
     /// At least this high, in twentieths of a point: a line whose text or
@@ -517,6 +517,10 @@ pub enum LineHeight {
     /// This many 240ths of the font's single spacing: Word sets what that
     /// has beyond the text below it, inside a frame.
     Multiple(u32),
+    /// Exactly this high, in twentieths of a point, whatever stands on them:
+    /// Word sets the baseline four fifths down, in every font, and cuts off
+    /// what reaches out of the line.
+    Exact(u32),
 }
 
 /// The tab stops of a header that reaches past the text, in twentieths of a
@@ -782,6 +786,7 @@ impl ParagraphFormat {
             (Some(line), _) => Some((line.to_string(), "exact")),
             (None, Some(LineHeight::AtLeast(line))) => Some((line.to_string(), "atLeast")),
             (None, Some(LineHeight::Multiple(line))) => Some((line.to_string(), "auto")),
+            (None, Some(LineHeight::Exact(line))) => Some((line.to_string(), "exact")),
             (None, None) => None,
         };
         if self.space_before.is_some() || self.space_after.is_some() || line.is_some() {
