@@ -24,6 +24,19 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.62
+
+`Editor.transact` takes `{ op: "replaceSelection", range, text, shown?,
+objects? }`: plain text over a selection within one block, or none to delete
+it, across the edges of bold, italic, linked and locally formatted text.
+Markup whose whole text goes is deleted with it, and typed text takes the
+look of the first letter selected. `shown` lists the ranges of the selection
+that the pages show, as a caret map's segments give them: a selection that
+holds more is refused. With `objects`, formulas, references and calls it
+holds whole go too. `replaceText` deletes the markup of bold, italic or
+linked text whose last letter it takes (SPEC §12.4, D-2098-1, #2098). Breaks
+nothing.
+
 ## 0.2.61
 
 `Editor.transact` takes `{ op: "replaceText", range, text }`: plain text over

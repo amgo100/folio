@@ -61,7 +61,7 @@ fn call_takes(c: char, next: Option<char>) -> bool {
 /// Where a backslash keeps the start of a text from being read as the
 /// marker of a heading, an item or a table row at the start of a line, as it
 /// is read at the start of a content block.
-fn block_marker(text: &str) -> Option<usize> {
+pub(crate) fn block_marker(text: &str) -> Option<usize> {
     let start = text.len() - text.trim_start_matches([' ', '\t']).len();
     let rest = &text[start..];
     let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();

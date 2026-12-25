@@ -6,7 +6,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  addonCore, applyReplacements, byteAt, byteLength, CaretMap, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, insertedAt, mapOffset, REFUSALS, utf16At,
+  addonCore, applyReplacements, byteAt, byteLength, CaretMap, closers, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, insertedAt, mapOffset, REFUSALS, utf16At,
   writtenAt,
 } from "../src/index.ts";
 import { blankList, caretData, PAGE, toyCore } from "./toy.mjs";
@@ -671,7 +671,18 @@ test("lines refused after the first are told as such, and a failure is not typed
   assert.equal(failures.splice(0).length, 1);
 });
 
-test("a selection that holds markup is neither typed over nor beside, and that is told", async () => {
+test("the delimiters that close a block's text at the caret are found", () => {
+  for (const [text, want] of [
+    ["the *bo|* w", "*"], ["*one\ntw|* y", "*"], ["*a _b|_* c", "_*"], ["a*b c|* d", ""], ["*a* b|* c", ""], ["#emph[a|] b", "]"],
+    ['#link("https://a.b/(x)")[tw|] y', "]"], ['#link("https://a.b", body: ")")[tw|] y', "]"], ["#note[a|] b", ""],
+    ["`*` a|* b", ""], ["*$x_1$ a|* b", "*"], ["*open\n\na|* b", ""], ["\\*a|* b", ""], ["a|* b", ""],
+  ]) {
+    const at = text.indexOf("|");
+    assert.equal(closers(text.replace("|", ""), at), want, text);
+  }
+});
+
+test("a selection the core keeps is neither typed over nor beside, and that is told", async () => {
   const { session, text } = await opened("abc\n\nde\n");
   const said = [];
   session.onRefused = (why) => said.push(why);
@@ -680,7 +691,13 @@ test("a selection that holds markup is neither typed over nor beside, and that i
   assert.equal(text(), "abc\n\nde\n");
   assert.equal(await session.typeOverSelection("y"), false, "the next letter is not typed beside it");
   assert.equal(text(), "abc\n\nde\n");
-  assert.deepEqual(said.splice(0), [REFUSALS.replace, REFUSALS.replace]);
+  assert.deepEqual(said.splice(0), [REFUSALS.replaceBlocks, REFUSALS.replaceBlocks]);
+  assert.equal(await session.paste("x"), false);
+  assert.equal(await session.deleteBackward(), false);
+  assert.equal(await session.deleteForward(), false);
+  assert.equal(await session.copy(true), "bc\nd");
+  assert.deepEqual(said.splice(0), [REFUSALS.pasteBlocks, REFUSALS.deleteBlocks, REFUSALS.deleteBlocks, REFUSALS.cutBlocks]);
+  assert.deepEqual([session.anchor.offset, session.focus.offset], [1, 6]);
   await session.select("main.fol", 1, 2);
   assert.equal(await session.typeOverSelection("x"), true);
   assert.equal(text(), "axc\n\nde\n");

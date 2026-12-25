@@ -17,6 +17,7 @@ use crate::buffer::Buffer;
 use crate::mend::{emphasis, emphasis_call, mend};
 use crate::patch::{Patch, check_range};
 use crate::schema::Schemas;
+use crate::selection::{Shown, emptied};
 
 /// The operations of one step of a buffer's history ([`Buffer::transact`]).
 ///
@@ -137,6 +138,9 @@ impl<'a> Transaction<'a> {
     /// `*bold* word` becomes `#strong[bold]word`, since a `*` inside a word
     /// is a character (SPEC §12.4, D-2083-1).
     ///
+    /// Strong, emphasised, linked or locally formatted text whose whole text
+    /// is deleted goes with its markup (D-2098-1).
+    ///
     /// Text is deleted from code and strings too, where they are shown as
     /// written, but goes only into markup. Fails with
     /// [`EditError::Unbalanced`] where the file would have more syntax
@@ -146,6 +150,26 @@ impl<'a> Transaction<'a> {
         if text.contains(['\n', '\r']) {
             return Err(EditError::LineBreakInText);
         }
+        // Bold, italic or linked text whose last letter goes leaves no empty
+        // markup behind.
+        if text.is_empty() && emptied(self.text(), self.buffer.source.root(), &range) {
+            let shown = Shown {
+                ranges: None,
+                objects: false,
+            };
+            if self.replace_selection(range.clone(), text, shown).is_ok() {
+                return Ok(());
+            }
+        }
+        self.replace_plain(range, text)
+    }
+
+    /// [`replace_text`](Self::replace_text) with all markup kept.
+    pub(crate) fn replace_plain(
+        &mut self,
+        range: Range<usize>,
+        text: &str,
+    ) -> Result<(), EditError> {
         if range.is_empty() {
             return self.insert_text(range.start, text);
         }
@@ -695,6 +719,25 @@ impl<'a> Transaction<'a> {
         Err(EditError::Unbalanced)
     }
 
+    /// Makes edits as [`edit_checked`](Self::edit_checked) does, mended in a
+    /// file with errors too.
+    pub(crate) fn edit_mended(&mut self, edits: &Edits) -> Result<Edits, EditError> {
+        let root = self.buffer.source.root();
+        let before = errors(root);
+        let mended = mend(self.text(), root, edits);
+        self.edit(mended.clone())?;
+        if errors(self.buffer.source.root()) <= before {
+            return Ok(mended);
+        }
+        self.revert();
+        Err(EditError::Unbalanced)
+    }
+
+    /// Whether the file has syntax errors.
+    pub(crate) fn has_errors(&self) -> bool {
+        errors(self.buffer.source.root()) > 0
+    }
+
     /// Takes back the last patch.
     pub(crate) fn revert(&mut self) {
         let patch = self.patches.pop().expect("a patch to revert");
@@ -1026,7 +1069,7 @@ fn literal_fits(ty: &FieldType, expr: &SyntaxNode) -> Option<bool> {
 
 /// How much of typed text [`Transaction::insert_text`] escapes.
 #[derive(Copy, Clone)]
-enum Escape {
+pub(crate) enum Escape {
     /// Only backslashes, which always escape what follows.
     Backslash,
     /// The characters that start syntax wherever they stand.
@@ -1037,7 +1080,7 @@ enum Escape {
 }
 
 impl Escape {
-    fn escape(self, text: &str) -> EcoString {
+    pub(crate) fn escape(self, text: &str) -> EcoString {
         let mut out = EcoString::new();
         for c in text.chars() {
             let escape = match self {
@@ -1119,7 +1162,7 @@ fn signature(text: &str, root: &SyntaxNode, gap: Range<usize>) -> Vec<(SyntaxKin
 /// leaf that overlaps them is text in markup, or the spaces after a node
 /// that ends at its last word, not those of an empty line, which take no
 /// word after them.
-fn typed_text(root: &SyntaxNode, range: Range<usize>) -> bool {
+pub(crate) fn typed_text(root: &SyntaxNode, range: Range<usize>) -> bool {
     fn walk(node: &LinkedNode<'_>, range: &Range<usize>) -> bool {
         let r = node.range();
         if r.end <= range.start || r.start >= range.end {

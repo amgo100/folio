@@ -6,7 +6,7 @@ use crate::{call, open, schemas};
 
 /// Runs one transaction on a text, checks the text it makes, then that
 /// undo restores the text byte for byte and redo makes it again.
-fn check(
+pub(crate) fn check(
     text: &str,
     expected: &str,
     f: impl FnOnce(&mut Transaction<'_>, &Buffer) -> Result<(), EditError>,
@@ -29,7 +29,7 @@ fn check(
 }
 
 /// Runs one transaction that must fail, and checks the buffer is unchanged.
-fn refused(
+pub(crate) fn refused(
     text: &str,
     f: impl FnOnce(&mut Transaction<'_>, &Buffer) -> Result<(), EditError>,
 ) -> EditError {

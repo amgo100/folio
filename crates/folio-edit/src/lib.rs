@@ -47,6 +47,7 @@ pub mod math;
 mod mend;
 mod patch;
 mod schema;
+mod selection;
 mod table;
 mod table_cells;
 mod transaction;
@@ -63,6 +64,7 @@ pub use self::labels::is_label;
 pub use self::markup::{BlockKind, Emphasis};
 pub use self::patch::Patch;
 pub use self::schema::Schemas;
+pub use self::selection::Shown;
 pub use self::transaction::{Transaction, given_by_name, may_be_content};
 
 /// Whether what is written in a node of the source may be shown more than
@@ -151,6 +153,10 @@ pub enum EditError {
     /// The range reaches across a paragraph break or into another heading
     /// or item.
     AcrossBlocks(Range<usize>),
+    /// The selection holds something other than text that the pages show:
+    /// a comment, a label, the body of an element, or part of a formula, a
+    /// reference or a call.
+    NotShown(Range<usize>),
     /// The offset is not in a paragraph, heading or list item of markup.
     NotABlock(usize),
     /// The offset is not in a list or enum item's first paragraph.
@@ -210,6 +216,9 @@ impl Display for EditError {
             Self::Composing => f.write_str("text is being composed; end the composition first"),
             Self::NoText(at) => write!(f, "there is no text to style at byte {at}"),
             Self::AcrossBlocks(r) => write!(f, "the range {r:?} reaches across blocks"),
+            Self::NotShown(r) => {
+                write!(f, "the range {r:?} holds more than text the pages show")
+            }
             Self::NotABlock(at) => {
                 write!(f, "byte {at} is not in a paragraph, heading or list item")
             }

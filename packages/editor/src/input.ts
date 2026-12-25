@@ -16,7 +16,7 @@
 // host can say what became of a key.
 
 import type { BlockKind } from "./core.ts";
-import { type EditorSession, REFUSALS } from "./session.ts";
+import type { EditorSession } from "./session.ts";
 import { utf16At } from "./text.ts";
 
 /** The parts of EditContext the editor uses (Chromium 121+). */
@@ -297,15 +297,9 @@ export class EditorInput {
     if (!this.session.busy && this.session.laidOut) {
       const text = this.session.shownText();
       if (text === "" || !e.clipboardData) return;
-      if (cut && !this.session.selectionDeletable()) {
-        // A selection that holds markup is not cut: nothing is taken, and
-        // the session says so.
-        e.preventDefault();
-        this.session.onRefused(REFUSALS.cut);
-        return;
-      }
       e.clipboardData.setData("text/plain", text);
       e.preventDefault();
+      // One the core keeps is copied, and the session says it was not cut.
       if (cut) void this.session.copy(true);
       return;
     }

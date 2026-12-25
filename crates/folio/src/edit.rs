@@ -44,7 +44,7 @@ use crate::{World, WorldError};
 
 pub use folio_edit::{
     AUTOSAVE_IDLE, BlockKind, Buffer, DiskChange, EditError, Emphasis, FileKind as SourceKind,
-    Patch, Schemas, Transaction,
+    Patch, Schemas, Shown, Transaction,
 };
 pub use folio_edit::{graphic, math};
 

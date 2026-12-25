@@ -22,7 +22,8 @@
 //! schemas, classes and layout hints, words wrapped in an element,
 //! elements inserted, deleted and moved, and words typed through an input
 //! method's composition, committed or cancelled, text deleted and typed
-//! over, often right beside emphasis and references, and emphasis toggled.
+//! over, often right beside emphasis and references, selections across the
+//! edges of emphasis deleted and typed over, and emphasis toggled.
 //! Typing
 //! runs in undo groups, and some steps are undone and redone at once.
 //!
@@ -32,7 +33,9 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use folio::edit::{Buffer, EditError, Editor, Edits, Emphasis, Schemas, Transaction, WorldSchemas};
+use folio::edit::{
+    Buffer, EditError, Editor, Edits, Emphasis, Schemas, Shown, Transaction, WorldSchemas,
+};
 use folio::{BuildMode, Diagnostic, NodeId, World};
 use folio_component::{FieldType, LAYOUT_HINTS};
 use folio_syntax::ast;
@@ -343,6 +346,10 @@ enum Op {
         range: Range<usize>,
         text: &'static str,
     },
+    ReplaceSelection {
+        range: Range<usize>,
+        text: &'static str,
+    },
     ToggleEmphasis {
         range: Range<usize>,
         emphasis: Emphasis,
@@ -403,6 +410,7 @@ impl Op {
         match self {
             Self::InsertText { .. } => "insert_text",
             Self::ReplaceText { .. } => "replace_text",
+            Self::ReplaceSelection { .. } => "replace_selection",
             Self::ToggleEmphasis { .. } => "toggle_emphasis",
             Self::SplitBlock { .. } => "split_block",
             Self::JoinBlocks { .. } => "join_blocks",
@@ -484,9 +492,27 @@ impl Op {
                 }
             }
             // The start of a run of text, often a block's start.
-            23..27 if !texts.is_empty() => Self::JoinBlocks {
+            23..25 if !texts.is_empty() => Self::JoinBlocks {
                 at: rng.pick(&texts).start,
             },
+            // A selection from a place in text to one a little after it,
+            // often across the edge of emphasis, deleted or typed over.
+            25..27 if !texts.is_empty() => {
+                let i = rng.below(texts.len());
+                let j = (i + rng.below(4)).min(texts.len() - 1);
+                let mut place = |range: &Range<usize>| {
+                    let mut at = range.start + rng.below(range.len() + 1);
+                    while !text.is_char_boundary(at) {
+                        at -= 1;
+                    }
+                    at
+                };
+                let (a, b) = (place(&texts[i]), place(&texts[j]));
+                Self::ReplaceSelection {
+                    range: a.min(b)..a.max(b),
+                    text: rng.word(&["", "", "a", "#x "]),
+                }
+            }
             // A selection between two places in text, often across
             // elements and blocks.
             27..30 if !texts.is_empty() => {
@@ -653,6 +679,13 @@ impl Op {
         match self {
             Self::InsertText { at, text } => tx.insert_text(*at, text),
             Self::ReplaceText { range, text } => tx.replace_text(range.clone(), text),
+            Self::ReplaceSelection { range, text } => {
+                let shown = Shown {
+                    ranges: None,
+                    objects: true,
+                };
+                tx.replace_selection(range.clone(), text, shown)
+            }
             Self::ToggleEmphasis { range, emphasis } => {
                 tx.toggle_emphasis(range.clone(), *emphasis)
             }

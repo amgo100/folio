@@ -103,6 +103,54 @@ test("deleting the space beside bold text joins the words and keeps it bold (#20
   await until("undo brings that space back", shows(start));
 });
 
+test("a selection that reaches into bold text or over it is deleted, cut, typed and pasted over (#2098)", { skip }, async () => {
+  const { app, window, until, caretBefore, state } = studio;
+  const start = (await state()).text;
+  const settle = () => window.evaluate(() => window.folioStudio.session.settled());
+  // From before the mark, "Answer all" and as many letters as asked,
+  // selected with the keyboard.
+  const select = async (letters) => {
+    await caretBefore(MARK);
+    for (let i = 0; i < letters; i++) await window.keyboard.press("Shift+ArrowRight");
+    await settle();
+  };
+  const back = async (what) => {
+    await settle();
+    await window.keyboard.press("ControlOrMeta+KeyZ");
+    await until(`one undo takes ${what} back`, shows(start));
+  };
+  // Into the bold word: its first letter goes with the word before it, and
+  // what is left stands right behind the word typed in the first test.
+  assert.ok(start.includes(`Note${MARK}`));
+  const into = start.replace(MARK, "#strong[ll]");
+  const over = start.replace(MARK, "");
+  for (const [letters, made] of [["Answer a".length, into], ["Answer all".length, over]]) {
+    for (const key of ["Backspace", "Delete", "ControlOrMeta+KeyX"]) {
+      await select(letters);
+      await window.keyboard.press(key);
+      await until(`${key} deletes ${letters} letters`, shows(made));
+      await back(key);
+    }
+  }
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), "Answer all");
+  await select("Answer a".length);
+  await window.keyboard.type("new", { delay: 30 });
+  await until("typing takes its place", shows(start.replace(MARK, "new#strong[ll]")));
+  await back("the typing");
+  await app.evaluate(({ clipboard }) => clipboard.writeText("some"));
+  await select("Answer all".length);
+  await window.keyboard.press("ControlOrMeta+KeyV");
+  await until("a paste takes its place", shows(start.replace(MARK, "some")));
+  await back("the paste");
+  // The bold word alone: the word typed over it is bold.
+  await caretBefore("*all*");
+  for (let i = 0; i < 3; i++) await window.keyboard.press("Shift+ArrowRight");
+  await settle();
+  await window.keyboard.type("both", { delay: 30 });
+  await until("the word typed over a bold one is bold", shows(start.replace(MARK, "Answer *both*")));
+  await back("the word");
+});
+
 test("cut, copy and paste work on the page from the keyboard", { skip }, async () => {
   const { app, window, until, caretBefore, state } = studio;
   const start = (await state()).text;

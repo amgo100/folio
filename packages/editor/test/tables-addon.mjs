@@ -10,7 +10,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import assert from "node:assert/strict";
 
-import { addonCore, BlockHandles, EditorSession } from "../src/index.ts";
+import { addonCore, BlockHandles, EditorSession, REFUSALS } from "../src/index.ts";
 
 const [addonPath, root] = process.argv.slice(2);
 const source = "main.fol";
@@ -663,7 +663,7 @@ assert.equal(session.text(source), original);
   assert.equal(await session.deleteForward(), false);
   assert.deepEqual([session.anchor.offset, session.focus.offset], [9, 9]);
   await session.select(source, 5, 8);
-  core.transact = (path, label, ops, group) => (ops[0].op === "replaceText"
+  core.transact = (path, label, ops, group) => (/^replace/u.test(ops[0].op)
     ? Promise.reject(new Error("the edit would break the file's syntax")) : transact.call(core, path, label, ops, group));
   assert.equal(await session.deleteBackward(), false);
   assert.equal(await session.insertText("x"), false);
@@ -675,6 +675,121 @@ assert.equal(session.text(source), original);
   assert.equal(session.text(source), doc);
   assert.deepEqual([session.anchor.offset, session.focus.offset], [5, 8]);
   assert.equal(refused.length, 7);
+}
+
+// Selections that reach into, across and over bold, italic and linked text
+// are deleted, cut, typed and pasted over, each in one step (#2098).
+{
+  const link = '#link("https://example.org")[linked words]';
+  const doc = `Take the *bold* word, _sloped_ and ${link} on.\n\n- An *item* here\n\n`
+    + "See @first and $x + 1$ or $v$ now. #footnote[A note.] End /* unseen */ here.\n\n= Heading <first>\n\n#grid(column-tracks: 2)[\n  | a *cell* b | c |\n]\n";
+  const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\n', null);
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor()));
+  session.onError = (e) => failures.push(e);
+  const refused = [];
+  session.onRefused = (message) => refused.push(message);
+  await session.open(source);
+  await session.settled();
+  const byte = (text) => Buffer.byteLength(text);
+  const pick = async (from, to, backward = false) => {
+    const start = doc.indexOf(from);
+    const end = doc.indexOf(to, start) + to.length;
+    assert.ok(start >= 0 && end > start, `${from} to ${to}`);
+    const [a, b] = [byte(doc.slice(0, start)), byte(doc.slice(0, end))];
+    await session.select(source, ...(backward ? [b, a] : [a, b]));
+  };
+  const back = async (what) => {
+    assert.ok(await session.undo(), what);
+    assert.equal(session.text(source), doc, `${what}: one step takes it back`);
+    await session.settled();
+  };
+  const gone = {
+    Backspace: () => session.deleteBackward(),
+    Delete: () => session.deleteForward(),
+    cut: async () => (await session.copy(true)) !== "",
+  };
+  const over = { typed: (t) => session.typeOverSelection(t), pasted: (t) => session.paste(t) };
+  for (const [from, to, was, without, withX] of [
+    // Across an edge, from either side.
+    ["the", "bo", "the *bold*", "*ld*", "x#strong[ld]"],
+    ["ld", "wo", "*bold* word", "#strong[bo]rd", "#strong[box]rd"],
+    // The whole word, with its delimiters or without them, and what is around it.
+    ["bold", "bold", "the *bold* word", "the  word", "the *x* word"],
+    ["*bold*", "*bold*", "the *bold* word", "the  word", "the *x* word"],
+    ["the", "word", "the *bold* word", "", "x"],
+    // From behind the bold word.
+    [" word", "wo", "*bold* word", "#strong[bold]rd", "#strong[bold]xrd"],
+    // From bold into italic text, both kept.
+    ["ld", "slo", "*bold* word, _sloped_", "*bo*_ped_", "*box*_ped_"],
+    // A link, in part and whole.
+    ["and", "linked", `and ${link}`, link.replace("linked", ""), `x${link.replace("linked", "")}`],
+    [link, link, ` ${link} on`, "  on", ` ${link.replace("linked words", "x")} on`],
+    ["item", "item", "- An *item* here", "- An  here", "- An *x* here"],
+    ["a *", "cell", "| a *cell* b |", "|  b |", "| x b |"],
+    ["a *cell* b", "b", "a *cell* b |", " |", "x |"],
+    ["c |", "c", "| c |", "|  |", "| x |"],
+  ]) {
+    for (const [what, act] of Object.entries(gone)) {
+      await pick(from, to, what === "Delete");
+      assert.equal(await act(), true, `${what} ${from}..${to}: ${refused}`);
+      assert.equal(session.text(source), doc.replace(was, () => without), `${what} ${from}..${to}`);
+      await session.settled();
+      assert.ok(session.laidOut);
+      await back(what);
+    }
+    for (const [what, act] of Object.entries(over)) {
+      await pick(from, to);
+      assert.equal(await act("x"), true, `${what} ${from}..${to}: ${refused}`);
+      assert.equal(session.text(source), doc.replace(was, () => withX), `${what} ${from}..${to}`);
+      // The caret stands after it, and the next letter follows it.
+      await act("yz");
+      assert.ok(session.text(source).includes("xyz"), session.text(source));
+      while (session.text(source) !== doc) assert.ok(await session.undo());
+      await session.settled();
+    }
+  }
+  // Composed over: the selection goes, the word comes in where it stood.
+  await pick("ld", "wo");
+  await session.compositionStart();
+  await session.compositionUpdate("n");
+  await session.compositionCommit("ú");
+  await session.settled();
+  assert.ok(session.text(source).startsWith("Take the *boú*rd") || session.text(source).startsWith("Take the #strong[boú]rd"),
+    session.text(source));
+  while (session.text(source) !== doc) assert.ok(await session.undo());
+  await session.settled();
+  // Lines pasted over bold text start their paragraphs outside it.
+  await pick("ld", "wo");
+  assert.ok(await session.paste("one\ntwo"), refused.join());
+  assert.equal(session.text(source), doc.replace("*bold* word", "#strong[boone]\n\ntword"));
+  await back("lines pasted");
+  assert.deepEqual(refused, []);
+  // A reference and a formula go whole, shown as they are, but are not cut.
+  for (const [from, to, was, left] of [["See", "@first", "See @first and", "and"], ["and $", "1$", "and $x + 1$ or", " or"]]) {
+    for (const what of ["Backspace", "Delete"]) {
+      await pick(from, to);
+      assert.equal(await gone[what](), true, `${what} ${from}..${to}: ${refused}`);
+      assert.equal(session.text(source), doc.replace(was, left));
+      await back(what);
+    }
+    await pick(from, to);
+    await gone.cut();
+    assert.equal(session.text(source), doc);
+    assert.deepEqual(refused.splice(0), [REFUSALS.cutHeld]);
+  }
+  // What the pages show elsewhere or not at all, and other blocks, stay.
+  for (const [from, to, why] of [
+    ["now", "End", "Held"], ["End", "here.", "Held"], ["on.", "An", "Blocks"], ["here\n", "See", "Blocks"], ["b |", " c", "Blocks"],
+  ]) {
+    await pick(from, to);
+    const at = [session.anchor.offset, session.focus.offset];
+    for (const act of Object.values(gone)) await act();
+    for (const act of Object.values(over)) assert.equal(await act("x"), false, `${from}..${to}`);
+    assert.equal(session.text(source), doc);
+    assert.deepEqual([session.anchor.offset, session.focus.offset], at);
+    assert.deepEqual(refused.splice(0), ["delete", "delete", "cut", "replace", "paste"].map((v) => REFUSALS[`${v}${why}`]), `${from}..${to}`);
+  }
 }
 
 // Enter goes down its own column where cells share their edges.
@@ -790,12 +905,12 @@ for (const [doc, moves] of [
   await session.select(source, first, first);
   await session.deleteForward();
   assert.equal(session.text(source), `${doc}\nx`);
-  // A letter typed over bold text there takes its place, delimiters and all.
+  // A letter typed over bold text there takes its place and is bold.
   const text = `${doc}\n*strong*`;
   await session.edit(source, "Edit", [{ op: "editSource", range: { start: text.length - 8, end: text.length - 7 }, text: "*strong*" }]);
   await session.select(source, text.length - 8, text.length);
   await session.insertText("y");
-  assert.equal(session.text(source), `${doc}\ny`);
+  assert.equal(session.text(source), `${doc}\n*y*`);
 }
 
 assert.deepEqual(failures, []);

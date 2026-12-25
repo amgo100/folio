@@ -219,19 +219,19 @@ test("another formula opened at once leaves what was typed in the first", { skip
   await has("the second takes the keys", "+ z$.");
 });
 
-test("a word typed over a selection that holds a formula writes nothing, and is said", { skip }, async () => {
+test("a word typed over a selection that holds part of a formula writes nothing, and is said", { skip }, async () => {
   const { window } = studio;
   await window.evaluate(async () => {
     const { session } = window.folioStudio;
     const at = session.text("main.fol").indexOf("sum $a");
-    await session.select("main.fol", at, at + 20);
+    await session.select("main.fol", at, at + 6);
     await session.settled();
   });
   const before = await text();
   await window.keyboard.type("simple");
   await window.evaluate(() => window.folioStudio.session.settled());
   assert.equal(await text(), before);
-  assert.match((await studio.state()).status, /cannot be replaced/u);
+  assert.match((await studio.state()).status, /part of a formula/u);
 });
 
 test("an undo elsewhere leaves a LaTeX formula open", { skip }, async () => {
