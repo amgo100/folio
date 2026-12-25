@@ -142,6 +142,24 @@ export function insertedAt(edits: readonly (readonly Replacement[])[], at: numbe
 }
 
 /**
+ * Where the text typed over a selection that started at `start` ends after
+ * its edits, or null where they wrote none: what the core writes besides
+ * keeps the markup beside it as it was, `#strong[` for a `*` before the text.
+ */
+export function replacedEnd(edits: readonly (readonly Replacement[])[], start: number): number | null {
+  const last = edits.at(-1);
+  if (!last) return null;
+  for (const edit of edits.slice(0, -1)) start = mapOffset(start, edit, "before");
+  let shift = 0;
+  for (const r of [...last].sort((a, b) => a.start - b.start || a.end - b.end)) {
+    const written = byteLength(r.text);
+    if (r.start >= start && written > 0 && !/^#(?:strong|emph)\[$/u.test(r.text)) return r.start + shift + written;
+    shift += written - (r.end - r.start);
+  }
+  return null;
+}
+
+/**
  * Where the text that starts with `head`, written by the last of `edits`
  * that wrote such text, stands after them all, or null where none did: the
  * core may write more before it, which keeps the markup beside it as it was.

@@ -108,6 +108,13 @@ export function toyCore(files) {
       case "editSource":
       case "replaceText":
         return { start: check(op.range.start), end: check(op.range.end), text: op.text };
+      // Text on one line, whatever markup it holds.
+      case "replaceSelection": {
+        const { start, end } = op.range;
+        if (text.slice(at(text, start), at(text, end)).includes("\n")) throw new Error(`the range ${start}..${end} reaches across blocks`);
+        if (core.refuse && op.text !== "") throw new Error(`byte ${start} is not in the text of markup`);
+        return { start, end, text: op.text.replaceAll("*", "\\*") };
+      }
       case "insertText":
         if (core.refuse) throw new Error(`byte ${op.at} is not in the text of markup`);
         if (/[\r\n]/u.test(op.text)) throw new Error("insertText takes no line breaks");

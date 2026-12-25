@@ -16,7 +16,7 @@ import { type Area, type CaretBox, type CaretData, CaretMap, type CaretRequest, 
 import type { BlockKind, BufferState, EditEvent, EditorCore, EmphasisStyle, Op, StyleChange } from "./core.ts";
 import type { Replacement } from "./text.ts";
 import {
-  applyReplacements, byteAt, byteLength, difference, endOfEdit, graphemeAfter, graphemeBefore, insertedAt, mapOffset, sliceBytes,
+  applyReplacements, byteAt, byteLength, difference, endOfEdit, graphemeAfter, graphemeBefore, insertedAt, mapOffset, replacedEnd, sliceBytes,
   unmapOffset, utf16At,
 } from "./text.ts";
 
@@ -61,9 +61,6 @@ export interface Composition {
   /** The provisional text, and the source it was written as, where the core escaped it. */
   shown: { text: string; source: string };
 }
-
-/** What deleting a selection did: nothing to delete, deleted, or refused as it holds markup. */
-type Deleted = "none" | "deleted" | "refused";
 
 /**
  * How long typing pauses, in milliseconds, before the pages the typing
@@ -121,6 +118,20 @@ function refusesText(error: unknown): boolean {
   return NOT_TEXT.test(error instanceof Error ? error.message : String(error));
 }
 
+/** The core's refusals of a selection: it reaches into another block, or holds something that is no text the pages show. */
+const BLOCKS = /reaches across blocks/u;
+const HELD = /holds more than text the pages show/u;
+
+/** A selection that was not deleted or typed over, and why (`REFUSALS`). */
+class Refused extends Error {
+  readonly why: keyof typeof REFUSALS;
+
+  constructor(why: keyof typeof REFUSALS) {
+    super(REFUSALS[why]);
+    this.why = why;
+  }
+}
+
 /** Text of several lines of which the core took the first and refused the rest. */
 class Partly extends Error {}
 
@@ -132,7 +143,15 @@ export const REFUSALS = {
   split: "No new paragraph can start here.",
   part: "Only the first lines went in: no new paragraph can start there.",
   delete: "Nothing was deleted: only text within one block is deleted on the page. Use Edit Source for the rest.",
-  cut: "Nothing was cut: the selection holds more than text.",
+  deleteBlocks: "Nothing was deleted: the selection reaches into another block. Select within one, or use Edit Source.",
+  deleteHeld: "Nothing was deleted: the selection holds more than text, or part of a formula or reference. Use Edit Source.",
+  cut: "Nothing was cut: the selection is no longer what was copied.",
+  cutBlocks: "Nothing was cut: the selection reaches into another block. Select within one, or use Edit Source.",
+  cutHeld: "Nothing was cut: the selection holds more than text, which the clipboard would not keep.",
+  replaceBlocks: "Nothing was typed: the selection reaches into another block.",
+  replaceHeld: "Nothing was typed: the selection holds more than text, or part of a formula or reference.",
+  pasteBlocks: "Nothing was pasted: the selection reaches into another block.",
+  pasteHeld: "Nothing was pasted: the selection holds more than text, or part of a formula or reference.",
   emphasis: "That text cannot be emphasised here.",
   block: "The caret's block cannot become that here.",
   indent: "Only a list item after another can be indented.",
@@ -152,6 +171,28 @@ function oneLine(text: string): string {
   const lines = text.split(/[\r\n]+/u);
   return lines.map((l, i) => (i > 0 ? l.trimStart() : l)).map((l, i) => (i + 1 < lines.length ? l.trimEnd() : l))
     .filter((l) => l !== "").join(" ");
+}
+
+/** The delimiters at `at` that close what the text of its line before them opened: `*`, `_`, and the `]` of `#strong[..]` and its like. */
+function closers(text: string, at: number): string {
+  const line = text.slice(text.lastIndexOf("\n", at - 1) + 1, at);
+  const open: string[] = [];
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    if (c === "\\") i++;
+    else if (c === "[") open.push(/#(?:strong|emph|styled|link)(?:\([^()]*\))?$/u.test(line.slice(0, i)) ? "]" : "");
+    else if (c === "]") open.pop();
+    else if ((c === "*" || c === "_") && !(/[\p{L}\p{N}]/u.test(line[i - 1] ?? "") && /[\p{L}\p{N}]/u.test(line[i + 1] ?? text[at] ?? ""))) {
+      if (open.at(-1) === c) open.pop();
+      else open.push(c);
+    }
+  }
+  let end = at;
+  while (open.length > 0 && open.at(-1) !== "" && text[end] === open.at(-1)) {
+    open.pop();
+    end++;
+  }
+  return text.slice(at, end);
 }
 
 /** A page-view editing session on one core. */
@@ -305,12 +346,14 @@ export class EditorSession {
 
   /**
    * Whether `edit` wrote its text: false where the core takes none at that
-   * place, "part" where it took the first lines, any other failure thrown.
+   * place, "part" where it took the first lines, why where it kept the
+   * selection, any other failure thrown.
    */
-  private async taken(edit: () => Promise<unknown>): Promise<boolean | "part"> {
+  private async taken(edit: () => Promise<unknown>): Promise<boolean | keyof typeof REFUSALS> {
     try {
       return await edit() !== false;
     } catch (error) {
+      if (error instanceof Refused) return error.why;
       if (error instanceof Partly) return "part";
       if (refusesText(error)) return false;
       throw error;
@@ -1326,6 +1369,18 @@ export class EditorSession {
     return line !== "" && /[*_]/u.test(text.charAt(utf16At(text, at))) ? `${line} ` : line;
   }
 
+  /**
+   * Moves the caret behind the delimiters that close bold, italic or linked
+   * text right after it, where a new block can start.
+   */
+  private pastDelimiters(): void {
+    const { path, offset } = this.focus!;
+    const text = this.texts.get(path) ?? "";
+    const at = utf16At(text, offset);
+    this.focus = { path, offset: offset + byteLength(closers(text, at)) };
+    this.anchor = { ...this.focus };
+  }
+
   /** Deletes text in the caret's file, the caret going where it started; both ends stay where the core refuses it. */
   private async remove(path: string, start: number, end: number, group: number, label: string = LABELS.delete): Promise<void> {
     const { focus, anchor } = this;
@@ -1341,19 +1396,54 @@ export class EditorSession {
   }
 
   /**
-   * Deletes the selection, in `group`; whether there was one. Where the
-   * core refuses it, the selection stays and the refusal is thrown.
+   * Puts `text` in place of the selection, or deletes it with none, in
+   * `group`; whether there was one. The core takes a selection within one
+   * block, across the edges of bold, italic and linked text, and of what is
+   * no text only what the pages show whole, `objects` saying whether it may
+   * go. Where it keeps the selection, both its ends stay, and `Refused` is
+   * thrown, or the core's refusal of the text.
    */
-  private async deleteSelection(group: number, label: string = LABELS.delete): Promise<Deleted> {
-    if (!this.range()) return "none";
+  private async replaceSelection(text: string, group: number, label: string, verb: "delete" | "cut" | "replace" | "paste"):
+    Promise<boolean> {
+    if (!this.range()) return false;
     await this.fresh();
     const range = this.range();
-    if (!range) return "none";
-    // Only text the pages show as written, never markup, until deleting
-    // across elements is an operation of the core's.
-    if (!this.deletable(range.path, range.start, range.end)) return "refused";
-    await this.remove(range.path, range.start, range.end, group, label);
-    return "deleted";
+    if (!range) return false;
+    const { path, start, end } = range;
+    const { focus, anchor } = this;
+    const bytes = { start, end };
+    // While the pages cannot be laid out, they do not tell what they show.
+    const shown = this.stale ? {} : { shown: this.map.shownIn(path, start, end) };
+    const ops: Op[] = [{ op: "replaceSelection", range: bytes, text, objects: verb !== "cut", ...shown }];
+    // Then whatever lies on one line of source may go, so that the text
+    // that broke the build can be taken out.
+    if (this.stale && this.deletable(path, start, end)) ops.push({ op: "replaceText", range: bytes, text });
+    for (const [i, op] of ops.entries()) {
+      this.focus = { path, offset: start };
+      this.anchor = { ...this.focus };
+      let event: EditEvent;
+      try {
+        event = await this.transact(label, [op], group);
+      } catch (error) {
+        this.focus = focus;
+        this.anchor = anchor;
+        const message = error instanceof Error ? error.message : String(error);
+        const why = BLOCKS.test(message) ? "Blocks" as const : HELD.test(message) ? "Held" as const : null;
+        if (i + 1 < ops.length && (why || refusesText(error))) continue;
+        if (why) throw new Refused(`${verb}${why}`);
+        // Of text that goes nowhere, only the selection can be at fault.
+        if (text === "" && refusesText(error)) throw new Refused(`${verb}Held`);
+        throw error;
+      }
+      const typed = text === "" ? null : replacedEnd(event.changes, start);
+      if (typed !== null) {
+        this.focus = { path, offset: typed };
+        this.anchor = { ...this.focus };
+        this.emit({ kind: "selection" });
+      }
+      break;
+    }
+    return true;
   }
 
   /**
@@ -1386,51 +1476,6 @@ export class EditorSession {
     return true;
   }
 
-  /**
-   * Types `text` in place of a selection that starts a line: at its end,
-   * then the selection deleted, the caret after the text. Whether it was
-   * made; nothing is made where there is no such selection, it holds
-   * markup, the text starts otherwise than with a letter, or the core
-   * takes no text at its end.
-   */
-  private async typeOver(text: string, group: number, label: string): Promise<boolean> {
-    // Only where the selection starts a line, which the usual way cannot
-    // type over, and with a letter first: the text is escaped where it is
-    // inserted, mid-line, and a letter starts no block at the line's start
-    // (`=`, `-`, `+` or `1.` would).
-    if (!/^\p{L}/u.test(text) || !this.range()) return false;
-    await this.fresh();
-    const range = this.range();
-    if (!range || !this.deletable(range.path, range.start, range.end)) return false;
-    const source = this.texts.get(range.path) ?? "";
-    const head = sliceBytes(source, 0, range.start);
-    // Deleted first, such a selection leaves the caret at the line's start
-    // before a space or the line's end, where the core takes no text;
-    // before other text the usual way types over it.
-    const next = sliceBytes(source, range.end, Math.min(byteLength(source), range.end + 1));
-    if (!/(^|\n)[ \t]*$/u.test(head) || !(next === "" || /\s/u.test(next))) return false;
-    // Behind bold or italic text the core puts the text inside it, which is
-    // deleted, and behind a character that the text would make markup it
-    // escapes that character, which is deleted too.
-    if (/(?:^|[^\\])(?:\\\\)*[*_@<]$/u.test(sliceBytes(source, range.start, range.end))) return false;
-    this.focus = { path: range.path, offset: range.end };
-    this.anchor = { ...this.focus };
-    try {
-      // One transaction: the text, then the selection before it deleted.
-      await this.transact(label, [
-        { op: "insertText", at: range.end, text },
-        { op: "editSource", range: { start: range.start, end: range.end }, text: "" },
-      ], group);
-    } catch {
-      // Not text where it ends: the selection as it was, for the usual way.
-      this.focus = { path: range.path, offset: range.end };
-      this.anchor = { path: range.path, offset: range.start };
-      return false;
-    }
-    this.anchor = { ...this.focus! };
-    return true;
-  }
-
   /** `insertText`, run in the queue. */
   private async typeText(text: string, label: string): Promise<boolean> {
     if (text === "") return true;
@@ -1454,26 +1499,21 @@ export class EditorSession {
       group = this.nextGroup();
     }
     const parts = text.split(/\r\n|\r|\n/u);
-    // Text typed over a selection that starts a line goes in at its end
-    // first, then the selection is deleted: deleted first, a selection
-    // that starts a line (an inserted call's placeholder text) would leave
-    // the caret in the line's indentation, where the core takes no text.
+    const range = this.range();
+    const whole = range ? this.texts.get(range.path) ?? "" : "";
+    // The first line takes the selection's place, in one edit of the core's.
     let written = false;
-    if (await this.typeOver(parts[0]!, group, label)) {
-      written = true;
-      parts.shift();
-      if (parts.length === 0) {
+    const deleted = await this.replaceSelection(parts[0]!, group, label, label === LABELS.paste ? "paste" : "replace");
+    if (deleted) {
+      written = parts[0] !== "";
+      parts[0] = "";
+      if (parts.length === 1) {
         this.typing = label === LABELS.type ? { group, lastSpace: /\s$/u.test(text) } : null;
         return true;
       }
-      parts.unshift("");
+      this.pastDelimiters();
     }
-    // A selection that holds markup is not deleted: the text goes in at the caret.
-    const range = this.range();
-    const whole = range ? this.texts.get(range.path) ?? "" : "";
-    const deleted = await this.deleteSelection(group, label);
     let at = this.focus.offset;
-    if (deleted === "refused") this.anchor = { ...this.focus };
     const write = async () => {
       for (let i = 0; i < parts.length; i++) {
         if (i > 0) {
@@ -1495,7 +1535,7 @@ export class EditorSession {
         // Refused where the caret is, though it is drawn elsewhere: the
         // text goes in where the caret is seen.
         const first = !written && this.focus.path === path && this.focus.offset === at;
-        if (!refusesText(error) || deleted === "deleted" || !first || !(await this.toDrawn())) throw error;
+        if (!refusesText(error) || deleted || !first || !(await this.toDrawn())) throw error;
         at = this.focus.offset;
         await write();
       }
@@ -1503,7 +1543,7 @@ export class EditorSession {
       // The core refused the text where the caret is (not in markup): a
       // selection deleted for it is written back where it was, if nothing
       // typed went in before the refusal.
-      if (deleted === "deleted" && this.focus.offset === at) {
+      if (deleted && !written && this.focus.offset === at) {
         // The markup beside it may have been written otherwise, so all that
         // changed goes back.
         const { path } = this.focus;
@@ -1522,17 +1562,13 @@ export class EditorSession {
 
   /**
    * Types `text` over the selection as it stands once the calls before are
-   * made, or at the caret where there is none. A selection that holds
-   * markup is not replaced, nor typed beside: it stays, so that the rest of
-   * a word typed over it is refused too.
+   * made, or at the caret where there is none. A selection the core keeps
+   * is not typed beside: it stays, so that the rest of a word typed over it
+   * is refused too.
    */
   typeOverSelection(text: string): Promise<boolean> {
     return this.told("type", async () => {
       await this.endComposition();
-      if (this.range()) {
-        await this.fresh();
-        if (!this.selectionDeletable()) return "replace";
-      }
       return await this.taken(() => this.typeText(text, LABELS.type));
     });
   }
@@ -1569,16 +1605,14 @@ export class EditorSession {
       this.focus = { path, offset: byteAt(now, start) };
       this.anchor = { path, offset: byteAt(now, end) };
       this.typing = null;
-      // A range that holds markup is not replaced, nor typed beside.
-      if (start !== end) {
-        await this.fresh();
-        if (!this.selectionDeletable()) {
-          this.anchor = { ...this.focus };
-          return false;
-        }
+      try {
+        if (text === "") return await this.replaceSelection("", this.nextGroup(), LABELS.delete, "delete");
+        return await this.typeText(text, LABELS.type);
+      } catch (error) {
+        // The range was the input method's, not a selection to keep.
+        if (error instanceof Refused) this.anchor = { ...this.focus };
+        throw error;
       }
-      if (text === "") return await this.deleteSelection(this.nextGroup()) === "deleted";
-      return await this.typeText(text, LABELS.type);
     }));
   }
 
@@ -1899,8 +1933,7 @@ export class EditorSession {
       if (!this.focus) return true;
       await this.endComposition();
       this.typing = null;
-      const deleted = await this.deleteSelection(this.nextGroup());
-      if (deleted !== "none") return deleted === "deleted";
+      if (await this.replaceSelection("", this.nextGroup(), LABELS.delete, "delete")) return true;
       await this.fresh();
       const on = this.stop();
       if (on !== null) await this.neighbours(this.map.stops[on]!.page);
@@ -2021,8 +2054,8 @@ export class EditorSession {
       if (cut && selected !== "") {
         await this.endComposition();
         this.typing = null;
-        const gone = await this.taken(async () => await this.deleteSelection(this.nextGroup(), LABELS.cut) !== "refused");
-        if (!gone) this.refuse("cut");
+        const gone = await this.taken(() => this.replaceSelection("", this.nextGroup(), LABELS.cut, "cut"));
+        if (gone !== true) this.refuse(gone || "cut");
       }
       return selected;
     });
@@ -2039,7 +2072,7 @@ export class EditorSession {
       if (text === "" || this.shownText() !== text) return false;
       await this.endComposition();
       this.typing = null;
-      return await this.deleteSelection(this.nextGroup(), LABELS.cut) === "deleted";
+      return await this.replaceSelection("", this.nextGroup(), LABELS.cut, "cut");
     }));
   }
 
@@ -2061,14 +2094,12 @@ export class EditorSession {
       // without ending the first) is committed as it stands.
       await this.endComposition();
       this.typing = null;
-      // A selection that holds markup is not replaced: the composition
-      // starts at the caret, as typing over it does.
       // One the core keeps stays selected, and nothing is composed beside it.
       const taken = await this.taken(async () => {
-        if (await this.deleteSelection(this.nextGroup()) === "refused") this.anchor = { ...this.focus! };
+        await this.replaceSelection("", this.nextGroup(), LABELS.delete, "replace");
       });
-      if (!taken) {
-        this.refuse("type");
+      if (taken !== true) {
+        this.refuse(taken || "type");
         return;
       }
       const row = await this.inPipeRow();
@@ -2254,12 +2285,6 @@ export class EditorSession {
   /** Whether the pages shown are of the text as it stands. */
   get laidOut(): boolean {
     return !this.stale;
-  }
-
-  /** Whether the selection could be deleted (it holds no markup), by the pages shown. */
-  selectionDeletable(): boolean {
-    const range = this.range();
-    return range !== null && this.deletable(range.path, range.start, range.end);
   }
 
   /**

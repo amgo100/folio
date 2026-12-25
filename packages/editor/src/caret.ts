@@ -612,8 +612,8 @@ export class CaretMap {
    * Whether every byte from `start` to `end` of `path` is text the pages
    * show as written, or what stands between such text within a block:
    * spaces, tabs and one line break, which the pages show as a space. What
-   * Backspace, Delete and deleting a selection may take without touching
-   * markup or joining blocks.
+   * Backspace and Delete may take without touching markup or joining
+   * blocks.
    */
   shows(path: string, text: string, start: number, end: number): boolean {
     const file = this.fileOf.get(path);
@@ -647,6 +647,24 @@ export class CaretMap {
       if (at >= end) return true;
     }
     return gap(at, end);
+  }
+
+  /**
+   * What the pages show of bytes `start` to `end` of `path`, as ranges in
+   * order: only glyphs whose whole text is among them, as `shows` takes them.
+   */
+  shownIn(path: string, start: number, end: number): { start: number; end: number }[] {
+    const file = this.fileOf.get(path);
+    const parts = this.segments
+      .filter((s) => s.file === file && s.start >= start && s.end <= end && s.end > s.start)
+      .sort((a, b) => a.start - b.start);
+    const out: { start: number; end: number }[] = [];
+    for (const s of parts) {
+      const last = out.at(-1);
+      if (last && s.start <= last.end) last.end = Math.max(last.end, s.end);
+      else out.push({ start: s.start, end: s.end });
+    }
+    return out;
   }
 
   /**

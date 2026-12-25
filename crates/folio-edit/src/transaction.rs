@@ -17,6 +17,7 @@ use crate::buffer::Buffer;
 use crate::mend::{emphasis, emphasis_call, mend};
 use crate::patch::{Patch, check_range};
 use crate::schema::Schemas;
+use crate::selection::emptied;
 
 /// The operations of one step of a buffer's history ([`Buffer::transact`]).
 ///
@@ -137,6 +138,9 @@ impl<'a> Transaction<'a> {
     /// `*bold* word` becomes `#strong[bold]word`, since a `*` inside a word
     /// is a character (SPEC §12.4, D-2083-1).
     ///
+    /// Strong, emphasised, linked or locally formatted text whose whole text
+    /// is deleted goes with its markup (D-2098-1).
+    ///
     /// Text is deleted from code and strings too, where they are shown as
     /// written, but goes only into markup. Fails with
     /// [`EditError::Unbalanced`] where the file would have more syntax
@@ -167,7 +171,15 @@ impl<'a> Transaction<'a> {
         }
         let start = range.start;
         let mut edits = Edits::new();
-        edits.delete(range);
+        // Bold, italic or linked text whose last letter goes leaves no empty
+        // markup behind.
+        let whole = text
+            .is_empty()
+            .then(|| emptied(self.text(), self.buffer.source.root(), &range))
+            .flatten();
+        for range in whole.unwrap_or_else(|| vec![range]) {
+            edits.delete(range);
+        }
         let made = self.edit_checked(edits)?;
         if text.is_empty() {
             return Ok(());
@@ -1026,7 +1038,7 @@ fn literal_fits(ty: &FieldType, expr: &SyntaxNode) -> Option<bool> {
 
 /// How much of typed text [`Transaction::insert_text`] escapes.
 #[derive(Copy, Clone)]
-enum Escape {
+pub(crate) enum Escape {
     /// Only backslashes, which always escape what follows.
     Backslash,
     /// The characters that start syntax wherever they stand.
@@ -1037,7 +1049,7 @@ enum Escape {
 }
 
 impl Escape {
-    fn escape(self, text: &str) -> EcoString {
+    pub(crate) fn escape(self, text: &str) -> EcoString {
         let mut out = EcoString::new();
         for c in text.chars() {
             let escape = match self {
@@ -1119,7 +1131,7 @@ fn signature(text: &str, root: &SyntaxNode, gap: Range<usize>) -> Vec<(SyntaxKin
 /// leaf that overlaps them is text in markup, or the spaces after a node
 /// that ends at its last word, not those of an empty line, which take no
 /// word after them.
-fn typed_text(root: &SyntaxNode, range: Range<usize>) -> bool {
+pub(crate) fn typed_text(root: &SyntaxNode, range: Range<usize>) -> bool {
     fn walk(node: &LinkedNode<'_>, range: &Range<usize>) -> bool {
         let r = node.range();
         if r.end <= range.start || r.start >= range.end {

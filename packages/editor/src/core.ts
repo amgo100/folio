@@ -46,6 +46,11 @@ export type Op =
   | { op: "insertText"; at: number; text: string }
   // Text typed over or deleted, the markup beside it kept, API 0.2.61 or later.
   | { op: "replaceText"; range: ByteRange; text: string }
+  // A selection within one block typed over or deleted, across the edges of
+  // bold, italic and linked text; `shown`, what of it the pages show, and
+  // `objects`, whether formulas, references and calls it holds whole may go.
+  // API 0.2.62 or later.
+  | { op: "replaceSelection"; range: ByteRange; text: string; shown?: ByteRange[]; objects?: boolean }
   | { op: "splitBlock"; at: number }
   | { op: "insertElement"; at: number; callee: string; fields?: [string, string][]; body?: string | null }
   // A call written as source in markup, API 0.2.37 or later.

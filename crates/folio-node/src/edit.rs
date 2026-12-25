@@ -19,7 +19,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use folio::NodeId;
-use folio::edit::{BlockKind, EditError, Editor, Edits, Emphasis, StoreChange, Transaction};
+use folio::edit::{BlockKind, EditError, Editor, Edits, Emphasis, Shown, StoreChange, Transaction};
 use folio::store::SourceStore;
 use serde::{Deserialize, Serialize};
 
@@ -58,6 +58,22 @@ pub enum Op {
         range: Range<usize>,
         /// The text, without line breaks.
         text: String,
+    },
+    /// Replaces a selection within one block with plain text, or deletes it
+    /// with none, across the edges of bold, italic and linked text
+    /// ([`Transaction::replace_selection`]; API 0.2.62).
+    ReplaceSelection {
+        /// The bytes selected.
+        range: Range<usize>,
+        /// The text, without line breaks.
+        text: String,
+        /// The ranges of the selection that the pages show; all of it
+        /// where they are not given.
+        #[serde(default)]
+        shown: Option<Vec<Range<usize>>>,
+        /// Whether formulas, references and calls it holds whole may go.
+        #[serde(default)]
+        objects: bool,
     },
     /// Splits the block at an offset.
     SplitBlock {
@@ -287,6 +303,18 @@ impl Op {
             Self::EditSource { range, text } => tx.edit_source(range.clone(), text),
             Self::InsertText { at, text } => tx.insert_text(*at, text),
             Self::ReplaceText { range, text } => tx.replace_text(range.clone(), text),
+            Self::ReplaceSelection {
+                range,
+                text,
+                shown,
+                objects,
+            } => {
+                let shown = Shown {
+                    ranges: shown.as_deref(),
+                    objects: *objects,
+                };
+                tx.replace_selection(range.clone(), text, shown)
+            }
             Self::SplitBlock { at } => tx.split_block(*at),
             Self::JoinBlocks { at } => tx.join_blocks(*at),
             Self::DeleteRange { range } => tx.delete_range(range.clone()),
