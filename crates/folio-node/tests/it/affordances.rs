@@ -9,7 +9,7 @@ const MAIN: &str = "#exam.question(marks: 2)[Why?]\n";
 
 fn host() -> Host {
     let mut host = Host::new(
-        "[components]\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.4\"\n",
+        "[components]\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.5\"\n",
         None,
     )
     .expect("a manifest");

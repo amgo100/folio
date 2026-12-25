@@ -7,7 +7,7 @@ use folio_node::edit::{Editing, Op};
 use folio_node::host::Host;
 
 const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.1.0-alpha.4\"\nlang = \"en-GB\"\n";
+                        compiler = \"0.1.0-alpha.5\"\nlang = \"en-GB\"\n";
 
 fn host(main: &str) -> Host {
     let mut host = Host::new(MANIFEST, None).unwrap();
