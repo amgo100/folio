@@ -140,6 +140,10 @@ fn typed_text_takes_the_look_of_the_first_letter_selected() {
 
 #[test]
 fn what_is_left_starts_no_block_and_ends_none() {
+    // The space left would put the rest into the item before it.
+    deletes("- item\n\n‹See› this", "- item\n\nthis");
+    deletes("- item\n\n‹*See*› - this", "- item\n\n\\- this");
+    deletes("text\n\n‹See› this", "text\n\n this");
     for (text, made) in [
         ("‹Speed› - fast", " \\- fast"),
         ("‹Speed ›- fast", "\\- fast"),

@@ -117,7 +117,16 @@ impl Transaction<'_> {
             }
             let place = after.unwrap_or(first);
             keep_text(self.text(), &mut edits, block, first);
+            // The blanks left at a line's start would put what follows into
+            // the list item before it.
+            let indent = indent_left(self.text(), &cuts);
+            let outdented = (text.is_empty() && !indent.is_empty()).then(|| {
+                let mut edits = edits.clone();
+                edits.delete(indent);
+                edits
+            });
             let mut candidates = vec![edits];
+            candidates.extend(outdented);
             if text.is_empty()
                 && let Some(line) = &line
             {
@@ -598,6 +607,20 @@ fn whole_line(text: &str, cuts: &[Range<usize>]) -> Option<Range<usize>> {
         at = cut.end;
     }
     text[at..end].trim().is_empty().then_some(start..end)
+}
+
+/// The blanks behind the cuts where they leave nothing before them on their
+/// line.
+fn indent_left(text: &str, cuts: &[Range<usize>]) -> Range<usize> {
+    let (Some(first), Some(last)) = (cuts.first(), cuts.last()) else {
+        return 0..0;
+    };
+    let line = text[..first.start].rfind('\n').map_or(0, |i| i + 1);
+    if !text[line..first.start].trim().is_empty() {
+        return 0..0;
+    }
+    let rest = &text[last.end..];
+    last.end..last.end + (rest.len() - rest.trim_start_matches([' ', '\t']).len())
 }
 
 /// Escapes what would become the marker of a heading, an item or a table
