@@ -74,17 +74,28 @@ impl Transaction<'_> {
             after: None,
             link: false,
         };
-        let Some(outer) = outer(&root, &range) else {
+        let Some(outer) = outer(&root, source, &range, text.is_empty()) else {
             // Within one string, formula or piece of raw text.
             if !selection.shows(&range) {
                 return Err(EditError::NotShown(range));
             }
-            return self.replace_text(range, text);
+            return self.replace_plain(range, text);
         };
         selection.markup(&outer)?;
         let Selection {
-            cuts, after, link, ..
+            mut cuts,
+            after,
+            link,
+            ..
         } = selection;
+        // Plain text goes in one edit, which the typing fast path reads.
+        cuts.dedup_by(|next, cut| {
+            let touch = cut.end == next.start;
+            if touch {
+                cut.end = next.end;
+            }
+            touch
+        });
         let Some(first) = cuts.first().map(|c| c.start) else {
             return Err(EditError::NotShown(range));
         };
@@ -99,7 +110,7 @@ impl Transaction<'_> {
             .collect();
         let breaks = parbreaks(&root, &region);
         let line = whole_line(source, &cuts);
-        let block = outer.offset();
+        let block = outer.range();
 
         for level in [Escape::Backslash, Escape::Syntax, Escape::Punctuation] {
             let typed = level.escape(text);
@@ -116,7 +127,7 @@ impl Transaction<'_> {
                 edits.replace(cut.clone(), with);
             }
             let place = after.unwrap_or(first);
-            keep_text(self.text(), &mut edits, block, first);
+            keep_text(self.text(), &mut edits, &block, first);
             // The blanks left at a line's start would put what follows into
             // the list item before it.
             let indent = indent_left(self.text(), &cuts);
@@ -174,49 +185,24 @@ impl Transaction<'_> {
     }
 }
 
-/// The ranges to delete where deleting `range` takes the whole text of
-/// strong, emphasised, linked, locally formatted or raw text: its markup
-/// too, but not the blanks it leaves.
-pub(crate) fn emptied(
-    text: &str,
-    root: &SyntaxNode,
-    range: &Range<usize>,
-) -> Option<Vec<Range<usize>>> {
+/// Whether deleting `range` takes the whole text of strong, emphasised,
+/// linked, locally formatted or raw text, whose markup goes with it.
+pub(crate) fn emptied(text: &str, root: &SyntaxNode, range: &Range<usize>) -> bool {
+    if text[range.clone()].trim().is_empty() {
+        return false;
+    }
     let root = LinkedNode::new(root);
-    let mut found = None;
     let mut node = root.leaf_at(range.start, Side::After);
     while let Some(at) = node {
         if let Some(body) = body(&at) {
-            let blank = |r: Range<usize>| text[r].trim().is_empty();
-            if !(body.start <= range.start && range.end <= body.end) {
-                break;
-            }
-            // What stands beside an emptied element inside this one.
-            let whole = found
-                .as_ref()
-                .map_or(range.clone(), |(w, _)| Range::clone(w));
-            if text[range.clone()].trim().is_empty()
-                || !blank(body.start..whole.start)
-                || !blank(whole.end..body.end)
-                || labelled(&at)
-            {
-                break;
-            }
-            let unit = unit(&at);
-            let mut blanks = vec![body.start..whole.start, whole.end..body.end];
-            if let Some((_, inner)) = found {
-                blanks.extend(inner);
-            } else {
-                blanks[0].end = range.start;
-                blanks[1].start = range.end;
-            }
-            blanks.retain(|b: &Range<usize>| !b.is_empty());
-            blanks.sort_by_key(|b| b.start);
-            found = Some((unit, blanks));
+            return body.start <= range.start
+                && range.end <= body.end
+                && text[body.start..range.start].trim().is_empty()
+                && text[range.end..body.end].trim().is_empty();
         }
         node = at.parent().cloned();
     }
-    found.map(|(unit, blanks)| without(unit, &blanks))
+    false
 }
 
 /// `range` without `blanks`, which lie in it in order.
@@ -261,7 +247,8 @@ fn body(node: &LinkedNode<'_>) -> Option<Range<usize>> {
     }
     if node.kind() == SyntaxKind::Raw {
         let raw = node.get().cast::<ast::Raw<'_>>()?;
-        if raw.block() {
+        // In code it is a value, such as a call's argument.
+        if raw.block() || node.parent_kind() != Some(SyntaxKind::Markup) {
             return None;
         }
         let open = node.children().next()?.range();
@@ -311,7 +298,12 @@ fn labelled(node: &LinkedNode<'_>) -> bool {
 /// The markup of the block that holds a selection, outside the elements of
 /// the line it stands in; none where the selection lies inside a string, a
 /// formula or other code.
-fn outer<'a>(root: &LinkedNode<'a>, range: &Range<usize>) -> Option<LinkedNode<'a>> {
+fn outer<'a>(
+    root: &LinkedNode<'a>,
+    text: &str,
+    range: &Range<usize>,
+    deleted: bool,
+) -> Option<LinkedNode<'a>> {
     let mut path = vec![root.clone()];
     while let Some(child) = path.last()?.children().find(|c| {
         let r = c.range();
@@ -351,7 +343,12 @@ fn outer<'a>(root: &LinkedNode<'a>, range: &Range<usize>) -> Option<LinkedNode<'
     // Part of raw text alone is replaced as it stands.
     let raw = path.get(below).is_some_and(|n| {
         n.kind() == SyntaxKind::Raw
-            && body(n).is_some_and(|b| b.start <= range.start && range.end <= b.end && b != *range)
+            && body(n).is_some_and(|b| {
+                let blank = |r: Range<usize>| text[r].trim().is_empty();
+                let whole = b == *range
+                    || deleted && blank(b.start..range.start) && blank(range.end..b.end);
+                b.start <= range.start && range.end <= b.end && !whole
+            })
     });
     if inside || raw { None } else { found }
 }
@@ -499,7 +496,8 @@ impl Selection<'_> {
         if raw {
             let part = body.start.max(self.range.start)..body.end.min(self.range.end);
             if part.start < part.end {
-                left = part != body;
+                left = !self.text[body.start..part.start].trim().is_empty()
+                    || !self.text[part.end..body.end].trim().is_empty();
                 self.letters(part)?;
             }
         } else {
@@ -624,10 +622,13 @@ fn indent_left(text: &str, cuts: &[Range<usize>]) -> Range<usize> {
 }
 
 /// Escapes what would become the marker of a heading, an item or a table
-/// row once it starts a line or the block that starts at `block`: the hyphen
+/// row once it starts a line or the markup `block`: the hyphen
 /// of `Speed - fast` without its first word.
-fn keep_text(text: &str, edits: &mut Edits, block: usize, first: usize) {
-    let line = text[..first].rfind('\n').map_or(0, |i| i + 1).max(block);
+fn keep_text(text: &str, edits: &mut Edits, block: &Range<usize>, first: usize) {
+    // A table's cell ends where its markup does, not with the line.
+    let text = &text[..block.end];
+    let line = text[..first].rfind('\n').map_or(0, |i| i + 1);
+    let line = line.max(block.start);
     if !text[line..first].trim().is_empty() {
         return;
     }

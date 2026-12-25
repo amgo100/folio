@@ -718,6 +718,8 @@ assert.equal(session.text(source), original);
     ["bold", "bold", "the *bold* word", "the  word", "the *x* word"],
     ["*bold*", "*bold*", "the *bold* word", "the  word", "the *x* word"],
     ["the", "word", "the *bold* word", "", "x"],
+    // From behind the bold word.
+    [" word", "wo", "*bold* word", "#strong[bold]rd", "#strong[bold]xrd"],
     // From bold into italic text, both kept.
     ["ld", "slo", "*bold* word, _sloped_", "*bo*_ped_", "*box*_ped_"],
     // A link, in part and whole.
@@ -725,6 +727,8 @@ assert.equal(session.text(source), original);
     [link, link, ` ${link} on`, "  on", ` ${link.replace("linked words", "x")} on`],
     ["item", "item", "- An *item* here", "- An  here", "- An *x* here"],
     ["a *", "cell", "| a *cell* b |", "|  b |", "| x b |"],
+    ["a *cell* b", "b", "a *cell* b |", " |", "x |"],
+    ["c |", "c", "| c |", "|  |", "| x |"],
   ]) {
     for (const [what, act] of Object.entries(gone)) {
       await pick(from, to, what === "Delete");
@@ -901,12 +905,12 @@ for (const [doc, moves] of [
   await session.select(source, first, first);
   await session.deleteForward();
   assert.equal(session.text(source), `${doc}\nx`);
-  // A letter typed over bold text there takes its place, delimiters and all.
+  // A letter typed over bold text there takes its place and is bold.
   const text = `${doc}\n*strong*`;
   await session.edit(source, "Edit", [{ op: "editSource", range: { start: text.length - 8, end: text.length - 7 }, text: "*strong*" }]);
   await session.select(source, text.length - 8, text.length);
   await session.insertText("y");
-  assert.equal(session.text(source), `${doc}\ny`);
+  assert.equal(session.text(source), `${doc}\n*y*`);
 }
 
 assert.deepEqual(failures, []);

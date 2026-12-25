@@ -652,6 +652,6 @@ export function addonCore(
 /** The text edit an operation makes, where the typing fast path may read it. */
 function typedEdit(op: Op): { start: number; end: number; text: string } | null {
   if (op.op === "insertText") return { start: op.at, end: op.at, text: op.text };
-  if (op.op === "editSource" || op.op === "replaceText") return { start: op.range.start, end: op.range.end, text: op.text };
+  if (op.op === "editSource" || op.op === "replaceText" || op.op === "replaceSelection") return { start: op.range.start, end: op.range.end, text: op.text };
   return null;
 }

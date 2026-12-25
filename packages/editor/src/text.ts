@@ -151,12 +151,17 @@ export function replacedEnd(edits: readonly (readonly Replacement[])[], start: n
   if (!last) return null;
   for (const edit of edits.slice(0, -1)) start = mapOffset(start, edit, "before");
   let shift = 0;
+  let typed: number | null = null;
   for (const r of [...last].sort((a, b) => a.start - b.start || a.end - b.end)) {
     const written = byteLength(r.text);
-    if (r.start >= start && written > 0 && !/^#(?:strong|emph)\[$/u.test(r.text)) return r.start + shift + written;
+    // A `]` ends such a call, or was typed where nothing else was.
+    if (r.start >= start && written > 0 && !/^#(?:strong|emph)\[$/u.test(r.text)) {
+      typed = r.start + shift + written;
+      if (r.text !== "]") break;
+    }
     shift += written - (r.end - r.start);
   }
-  return null;
+  return typed;
 }
 
 /**

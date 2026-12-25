@@ -140,6 +140,12 @@ fn typed_text_takes_the_look_of_the_first_letter_selected() {
 
 #[test]
 fn what_is_left_starts_no_block_and_ends_none() {
+    // A cell ends with its markup, not with the line.
+    let grid = |row: &str| format!("#grid(column-tracks: 2)[\n  {row}\n]");
+    deletes(&grid("| ‹aa› | b |"), &grid("|  | b |"));
+    deletes(&grid("| ‹*aa*› | b |"), &grid("|  | b |"));
+    deletes(&grid("| a | ‹bb› |"), &grid("| a |  |"));
+    types(&grid("| a | ‹bb› |"), "x", &grid("| a | x |"));
     // The space left would put the rest into the item before it.
     deletes("- item\n\n‹See› this", "- item\n\nthis");
     deletes("- item\n\n‹*See*› - this", "- item\n\n\\- this");
@@ -256,4 +262,24 @@ fn text_the_pages_do_not_show_is_never_deleted() {
         refuses("#f(\"a ‹b› c\")", none),
         EditError::NotShown(_)
     ));
+}
+
+#[test]
+fn backspace_on_the_last_letter_of_markup_deletes_it_with_its_markup() {
+    for (text, made) in [
+        ("the *‹a›* b", "the  b"),
+        ("the ` ‹a› ` b", "the    b"),
+        ("*‹a›* - fast", " \\- fast"),
+        ("- item\n\n*‹a›* b", "- item\n\nb"),
+        ("*b‹a›* c", "*b* c"),
+        // A value of code stays one.
+        (
+            "#let f(x) = [Hi #x]\n#f(`‹a›`)",
+            "#let f(x) = [Hi #x]\n#f(``)",
+        ),
+    ] {
+        let (text, range) = marked(text);
+        check(&text, made, |tx, _| tx.replace_text(range.clone(), ""));
+        check(&text, made, |tx, _| tx.replace_selection(range, "", ALL));
+    }
 }

@@ -17,7 +17,7 @@ use crate::buffer::Buffer;
 use crate::mend::{emphasis, emphasis_call, mend};
 use crate::patch::{Patch, check_range};
 use crate::schema::Schemas;
-use crate::selection::emptied;
+use crate::selection::{Shown, emptied};
 
 /// The operations of one step of a buffer's history ([`Buffer::transact`]).
 ///
@@ -150,6 +150,26 @@ impl<'a> Transaction<'a> {
         if text.contains(['\n', '\r']) {
             return Err(EditError::LineBreakInText);
         }
+        // Bold, italic or linked text whose last letter goes leaves no empty
+        // markup behind.
+        if text.is_empty() && emptied(self.text(), self.buffer.source.root(), &range) {
+            let shown = Shown {
+                ranges: None,
+                objects: false,
+            };
+            if self.replace_selection(range.clone(), text, shown).is_ok() {
+                return Ok(());
+            }
+        }
+        self.replace_plain(range, text)
+    }
+
+    /// [`replace_text`](Self::replace_text) with all markup kept.
+    pub(crate) fn replace_plain(
+        &mut self,
+        range: Range<usize>,
+        text: &str,
+    ) -> Result<(), EditError> {
         if range.is_empty() {
             return self.insert_text(range.start, text);
         }
@@ -171,15 +191,7 @@ impl<'a> Transaction<'a> {
         }
         let start = range.start;
         let mut edits = Edits::new();
-        // Bold, italic or linked text whose last letter goes leaves no empty
-        // markup behind.
-        let whole = text
-            .is_empty()
-            .then(|| emptied(self.text(), self.buffer.source.root(), &range))
-            .flatten();
-        for range in whole.unwrap_or_else(|| vec![range]) {
-            edits.delete(range);
-        }
+        edits.delete(range);
         let made = self.edit_checked(edits)?;
         if text.is_empty() {
             return Ok(());
