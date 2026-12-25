@@ -220,3 +220,58 @@ export function graphemeAfter(text: string, offset: number): number | null {
 export function utf8(text: string): Uint8Array {
   return encoder.encode(text);
 }
+
+/**
+ * The delimiters at `at` that close what the text of its block before them
+ * opened: `*`, `_`, and the `]` of `#strong[..]` and its like. Formulas, raw
+ * text and the arguments of such calls are passed over.
+ */
+export function closers(text: string, at: number): string {
+  const open: string[] = [];
+  const letter = (i: number) => /[\p{L}\p{N}]/u.test(text[i] ?? "");
+  let i = 0;
+  for (const m of text.slice(0, at).matchAll(/\n[ \t]*\n/gu)) i = m.index + m[0].length;
+  for (; i < at; i++) {
+    const c = text[i]!;
+    if (c === "\\") i++;
+    else if (c === "`") {
+      const ticks = /^`+/u.exec(text.slice(i))![0];
+      const end = ticks.length === 2 ? i : text.indexOf(ticks, i + ticks.length);
+      if (end >= 0 && end < at) i = end + ticks.length - 1;
+    } else if (c === "$") {
+      const end = text.indexOf("$", i + 1);
+      if (end >= 0 && end < at) i = end;
+    } else if (c === "#") {
+      const call = /^#(?:strong|emph|styled|link)(?=[[(])/u.exec(text.slice(i, i + 9));
+      if (!call) continue;
+      i = past(text, i + call[0].length);
+      if (text[i] === "[") open.push("]");
+      else i--;
+    } else if (c === "[") open.push("");
+    else if (c === "]") open.pop();
+    else if ((c === "*" || c === "_") && !(letter(i - 1) && letter(i + 1))) {
+      if (open.at(-1) === c) open.pop();
+      else open.push(c);
+    }
+  }
+  let end = at;
+  while (open.length > 0 && open.at(-1) !== "" && text[end] === open.at(-1)) {
+    open.pop();
+    end++;
+  }
+  return text.slice(at, end);
+}
+
+/** Where the arguments in parentheses at `at` end, strings in them passed over; `at` where there are none. */
+function past(text: string, at: number): number {
+  let depth = 0;
+  for (let i = at; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
+    } else if (c === "(") depth++;
+    else if (c === ")") depth--;
+    if (depth === 0) return c === ")" ? i + 1 : at;
+  }
+  return at;
+}

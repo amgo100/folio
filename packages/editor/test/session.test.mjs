@@ -6,7 +6,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  addonCore, applyReplacements, byteAt, byteLength, CaretMap, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, insertedAt, mapOffset, REFUSALS, utf16At,
+  addonCore, applyReplacements, byteAt, byteLength, CaretMap, closers, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, insertedAt, mapOffset, REFUSALS, utf16At,
   writtenAt,
 } from "../src/index.ts";
 import { blankList, caretData, PAGE, toyCore } from "./toy.mjs";
@@ -669,6 +669,17 @@ test("lines refused after the first are told as such, and a failure is not typed
   assert.equal(await session.insertText("z"), false);
   assert.equal(asked, 1);
   assert.equal(failures.splice(0).length, 1);
+});
+
+test("the delimiters that close a block's text at the caret are found", () => {
+  for (const [text, want] of [
+    ["the *bo|* w", "*"], ["*one\ntw|* y", "*"], ["*a _b|_* c", "_*"], ["a*b c|* d", ""], ["*a* b|* c", ""], ["#emph[a|] b", "]"],
+    ['#link("https://a.b/(x)")[tw|] y', "]"], ['#link("https://a.b", body: ")")[tw|] y', "]"], ["#note[a|] b", ""],
+    ["`*` a|* b", ""], ["*$x_1$ a|* b", "*"], ["*open\n\na|* b", ""], ["\\*a|* b", ""], ["a|* b", ""],
+  ]) {
+    const at = text.indexOf("|");
+    assert.equal(closers(text.replace("|", ""), at), want, text);
+  }
 });
 
 test("a selection the core keeps is neither typed over nor beside, and that is told", async () => {

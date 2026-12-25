@@ -719,6 +719,25 @@ impl<'a> Transaction<'a> {
         Err(EditError::Unbalanced)
     }
 
+    /// Makes edits as [`edit_checked`](Self::edit_checked) does, mended in a
+    /// file with errors too.
+    pub(crate) fn edit_mended(&mut self, edits: &Edits) -> Result<Edits, EditError> {
+        let root = self.buffer.source.root();
+        let before = errors(root);
+        let mended = mend(self.text(), root, edits);
+        self.edit(mended.clone())?;
+        if errors(self.buffer.source.root()) <= before {
+            return Ok(mended);
+        }
+        self.revert();
+        Err(EditError::Unbalanced)
+    }
+
+    /// Whether the file has syntax errors.
+    pub(crate) fn has_errors(&self) -> bool {
+        errors(self.buffer.source.root()) > 0
+    }
+
     /// Takes back the last patch.
     pub(crate) fn revert(&mut self) {
         let patch = self.patches.pop().expect("a patch to revert");

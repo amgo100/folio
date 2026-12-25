@@ -131,6 +131,9 @@ fn typed_text_takes_the_look_of_the_first_letter_selected() {
         // Raw text takes no typed text: it goes behind it.
         ("the `co‹de` w›ord", "x", "the `co`xord"),
         ("the `‹code›` word", "x", "the x word"),
+        ("a ‹`co›de` b", "x", "a x`de` b"),
+        // Blanks keep no markup.
+        ("the *‹bold›* word", " ", "the   word"),
         ("the ‹$x$ is› b", "y", "the y b"),
         ("to ‹https://a.b› so", "y", "to y so"),
     ] {
@@ -282,4 +285,31 @@ fn backspace_on_the_last_letter_of_markup_deletes_it_with_its_markup() {
         check(&text, made, |tx, _| tx.replace_text(range.clone(), ""));
         check(&text, made, |tx, _| tx.replace_selection(range, "", ALL));
     }
+}
+
+#[test]
+fn a_line_break_beside_a_call_in_the_line_is_none_of_a_block() {
+    deletes("is #total(3)‹\nlo›ng", "is #total(3)ng");
+    deletes("so‹\nlo›ng #x", "song #x");
+    deletes("a‹\n›#total(3) b", "a#total(3) b");
+    assert!(matches!(
+        refuses("so‹\n#total(3)›\n", ALL),
+        EditError::AcrossBlocks(_)
+    ));
+    assert!(matches!(
+        refuses("#figure[A]‹\nlo›ng", ALL),
+        EditError::AcrossBlocks(_)
+    ));
+}
+
+#[test]
+fn what_comes_to_stand_together_makes_no_dash() {
+    deletes("a-‹*b*›-c", "a-\\-c");
+    deletes("one.‹ *a*›.. b", "one.\\.. b");
+    deletes("a-‹b›--c", "a\\---c");
+}
+
+#[test]
+fn a_file_with_errors_keeps_the_markup_beside_a_selection() {
+    deletes("*open\n\nsee @fig‹ x›y", "*open\n\nsee #[@fig]y");
 }

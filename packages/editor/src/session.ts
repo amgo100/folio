@@ -16,7 +16,7 @@ import { type Area, type CaretBox, type CaretData, CaretMap, type CaretRequest, 
 import type { BlockKind, BufferState, EditEvent, EditorCore, EmphasisStyle, Op, StyleChange } from "./core.ts";
 import type { Replacement } from "./text.ts";
 import {
-  applyReplacements, byteAt, byteLength, difference, endOfEdit, graphemeAfter, graphemeBefore, insertedAt, mapOffset, replacedEnd, sliceBytes,
+  applyReplacements, byteAt, byteLength, closers, difference, endOfEdit, graphemeAfter, graphemeBefore, insertedAt, mapOffset, replacedEnd, sliceBytes,
   unmapOffset, utf16At,
 } from "./text.ts";
 
@@ -171,28 +171,6 @@ function oneLine(text: string): string {
   const lines = text.split(/[\r\n]+/u);
   return lines.map((l, i) => (i > 0 ? l.trimStart() : l)).map((l, i) => (i + 1 < lines.length ? l.trimEnd() : l))
     .filter((l) => l !== "").join(" ");
-}
-
-/** The delimiters at `at` that close what the text of its line before them opened: `*`, `_`, and the `]` of `#strong[..]` and its like. */
-function closers(text: string, at: number): string {
-  const line = text.slice(text.lastIndexOf("\n", at - 1) + 1, at);
-  const open: string[] = [];
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i]!;
-    if (c === "\\") i++;
-    else if (c === "[") open.push(/#(?:strong|emph|styled|link)(?:\([^()]*\))?$/u.test(line.slice(0, i)) ? "]" : "");
-    else if (c === "]") open.pop();
-    else if ((c === "*" || c === "_") && !(/[\p{L}\p{N}]/u.test(line[i - 1] ?? "") && /[\p{L}\p{N}]/u.test(line[i + 1] ?? text[at] ?? ""))) {
-      if (open.at(-1) === c) open.pop();
-      else open.push(c);
-    }
-  }
-  let end = at;
-  while (open.length > 0 && open.at(-1) !== "" && text[end] === open.at(-1)) {
-    open.pop();
-    end++;
-  }
-  return text.slice(at, end);
 }
 
 /** A page-view editing session on one core. */

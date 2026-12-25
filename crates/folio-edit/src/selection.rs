@@ -13,12 +13,14 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use ecow::{EcoString, eco_format};
+use folio_component::ElementKind;
 use folio_syntax::fmt::Edits;
 use folio_syntax::{LinkedNode, Side, SyntaxKind, SyntaxNode, ast};
 
 use crate::EditError;
 use crate::mend::{block_marker, emphasis};
 use crate::patch::check_range;
+use crate::schema::Schemas;
 use crate::transaction::{Escape, Transaction, is_block_item, typed_text};
 
 /// The calls whose body is text of the line, beside `*..*` and `_.._`.
@@ -69,7 +71,9 @@ impl Transaction<'_> {
             text: source,
             range: &range,
             shown,
-            typed: !text.is_empty(),
+            // Blanks have no look to keep the markup for.
+            typed: !text.trim().is_empty(),
+            schemas: self.schemas(),
             cuts: Vec::new(),
             after: None,
             link: false,
@@ -146,8 +150,32 @@ impl Transaction<'_> {
                 whole.delete(line.clone());
                 candidates.push(whole);
             }
-            for edits in candidates {
-                let Ok(made) = self.edit_checked(edits) else {
+            if text.is_empty() {
+                // Hyphens or dots that would join to a dash or an ellipsis.
+                let last = cuts.last().map_or(first, |c| c.end);
+                for at in std::iter::once(last).chain(first.checked_sub(1)) {
+                    let bytes = self.text().as_bytes();
+                    if bytes.get(at).is_some_and(|b| b"-.?".contains(b)) {
+                        let mut escaped = candidates[0].clone();
+                        escaped.insert(at, "\\");
+                        candidates.push(escaped);
+                    }
+                }
+            }
+            // The markup of a file with errors is a guess, which mending
+            // follows only where the edit alone changes what is left.
+            let mended = self.has_errors();
+            for (edits, mended) in candidates
+                .into_iter()
+                .flat_map(|e| [(e.clone(), false), (e, true)])
+                .filter(|(_, m)| mended || !m)
+            {
+                let made = if mended {
+                    self.edit_mended(&edits)
+                } else {
+                    self.edit_checked(edits)
+                };
+                let Ok(made) = made else {
                     continue;
                 };
                 let gap = made
@@ -357,11 +385,12 @@ struct Selection<'a> {
     text: &'a str,
     range: &'a Range<usize>,
     shown: Shown<'a>,
-    /// Whether text is typed in its place.
+    /// Whether letters are typed in its place.
     typed: bool,
+    schemas: &'a dyn Schemas,
     /// What goes, in order.
     cuts: Vec<Range<usize>>,
-    /// Where typed text goes if not in place of the first cut: behind raw
+    /// Where typed text goes if not in place of the first cut: beside raw
     /// text, which takes none.
     after: Option<usize>,
     /// Whether the end of an address is among what goes.
@@ -378,6 +407,57 @@ impl Selection<'_> {
             .char_indices()
             .filter(|(_, c)| !c.is_whitespace())
             .all(|(i, _)| ranges.iter().any(|r| r.contains(&(range.start + i))))
+    }
+
+    /// Whether the line break in a space ends a block: a heading, an item, a
+    /// table row or a call that makes a block stands beside it.
+    fn ends_block(&self, space: &LinkedNode<'_>) -> bool {
+        let Some(parent) = space.parent() else {
+            return true;
+        };
+        let siblings: Vec<_> = parent.children().collect();
+        let Some(i) = siblings.iter().position(|s| s.offset() == space.offset()) else {
+            return true;
+        };
+        let at = |i: Option<usize>| i.and_then(|i| siblings.get(i));
+        let is_block =
+            |n: &LinkedNode<'_>| is_block_item(n.kind()) || n.kind() == SyntaxKind::TableRow;
+        if at(i.checked_sub(1)).is_some_and(is_block) || at(Some(i + 1)).is_some_and(is_block) {
+            return true;
+        }
+        let ends = |n: Option<&LinkedNode<'_>>| {
+            n.is_none_or(|n| {
+                n.kind() == SyntaxKind::Parbreak
+                    || n.kind() == SyntaxKind::Space && self.text[n.range()].contains('\n')
+            })
+        };
+        let hash = |i: Option<usize>| at(i).is_some_and(|n| n.kind() == SyntaxKind::Hash);
+        // Past the semicolon of a call.
+        let semicolon =
+            |i: usize| usize::from(at(Some(i)).is_some_and(|n| n.kind() == SyntaxKind::Semicolon));
+        let end = i - usize::from(i > 0 && semicolon(i - 1) == 1);
+        let before = end >= 2
+            && hash(Some(end - 2))
+            && self.is_block(&siblings[end - 1], ends(at((end - 2).checked_sub(1))));
+        let after = hash(Some(i + 1))
+            && at(Some(i + 2))
+                .is_none_or(|n| self.is_block(n, ends(at(Some(i + 3 + semicolon(i + 3))))));
+        before || after
+    }
+
+    /// Whether what a `#` embeds makes a block: a call by its element's
+    /// kind, anything else where it stands alone on its lines.
+    fn is_block(&self, node: &LinkedNode<'_>, alone: bool) -> bool {
+        if inline_call(node).is_some() {
+            return false;
+        }
+        let schema = (node.kind() == SyntaxKind::FuncCall)
+            .then(|| node.children().next())
+            .flatten()
+            .and_then(|callee| self.schemas.element(&self.text[callee.range()]));
+        schema.map_or(alone, |s| {
+            !matches!(s.kind, ElementKind::Inline | ElementKind::Note)
+        })
     }
 
     /// Takes the text of a leaf, whole or the part selected.
@@ -437,7 +517,7 @@ impl Selection<'_> {
                 }
                 SyntaxKind::Linebreak => self.cuts.push(r),
                 SyntaxKind::Space => {
-                    if self.text[part.clone()].contains('\n') && ends_block(&node) {
+                    if self.text[part.clone()].contains('\n') && self.ends_block(&node) {
                         return Err(EditError::AcrossBlocks(self.range.clone()));
                     }
                     self.cuts.push(part);
@@ -516,7 +596,13 @@ impl Selection<'_> {
         let first = from == 0 && self.typed;
         if left {
             if first && raw {
-                self.after = Some(node.range().end);
+                // Behind what is left of it, or before it.
+                let head = &self.text[body.start..body.start.max(self.range.start)];
+                self.after = Some(if head.trim().is_empty() {
+                    node.offset()
+                } else {
+                    node.range().end
+                });
             }
             return Ok(true);
         }
@@ -547,31 +633,6 @@ impl Selection<'_> {
 fn has_content(node: &LinkedNode<'_>) -> bool {
     node.children()
         .any(|c| c.kind() == SyntaxKind::ContentBlock || has_content(&c))
-}
-
-/// Whether the line break in a space ends a block: a heading, an item, a
-/// table row or a call that is no text of the line stands beside it.
-fn ends_block(space: &LinkedNode<'_>) -> bool {
-    let Some(parent) = space.parent() else {
-        return true;
-    };
-    let siblings: Vec<_> = parent.children().collect();
-    let Some(i) = siblings.iter().position(|s| s.offset() == space.offset()) else {
-        return true;
-    };
-    let is_block = |n: &LinkedNode<'_>| is_block_item(n.kind()) || n.kind() == SyntaxKind::TableRow;
-    let before = i.checked_sub(1).and_then(|i| siblings.get(i));
-    let call_before = before.is_some_and(|n| {
-        n.prev_sibling_kind() == Some(SyntaxKind::Hash) && inline_call(n).is_none()
-    });
-    let call_after = siblings
-        .get(i + 1)
-        .is_some_and(|n| n.kind() == SyntaxKind::Hash)
-        && siblings.get(i + 2).is_none_or(|n| inline_call(n).is_none());
-    before.is_some_and(is_block)
-        || call_before
-        || siblings.get(i + 1).is_some_and(is_block)
-        || call_after
 }
 
 /// The part of the markup around a selection up to the paragraph breaks and
@@ -702,10 +763,7 @@ fn letters(text: &str, root: &LinkedNode<'_>, range: &Range<usize>) -> Vec<Lette
                     skip = usize::from(leaf.chars().count() == 2);
                     true
                 }
-                SyntaxKind::Text
-                | SyntaxKind::Link
-                | SyntaxKind::Shorthand
-                | SyntaxKind::SmartQuote => true,
+                SyntaxKind::Text | SyntaxKind::Link | SyntaxKind::SmartQuote => true,
                 _ => false,
             };
             if !plain {
