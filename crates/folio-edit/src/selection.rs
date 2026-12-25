@@ -373,9 +373,10 @@ fn outer<'a>(
         n.kind() == SyntaxKind::Raw
             && body(n).is_some_and(|b| {
                 let blank = |r: Range<usize>| text[r].trim().is_empty();
-                let whole = b == *range
-                    || deleted && blank(b.start..range.start) && blank(range.end..b.end);
-                b.start <= range.start && range.end <= b.end && !whole
+                b.start <= range.start
+                    && range.end <= b.end
+                    && b != *range
+                    && !(deleted && blank(b.start..range.start) && blank(range.end..b.end))
             })
     });
     if inside || raw { None } else { found }

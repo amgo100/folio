@@ -6,6 +6,7 @@ use std::ops::Range;
 use folio_edit::{EditError, Shown};
 
 use crate::operations::{check, refused};
+use crate::{open, schemas};
 
 const ALL: Shown<'static> = Shown {
     ranges: None,
@@ -149,6 +150,11 @@ fn what_is_left_starts_no_block_and_ends_none() {
     deletes(&grid("| ‹*aa*› | b |"), &grid("|  | b |"));
     deletes(&grid("| a | ‹bb› |"), &grid("| a |  |"));
     types(&grid("| a | ‹bb› |"), "x", &grid("| a | x |"));
+    // Code from its backticks on.
+    deletes("a ‹`co›de` b", "a `de` b");
+    deletes("a ‹`code›` b", "a  b");
+    deletes("a ‹`code`› b", "a  b");
+    deletes("a `co‹de`› b", "a `co` b");
     // The space left would put the rest into the item before it.
     deletes("- item\n\n‹See› this", "- item\n\nthis");
     deletes("- item\n\n‹*See*› - this", "- item\n\n\\- this");
@@ -312,4 +318,28 @@ fn what_comes_to_stand_together_makes_no_dash() {
 #[test]
 fn a_file_with_errors_keeps_the_markup_beside_a_selection() {
     deletes("*open\n\nsee @fig‹ x›y", "*open\n\nsee #[@fig]y");
+}
+
+#[test]
+fn any_selection_is_made_or_refused() {
+    let text = "a `c d` *b _i_* #link(\"u\")[l] @r $x$ #q(1)[n]; \\* --\n| *c* | d |\n- e";
+    let at: Vec<usize> = text
+        .char_indices()
+        .map(|(i, _)| i)
+        .chain([text.len()])
+        .collect();
+    for (i, &start) in at.iter().enumerate() {
+        for &end in &at[i..] {
+            for typed in ["", "x", " "] {
+                let mut buffer = open(text);
+                let _ = buffer.transact(&schemas(), "Edit", |tx| {
+                    tx.replace_selection(start..end, typed, ALL)
+                });
+                if buffer.text() != text {
+                    buffer.undo().expect("an undo");
+                    assert_eq!(buffer.text(), text, "{start}..{end}");
+                }
+            }
+        }
+    }
 }
