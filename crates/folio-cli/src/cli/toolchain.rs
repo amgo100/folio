@@ -564,6 +564,7 @@ const CHECK_VALUED: &[&str] = &[
     "--versions",
     "--target",
     "--today",
+    "--office",
     "--root",
     "--compiler",
     "--color",
