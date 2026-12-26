@@ -528,7 +528,9 @@ export class FolioEditorElement extends HTMLElement {
     };
     if (!seen(before)) return;
     const held = this.laidOut ? line(session.markBox(this.drawn.place)) : null;
-    const caret = line(view.caret);
+    // Where the pages do not show the caret's place, its stop is no place to
+    // go to.
+    const caret = session.mark()?.offset === session.focus?.offset ? line(view.caret) : null;
     let by = held ? held.top - before.top : 0;
     if (caret && !seen({ top: caret.top - by, bottom: caret.bottom - by })) by = caret.top - before.top;
     // Less than a pixel is how the layouts round, no move.
