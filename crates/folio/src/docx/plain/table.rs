@@ -31,6 +31,8 @@ pub(super) struct Grid {
     /// Whether it is a piece of its element's template, which one of the
     /// next such element goes on.
     joins: bool,
+    /// Whether a framing table's one row is kept on one page.
+    pub(super) whole: bool,
     rows: Vec<GridRow>,
 }
 
@@ -66,6 +68,7 @@ impl Grid {
             centered: false,
             indent: 0,
             joins: false,
+            whole: false,
             rows: Vec::new(),
         }
     }
@@ -112,7 +115,7 @@ impl Grid {
     pub(super) fn one_cell(&mut self, content: Range<usize>) {
         self.rows = vec![GridRow {
             header: false,
-            cant_split: false,
+            cant_split: self.whole,
             cells: vec![GridCell {
                 span: 1,
                 merge: RowMerge::None,
@@ -383,6 +386,10 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                 format.shading = Some(look.fill);
                 direct.push("background");
             }
+            if look.margins != common.margins {
+                format.margins = Some(look.margins);
+                direct.push("padding");
+            }
             rule(&mut format);
             if let TextFlow::Block(cell) = child {
                 format.align = tables::cell_align(cx, cell);
@@ -396,7 +403,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             let content = match merge {
                 RowMerge::Continue => here,
                 _ => {
-                    let sides = common.margins.left + common.margins.right;
+                    let sides = look.margins.left + look.margins.right;
                     let length: Abs = (lengths[c..c + span].iter())
                         .fold(Abs::zero(), |sum, length| sum + *length);
                     let inside = (length - styles::points(sides)).max(Abs::pt(1.0));
@@ -432,6 +439,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         centered,
         indent: if centered { 0 } else { twips(at) },
         joins: block.part.is_some(),
+        whole: false,
         rows: rows_out,
     });
 }

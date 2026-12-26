@@ -124,7 +124,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Field"/>
+        <w:pStyle w:val="Field2"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A border on the left alone, its corners rounded where it meets the top and the bottom.</w:t>
@@ -597,101 +597,36 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="FieldBox"/>
+        <w:pStyle w:val="Field"/>
+        <w:spacing w:before="120"/>
       </w:pPr>
       <w:r>
-        <mc:AlternateContent>
-          <mc:Choice Requires="wps">
-            <w:drawing>
-              <wp:inline distB="0" distL="0" distR="0" distT="0">
-                <wp:extent cx="4248000" cy="304800"/>
-                <wp:docPr descr="" id="5" name="field"/>
-                <wp:cNvGraphicFramePr/>
-                <a:graphic>
-                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
-                    <wps:wsp>
-                      <wps:cNvSpPr txBox="1"/>
-                      <wps:spPr>
-                        <a:xfrm>
-                          <a:off x="0" y="0"/>
-                          <a:ext cx="4248000" cy="304800"/>
-                        </a:xfrm>
-                        <a:custGeom>
-                          <a:avLst/>
-                          <a:gdLst/>
-                          <a:ahLst/>
-                          <a:cxnLst/>
-                          <a:rect b="b" l="l" r="r" t="t"/>
-                          <a:pathLst>
-                            <a:path h="304800" w="4248000">
-                              <a:moveTo>
-                                <a:pt x="76200" y="5080"/>
-                              </a:moveTo>
-                              <a:lnTo>
-                                <a:pt x="4171800" y="5080"/>
-                              </a:lnTo>
-                              <a:arcTo hR="71120" stAng="16200000" swAng="5400000" wR="71120"/>
-                              <a:lnTo>
-                                <a:pt x="4242920" y="228600"/>
-                              </a:lnTo>
-                              <a:arcTo hR="71120" stAng="0" swAng="5400000" wR="71120"/>
-                              <a:lnTo>
-                                <a:pt x="76200" y="299720"/>
-                              </a:lnTo>
-                              <a:arcTo hR="71120" stAng="5400000" swAng="5400000" wR="71120"/>
-                              <a:lnTo>
-                                <a:pt x="5080" y="76200"/>
-                              </a:lnTo>
-                              <a:arcTo hR="71120" stAng="10800000" swAng="5400000" wR="71120"/>
-                              <a:close/>
-                            </a:path>
-                          </a:pathLst>
-                        </a:custGeom>
-                        <a:solidFill>
-                          <a:srgbClr val="E8EEF7"/>
-                        </a:solidFill>
-                        <a:ln cap="flat" w="10160">
-                          <a:solidFill>
-                            <a:srgbClr val="1F5FA8"/>
-                          </a:solidFill>
-                          <a:prstDash val="solid"/>
-                          <a:miter lim="800000"/>
-                        </a:ln>
-                      </wps:spPr>
-                      <wps:txbx>
-                        <w:txbxContent>
-                          <w:p>
-                            <w:r>
-                              <w:t xml:space="preserve">A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion.</w:t>
-                            </w:r>
-                          </w:p>
-                          <w:p>
-                            <w:r>
-                              <w:t xml:space="preserve">A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion.</w:t>
-                            </w:r>
-                          </w:p>
-                          <w:p>
-                            <w:r>
-                              <w:t xml:space="preserve">A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion.</w:t>
-                            </w:r>
-                          </w:p>
-                          <w:p>
-                            <w:r>
-                              <w:t xml:space="preserve">A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion.</w:t>
-                            </w:r>
-                          </w:p>
-                        </w:txbxContent>
-                      </wps:txbx>
-                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="118160" lIns="154160" rIns="154160" rot="0" tIns="118160" vert="horz" wrap="square">
-                        <a:spAutoFit/>
-                      </wps:bodyPr>
-                    </wps:wsp>
-                  </a:graphicData>
-                </a:graphic>
-              </wp:inline>
-            </w:drawing>
-          </mc:Choice>
-        </mc:AlternateContent>
+        <w:t xml:space="preserve">A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Field"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Field"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Field"/>
+        <w:spacing w:after="120"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion.</w:t>
       </w:r>
     </w:p>
     <w:sectPr>
@@ -790,6 +725,22 @@
     <w:name w:val="Field"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Field"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:color="1F5FA8" w:space="9" w:sz="6" w:val="single"/>
+        <w:left w:color="1F5FA8" w:space="11" w:sz="6" w:val="single"/>
+        <w:bottom w:color="1F5FA8" w:space="9" w:sz="6" w:val="single"/>
+        <w:right w:color="1F5FA8" w:space="11" w:sz="6" w:val="single"/>
+      </w:pBdr>
+      <w:shd w:color="auto" w:fill="E8EEF7" w:val="clear"/>
+      <w:ind w:left="235" w:right="235"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Field2" w:type="paragraph">
+    <w:name w:val="Field 2"/>
+    <w:basedOn w:val="Field"/>
+    <w:next w:val="Field2"/>
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>

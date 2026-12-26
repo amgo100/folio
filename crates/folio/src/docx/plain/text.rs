@@ -15,7 +15,7 @@ use super::super::numbering::{self, LIST_INDENT, Start};
 use super::super::styles::plain::Use;
 use super::super::styles::{self, Mask, StyleSource, block_style, complete_run, twips};
 use super::super::{Cx, fields, notes};
-use super::{EQUATION, line, note, state};
+use super::{EQUATION, line, state};
 
 /// A number a template sets in a column beside its element's text.
 #[derive(Debug)]
@@ -246,7 +246,12 @@ fn owner_name(cx: &Cx<'_>, part: &TextBlock) -> String {
 /// holding `items`.
 pub(in crate::docx) fn style(cx: &mut Cx<'_>, style: &ComputedStyle, items: &[Item]) -> String {
     let picture = items.is_empty();
-    let format = ParagraphFormat::default();
+    let (start, end) = cx.place.text();
+    let format = ParagraphFormat {
+        indent_start: Some(start),
+        indent_end: Some(end),
+        ..ParagraphFormat::default()
+    };
     let (id, _) = used(cx, style, format, None, picture, None);
     id
 }
@@ -354,6 +359,9 @@ fn used(
         || named.source == StyleSource::Named("caption".into()) && caption(cx, true) == Some(true)
         // A box's title stands with its text.
         || (cx.enclosing.last()).is_some_and(|b| is_part(b, folio_core::style::HEADER_PART));
+    // Word would keep the whole row with what follows its table.
+    let row = cx.plain.as_ref().is_some_and(|p| p.boxed_row);
+    let keep = keep && !row;
     format.keep_next = keep.then_some(true);
     if format.line.is_none() && format.line_exact.is_none() {
         format.line = Some(match picture {
@@ -723,6 +731,7 @@ pub(super) fn display<'a>(cx: &mut Cx<'a>, math: &'a TextMath, block: &'a TextBl
     let own = styles::paragraph_format(props, &block.style);
     let (start, end) = cx.place.text();
     let name = styles::export_name(props, &block.style).unwrap_or_else(|| EQUATION.into());
+    let run = styles::run_format(props, &block.style, &cx.refs);
     for items in paragraphs {
         let page = std::mem::take(&mut state(cx).page_break);
         let frame = state(cx).frame.clone();
@@ -743,7 +752,8 @@ pub(super) fn display<'a>(cx: &mut Cx<'a>, math: &'a TextMath, block: &'a TextBl
             shading: frame.and_then(|f| f.shading),
             ..ParagraphFormat::default()
         };
-        note(cx, StyleSource::Named(name.clone()), format, 0, items);
+        let source = StyleSource::Named(name.clone());
+        super::note_in(cx, (source, run.clone()), format, 0, items);
     }
     fields::display(cx, math.location, first..cx.drafts.len());
 }

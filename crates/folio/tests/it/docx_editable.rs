@@ -10,7 +10,7 @@ use folio::{Name, Target, World};
 fn compile(styles: &str, text: &str) -> (String, String) {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
-                    [output]\noffice = \"editable\"\n\n\
+                    [output]\noffice = \"editable\"\n\n[components]\nmulticol = {}\n\n\
                     [variants.notes]\ntargets = [\"docx\"]\n";
     let mut world = World::new(manifest).unwrap();
     let styles = format!("doc {{ font: \"Source Serif 4\"; font-size: 11pt; }}\n{styles}");
@@ -166,4 +166,65 @@ fn a_section_break_ends_a_table() {
     let first = document.find("<w:sectPr").unwrap();
     assert!(document.find("Two.").unwrap() < first, "{document}");
     assert!(first < document.find("Three.").unwrap(), "{document}");
+}
+
+const PARAGRAPH: &str = "Resolve the forces along the slope and across it, set their sum along the \
+                         slope equal to the mass times the acceleration, and check the units.\n\n";
+
+/// A rounded box is a text box, but one that takes most of a page is not:
+/// Word breaks no text box across pages.
+#[test]
+fn a_long_rounded_box_breaks_across_pages() {
+    let styles = "figure { background: #ddeeff; border-radius: 6pt; padding: 5pt; }\n";
+    let boxed = |n: usize| {
+        let text = format!("#figure[\n{}]\n", PARAGRAPH.repeat(n));
+        compile(styles, &text).0.contains("<w:txbxContent>")
+    };
+    assert!(boxed(2));
+    assert!(!boxed(40));
+}
+
+/// A box of one cell stays whole where it is short, and Word may break a
+/// long one, which nothing in it moves to the next page whole.
+#[test]
+fn a_long_box_starts_below_the_text() {
+    let styles = "figure { border: 1pt solid #112233; padding: 5pt; }\n\
+                  render figure { header: \"Reasoning\"; body: slot(); }\n\
+                  figure header { keep-with-next: true; }\n";
+    let written = |n: usize| {
+        let text = format!("#figure[\n{}]\n", PARAGRAPH.repeat(n));
+        compile(styles, &text)
+    };
+    let (short, _) = written(2);
+    assert!(short.contains("<w:cantSplit/>"));
+    let (long, styles) = written(40);
+    assert!(long.contains("<w:tbl>"));
+    assert!(!long.contains("<w:cantSplit/>"));
+    let title = paragraph(&long, "Reasoning");
+    let id = &title[title.find("w:pStyle w:val=\"").expect(title) + 16..];
+    let title = style(&styles, &id[..id.find('"').unwrap()]);
+    assert!(!title.contains("keepNext"), "{title}");
+}
+
+/// A box broken across the columns of one page counts all of its slices.
+#[test]
+fn a_rounded_box_across_columns_is_not_a_text_box() {
+    let styles = "figure { background: #ddeeff; border-radius: 6pt; padding: 5pt; }\n\
+                  section.two { columns: 2; column-fill: auto; }\n";
+    let text = format!(
+        "#section(class: \"two\")[\n{}#figure[\n{}]\n]\n",
+        PARAGRAPH.repeat(8),
+        PARAGRAPH.repeat(17)
+    );
+    let document = compile(styles, &text).0;
+    assert!(document.contains("Resolve"));
+    assert!(!document.contains("<w:txbxContent>"));
+}
+
+/// A contents list that starts a page starts one in Word.
+#[test]
+fn a_contents_list_starts_its_page() {
+    let styles = "outline { break-before: page; }\n";
+    let document = compile(styles, "First.\n\n#outline(heading)\n\n= One\n\nText.\n").0;
+    assert!(document.contains("<w:pageBreakBefore/>"), "{document}");
 }

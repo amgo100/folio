@@ -412,6 +412,9 @@
         <w:gridCol w:w="6690"/>
       </w:tblGrid>
       <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>
@@ -956,6 +959,9 @@
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>
     </w:pPr>
+    <w:rPr>
+      <w:color w:val="A4402F"/>
+    </w:rPr>
   </w:style>
   <w:style w:styleId="ListBullet" w:type="paragraph">
     <w:name w:val="List Bullet"/>

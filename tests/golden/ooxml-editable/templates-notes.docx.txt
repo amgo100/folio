@@ -71,6 +71,9 @@
         <w:gridCol w:w="6690"/>
       </w:tblGrid>
       <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>
@@ -117,6 +120,12 @@
                     <w:bottom w:color="1F5FA8" w:space="0" w:sz="4" w:val="single"/>
                     <w:right w:color="1F5FA8" w:space="0" w:sz="4" w:val="single"/>
                   </w:tcBorders>
+                  <w:tcMar>
+                    <w:top w:type="dxa" w:w="17"/>
+                    <w:left w:type="dxa" w:w="68"/>
+                    <w:bottom w:type="dxa" w:w="17"/>
+                    <w:right w:type="dxa" w:w="68"/>
+                  </w:tcMar>
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
@@ -310,6 +319,9 @@
         <w:gridCol w:w="6690"/>
       </w:tblGrid>
       <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>

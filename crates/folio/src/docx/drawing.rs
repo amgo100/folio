@@ -1091,6 +1091,30 @@ pub(super) fn place_on(
     places_on(pages, page..page + 1, &HashSet::from([location])).remove(&location)
 }
 
+/// The heights of the boxes of the instance at `location` on page `page`,
+/// one for each column it is broken across, added up; `None` for no box.
+pub(super) fn height_on(
+    pages: &folio_core::layout::Pages,
+    page: usize,
+    location: Location,
+) -> Option<Abs> {
+    fn walk(fragment: &Fragment, location: Location, height: &mut Option<Abs>) {
+        for (_, item) in &fragment.items {
+            let FragmentItem::Group(group) = item else {
+                continue;
+            };
+            if group.location() == location {
+                *height.get_or_insert(Abs::zero()) += group.size.height;
+            } else {
+                walk(group, location, height);
+            }
+        }
+    }
+    let mut height = None;
+    walk(&pages.pages[page].fragment, location, &mut height);
+    height
+}
+
 /// The first places on the pages `on`.
 fn places_on(
     pages: &folio_core::layout::Pages,

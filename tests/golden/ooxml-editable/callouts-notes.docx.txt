@@ -54,6 +54,9 @@
         <w:gridCol w:w="6690"/>
       </w:tblGrid>
       <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>
@@ -248,6 +251,9 @@
         <w:gridCol w:w="6690"/>
       </w:tblGrid>
       <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>
@@ -813,7 +819,6 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:keepNext/>
       <w:spacing w:after="40" w:before="0"/>
     </w:pPr>
     <w:rPr>
@@ -841,7 +846,6 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:keepNext/>
       <w:spacing w:after="80" w:before="0"/>
     </w:pPr>
     <w:rPr>
