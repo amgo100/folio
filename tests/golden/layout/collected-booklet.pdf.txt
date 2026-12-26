@@ -15,7 +15,7 @@ page 1 595.28 × 841.89, 23 line(s)
                 box (0.00, 0.00) 22.68 × 102.01 main.fol:15:2 baselines 16.04..16.04
                   text (0.00, 16.04) NewCM10-Bold 11.00 w 6.32 1 glyph(s) "1"
                 box (22.68, 0.00) 459.21 × 102.01 main.fol:15:2 baselines 16.04..95.25
-                  box (0.00, 0.07) 459.21 × 22.74 main.fol:16:3 baselines 15.97..15.97
+                  box (0.00, 0.07) 459.21 × 22.74 main.fol:16:3 baselines 15.97..15.97 keep penalty 10000
                     text (0.00, 15.97) NewCM10-Regular 11.00 w 125.96 25 glyph(s) "A uniform door of weight "
                     box (125.96, 8.46) 26.58 × 7.76 main.fol:16:28
                       text (0.00, 7.51) NewCMMath-Regular 11.00 w 16.50 3 glyph(s) "120"

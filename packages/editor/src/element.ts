@@ -25,10 +25,11 @@
 
 import type { DisplayList, Overlay } from "@folio/viewer";
 import { defineFolioPage, type FolioPageElement } from "@folio/viewer/element";
+import type { CaretBox } from "./caret.ts";
 import type { Chosen, EditEvent, EditorCore } from "./core.ts";
 import { BlockHandles } from "./handles.ts";
 import { EditorInput } from "./input.ts";
-import { EditorSession, type View } from "./session.ts";
+import { EditorSession, type CaretPlace, type View } from "./session.ts";
 
 /** The event fired after each change of the text; its detail is the editing event. */
 export const EDIT_EVENT = "folio-edit";
@@ -79,6 +80,10 @@ export class FolioEditorElement extends HTMLElement {
   private handles: BlockHandles | null = null;
   private handlesVersion = 0;
   private readonly shown = new Map<number, { host: Overlay | null; version: number; overlay: Overlay | null }>();
+  // The caret as last drawn: its place in the text and on its page.
+  private drawn: { place: CaretPlace; selects: number; page: number; top: number; height: number } | null = null;
+  // Whether a full layout came in since the pages were last drawn.
+  private laidOut = false;
   // A block's grip is held: the pointer drags the block, not a selection.
   private movingBlock = false;
   // The point the pointer hovers, asked about once a frame.
@@ -168,6 +173,7 @@ export class FolioEditorElement extends HTMLElement {
     this.current = session;
     // Pages draw with their session's glyphs: a new session makes new ones.
     for (const p of this.pages.splice(0)) this.removePage(p.wrap);
+    this.drawn = null;
     this.overlays.clear();
     this.shown.clear();
     if (this.isConnected) this.attach();
@@ -209,6 +215,7 @@ export class FolioEditorElement extends HTMLElement {
       this.schedule();
     };
     this.unsubscribe = session.subscribe((change) => {
+      if (change.kind === "layout") this.laidOut = true;
       // New pages put the handles out of place.
       if (change.kind === "layout" || change.kind === "text") {
         if (this.movingBlock) this.movingBlock = false;
@@ -437,6 +444,8 @@ export class FolioEditorElement extends HTMLElement {
     const session = this.current;
     if (!session) return;
     const view: View = session.view();
+    const moved = view.lists.some((list, i) => this.pages[i]?.page.list !== list);
+    const before = moved ? this.drawnLine() : null;
     this.ensurePages(view.lists.length, session);
     view.lists.forEach((list, i) => {
       const p = this.pages[i]!;
@@ -474,7 +483,61 @@ export class FolioEditorElement extends HTMLElement {
     for (const a of view.selection) box(a.page, "selection", a.x, a.y, a.width, a.height);
     for (const a of view.composition) box(a.page, "composition", a.x, a.y, a.width, a.height);
     if (view.caret) box(view.caret.page, "caret", view.caret.x, view.caret.y, 0, view.caret.height);
+    if (before) this.holdLine(before, session, view);
+    this.laidOut = false;
+    const [caret, place] = [view.caret, session.mark()];
+    const height = caret ? view.lists[caret.page]!.height : 0;
+    this.drawn = caret && place
+      ? { place, selects: session.selects, page: caret.page, top: caret.y / height, height: caret.height / height }
+      : null;
     this.showVisible();
+  }
+
+  /** Where the caret's line last drawn stands in the window, while the editor has the keyboard. */
+  private drawnLine(): Line | null {
+    const drawn = this.drawn;
+    if (!drawn || (this.getRootNode() as Document | ShadowRoot).activeElement !== this) return null;
+    return this.lineOf(drawn.page, drawn.top, drawn.height);
+  }
+
+  /** Where a line stands in the window, by its top and height as shares of its page's height. */
+  private lineOf(page: number, top: number, height: number): Line | null {
+    const box = this.pages[page]?.wrap.getBoundingClientRect();
+    if (!box || !(box.height > 0)) return null;
+    return { top: box.top + top * box.height, bottom: box.top + (top + height) * box.height };
+  }
+
+  /**
+   * Scrolls so that new pages leave the line the caret was on where it stood
+   * in the window (SPEC §12.4, D-2103-1): the full layout after a pause in
+   * typing may end the pages before the caret elsewhere, and move its line
+   * to another page. Between layouts a line moves only by what is typed, as
+   * Enter does, and the pages scroll only where the caret would go out of
+   * view.
+   */
+  private holdLine(before: Line, session: EditorSession, view: View): void {
+    const scroller = scrollerOf(this);
+    if (!scroller || !this.drawn) return;
+    const box = scroller === document.scrollingElement
+      ? { top: 0, bottom: window.innerHeight }
+      : scroller.getBoundingClientRect();
+    const seen = (line: Line) => line.bottom > box.top && line.top < box.bottom;
+    const line = (caret: CaretBox | null) => {
+      const height = caret ? view.lists[caret.page]?.height : undefined;
+      return caret && height ? this.lineOf(caret.page, caret.y / height, caret.height / height) : null;
+    };
+    if (!seen(before)) return;
+    // A host that put the caret elsewhere since scrolls by the new pages: the
+    // line it left is not held against that.
+    const left = this.drawn.selects !== session.selects;
+    const held = this.laidOut && !left ? line(session.markBox(this.drawn.place)) : null;
+    // Where the pages do not show the caret's place, its stop is no place to
+    // go to.
+    const caret = session.mark()?.offset === session.focus?.offset ? line(view.caret) : null;
+    let by = held ? held.top - before.top : 0;
+    if (caret && !seen({ top: caret.top - by, bottom: caret.bottom - by })) by = caret.top - before.top;
+    // Less than a pixel is how the layouts round, no move.
+    if (Math.abs(by) >= 1) scroller.scrollTop += by;
   }
 
   /** Page `page`'s overlay: the host's, with the handles' marks over it; the same object while neither changes. */
@@ -506,6 +569,19 @@ export class FolioEditorElement extends HTMLElement {
       this.pages.push({ page, overlay, wrap });
     }
   }
+}
+
+/** A line's top and bottom edge in the window. */
+interface Line { top: number; bottom: number }
+
+/** The element whose scrolling moves `element` in the window: itself, or the nearest around it that scrolls. */
+function scrollerOf(element: Element): Element | null {
+  for (let at: Element | null = element; at; at = at.parentElement ?? ((at.getRootNode() as ShadowRoot).host ?? null)) {
+    // The scrolling of `body` and of the document's element is the window's.
+    if (at === document.body || at === document.documentElement) break;
+    if (at.scrollHeight > at.clientHeight && /auto|scroll/u.test(getComputedStyle(at).overflowY)) return at;
+  }
+  return document.scrollingElement;
 }
 
 /** Defines `<folio-editor>` (or `name`) once, and `<folio-page>` with it. */

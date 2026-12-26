@@ -1,6 +1,8 @@
 //! Breaking a page: the [`Run`] of leaves a page reads from where it
 //! starts in the flow, and [`break_page`], which finds where it ends.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fmt::Debug;
 use std::hash::Hash;
 use std::sync::Arc;
@@ -15,7 +17,7 @@ use crate::pipeline::slides::PlacedArea;
 use super::super::container::{ContainerLeaf, ContainerRead};
 use super::super::flow::{AlignPoint, FloatPlace, Level, WrapRules, WrapSide};
 use super::super::flow::{
-    Band, BlockObject, Boundary, Caches, Constraint, Float, Flow, Item, KEEP, Leaf, Note,
+    Band, BlockObject, Boundary, CLOSING, Caches, Constraint, Float, Flow, Item, KEEP, Leaf, Note,
     ParagraphInfo, Part, UNBREAKABLE, Walk, content_top, leaf_height,
 };
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement, SKIP};
@@ -26,12 +28,14 @@ use super::super::master::{
 use super::super::overlay::{SetOver, past_line, whole_lines};
 use super::super::paragraph::{LineSlot, ParagraphLayout};
 use super::assemble::assemble;
+use super::cache::Extent;
 use super::container::{Laid, lay_alone, lay_container, whole};
-use super::floats::{Area, DEFER, Exclusion, FloatSet, Limits, LineAt, Waiting};
+use super::floats::{Area, DEFER, Exclusion, FloatRead, FloatSet, Limits, LineAt, Waiting};
+use super::lookahead::PAGE;
 use super::margin::{NoteLines, note_display, note_flow};
 use super::{
-    Aligned, Aligning, BesideLine, CellAt, EPSILON, FILL, Overfull, PageOut, Reports, State,
-    content_hash,
+    Aligned, Aligning, BesideLine, CellAt, EPSILON, FILL, LayoutPart, Overfull, PageOut, Reports,
+    State, content_hash,
 };
 
 /// A page to build: where it starts in a flow, and its region.
@@ -123,6 +127,10 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// before at the latest, even where that leaf would fit
     /// (`LayoutCx::flow_into_before`, SPEC §3.3, D-1126-1).
     pub(in crate::layout) until: Option<usize>,
+    /// Where the search over the pages ahead has the page end, by how many
+    /// leaves of its [`Run`] it takes ([`super::lookahead`]): `None` for the
+    /// cheapest end of the page alone.
+    pub(in crate::layout) end: Option<usize>,
     /// For a region of a layout container, what makes its flow taller than
     /// it is (`LayoutCx::flow_stretched`, SPEC §3.3).
     pub(in crate::layout) taller: Option<Taller>,
@@ -136,6 +144,74 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// For the region of an area of a slide, the page's baseline grid as it
     /// runs from the area's top (SPEC §7.3, §11.3).
     pub(in crate::layout) area_grid: Option<BaselineGrid>,
+    /// The bands read and the floats laid out on the pages that a search over
+    /// the pages ahead breaks, for each to be made once
+    /// ([`super::lookahead`]).
+    pub(in crate::layout) known: Option<&'a Known>,
+}
+
+/// What a run of the page builder made of bands and floats, which the search
+/// over the pages ahead meets on many pages: reading a band sets the lines of
+/// all its cells, and a float is laid out whole.
+#[derive(Default)]
+pub(in crate::layout) struct Known {
+    /// The parts of grids' bands read from their tops, by their leaf of the
+    /// flow.
+    bands: RefCell<HashMap<usize, Vec<BandRead>>>,
+    /// The floats laid out, by where they are kept.
+    pub(super) floats: RefCell<HashMap<*const Float, Vec<FloatRead>>>,
+}
+
+/// A band as [`Run::read_band`] read it from its top, with all it was read
+/// by.
+struct BandRead {
+    band: Arc<Band>,
+    repeat: bool,
+    region: Size,
+    full: Abs,
+    body: Abs,
+    limits: Limits,
+    outer_right: bool,
+    grid: Option<BaselineGrid>,
+    /// Its parts, the first with whatever boundary was before it.
+    parts: Vec<Placed>,
+}
+
+impl BandRead {
+    /// Band `band` on `page`, whose flow was built for a body `body` wide,
+    /// without its parts.
+    fn new(band: &Arc<Band>, repeat: bool, page: &PageRequest<'_>, body: Abs) -> Self {
+        Self {
+            band: band.clone(),
+            repeat,
+            region: page.region,
+            full: page.full,
+            body,
+            limits: page.limits,
+            outer_right: page.outer_right,
+            grid: page.grid.filter(|_| band.rows),
+            parts: Vec::new(),
+        }
+    }
+
+    /// Whether the two read the same.
+    fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.band, &other.band)
+            && self.repeat == other.repeat
+            && self.region == other.region
+            && self.full == other.full
+            && self.body == other.body
+            && self.limits == other.limits
+            && self.outer_right == other.outer_right
+            && self.grid == other.grid
+    }
+}
+
+impl Known {
+    /// Forgets the bands before leaf `k`: no page reads them again.
+    pub(super) fn forget(&self, k: usize) {
+        self.bands.borrow_mut().retain(|at, _| *at >= k);
+    }
 }
 
 /// What makes the flow of a region of a layout container taller, where the
@@ -1078,10 +1154,12 @@ impl<'a> Run<'a> {
             container_floats: None,
             column_breaks: false,
             until: None,
+            end: None,
             taller: None,
             align: None,
             area_tops: EcoVec::new(),
             area_grid: None,
+            known: None,
         }
     }
 
@@ -1119,6 +1197,43 @@ impl<'a> Run<'a> {
     /// `row-breakable: true`. A header band set again, `repeat`, is one
     /// part.
     fn read_band(
+        &mut self,
+        k: usize,
+        band: &Arc<Band>,
+        starts: Option<EcoVec<CellAt>>,
+        before: Boundary,
+        repeat: bool,
+    ) {
+        let known = (self.page.known).filter(|_| self.main && starts.is_none());
+        let Some(known) = known.filter(|_| band.areas.is_none()) else {
+            return self.make_band(k, band, starts, before, repeat);
+        };
+        let first = self.leaves.len();
+        let mut read = BandRead::new(band, repeat, self.page, self.body);
+        let same = |all: &Vec<BandRead>| {
+            let made = all.iter().find(|made| made.same(&read))?;
+            Some(made.parts.clone())
+        };
+        let made = known.bands.borrow().get(&k).and_then(same);
+        if let Some(parts) = made {
+            self.leaves.extend(parts);
+            for part in &mut self.leaves[first..] {
+                if let Some(piece) = &mut part.piece {
+                    piece.read = first;
+                }
+            }
+            if let Some(part) = self.leaves.get_mut(first) {
+                part.before = before;
+            }
+            return;
+        }
+        self.make_band(k, band, starts, before, repeat);
+        read.parts = self.leaves[first..].to_vec();
+        known.bands.borrow_mut().entry(k).or_default().push(read);
+    }
+
+    /// Reads a band for [`Self::read_band`].
+    fn make_band(
         &mut self,
         k: usize,
         band: &Arc<Band>,
@@ -1353,7 +1468,7 @@ impl<'a> Run<'a> {
             // line of the band (D-1939-1).
             tear = Tear::of(&runs, &heights, &kept, cut, fresh);
             if item.closed && (tear.parts || tear.empty) {
-                next.penalty += KEEP;
+                next.penalty += CLOSING;
                 next.constraints.push(Constraint::ClosingLine(band.span));
             }
             next.penalty += item.inside.penalty;
@@ -1571,6 +1686,12 @@ impl<'a> Run<'a> {
             .filter(|(at, _)| space(&self.flow.items[*at].stack) == Some(open))
             .map(|(at, height)| (next - at, height))
             .collect()
+    }
+
+    /// Whether leaf `k` read is a layout container that goes on on the next
+    /// page.
+    fn breaks_in(&self, k: usize) -> bool {
+        self.broken.as_ref().is_some_and(|(at, _)| *at == k)
     }
 
     /// [`Self::state_at`] without the heights of the containers before it.
@@ -2570,6 +2691,61 @@ pub(super) struct Break {
     /// How many of the page's floats it keeps: those anchored before the
     /// break (SPEC §7.5).
     pub(super) floats: usize,
+    /// What the page costs a path of pages.
+    pub(super) toll: Toll,
+}
+
+/// What a page costs a path of pages ([`super::lookahead`]), as the bits of
+/// numbers, so that pages are `Eq`.
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub(super) struct Toll {
+    gap: u64,
+    soft: u64,
+    hard: u64,
+}
+
+impl Toll {
+    /// Of a page `empty` of whose height is left over, whose break splits a
+    /// note, leaves floats waiting or falls in blocks with a `break-cost` for
+    /// `soft`, and goes against constraints for `hard`. The empty part costs
+    /// what it does for the page alone, and its share of a page's paper: else
+    /// a path over pages that all leave a little empty would seem as good as
+    /// one that comes further in as many. Every cost is a whole number of
+    /// 256ths, so that sums are exact in any order and paths that cost the
+    /// same are found to.
+    fn new(empty: f64, soft: f64, hard: f64) -> Self {
+        let exact = |cost: f64| ((cost * 256.0).round() / 256.0).to_bits();
+        Self {
+            gap: exact(FILL * empty * empty + PAGE * empty),
+            soft: exact(soft),
+            hard: exact(hard),
+        }
+    }
+
+    /// What it costs but for constraints; the last page before a forced
+    /// break or the end of the flow, which `closes` the path, is as empty
+    /// as it is for nothing.
+    pub(super) fn soft(self, closes: bool) -> f64 {
+        let gap = if closes {
+            0.0
+        } else {
+            f64::from_bits(self.gap)
+        };
+        gap + f64::from_bits(self.soft)
+    }
+
+    /// What the constraints its break goes against cost.
+    pub(super) fn hard(self) -> f64 {
+        f64::from_bits(self.hard)
+    }
+}
+
+/// A place where a page may end, with what the next one starts from.
+pub(super) struct End {
+    /// How many leaves of its [`Run`] the page then takes.
+    pub(super) end: usize,
+    pub(super) toll: Toll,
+    pub(super) next: LayoutPart,
 }
 
 /// Finds where the page that starts at the first leaf of `run` ends: the
@@ -2582,6 +2758,7 @@ pub(super) fn break_page<'a>(
     floats: &mut FloatSet<'a>,
     height: Abs,
     first: bool,
+    mut ends: Option<&mut Vec<End>>,
 ) -> Break {
     run.get(0).expect("a page starts at a leaf");
     // The floats that left the flow before the first leaf join the
@@ -2600,7 +2777,7 @@ pub(super) fn break_page<'a>(
     run.lower_first();
     y += run.lead;
     let mut reserved = Abs::zero();
-    let mut best: Option<(usize, f64, Placement, usize)> = None;
+    let mut best: Option<(usize, f64, Placement, usize, Toll)> = None;
     // A page takes its first leaf, and the leaf after a grid's header
     // bands set again.
     let must = run.fixed;
@@ -2717,7 +2894,7 @@ pub(super) fn break_page<'a>(
             && placed.split
             && (last || stop)
             && run.leaves[k].container.is_none()
-            && best.as_ref().is_some_and(|(end, _, before, _)| {
+            && best.as_ref().is_some_and(|(end, _, before, ..)| {
                 let mut moved = run.leaves[*end].height();
                 for i in *end + 1..=k {
                     moved += run.boundary(i).gap() + run.leaves[i].height();
@@ -2729,7 +2906,8 @@ pub(super) fn break_page<'a>(
             });
         let fits = bottom.to_pt() <= space.to_pt() + EPSILON && placed.ok && !moves_on;
         if !fits && k > must {
-            let (end, _, notes, floats) = best.expect("a break before the leaf that overflows");
+            let (end, _, notes, floats, toll) =
+                best.expect("a break before the leaf that overflows");
             return Break {
                 end,
                 read: k + 1,
@@ -2737,9 +2915,14 @@ pub(super) fn break_page<'a>(
                 overflow: Abs::zero(),
                 notes,
                 floats,
+                toll,
             };
         }
         let overflow = (bottom - space).max(Abs::zero());
+        let used = bottom + placed.height;
+        let empty = ((space - used).to_pt() / height.to_pt()).max(0.0);
+        let split = if placed.split { NOTE_SPLIT } else { 0.0 };
+        let deferred = DEFER * floats.deferred() as f64;
         if last || stop || boundary.forced || boundary.column && run.page.column_breaks {
             return Break {
                 end: k + 1,
@@ -2748,20 +2931,49 @@ pub(super) fn break_page<'a>(
                 overflow,
                 notes: placed,
                 floats: floats.len(),
+                // A forced break leaves what it leaves of the page; a layout
+                // container that goes on ends the page where it breaks.
+                toll: Toll::new(
+                    if run.breaks_in(k) { empty } else { 0.0 },
+                    split + deferred,
+                    0.0,
+                ),
             };
         }
-        let used = bottom + placed.height;
-        let empty = ((space - used).to_pt() / height.to_pt()).max(0.0);
-        let split = if placed.split { NOTE_SPLIT } else { 0.0 };
-        let deferred = DEFER * floats.deferred() as f64;
         let spread = if run.page.ends_spread {
             boundary.spread_penalty()
         } else {
             0.0
         };
         let cost = FILL * empty * empty + boundary.cost() + spread + split + deferred;
-        if k >= must && best.as_ref().is_none_or(|(_, c, _, _)| cost <= *c) {
-            best = Some((k + 1, cost, placed.clone(), floats.len()));
+        let inside = boundary.cost() - boundary.penalty;
+        let toll = Toll::new(empty, split + deferred + inside, boundary.penalty + spread);
+        if run.page.end == Some(k + 1) {
+            return Break {
+                end: k + 1,
+                read: k + 1,
+                forced: false,
+                overflow,
+                notes: placed,
+                floats: floats.len(),
+                toll,
+            };
+        }
+        if k >= must && best.as_ref().is_none_or(|(_, c, ..)| cost <= *c) {
+            best = Some((k + 1, cost, placed.clone(), floats.len(), toll));
+        }
+        if k >= must
+            && let Some(ends) = &mut ends
+        {
+            ends.push(End {
+                end: k + 1,
+                toll,
+                next: LayoutPart {
+                    state: run.state_at(k + 1, &run.page.state),
+                    queue: notes.carried(&placed).into_iter().collect(),
+                    floats: floats.left(),
+                },
+            });
         }
         if !fits && k < must {
             // The header bands set again overflow the page: the leaf after
@@ -2779,10 +2991,11 @@ pub(super) fn break_page<'a>(
                 overflow,
                 notes: placed,
                 floats: floats.len(),
+                toll,
             };
         }
         if placed.split
-            && let Some((end, _, notes, floats)) = best.clone()
+            && let Some((end, _, notes, floats, toll)) = best.clone()
         {
             // The notes fill the page: a later break would only split
             // them further (SPEC §7.8).
@@ -2793,6 +3006,7 @@ pub(super) fn break_page<'a>(
                 overflow: Abs::zero(),
                 notes,
                 floats,
+                toll,
             };
         }
         y += floats.walk(run, k + 1, Walk::Through);
@@ -3695,18 +3909,65 @@ fn align_slide(
 }
 
 /// A page broken, before it is assembled.
-struct Attempt<'a> {
-    run: Run<'a>,
+pub(super) struct Attempt<'a> {
+    pub(super) run: Run<'a>,
     notes: NoteSet<'a>,
-    floats: FloatSet<'a>,
-    found: Break,
+    pub(super) floats: FloatSet<'a>,
+    pub(super) found: Break,
     /// Whether it is a page of floats alone.
     float_page: bool,
     /// The float that overflows such a page, and how far.
     float_overflow: Option<(Span, Abs)>,
     /// A float beside its paragraph level with a line after the page's end
     /// ([`FloatSet::past`]).
-    past: Option<Location>,
+    pub(super) past: Option<Location>,
+    /// Whether a `wrap` float came to stand on the page or waited for it, in
+    /// what was read of it: also one anchored after the page's end.
+    pub(super) wraps: bool,
+}
+
+impl Attempt<'_> {
+    /// What the page after it starts from, with `page` the one it breaks.
+    pub(super) fn next(&self, page: &PageRequest<'_>) -> LayoutPart {
+        // A page of floats alone leaves the flow where it stood.
+        let state = if self.float_page {
+            page.state.clone()
+        } else {
+            self.run.state_at(self.found.end, &page.state)
+        };
+        LayoutPart {
+            state,
+            queue: self.notes.carried(&self.found.notes).into_iter().collect(),
+            floats: self.floats.left(),
+        }
+    }
+
+    /// Whether the page ends at a forced break or at the end of the flow.
+    pub(super) fn stops(&self) -> bool {
+        let end = self.found.end;
+        self.found.forced && end > 0 && !self.run.breaks_in(end - 1)
+    }
+
+    /// Whether the page ends at a forced break before an item of the flow
+    /// that it read nothing else of ([`layout_page`]).
+    pub(super) fn at_break(&self) -> bool {
+        let (run, found) = (&self.run, &self.found);
+        found.forced
+            && !self.float_page
+            && found.end > 0
+            && found.end == found.read
+            && run.leaves.get(found.read).is_some_and(|leaf| {
+                leaf.item != run.leaves[found.end - 1].item
+                    && leaf.line.as_ref().is_none_or(|(_, line)| *line == 0)
+                    && leaf.piece.is_none()
+                    && leaf.container.is_none()
+            })
+    }
+
+    /// The leaf of its run after the last whose boundary after it it read.
+    pub(super) fn read(&self) -> usize {
+        self.found.read
+    }
 }
 
 /// What the attempts at a page before its last read of the flow, which the
@@ -3753,7 +4014,13 @@ impl Read {
 
 /// Breaks a page, the floats of `raised` no lower than the top of their
 /// paragraphs; `first` says whether it is the document's first.
-fn attempt<'a>(page: &'a PageRequest<'a>, raised: &[Location], first: bool) -> Attempt<'a> {
+/// The places where the page may end join `ends`, but for the forced ones.
+pub(super) fn attempt<'a>(
+    page: &'a PageRequest<'a>,
+    raised: &[Location],
+    first: bool,
+    ends: Option<&mut Vec<End>>,
+) -> Attempt<'a> {
     let mut run = Run::new(page, page.flow, page.state.clone(), true);
     run.first = first;
     if page.note {
@@ -3773,6 +4040,7 @@ fn attempt<'a>(page: &'a PageRequest<'a>, raised: &[Location], first: bool) -> A
     // waited as long as it may, or the flow has ended while floats wait.
     let float_page = floats.forced() || (!body && floats.waiting());
     let mut float_overflow = None;
+    let mut wraps = floats.wraps();
     let found = if float_page {
         // A page of floats sets the notes of its floats, not those of the
         // floats placed at its top and foot when it starts.
@@ -3788,6 +4056,8 @@ fn attempt<'a>(page: &'a PageRequest<'a>, raised: &[Location], first: bool) -> A
         // The notes carried over take what the floats leave at its foot,
         // and the floats are centred in what the notes leave.
         let notes = notes.place(height - floats.top, false);
+        let left = height - floats.top - notes.height;
+        let toll = Toll::new((left.to_pt() / height.to_pt()).max(0.0), 0.0, 0.0);
         floats.centre(height - notes.height);
         Break {
             end: 0,
@@ -3796,6 +4066,7 @@ fn attempt<'a>(page: &'a PageRequest<'a>, raised: &[Location], first: bool) -> A
             overflow: Abs::zero(),
             notes,
             floats: floats.len(),
+            toll,
         }
     } else {
         let areas = floats.top + floats.bottom;
@@ -3805,7 +4076,8 @@ fn attempt<'a>(page: &'a PageRequest<'a>, raised: &[Location], first: bool) -> A
             Some(0)
         };
         if only.is_none() {
-            let found = break_page(&mut run, &mut notes, &mut floats, height, first);
+            let found = break_page(&mut run, &mut notes, &mut floats, height, first, ends);
+            wraps |= floats.wraps();
             // The notes anchored after the break are the next page's;
             // without them, the set is what the break's placement was
             // made for, as the notes of a band may have been put before
@@ -3823,6 +4095,7 @@ fn attempt<'a>(page: &'a PageRequest<'a>, raised: &[Location], first: bool) -> A
             } else {
                 notes.place_first(height - areas)
             };
+            let left = height - areas - placed.height;
             Break {
                 end: 0,
                 read: only.unwrap_or(0),
@@ -3830,6 +4103,7 @@ fn attempt<'a>(page: &'a PageRequest<'a>, raised: &[Location], first: bool) -> A
                 overflow: Abs::zero(),
                 notes: placed,
                 floats: floats.len(),
+                toll: Toll::new((left.to_pt() / height.to_pt()).max(0.0), 0.0, 0.0),
             }
         }
     };
@@ -3842,6 +4116,36 @@ fn attempt<'a>(page: &'a PageRequest<'a>, raised: &[Location], first: bool) -> A
         float_page,
         float_overflow,
         past,
+        wraps,
+    }
+}
+
+/// Whether `page` is the document's first, which keeps the spaces before
+/// its first leaf.
+pub(super) fn is_first(page: &PageRequest<'_>) -> bool {
+    page.state == State::START
+        && page.queue.is_empty()
+        && page.floats.is_empty()
+        && !page.drops_start
+}
+
+/// Breaks a page, its run having read what every attempt at it did; with
+/// whether there were several. A float level with a line of its paragraph is
+/// placed before the page's end is known: where the page ends before that
+/// line, the page is broken again with the float at the top of its paragraph
+/// (SPEC §7.7, D-1778-1). Each is raised once, so this ends.
+pub(super) fn settle<'a>(page: &'a PageRequest<'a>) -> (Attempt<'a>, bool) {
+    let first = is_first(page);
+    let mut raised: Vec<Location> = Vec::new();
+    let mut read = Read::default();
+    loop {
+        let mut attempt = attempt(page, &raised, first, None);
+        let Some(past) = attempt.past.filter(|l| !raised.contains(l)) else {
+            read.give(&mut attempt.run);
+            return (attempt, !raised.is_empty());
+        };
+        read.take(attempt.run, attempt.found.read);
+        raised.push(past);
     }
 }
 
@@ -3851,35 +4155,19 @@ fn attempt<'a>(page: &'a PageRequest<'a>, raised: &[Location], first: bool) -> A
 /// an item of the flow the page read nothing else of: the page read only
 /// the boundary before it (#1383).
 pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, usize, bool) {
-    let first = page.state == State::START
-        && page.queue.is_empty()
-        && page.floats.is_empty()
-        && !page.drops_start;
-    // A float level with a line of its paragraph is placed before the page's
-    // end is known: where the page ends before that line, the page is broken
-    // again with the float at the top of its paragraph (SPEC §7.7,
-    // D-1778-1). Each is raised once, so this ends.
-    let mut raised: Vec<Location> = Vec::new();
-    let mut read = Read::default();
-    let attempt = loop {
-        let attempt = attempt(page, &raised, first);
-        let Some(past) = attempt.past.filter(|l| !raised.contains(l)) else {
-            break attempt;
-        };
-        read.take(attempt.run, attempt.found.read);
-        raised.push(past);
-    };
+    let first = is_first(page);
+    let (attempt, reread) = settle(page);
+    let next = attempt.next(page);
+    let stops = attempt.stops();
+    let at_break = !reread && attempt.at_break();
     let Attempt {
         mut run,
         notes,
         floats,
         found,
-        float_page,
         float_overflow,
         ..
     } = attempt;
-    let reread = !raised.is_empty();
-    read.give(&mut run);
     // Space moved above a block for a line the page does not hold goes.
     run.unsnap_after(found.end);
     let aligned = align_slide(&mut run, &found, &floats, first);
@@ -4016,17 +4304,15 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             _ => None,
         })
         .collect();
-    // A page of floats alone leaves the flow where it stood.
-    let next = if float_page {
-        page.state.clone()
-    } else {
-        run.state_at(found.end, &page.state)
-    };
+    let LayoutPart {
+        state,
+        queue,
+        floats: waiting,
+    } = next;
     let next = State {
-        item: next.item - start,
-        ..next
+        item: state.item - start,
+        ..state
     };
-    let queue = notes.carried(&found.notes).into_iter().collect();
     let mut reports = EcoVec::new();
     // What the layout of the floats placed on the page reports.
     for e in floats.entries.iter().filter(|e| e.area.is_some()) {
@@ -4132,7 +4418,10 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             .filter(|(k, _)| *k < found.end)
             .map(|(_, span)| *span)
             .collect(),
-        floats: floats.left(),
+        floats: waiting,
+        toll: found.toll,
+        stops,
+        read: Extent::default(),
         // What the break costs, where the page ends inside the flow and is
         // not forced to (D-1125-1).
         cost: if found.forced {
@@ -4151,16 +4440,5 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         bleeds,
         slices: slices.into_iter().collect(),
     };
-    let at_break = found.forced
-        && !reread
-        && !float_page
-        && found.end > 0
-        && found.end == found.read
-        && run.leaves.get(found.read).is_some_and(|leaf| {
-            leaf.item != run.leaves[found.end - 1].item
-                && leaf.line.as_ref().is_none_or(|(_, line)| *line == 0)
-                && leaf.piece.is_none()
-                && leaf.container.is_none()
-        });
     (out, run, found.read, at_break)
 }

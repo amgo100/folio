@@ -78,6 +78,22 @@ async function pointOf(part, at = 0.5) {
   }, [start, start + bytes(part), at]);
 }
 
+/** What stands at a point of the window, for a failure's message. */
+const standing = (at) => studio.window.evaluate(({ x, y }) => {
+  const pages = document.getElementById("pages");
+  const box = pages.getBoundingClientRect();
+  const bar = document.getElementById("semantic").getBoundingClientRect();
+  const { session, editor } = window.folioStudio;
+  return {
+    hit: document.elementsFromPoint(x, y).slice(0, 3).map((e) => e.id || e.localName),
+    scroll: [pages.scrollLeft, pages.scrollTop],
+    pages: [box.left, box.top, box.width, box.height],
+    toolbar: [bar.left, bar.top, bar.width, bar.height],
+    focus: session.focus, anchor: session.anchor, status: window.folioStudio.state().status,
+    grips: editor.handles.marks(0).map((m) => `${m.handle} ${m.element}`),
+  };
+}, at);
+
 /** Opens the formula by a double click, its caret at its end. */
 async function openFormula() {
   // The pages at rest, and the toolbar at the caret not over the formula.
@@ -87,8 +103,13 @@ async function openFormula() {
     await session.settled();
   });
   const at = await pointOf("a + b");
+  const before = await standing(at);
   await studio.window.mouse.dblclick(at.x, at.y);
-  await studio.window.waitForFunction(() => window.folioStudio.math.open);
+  try {
+    await studio.window.waitForFunction(() => window.folioStudio.math.open, null, { timeout: 10_000 });
+  } catch {
+    assert.fail(`the double click opened no formula: ${JSON.stringify({ at, before, after: await standing(at) })}`);
+  }
   await studio.window.keyboard.press("End");
 }
 

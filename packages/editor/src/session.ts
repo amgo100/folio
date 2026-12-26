@@ -72,6 +72,9 @@ export const REFLOW_PAUSE = 300;
 /** What changed, for listeners. */
 export type ChangeKind = "layout" | "selection" | "text" | "idle" | "composition" | "carets";
 
+/** A place in the text of a file as it was after `seq` edits (`EditorSession.mark`). */
+export interface CaretPlace extends Position { seq: number }
+
 /**
  * A change of the session: its kind, and the editing event for `text`.
  * `idle` comes when the last call to the core waiting has finished, and
@@ -221,6 +224,8 @@ export class EditorSession {
    * of the next, after a hyphen), until an edit or a layout.
    */
   private hint: number | null = null;
+  /** How often a host put the caret somewhere else ({@link select}). */
+  selects = 0;
   /** Where the selection starts; the caret alone when equal to `focus`. */
   anchor: Position | null = null;
   /** The place across the page that vertical moves keep, in points. */
@@ -863,6 +868,28 @@ export class EditorSession {
     this.emit({ kind: "selection" });
   }
 
+  /**
+   * The caret's place in the text now, to find where the pages show it after edits and layouts (`markBox`):
+   * where they do not show it and the caret stands at a stop after it, as in an answer the variant hides,
+   * that stop's.
+   */
+  mark(): CaretPlace | null {
+    const stop = this.stop();
+    if (!this.focus || stop === null) return null;
+    const { path, offset } = this.focus;
+    const shown = Math.max(offset, this.current(this.map, this.mapSeq, stop));
+    return { path, offset: shown, seq: this.edits.length + this.editsDropped };
+  }
+
+  /** Where the pages shown have a place kept earlier: text typed at it since comes after it. */
+  markBox({ path, offset, seq }: CaretPlace): CaretBox | null {
+    const at = this.through(path, offset, seq, Infinity, "before");
+    // The caret's own stop may be the second at its offset, a line's start.
+    if (path === this.focus?.path && at === this.focus.offset && this.mark()?.offset === at) return this.view().caret;
+    const stop = this.stopBefore(path, at);
+    return stop === null ? null : this.map.caret(stop);
+  }
+
   /** The stop whose offset the edits since the pages shown moved to `offset` of `path`, or else the nearest before it. */
   private stopBefore(path: string, offset: number): number | null {
     let best: number | null = null;
@@ -1061,6 +1088,7 @@ export class EditorSession {
     return this.run(async () => {
       await this.endComposition();
       await this.ensureOpen(path);
+      if (this.focus?.path !== path || this.focus.offset !== focus) this.selects += 1;
       this.anchor = { path, offset: anchor };
       this.focus = { path, offset: focus };
       this.goalX = null;

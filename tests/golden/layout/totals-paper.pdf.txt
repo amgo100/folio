@@ -45,7 +45,7 @@ page 3 419.53 × 595.28, 3 line(s)
                 box (0.00, 0.00) 22.68 × 16.50 main.fol:9:2 baselines 10.87..10.87
                   text (0.00, 10.87) STIXTwoText-Bold 10.00 w 4.95 1 glyph(s) "2"
                 box (22.68, 0.00) 328.82 × 16.50 main.fol:9:2 baselines 10.87..10.87
-                  box (0.00, 0.00) 328.82 × 13.25 main.fol:9:33 baselines 10.87..10.87
+                  box (0.00, 0.00) 328.82 × 13.25 main.fol:9:33 baselines 10.87..10.87 keep penalty 10000
                     text (0.00, 10.87) STIXTwoText-Regular 10.00 w 67.09 17 glyph(s) "A ball is kicked."
 page 4 419.53 × 595.28, 3 line(s)
   box (34.02, 34.02) 351.50 × 527.24 main.fol:1:2 baselines 10.87..71.39
@@ -86,7 +86,7 @@ page 5 419.53 × 595.28, 3 line(s)
                 box (0.00, 0.00) 22.68 × 72.52 main.fol:15:2 baselines 10.87..10.87
                   text (0.00, 10.87) STIXTwoText-Bold 10.00 w 4.95 1 glyph(s) "3"
                 box (22.68, 0.00) 328.82 × 72.52 main.fol:15:2 baselines 10.87..72.52
-                  box (0.00, 0.00) 328.82 × 16.50 main.fol:15:43 baselines 10.87..10.87
+                  box (0.00, 0.00) 328.82 × 16.50 main.fol:15:43 baselines 10.87..10.87 keep penalty 10000
                     text (0.00, 10.87) STIXTwoText-Regular 10.00 w 88.13 20 glyph(s) "Describe the motion."
                   box (0.00, 21.50) 328.82 × 51.02 main.fol:15:65 baselines 17.01..51.02
                     shape (0.00, 16.76) M(0.00, 0.00) L(328.82, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:15:65

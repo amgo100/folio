@@ -140,10 +140,11 @@ fn filler(n: usize, seed: usize) -> String {
         .join(" ")
 }
 
-/// Small pages, and a section that starts on an even page.
+/// Small pages, each broken alone, and a section that starts on an even
+/// page.
 const OSCILLATING_STYLE: &str = "heading.big { break-before: even-page; }\n\
      page { page-size: 80mm 40mm; margin-top: 5mm; margin-bottom: 5mm; \
-     margin-inner: 5mm; margin-outer: 5mm; }\n";
+     margin-inner: 5mm; margin-outer: 5mm; page-breaks: forward; }\n";
 
 /// A document whose two page-number references move each other's targets
 /// for ever. `<t1>` is on page 9 or 10, after a paragraph that refers to

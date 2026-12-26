@@ -12,11 +12,18 @@ part part { numbering: "(i)"; }
 question { running-mark: true; }
 
 // A page ends between two questions rather than inside one, and between two
-// parts rather than inside one, while that leaves no more than about a
-// quarter of it emptier (SPEC §7.1, D-2102-1). A break inside a part falls
+// parts rather than inside one, while that leaves no more than about two
+// fifths of it empty (SPEC §7.1, D-2102-1). A break inside a part falls
 // inside its question too, and costs both.
-question { break-cost: 80; }
-part { break-cost: 40; }
+question { break-cost: 160; }
+part { break-cost: 80; }
+// A question's text stays on the page of what comes after it in the
+// question: its figure, its first part or its answer (D-2103-2). In a PDF
+// only: Word has its own rule below, and PowerPoint sets a slide a question.
+question:has(part) > paragraph, question:has(answer) > paragraph { keep-with-next: true; }
+@target docx, pptx {
+  question:has(part) > paragraph, question:has(answer) > paragraph { keep-with-next: false; }
+}
 
 // A question's and a part's number stand beside their text, in the grid
 // their template makes inside a stack (a table in the question is a grid

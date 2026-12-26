@@ -47,7 +47,7 @@ page 1 595.28 × 841.89, 30 line(s)
               box (0.00, 0.00) 22.68 × 421.89 main.fol:18:2 baselines 12.46..12.46
                 text (0.00, 12.46) STIXTwoText-Bold 11.00 w 5.45 1 glyph(s) "1"
               box (22.68, 0.00) 459.21 × 421.89 main.fol:18:2 baselines 12.46..410.80
-                box (0.00, 0.00) 459.21 × 37.34 main.fol:19:3 baselines 12.46..31.14
+                box (0.00, 0.00) 459.21 × 37.34 main.fol:19:3 baselines 12.46..31.14 keep penalty 10000
                   text (0.00, 12.46) STIXTwoText-Regular 11.00 w 321.76 74 glyph(s) "A cyclist rides along a straight, level road. She passes a marker post at "
                   box (321.76, 3.57) 40.76 × 9.00 main.fol:19:78
                     text (0.00, 8.88) STIXTwoMath-Regular 11.00 w 13.59 3 glyph(s) "4.0"
@@ -318,7 +318,7 @@ page 2 595.28 × 841.89, 21 line(s)
               box (0.00, 0.00) 22.68 × 398.16 main.fol:54:2 baselines 12.46..12.46
                 text (0.00, 12.46) STIXTwoText-Bold 11.00 w 5.45 1 glyph(s) "2"
               box (22.68, 0.00) 459.21 × 398.16 main.fol:54:2 baselines 12.46..387.07
-                box (0.00, 0.00) 459.21 × 54.95 main.fol:55:3 baselines 12.46..48.76
+                box (0.00, 0.00) 459.21 × 54.95 main.fol:55:3 baselines 12.46..48.76 keep penalty 10000
                   text (0.00, 12.46) STIXTwoText-Regular 11.00 w 243.69 54 glyph(s) "A ball is kicked from level ground with a velocity of "
                   box (243.69, 3.57) 38.07 × 9.01 main.fol:55:58
                     text (0.00, 8.88) STIXTwoMath-Regular 11.00 w 10.89 2 glyph(s) "18"
@@ -517,7 +517,7 @@ page 3 595.28 × 841.89, 23 line(s)
               box (0.00, 0.00) 22.68 × 635.82 main.fol:86:2 baselines 11.96..11.96
                 text (0.00, 11.96) STIXTwoText-Bold 11.00 w 5.45 1 glyph(s) "3"
               box (22.68, 0.00) 459.21 × 635.82 main.fol:86:2 baselines 11.96..624.73
-                box (0.00, 0.00) 459.21 × 54.45 main.fol:87:3 baselines 11.96..48.26
+                box (0.00, 0.00) 459.21 × 54.45 main.fol:87:3 baselines 11.96..48.26 keep penalty 10000
                   text (0.00, 11.96) STIXTwoText-Regular 11.00 w 291.95 66 glyph(s) "A child pulls a sledge across level snow with a rope, as shown in "
                   text (291.95, 11.96) STIXTwoText-Regular 11.00 w 37.88 8 glyph(s) "Figure\u{a0}1"
                   text (329.83, 11.96) STIXTwoText-Regular 11.00 w 61.11 14 glyph(s) ". The tension "
@@ -756,7 +756,7 @@ page 4 595.28 × 841.89, 26 line(s)
               box (0.00, 0.00) 22.68 × 389.31 main.fol:119:2 baselines 12.49..12.49
                 text (0.00, 12.49) STIXTwoText-Bold 11.00 w 5.45 1 glyph(s) "4"
               box (22.68, 0.00) 459.21 × 389.31 main.fol:119:2 baselines 12.49..374.20
-                box (0.00, 0.00) 459.21 × 37.27 main.fol:120:3 baselines 12.49..31.07
+                box (0.00, 0.00) 459.21 × 37.27 main.fol:120:3 baselines 12.49..31.07 keep penalty 10000
                   text (0.00, 12.49) STIXTwoText-Regular 11.00 w 223.90 49 glyph(s) "A student makes a resistor from a wire of length "
                   box (223.90, 5.43) 30.24 × 7.21 main.fol:120:53
                     text (0.00, 7.06) STIXTwoMath-Regular 11.00 w 19.03 4 glyph(s) "1.50"
@@ -1027,7 +1027,7 @@ page 4 595.28 × 841.89, 26 line(s)
               box (0.00, 0.00) 22.68 × 277.78 main.fol:154:2 baselines 11.96..11.96
                 text (0.00, 11.96) STIXTwoText-Bold 11.00 w 5.45 1 glyph(s) "5"
               box (22.68, 0.00) 459.21 × 277.78 main.fol:154:2 baselines 11.96..275.16
-                box (0.00, 0.00) 459.21 × 36.30 main.fol:155:3 baselines 11.96..30.11
+                box (0.00, 0.00) 459.21 × 36.30 main.fol:155:3 baselines 11.96..30.11 keep penalty 10000
                   text (0.00, 11.96) STIXTwoText-Regular 11.00 w 373.76 80 glyph(s) "A microphone connected to an oscilloscope detects the sound from a loudspeaker. "
                   text (373.76, 11.96) STIXTwoText-Regular 11.00 w 37.75 8 glyph(s) "Figure\u{a0}2"
                   text (411.51, 11.96) STIXTwoText-Regular 11.00 w 47.71 10 glyph(s) " shows the"
@@ -1216,7 +1216,7 @@ page 5 595.28 × 841.89, 36 line(s)
               box (0.00, 0.00) 22.68 × 301.10 main.fol:186:2 baselines 11.96..11.96
                 text (0.00, 11.96) STIXTwoText-Bold 11.00 w 5.45 1 glyph(s) "6"
               box (22.68, 0.00) 459.21 × 301.10 main.fol:186:2 baselines 11.96..290.01
-                box (0.00, 0.00) 459.21 × 36.30 main.fol:187:3 baselines 11.96..30.11
+                box (0.00, 0.00) 459.21 × 36.30 main.fol:187:3 baselines 11.96..30.11 keep penalty 10000
                   text (0.00, 11.96) STIXTwoText-Regular 11.00 w 459.21 99 glyph(s) "Light from a laser passes through two narrow slits, and the fringes are seen on a screen. The table"
                   text (0.00, 30.11) STIXTwoText-Regular 11.00 w 114.09 23 glyph(s) "gives the measurements."
                 box (0.00, 47.30) 459.21 × 96.20 main.fol:189:4 baselines 15.51..86.46
@@ -1414,7 +1414,7 @@ page 6 595.28 × 841.89, 29 line(s)
               box (0.00, 0.00) 22.68 × 460.52 main.fol:217:2 baselines 11.96..11.96
                 text (0.00, 11.96) STIXTwoText-Bold 11.00 w 5.42 1 glyph(s) "7"
               box (22.68, 0.00) 459.21 × 460.52 main.fol:217:2 baselines 11.96..449.42
-                box (0.00, 0.00) 459.21 × 60.55 main.fol:218:3 baselines 11.96..50.54
+                box (0.00, 0.00) 459.21 × 60.55 main.fol:218:3 baselines 11.96..50.54 keep penalty 10000
                   text (0.00, 11.96) STIXTwoText-Regular 11.00 w 85.68 19 glyph(s) "A string of length "
                   box (85.68, 4.85) 30.24 × 7.25 main.fol:218:23
                     text (0.00, 7.11) STIXTwoMath-Regular 11.00 w 19.03 4 glyph(s) "0.65"

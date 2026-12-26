@@ -18,7 +18,7 @@ page 1 595.28 × 841.89, 9 line(s)
                 box (0.00, 0.00) 22.68 × 180.99 main.fol:8:2 baselines 16.04..16.04
                   text (0.00, 16.04) NewCM10-Bold 11.00 w 6.32 1 glyph(s) "1"
                 box (22.68, 0.00) 459.21 × 180.99 main.fol:8:2 baselines 16.04..180.99
-                  box (0.00, 0.07) 459.21 × 22.74 main.fol:9:3 baselines 15.97..15.97
+                  box (0.00, 0.07) 459.21 × 22.74 main.fol:9:3 baselines 15.97..15.97 keep penalty 10000
                     text (0.00, 15.97) NewCM10-Regular 11.00 w 223.63 46 glyph(s) "A ball is thrown vertically upwards at 12 m/s."
                   box (0.00, 28.30) 459.21 × 96.27 main.fol:11:4 baselines 15.97..96.27
                     box (0.00, 0.00) 459.21 × 96.27 main.fol:11:4 baselines 15.97..96.27
@@ -64,7 +64,7 @@ page 2 595.28 × 841.89, 5 line(s)
                 box (0.00, 0.00) 22.68 × 510.08 main.fol:25:2 baselines 16.04..16.04
                   text (0.00, 16.04) NewCM10-Bold 11.00 w 6.32 1 glyph(s) "2"
                 box (22.68, 0.00) 459.21 × 510.08 main.fol:25:2 baselines 16.04..510.08
-                  box (0.00, 0.07) 459.21 × 22.74 main.fol:26:3 baselines 15.97..15.97
+                  box (0.00, 0.07) 459.21 × 22.74 main.fol:26:3 baselines 15.97..15.97 keep penalty 10000
                     text (0.00, 15.97) NewCM10-Regular 11.00 w 308.47 65 glyph(s) "A trolley of mass 2.0 kg speeds up from rest to 3.0 m/s in 4.0 s."
                   box (0.00, 28.30) 459.21 × 481.78 main.fol:28:4 baselines 15.97..481.78
                     box (0.00, 0.00) 459.21 × 481.78 main.fol:28:4 baselines 15.97..481.78

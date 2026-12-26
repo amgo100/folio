@@ -142,9 +142,15 @@ fn a_block_taller_than_a_page_breaks_without_a_warning() {
     let page = capacity();
     let costs = "outer { break-cost: 1000; }\n";
     let body = format!("#outer[\n{}]\n", lines("Inside", 2 * page + 3));
-    // It starts the next page and then fills each.
-    let found = world(costs, &after(page, 5, &body));
+    // Each page alone, it starts the next page and then fills each.
+    let forward = format!("{costs}page {{ page-breaks: forward; }}\n");
+    let found = world(&forward, &after(page, 5, &body));
     assert_eq!(lines_of(&found), [page - 5, page, page, 3]);
+    assert!(diagnostics(&found).is_empty(), "{:?}", diagnostics(&found));
+    // It breaks twice either way, so with the pages ahead in sight it
+    // starts at once, and takes a page less.
+    let found = world(costs, &after(page, 5, &body));
+    assert_eq!(lines_of(&found), [page, page, page - 2]);
     assert!(diagnostics(&found).is_empty(), "{:?}", diagnostics(&found));
 }
 
