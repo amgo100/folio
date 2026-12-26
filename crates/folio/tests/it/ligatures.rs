@@ -181,3 +181,33 @@ fn overfull_lines_count_the_glyphs_after_the_break() {
     }
     assert!(seen > 0);
 }
+
+/// The letters beside a divided ligature are set alike wherever the word
+/// stands in its paragraph.
+#[test]
+fn a_divided_word_is_set_alike_anywhere() {
+    let style = "paragraph { justify: false; hyphenate: false; }";
+    let mut widths = Vec::new();
+    for n in 1..40 {
+        let text = format!("{} Tof\u{ad}fice\n", "i ".repeat(n));
+        let world = world(20.0, style, &text);
+        let (lines, _) = check(&world);
+        let texts = texts(&world, &lines);
+        let i = texts.iter().position(|t| t == "Tof-");
+        widths.push(lines[i.unwrap_or_else(|| panic!("{texts:?}"))].width);
+    }
+    let alike = |w: &folio::Abs| (*w - widths[0]).to_pt().abs() < 1e-9;
+    assert!(widths.iter().all(alike), "{widths:?}");
+}
+
+/// A ligature around very many breaks is kept whole, so that breaking it
+/// takes no longer than breaking other text.
+#[test]
+fn a_ligature_around_many_breaks_is_kept_whole() {
+    for (n, divided) in [(2, true), (2000, false)] {
+        let text = format!("f{}i and more\n", "\u{200b}\u{ad}".repeat(n));
+        let world = world(5.0, "paragraph { justify: false; }", &text);
+        let (lines, cuts) = check(&world);
+        assert_eq!(cuts > 0, divided, "{n}: {} lines", lines.len());
+    }
+}

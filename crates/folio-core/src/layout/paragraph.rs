@@ -835,6 +835,15 @@ impl Prepared {
             });
         }
 
+        // A ligature around too many breaks is not divided.
+        if !cuts.whole.is_empty() {
+            candidates.retain(|c: &Candidate| {
+                let i = cuts.whole.partition_point(|w| w.end <= c.offset);
+                c.kind == BreakKind::Mandatory
+                    || cuts.whole.get(i).is_none_or(|w| c.offset <= w.start)
+            });
+        }
+
         // Hung text stays on the line it hangs from.
         if let Some(from) = hung_from {
             candidates.retain(|c| {
@@ -1115,6 +1124,8 @@ struct Cuts<'a> {
     item: Option<(usize, Option<Clusters<'a>>)>,
     /// The stretches that breaks divide, by their items, in order.
     stretches: Vec<(usize, Range<usize>)>,
+    /// Those that no line may end in.
+    whole: Vec<Range<usize>>,
 }
 
 /// What a line gains beside a break that divides a ligature.
@@ -1133,6 +1144,7 @@ impl<'a> Cuts<'a> {
             input,
             item: None,
             stretches: Vec::new(),
+            whole: Vec::new(),
         }
     }
 
@@ -1149,6 +1161,9 @@ impl<'a> Cuts<'a> {
     /// The item that byte `at` divides a cluster of, with the stretch
     /// around it.
     fn divided(&mut self, at: usize) -> Option<(usize, Range<usize>)> {
+        if self.whole.last().is_some_and(|w| w.contains(&at)) {
+            return None;
+        }
         let items = &self.input.shaped.items;
         let index = items.partition_point(|i| i.range.end <= at);
         let clusters = self.clusters(index)?;
@@ -1156,6 +1171,10 @@ impl<'a> Cuts<'a> {
             return None;
         }
         let found = (index, clusters.stretch(at));
+        if !clusters.may_divide(&found.1) {
+            self.whole.push(found.1);
+            return None;
+        }
         if self.stretches.last() != Some(&found) {
             self.stretches.push(found.clone());
         }

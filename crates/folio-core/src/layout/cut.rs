@@ -13,9 +13,14 @@ use std::ops::Range;
 
 use folio_text::{Glyph, Item, ItemKind, Shaped};
 
-/// The longest stretch shaped again, in glyphs: longer than what one
-/// ligature or kerned pair changes, and a bound on the work of a break.
-const STRETCH: usize = 16;
+/// The longest stretch shaped again, in glyphs: longer than what a ligature
+/// changes in a word. In a longer one, the divided cluster alone is.
+const GLYPHS: usize = 32;
+
+/// The most breaks inside a stretch, each pair of which may be a line's
+/// edges: more than a word's letters drawn as one glyph need. A cluster with
+/// more, such as a ligature around many zero-width spaces, is not divided.
+const BREAKS: usize = 8;
 
 /// The glyphs of an item, whose clusters stand in order.
 pub(super) struct Clusters<'a> {
@@ -85,38 +90,60 @@ impl<'a> Clusters<'a> {
             && self.start_of(self.before(at)) != at
     }
 
-    /// Whether a stretch may start at the cluster of glyph `i`, the first of
-    /// its cluster: where the shaper says that the text may be divided, at
-    /// either side of a space, whose width a line stretches, and where a
-    /// stretch would be too long.
-    fn bounds(&self, i: usize) -> bool {
+    /// Whether the text may be divided before the cluster of glyph `i`, the
+    /// first of its cluster, with the glyphs on both sides kept: where the
+    /// shaper says so, and at either side of a space, whose width a line
+    /// stretches.
+    fn is_safe(&self, i: usize) -> bool {
         let at = self.start_of(i);
         let text = self.shaped.text();
-        if i == 0 || at >= self.item.range.end || self.glyph(i).is_none_or(|g| g.safe_to_break) {
-            return true;
-        }
-        let previous = self.before(self.start_of(i - 1));
-        previous / STRETCH != i / STRETCH
+        i == 0
+            || self.glyph(i).is_none_or(|g| g.safe_to_break)
             || text[at..].starts_with(char::is_whitespace)
             || text[..at].ends_with(char::is_whitespace)
     }
 
-    /// The stretch around byte `at`, which divides a cluster.
+    /// How many of the paragraph's breaks are inside `range`.
+    fn breaks_inside(&self, range: &Range<usize>) -> usize {
+        let breaks = &self.shaped.breaks;
+        let from = breaks.partition_point(|b| b.offset <= range.start);
+        let to = breaks.partition_point(|b| b.offset < range.end);
+        to.saturating_sub(from)
+    }
+
+    /// The bytes of the glyphs from `start` to `end`, in the order of the
+    /// text, which each start a cluster.
+    fn bytes(&self, start: usize, end: usize) -> Range<usize> {
+        let from = match start {
+            0 => self.item.range.start,
+            _ => self.start_of(start),
+        };
+        from..self.start_of(end)
+    }
+
+    /// The stretch around byte `at`, which divides a cluster: the same for
+    /// every byte in it that divides one.
     pub(super) fn stretch(&self, at: usize) -> Range<usize> {
         let mut end = self.before(at);
         let mut start = self.before(self.start_of(end.saturating_sub(1)));
-        while !self.bounds(start) {
+        let cluster = self.bytes(start, end);
+        while end - start <= GLYPHS && !self.is_safe(start) {
             start = self.before(self.start_of(start - 1));
         }
-        while !self.bounds(end) {
+        while end - start <= GLYPHS && !self.is_safe(end) {
             end = self.before(self.start_of(end) + 1);
         }
-        let from = if start == 0 {
-            self.item.range.start
+        let stretch = self.bytes(start, end);
+        if end - start <= GLYPHS && self.breaks_inside(&stretch) <= BREAKS {
+            stretch
         } else {
-            self.start_of(start)
-        };
-        from..self.start_of(end)
+            cluster
+        }
+    }
+
+    /// Whether lines may end in `stretch`.
+    pub(super) fn may_divide(&self, stretch: &Range<usize>) -> bool {
+        self.breaks_inside(stretch) <= BREAKS
     }
 
     /// The parts of `range` of the item that a line holds, or `None` where
@@ -133,7 +160,7 @@ impl<'a> Clusters<'a> {
         } else {
             range.end
         };
-        (from <= to).then(|| Parts {
+        (from <= to).then_some(Parts {
             start: range.start..from,
             middle: from..to,
             end: to..range.end,
