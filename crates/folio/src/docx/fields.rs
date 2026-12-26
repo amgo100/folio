@@ -297,6 +297,47 @@ pub(super) fn paragraph(
     }
 }
 
+/// Puts the `number` after the word `term` in the text of `items` in a
+/// field. `false` where no run holds them.
+pub(super) fn number(items: &mut Vec<Item>, term: &str, number: &str, instruction: String) -> bool {
+    let found = items.iter().enumerate().find_map(|(i, item)| {
+        let Item::Styled { run, .. } = item else {
+            return None;
+        };
+        let after_term = |at: &usize| {
+            let (before, after) = (&run.text[..*at], &run.text[at + number.len()..]);
+            before.trim_end().ends_with(term) && !after.starts_with(char::is_alphanumeric)
+        };
+        let mut places = run.text.match_indices(number).map(|(at, _)| at);
+        Some((i, places.find(after_term)?))
+    });
+    let Some((i, at)) = found else {
+        return false;
+    };
+    let item = items.remove(i);
+    let piece = |range: std::ops::Range<usize>| {
+        let mut piece = item.clone();
+        if let Item::Styled { run, .. } = &mut piece {
+            run.text = run.text[range].to_owned();
+        }
+        piece
+    };
+    let end = at + number.len();
+    let Item::Styled { run, .. } = &item else {
+        return false;
+    };
+    let mut pieces = Vec::new();
+    if at > 0 {
+        pieces.push(piece(0..at));
+    }
+    pieces.extend([begin(instruction), piece(at..end), self::end()]);
+    if end < run.text.len() {
+        pieces.push(piece(end..run.text.len()));
+    }
+    items.splice(i..i, pieces);
+    true
+}
+
 /// Notes the outline level (from 0) Word gives a paragraph whose style
 /// the block at `location` gives, as the body's styles set it.
 pub(super) fn note_outline(cx: &mut Cx<'_>, location: Location, level: Option<u8>) {

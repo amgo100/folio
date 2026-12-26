@@ -746,7 +746,7 @@
   <w:style w:styleId="MarginNote" w:type="paragraph">
     <w:name w:val="Margin Note"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="MarginNote"/>
     <w:qFormat/>
     <w:pPr>
       <w:suppressAutoHyphens/>
@@ -761,7 +761,7 @@
   <w:style w:styleId="FootnoteText" w:type="paragraph">
     <w:name w:val="footnote text"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="FootnoteText"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:before="0" w:line="348" w:lineRule="auto"/>
@@ -804,7 +804,7 @@
   <w:style w:styleId="TermsItem" w:type="paragraph">
     <w:name w:val="Terms Item"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TermsItem"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>
@@ -820,7 +820,7 @@
   <w:style w:styleId="TermsItem2" w:type="paragraph">
     <w:name w:val="Terms Item 2"/>
     <w:basedOn w:val="TermsItem"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TermsItem2"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="80" w:before="36"/>

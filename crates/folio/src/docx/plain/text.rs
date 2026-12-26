@@ -1,8 +1,7 @@
 //! The paragraphs of an easy-to-edit document: the style each takes, named
 //! after what it is, and its number.
 
-use folio_component::Location;
-use folio_component::QualifiedName;
+use folio_component::{Location, QualifiedName, Value};
 use folio_core::layout::hanging;
 use folio_core::resolve::Target;
 use folio_core::style::ComputedStyle;
@@ -352,7 +351,9 @@ fn used(
         || number.is_some() && around.as_ref().is_some_and(|(b, _)| component(b))
         || named_text && !total
         || picture && caption(cx, false) == Some(true)
-        || named.source == StyleSource::Named("caption".into()) && caption(cx, true) == Some(true);
+        || named.source == StyleSource::Named("caption".into()) && caption(cx, true) == Some(true)
+        // A box's title stands with its text.
+        || (cx.enclosing.last()).is_some_and(|b| is_part(b, folio_core::style::HEADER_PART));
     format.keep_next = keep.then_some(true);
     if format.line.is_none() && format.line_exact.is_none() {
         format.line = Some(match picture {
@@ -383,7 +384,8 @@ fn used(
     (id, source)
 }
 
-/// Says which style Enter gives after a paragraph.
+/// Says which style Enter gives after a paragraph, where that is not one
+/// more of its own ([`super::super::styles::plain`]).
 fn follow(cx: &mut Cx<'_>, source: &StyleSource, number: Option<Location>) {
     let normal = StyleSource::Builtin(BuiltinStyle::Normal);
     let StyleSource::Named(name) = source else {
@@ -395,10 +397,13 @@ fn follow(cx: &mut Cx<'_>, source: &StyleSource, number: Option<Location>) {
         "caption" => state(cx).uses.follow(source, normal),
         _ => {}
     }
-    if let Some(question) = name.strip_suffix(" Total") {
-        state(cx).uses.follow(source, named(question));
+    for end in [" Total", " Title"] {
+        if let Some(owner) = name.strip_suffix(end) {
+            state(cx).uses.follow(source, named(owner));
+        }
     }
-    // The first numbered element in another is what comes after it.
+    // The first numbered element in another kind is what comes after it: a
+    // question's part, but not a part's part, as another part is likelier.
     if let Some(number) = number {
         let outer = (cx.enclosing.iter().rev())
             .filter(|b| b.part.is_none() && b.location != number)
@@ -410,7 +415,10 @@ fn follow(cx: &mut Cx<'_>, source: &StyleSource, number: Option<Location>) {
                         .is_some_and(|p| p.numbered.contains(&b.location))
             })
             .copied();
-        if let Some(outer) = outer {
+        let inner = (cx.enclosing.iter()).find(|b| b.part.is_none() && b.location == number);
+        if let Some(outer) = outer
+            && inner.is_some_and(|inner| inner.element != outer.element)
+        {
             let depth = (cx.enclosing.iter())
                 .take_while(|b| b.location != outer.location)
                 .filter(|b| b.part.is_none() && b.element == outer.element)
@@ -452,6 +460,10 @@ pub(super) fn flush_number(cx: &mut Cx<'_>) {
     cx.enclosing.extend(inside.into_iter().flatten());
     state(cx).base = kept;
     state(cx).numbered.insert(of);
+    if direct.numbering.is_some() {
+        let at = cx.drafts.len();
+        state(cx).items.insert(of, at);
+    }
     cx.drafts.push(Draft {
         style,
         format: direct,
@@ -588,8 +600,17 @@ fn write(
     }
     format.indent_end = Some(right);
     // Before its style is named, which tells the first from the rest.
-    let (style, _) = used(cx, &paragraph.style, format, Some(index), picture, number);
+    let (style, source) = used(cx, &paragraph.style, format, Some(index), picture, number);
     state(cx).numbered.extend(number);
+    let at = cx.drafts.len();
+    if let Some(of) = number.filter(|_| own.numbering.is_some()) {
+        state(cx).items.insert(of, at);
+    }
+    if let StyleSource::Named(name) = &source
+        && let Some(question) = name.strip_suffix(" Total")
+    {
+        total(cx, question, &mut items);
+    }
     cx.drafts.push(Draft {
         style,
         format: ParagraphFormat {
@@ -600,6 +621,48 @@ fn write(
     });
     for paragraph in super::super::run_in::notes(cx, paragraph) {
         notes::after_paragraph(cx, paragraph);
+    }
+}
+
+/// Makes the number of its question in a total (`Total for Question 3`) a
+/// field that shows the number of the last paragraph in the style `question`
+/// above it, so that it follows when questions are added or moved.
+fn total(cx: &mut Cx<'_>, question: &str, items: &mut Vec<Item>) {
+    let block = cx.plain.as_ref().and_then(|state| {
+        (cx.enclosing.iter().rev())
+            .find(|b| b.part.is_none() && state.numbered.contains(&b.location))
+            .copied()
+    });
+    let Some(block) = block else {
+        return;
+    };
+    let location = block.location;
+    let project = cx.build.project(cx.db);
+    let lang = match block.style.value(cx.props, cx.props.builtin("lang")) {
+        Some(Value::Str(lang)) => folio_text::Lang::new(lang),
+        _ => None,
+    };
+    let declared = || folio_text::Lang::new(&project.manifest(cx.db).project.lang.v.to_string());
+    let term = (lang.or_else(declared))
+        .and_then(|lang| folio_core::model::term(cx.db, project, &block.element, &lang));
+    let Some(term) = term else {
+        return;
+    };
+    let number = folio_core::pipeline::resolution(cx.db, cx.build)
+        .and_then(|r| r.number(Target::element(location)))
+        .and_then(|n| n.number.clone());
+    // Word leaves out the full stops after a number.
+    let Some(number) = number.map(|n| n.trim_end_matches('.').to_owned()) else {
+        return;
+    };
+    let Some(&item) = state(cx).items.get(&location) else {
+        return;
+    };
+    let quotable = !number.is_empty() && !question.contains(['"', '\\']);
+    let instruction = format!("STYLEREF \"{question}\" \\n");
+    if quotable && fields::number(items, &term, &number, instruction.clone()) {
+        let at = cx.drafts.len();
+        state(cx).totals.push((at, item, instruction));
     }
 }
 

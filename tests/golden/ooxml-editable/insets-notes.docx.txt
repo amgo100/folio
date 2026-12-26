@@ -775,7 +775,7 @@
   <w:style w:styleId="ListContinue" w:type="paragraph">
     <w:name w:val="List Continue"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="ListContinue"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="40" w:before="40"/>
@@ -795,7 +795,7 @@
   <w:style w:styleId="Card" w:type="paragraph">
     <w:name w:val="Card"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="Card"/>
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
@@ -822,7 +822,7 @@
   <w:style w:styleId="TableText" w:type="paragraph">
     <w:name w:val="Table Text"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TableText"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>

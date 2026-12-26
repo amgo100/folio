@@ -406,7 +406,7 @@
   <w:style w:styleId="Recall" w:type="paragraph">
     <w:name w:val="Recall"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="Recall"/>
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>

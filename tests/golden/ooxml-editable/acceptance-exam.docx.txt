@@ -351,7 +351,33 @@
           <w:b/>
           <w:bCs/>
         </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 1: 6 marks)</w:t>
+        <w:t xml:space="preserve">(Total for Question </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> STYLEREF &quot;Question&quot; \n </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">: 6 marks)</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -567,7 +593,33 @@
           <w:b/>
           <w:bCs/>
         </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 2: 8 marks)</w:t>
+        <w:t xml:space="preserve">(Total for Question </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> STYLEREF &quot;Question&quot; \n </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">2</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">: 8 marks)</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -901,7 +953,33 @@
           <w:b/>
           <w:bCs/>
         </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 3: 7 marks)</w:t>
+        <w:t xml:space="preserve">(Total for Question </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> STYLEREF &quot;Question&quot; \n </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">3</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">: 7 marks)</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -1131,7 +1209,33 @@
           <w:b/>
           <w:bCs/>
         </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 4: 7 marks)</w:t>
+        <w:t xml:space="preserve">(Total for Question </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> STYLEREF &quot;Question&quot; \n </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">4</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">: 7 marks)</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -1381,7 +1485,33 @@
           <w:b/>
           <w:bCs/>
         </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 5: 8 marks)</w:t>
+        <w:t xml:space="preserve">(Total for Question </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> STYLEREF &quot;Question&quot; \n </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">5</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">: 8 marks)</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -1696,7 +1826,33 @@
           <w:b/>
           <w:bCs/>
         </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 6: 6 marks)</w:t>
+        <w:t xml:space="preserve">(Total for Question </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> STYLEREF &quot;Question&quot; \n </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">6</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">: 6 marks)</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -2065,7 +2221,33 @@
           <w:b/>
           <w:bCs/>
         </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 7: 8 marks)</w:t>
+        <w:t xml:space="preserve">(Total for Question </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> STYLEREF &quot;Question&quot; \n </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">7</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">: 8 marks)</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -3607,7 +3789,7 @@
   <w:style w:styleId="FootnoteText" w:type="paragraph">
     <w:name w:val="footnote text"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="FootnoteText"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>
@@ -3634,7 +3816,7 @@
   <w:style w:styleId="Part" w:type="paragraph">
     <w:name w:val="Part"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Subpart"/>
+    <w:next w:val="Part"/>
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
@@ -3650,7 +3832,7 @@
   <w:style w:styleId="AnswerLine" w:type="paragraph">
     <w:name w:val="Answer Line"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="AnswerLine"/>
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
@@ -3664,7 +3846,7 @@
   <w:style w:styleId="AnswerLine2" w:type="paragraph">
     <w:name w:val="Answer Line 2"/>
     <w:basedOn w:val="AnswerLine"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="AnswerLine2"/>
     <w:qFormat/>
     <w:pPr>
       <w:ind w:left="1474"/>
@@ -3725,7 +3907,7 @@
   <w:style w:styleId="TableHeading" w:type="paragraph">
     <w:name w:val="Table Heading"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TableHeading"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>
@@ -3734,7 +3916,7 @@
   <w:style w:styleId="TableText" w:type="paragraph">
     <w:name w:val="Table Text"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TableText"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>

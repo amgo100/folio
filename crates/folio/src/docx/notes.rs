@@ -709,7 +709,7 @@ pub(super) fn take(
         return;
     }
     if cx.plain.is_some() {
-        beside_text(cx, made, boxes, neighbour);
+        beside_text(cx, made, boxes, floats, neighbour);
         return;
     }
     // A paragraph that shares its location with others (several
@@ -919,12 +919,14 @@ pub(super) fn take(
 
 /// Writes the margin notes of an easy-to-edit document as text boxes in the
 /// margin, level with the line that anchors them. The notes of one
-/// paragraph, and those layout sets right below each other, share a box, so
-/// that none stands over another.
+/// paragraph, and those layout sets right below each other or moves on to
+/// the next page as the one before leaves them no room, share a box, so that
+/// none stands over another.
 fn beside_text(
     cx: &mut Cx<'_>,
     made: &mut [(Option<usize>, Vec<Block>)],
     notes: Vec<Note>,
+    floats: &super::drawing::Floats,
     neighbour: impl Fn(&[(Option<usize>, Vec<Block>)], &Note, bool) -> Option<(usize, bool)>,
 ) {
     let mirrored = mirrored(cx);
@@ -935,6 +937,18 @@ fn beside_text(
             .map(|pages| super::drawing::places(pages, &wanted))
             .unwrap_or_default()
     };
+    // Whether layout sets a note on the page after another's, or on its page.
+    let next = |note: &Note, other: &Note| {
+        let page = |note: &Note| placed.get(&note.location).map(|place| place.page);
+        let (note, other) = (page(note), page(other));
+        note.is_some() && (note == other || note == other.map(|page| page + 1))
+    };
+    // The notes that layout sets on another page than their anchor's.
+    let moved: HashSet<Location> = places(cx, &notes, floats, &HashMap::new())
+        .notes
+        .into_iter()
+        .filter_map(|(location, set)| set.moved.then_some(location))
+        .collect();
     // Whether layout sets a note right below another, pushed down by it.
     let below = |note: &Note, other: &Note| {
         let (Some(note), Some(other)) = (placed.get(&note.location), placed.get(&other.location))
@@ -959,13 +973,16 @@ fn beside_text(
             .flat_map(|(_, blocks)| std::mem::take(blocks))
             .collect();
         let blocks = super::plain::in_note_frame(cx, note.location, blocks);
-        let shared = (boxes.iter_mut()).find(|(first, last, _)| {
+        let after = boxes.len().checked_sub(1);
+        let displaced = !note.beside && moved.contains(&note.location);
+        let shared = (boxes.iter_mut().enumerate()).find(|(at, (first, last, _))| {
             below(note, last)
+                || displaced && Some(*at) == after && next(note, last)
                 || note.paragraph.is_some()
                     && note.paragraph.map(|p| p.0) == first.paragraph.map(|p| p.0)
         });
         match shared {
-            Some((_, last, content)) => {
+            Some((_, (_, last, content))) => {
                 *last = note;
                 content.extend(blocks);
                 fill(made, note.provenance, |_| false);

@@ -1019,7 +1019,7 @@
   <w:style w:styleId="MarginNote" w:type="paragraph">
     <w:name w:val="Margin Note"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="MarginNote"/>
     <w:qFormat/>
     <w:pPr>
       <w:suppressAutoHyphens/>
@@ -1034,7 +1034,7 @@
   <w:style w:styleId="Idea" w:type="paragraph">
     <w:name w:val="Idea"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="Idea"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="180"/>
@@ -1092,7 +1092,7 @@
   <w:style w:styleId="ListContinue" w:type="paragraph">
     <w:name w:val="List Continue"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="ListContinue"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="40" w:before="40"/>
@@ -1102,7 +1102,7 @@
   <w:style w:styleId="TOC1" w:type="paragraph">
     <w:name w:val="toc 1"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TOC1"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>
@@ -1111,7 +1111,7 @@
   <w:style w:styleId="TOC2" w:type="paragraph">
     <w:name w:val="toc 2"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TOC2"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>
@@ -1120,7 +1120,7 @@
   <w:style w:styleId="TOC3" w:type="paragraph">
     <w:name w:val="toc 3"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TOC3"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>
@@ -1129,7 +1129,7 @@
   <w:style w:styleId="TOC4" w:type="paragraph">
     <w:name w:val="toc 4"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TOC4"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>
@@ -1138,7 +1138,7 @@
   <w:style w:styleId="Footer" w:type="paragraph">
     <w:name w:val="Footer"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="Footer"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>

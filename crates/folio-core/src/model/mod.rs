@@ -28,6 +28,26 @@ pub use self::usage::{Uses, uses};
 
 use crate::db::{Db, Project, component_host};
 
+/// The word for an element in a language, as a template's `term()` shows it:
+/// the word of its reference key (SPEC §4.5).
+pub fn term(
+    db: &dyn Db,
+    project: Project,
+    name: &QualifiedName,
+    lang: &folio_text::Lang,
+) -> Option<ecow::EcoString> {
+    let key = schema(db, project, name)?.ref_key.clone()?;
+    let word = match &name.namespace {
+        None => crate::locale::word(lang, key.as_str())?,
+        Some(_) => {
+            let host = component_host(db, project).as_ref()?;
+            let component = host.element(name).ok()?.component;
+            crate::locale::component_word(component, lang, key.as_str())?
+        }
+    };
+    Some(word.text.into())
+}
+
 /// The schema of an element: a built-in element for an unqualified name, a
 /// component's element for a qualified one. Calls of component elements are
 /// always qualified once evaluated, whether or not the source qualified
