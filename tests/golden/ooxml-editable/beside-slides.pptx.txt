@@ -3244,10 +3244,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1800">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3285,11 +3282,7 @@
                   <a:t>the wavelength </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1800">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>λ</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB"/>

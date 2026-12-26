@@ -406,3 +406,22 @@ fn a_formula_alone_has_no_text_beside_it() {
     assert!(slide.contains("<m:oMathPara"), "{slide}");
     assert!(!slide.contains('\u{200b}'), "{slide}");
 }
+
+/// A formula takes its size and colour from the master, but in a table's
+/// cell, which PowerPoint gives 18 points.
+#[test]
+fn formulas_follow_the_master() {
+    let cells = "#grid(column-tracks: (1fr, 1fr))[\n| $x$ | speed |\n]";
+    let styles = "doc { font-size: 20pt; }\n";
+    let slide = slide(styles, &format!("Let $a$ be.\n\n$ v = a t $\n\n{cells}"));
+    let sizes: Vec<(bool, bool)> = slide
+        .split("</m:oMath>")
+        .filter_map(|part| part.split("<m:r>").nth(1))
+        .map(|run| (run.contains(" sz=\"2000\""), run.contains("solidFill")))
+        .collect();
+    assert_eq!(
+        sizes,
+        [(false, false), (false, false), (true, true)],
+        "{slide}"
+    );
+}

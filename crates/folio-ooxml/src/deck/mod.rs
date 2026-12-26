@@ -469,8 +469,9 @@ pub struct InlineMath {
     pub at: usize,
     /// The formula.
     pub math: Math,
-    /// The formatting of its runs: their size, which PowerPoint does not
-    /// take from the paragraph, and colour. Their font is Cambria Math.
+    /// The formatting of its runs: their size and colour, `None` for the
+    /// placeholder's, which a formula in a table's cell does not take. Their
+    /// font is Cambria Math.
     pub style: TextStyle,
     /// The text that stands for it where `a14:m` is not read: its
     /// reading, in italics.
@@ -1933,12 +1934,9 @@ fn write_math(
         return;
     }
     w.start("a14:m", &[("xmlns:a14", A14)]);
-    // Each run carries its size: PowerPoint does not size math runs from
-    // their paragraph.
-    let size = math.style.size.unwrap_or(1800);
     let text = crate::omml::write(w, &math.math, &|w, look| {
         let style = TextStyle {
-            size: Some(look.size.of(size)),
+            size: math.style.size.map(|size| look.size.of(size)),
             italic: Some(look.italic),
             // Bold text around it makes no symbol bold: its own weight does.
             bold: match look.bold {

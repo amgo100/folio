@@ -1237,6 +1237,9 @@ impl<'a> Maker<'_, 'a, '_> {
                         for paragraph in &mut body.paragraphs {
                             of_master(paragraph);
                             as_display(paragraph);
+                            for math in &mut paragraph.math {
+                                as_master(math, &self.master().body);
+                            }
                             paragraph.align = paragraph.align.filter(|own| Some(*own) != aligned);
                         }
                     }
@@ -1307,6 +1310,15 @@ fn of_master(paragraph: &mut Paragraph) {
         }
         _ => paragraph.level = (paragraph.level + 1).min(8),
     }
+}
+
+/// Leaves the size and colour of a formula in a placeholder to the master
+/// where they are its text's, so that a change there reaches the formula too.
+fn as_master(math: &mut InlineMath, text: &TextStyle) {
+    if math.math.enlarge.is_none() {
+        math.style.size = math.style.size.filter(|own| Some(*own) != text.size);
+    }
+    math.style.color = math.style.color.filter(|own| Some(*own) != text.color);
 }
 
 /// Makes a centred line that holds one formula and nothing else a display
