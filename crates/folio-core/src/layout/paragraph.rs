@@ -7,7 +7,8 @@ use ecow::EcoVec;
 use folio_component::{Abs, Ratio, Scalar};
 use folio_text::{BreakKind, ItemKind, Paragraph, Segment, SegmentKind, Shaped};
 
-use super::linebreak::{self, Breakable, Candidate, Deadline, Measure, Params, Totals};
+use super::cut::{self, Clusters};
+use super::linebreak::{self, Breakable, Candidate, Deadline, Measure, Params, Short, Totals};
 
 /// What the paragraph builder reads of a paragraph's style.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
@@ -637,8 +638,10 @@ impl Prepared {
         let segments = &shaped.paragraph.segments;
         let len = text.len();
 
-        // The advance of every cluster, at the byte it starts at.
+        // The advance of every cluster, at the byte it starts at, and which
+        // bytes those are.
         let mut advance = vec![0.0; len + 1];
+        let mut starts = vec![false; len + 1];
         let offsets = object_offsets(shaped);
         for item in &shaped.items {
             let metrics = &input.segments[item.segment];
@@ -650,6 +653,7 @@ impl Prepared {
                     let scale = metrics.size.to_pt() / f64::from(*units_per_em);
                     for glyph in glyphs {
                         advance[glyph.cluster as usize] += f64::from(glyph.x_advance) * scale;
+                        starts[glyph.cluster as usize] = true;
                     }
                 }
                 ItemKind::Object => {
@@ -766,9 +770,15 @@ impl Prepared {
         let start =
             Candidate::paragraph_start(first.map_or(0.0, |c| protrusion(c).0 * char_width(0)));
         let mut candidates = Vec::with_capacity(shaped.breaks.len());
+        let mut cuts = Cuts::new(input);
         for b in &shaped.breaks {
             let offset = b.offset;
             let content_end = content_end(&shaped.paragraph, offset);
+            // What a break inside a ligature gives the lines beside it.
+            let ends = (!starts[content_end])
+                .then(|| cuts.ending(content_end))
+                .flatten();
+            let begins = (!starts[offset]).then(|| cuts.starting(offset)).flatten();
             // Where the text before the break ends, before its anchors.
             let text_end = shaped.paragraph.before_anchors(offset);
             let before = text[..content_end].chars().next_back();
@@ -790,7 +800,8 @@ impl Prepared {
                     .chars()
                     .next_back()
                     .map_or(0, char::len_utf8);
-                char_width(text_end - hyphen)
+                let at = text_end - hyphen;
+                ends.map_or_else(|| char_width(at), |e| e.outer)
             } else {
                 0.0
             };
@@ -798,16 +809,16 @@ impl Prepared {
                 protrusion('-').1 * end_extra
             } else {
                 before.map_or(0.0, |c| {
-                    protrusion(c).1 * char_width(content_end - c.len_utf8())
+                    let at = content_end - c.len_utf8();
+                    protrusion(c).1 * ends.map_or_else(|| char_width(at), |e| e.outer)
                 })
             };
             let protrude_start = if start_extra > 0.0 {
                 protrusion('-').0 * start_extra
             } else {
-                text[offset..]
-                    .chars()
-                    .next()
-                    .map_or(0.0, |c| protrusion(c).0 * char_width(offset))
+                text[offset..].chars().next().map_or(0.0, |c| {
+                    protrusion(c).0 * begins.map_or_else(|| char_width(offset), |b| b.outer)
+                })
             };
             candidates.push(Candidate {
                 offset,
@@ -817,10 +828,19 @@ impl Prepared {
                 content_end,
                 end: totals[content_end],
                 start: totals[offset],
-                end_extra,
-                start_extra,
+                end_extra: end_extra + ends.map_or(0.0, |e| e.extra),
+                start_extra: start_extra + begins.map_or(0.0, |b| b.extra),
                 protrude_end,
                 protrude_start,
+            });
+        }
+
+        // A ligature around too many breaks is not divided.
+        if !cuts.whole.is_empty() {
+            candidates.retain(|c: &Candidate| {
+                let i = cuts.whole.partition_point(|w| w.end <= c.offset);
+                c.kind == BreakKind::Mandatory
+                    || cuts.whole.get(i).is_none_or(|w| c.offset <= w.start)
             });
         }
 
@@ -917,8 +937,13 @@ impl Prepared {
             }
         }
 
+        let short = cuts.short(&candidates);
         Self {
-            breakable: Breakable { start, candidates },
+            breakable: Breakable {
+                start,
+                candidates,
+                short,
+            },
             rtl: shaped.level % 2 == 1,
         }
     }
@@ -1088,6 +1113,177 @@ impl Prepared {
             optimal,
         }
     }
+}
+
+/// The breaks of a paragraph that divide a ligature, whose lines are
+/// measured as they are drawn: with the text beside the break shaped again
+/// ([`super::cut`], D-2114-1).
+struct Cuts<'a> {
+    input: &'a ParagraphInput<'a>,
+    /// The clusters of the item looked at last, by its index.
+    item: Option<(usize, Option<Clusters<'a>>)>,
+    /// The stretches that breaks divide, by their items, in order.
+    stretches: Vec<(usize, Range<usize>)>,
+    /// Those that no line may end in.
+    whole: Vec<Range<usize>>,
+}
+
+/// What a line gains beside a break that divides a ligature.
+#[derive(Debug, Copy, Clone)]
+struct Cut {
+    /// How much wider the glyphs there are than the paragraph's own whose
+    /// clusters start on the line.
+    extra: f64,
+    /// How wide the line's outermost character there is, with its tracking.
+    outer: f64,
+}
+
+impl<'a> Cuts<'a> {
+    fn new(input: &'a ParagraphInput<'a>) -> Self {
+        Self {
+            input,
+            item: None,
+            stretches: Vec::new(),
+            whole: Vec::new(),
+        }
+    }
+
+    /// The clusters of item `index`.
+    fn clusters(&mut self, index: usize) -> Option<&Clusters<'a>> {
+        if self.item.as_ref().is_none_or(|(i, _)| *i != index) {
+            let shaped = self.input.shaped;
+            let clusters = shaped.items.get(index);
+            self.item = Some((index, clusters.and_then(|i| Clusters::new(shaped, i))));
+        }
+        self.item.as_ref()?.1.as_ref()
+    }
+
+    /// The item that byte `at` divides a cluster of, with the stretch
+    /// around it.
+    fn divided(&mut self, at: usize) -> Option<(usize, Range<usize>)> {
+        if self.whole.last().is_some_and(|w| w.contains(&at)) {
+            return None;
+        }
+        let items = &self.input.shaped.items;
+        let index = items.partition_point(|i| i.range.end <= at);
+        let clusters = self.clusters(index)?;
+        if !clusters.divides(at) {
+            return None;
+        }
+        let found = (index, clusters.stretch(at));
+        if !clusters.may_divide(&found.1) {
+            self.whole.push(found.1);
+            return None;
+        }
+        if self.stretches.last() != Some(&found) {
+            self.stretches.push(found.clone());
+        }
+        Some(found)
+    }
+
+    /// The size of a font unit of item `index`, in points, and its tracking.
+    fn units(&self, index: usize) -> (f64, f64) {
+        let item = &self.input.shaped.items[index];
+        let metrics = &self.input.segments[item.segment];
+        let ItemKind::Glyphs { units_per_em, .. } = &item.kind else {
+            return (0.0, 0.0);
+        };
+        let scale = metrics.size.to_pt() / f64::from(*units_per_em);
+        (scale, metrics.tracking.to_pt())
+    }
+
+    /// What a line whose content ends at byte `at` gains, where that
+    /// divides a cluster.
+    fn ending(&mut self, at: usize) -> Option<Cut> {
+        let (index, stretch) = self.divided(at)?;
+        let (scale, tracking) = self.units(index);
+        let clusters = self.clusters(index)?;
+        let part = stretch.start..at;
+        let glyphs = clusters.ending(part.clone());
+        let own = clusters.advance(part);
+        let last = glyphs.iter().map(|g| g.cluster).max();
+        Some(Cut {
+            extra: (cut::advance(&glyphs) - own) as f64 * scale,
+            outer: cluster_advance(&glyphs, last) as f64 * scale + tracking,
+        })
+    }
+
+    /// The same for a line that starts at byte `at`.
+    fn starting(&mut self, at: usize) -> Option<Cut> {
+        let (index, stretch) = self.divided(at)?;
+        let (scale, tracking) = self.units(index);
+        let clusters = self.clusters(index)?;
+        let part = at..stretch.end;
+        let glyphs = clusters.starting(part.clone());
+        let own = clusters.advance(part);
+        let first = glyphs.iter().map(|g| g.cluster).min();
+        Some(Cut {
+            extra: (cut::advance(&glyphs) - own) as f64 * scale,
+            outer: cluster_advance(&glyphs, first) as f64 * scale + tracking,
+        })
+    }
+
+    /// The lines that start and end at `candidates` in one stretch, one of
+    /// them inside a cluster: shaped as a whole, they gain something else
+    /// than their breaks say.
+    fn short(&mut self, candidates: &[Candidate]) -> Vec<Short> {
+        let mut out = Vec::new();
+        for (index, stretch) in std::mem::take(&mut self.stretches) {
+            let (scale, _) = self.units(index);
+            let from = candidates.partition_point(|c| c.offset <= stretch.start);
+            let to = candidates.partition_point(|c| c.offset < stretch.end);
+            let Some(inside) = candidates.get(from..to).filter(|c| c.len() > 1) else {
+                continue;
+            };
+            // What the breaks alone say of each candidate as an end and as
+            // a start, in font units.
+            let Some(clusters) = self.clusters(index) else {
+                continue;
+            };
+            let said: Vec<(bool, i64, i64)> = inside
+                .iter()
+                .map(|c| {
+                    let at = c.offset;
+                    if !clusters.divides(at) {
+                        return (false, 0, 0);
+                    }
+                    let gain = |glyphs: &[folio_text::Glyph], part| {
+                        cut::advance(glyphs) - clusters.advance(part)
+                    };
+                    let (before, after) = (stretch.start..at, at..stretch.end);
+                    (
+                        true,
+                        gain(&clusters.ending(before.clone()), before),
+                        gain(&clusters.starting(after.clone()), after),
+                    )
+                })
+                .collect();
+            for (i, (start, a)) in inside.iter().zip(&said).enumerate() {
+                for (end, b) in inside.iter().zip(&said).skip(i + 1) {
+                    if !a.0 && !b.0 {
+                        continue;
+                    }
+                    let line = start.offset..end.offset;
+                    let whole = cut::advance(&clusters.alone(line.clone()));
+                    let extra = whole - clusters.advance(line) - a.2 - b.1;
+                    out.push(Short {
+                        breaks: (start.offset, end.offset),
+                        extra: extra as f64 * scale,
+                    });
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The advance of the glyphs of one cluster, in font units.
+fn cluster_advance(glyphs: &[folio_text::Glyph], cluster: Option<u32>) -> i64 {
+    glyphs
+        .iter()
+        .filter(|g| Some(g.cluster) == cluster)
+        .map(|g| i64::from(g.x_advance))
+        .sum()
 }
 
 /// The width a line is set at, and the ratio its interword glue is

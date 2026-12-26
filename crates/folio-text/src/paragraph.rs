@@ -11,7 +11,7 @@ use crate::breaks::{self, Break, BreakKind, LangSpan};
 use crate::case::Case;
 use crate::lang::{Dir, Lang};
 use crate::script::{Script, iso_code, script_runs};
-use crate::shape::{Feature, Glyph, RunProps, TextFont, shape_run};
+use crate::shape::{Feature, Glyph, RunProps, TextFont, shape_run, shape_within};
 
 /// The object replacement character, which stands for an inline object
 /// (an image, inline math, a note's anchor) in a paragraph's text.
@@ -254,23 +254,13 @@ pub fn shape(paragraph: &Paragraph) -> Shaped {
             SegmentKind::Object => ItemKind::Object,
             SegmentKind::Text { font: None, .. } => ItemKind::Missing,
             SegmentKind::Text {
-                font: Some(font),
-                features,
-                case,
-            } => {
-                let props = RunProps {
-                    font,
-                    rtl: level % 2 == 1,
-                    script,
-                    lang: seg.lang.as_ref(),
-                    features,
-                    case: *case,
-                };
-                ItemKind::Glyphs {
-                    glyphs: shape_run(text, range.clone(), &props).into(),
-                    units_per_em: font.units_per_em(),
-                }
-            }
+                font: Some(font), ..
+            } => ItemKind::Glyphs {
+                glyphs: run_props(seg, level, script)
+                    .map(|props| shape_run(text, range.clone(), &props).into())
+                    .unwrap_or_default(),
+                units_per_em: font.units_per_em(),
+            },
         };
         items.push(Item {
             range,
@@ -303,10 +293,45 @@ pub fn shape(paragraph: &Paragraph) -> Shaped {
     }
 }
 
+/// What the text of a segment is shaped with, at an embedding level and in
+/// a script, or `None` where it has no font.
+fn run_props(segment: &Segment, level: u8, script: Script) -> Option<RunProps<'_>> {
+    let SegmentKind::Text {
+        font: Some(font),
+        features,
+        case,
+    } = &segment.kind
+    else {
+        return None;
+    };
+    Some(RunProps {
+        font,
+        rtl: level % 2 == 1,
+        script,
+        lang: segment.lang.as_ref(),
+        features,
+        case: *case,
+    })
+}
+
 impl Shaped {
     /// The text.
     pub fn text(&self) -> &str {
         &self.paragraph.text
+    }
+
+    /// The glyphs of `range` of an item shaped again, as part of a line
+    /// that holds no text past `within`: what a line shows of a ligature
+    /// that its start or its end divides. They are in visual order, in the
+    /// item's units per em, with their clusters in the paragraph's text.
+    pub fn shape_part(&self, item: &Item, range: Range<usize>, within: Range<usize>) -> Vec<Glyph> {
+        run_props(
+            &self.paragraph.segments[item.segment],
+            item.level,
+            item.script,
+        )
+        .map(|props| shape_within(self.text(), range, within, &props))
+        .unwrap_or_default()
     }
 
     /// The parts of the items of one line, in visual order from left to

@@ -103,6 +103,7 @@ fn paragraph(pieces: &[Piece], space: f64, hyphen: f64) -> Breakable {
     Breakable {
         start: Candidate::paragraph_start(0.0),
         candidates,
+        short: Vec::new(),
     }
 }
 

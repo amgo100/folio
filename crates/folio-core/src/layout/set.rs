@@ -9,8 +9,9 @@ use folio_component::{
     Abs, Em, FontId, Fragment, FragmentItem, Glyph, GlyphRun, Location, ObjectBox, Paint, Point,
     Size,
 };
-use folio_text::{Item, ItemKind, Paragraph, Segment, SegmentKind};
+use folio_text::{Item, ItemKind, SegmentKind, Shaped};
 
+use super::cut::Clusters;
 use super::flow::{ParagraphInfo, em, glyphs};
 use super::inline::{self, LinePart};
 use crate::text::{TextRunIn, TextSource};
@@ -162,10 +163,9 @@ pub(super) fn set_line(
             continue;
         };
         let size = paint.size;
-        let segment = &segments[item.segment];
         let rtl_run = level % 2 == 1;
         let mut last_cluster = None;
-        for placed in line_glyphs(text, item, item_glyphs, units_per_em, segment, range) {
+        for placed in line_glyphs(shaped, item, item_glyphs, units_per_em, range) {
             let Placed {
                 glyph: g,
                 cluster,
@@ -435,70 +435,53 @@ struct Placed {
 }
 
 /// The glyphs of the part `range` of an item that a line holds, in visual
-/// order. Where the line's edge cuts through a cluster of the item (a
-/// ligature broken at a hyphenation point), the part is shaped again on its
-/// own, so that each line draws exactly its own characters; the part may
-/// then be a little wider or narrower than the paragraph builder measured.
+/// order. Where the line's edge divides a cluster of the item (a ligature
+/// broken at a hyphenation point), the text beside it is shaped again
+/// ([`super::cut`]), so that each line draws exactly its own characters, as
+/// wide as the paragraph builder measured them.
 fn line_glyphs(
-    text: &str,
+    shaped: &Shaped,
     item: &Item,
     glyphs: &[folio_text::Glyph],
     units_per_em: u16,
-    segment: &Segment,
     range: Range<usize>,
 ) -> Vec<Placed> {
     // An item's clusters go one way, up or, right to left, down.
-    let ordered = match item.is_rtl() {
-        false => glyphs.is_sorted_by_key(|g| g.cluster),
-        true => glyphs.is_sorted_by_key(|g| std::cmp::Reverse(g.cluster)),
-    };
-    let whole = match ordered {
-        true => ordered_glyphs(item, glyphs, units_per_em, &range),
-        false => unordered_glyphs(item, glyphs, units_per_em, &range),
+    let clusters = Clusters::new(shaped, item);
+    let whole = match clusters {
+        Some(_) => ordered_glyphs(item, glyphs, units_per_em, &range),
+        None => unordered_glyphs(item, glyphs, units_per_em, &range),
     };
     if let Some(placed) = whole {
         return placed;
     }
-
-    let part = Paragraph {
-        text: text[range.clone()].into(),
-        segments: EcoVec::from([Segment {
-            range: 0..range.len(),
-            kind: segment.kind.clone(),
-            lang: segment.lang.clone(),
-            hyphenate: false,
-            anchor: false,
-        }]),
-    };
-    let reshaped = folio_text::shape(&part);
-    let mut items: Vec<&Item> = reshaped.items.iter().collect();
-    if item.is_rtl() {
-        items.reverse();
-    }
-    let mut out = Vec::new();
-    for sub in items {
-        let ItemKind::Glyphs {
-            glyphs,
-            units_per_em,
-        } = &sub.kind
-        else {
-            continue;
+    let place = |glyphs: Vec<folio_text::Glyph>, range: &Range<usize>| {
+        let part = Item {
+            range: range.clone(),
+            segment: item.segment,
+            script: item.script,
+            level: item.level,
+            kind: ItemKind::Missing,
         };
-        let mut clusters: Vec<u32> = glyphs.iter().map(|g| g.cluster).collect();
-        clusters.sort_unstable();
-        clusters.dedup();
-        for g in glyphs {
-            let next = clusters.partition_point(|&x| x <= g.cluster);
-            let end = clusters.get(next).map_or(sub.range.end, |&n| n as usize);
-            out.push(Placed {
-                glyph: *g,
-                cluster: range.start + g.cluster as usize,
-                end: range.start + end,
-                units_per_em: *units_per_em,
-            });
-        }
+        unordered_glyphs(&part, &glyphs, units_per_em, range).unwrap_or_default()
+    };
+    let Some(clusters) = clusters else {
+        return place(
+            shaped.shape_part(item, range.clone(), range.clone()),
+            &range,
+        );
+    };
+    let Some(parts) = clusters.parts(range.clone()) else {
+        return place(clusters.alone(range.clone()), &range);
+    };
+    let start = place(clusters.starting(parts.start.clone()), &parts.start);
+    let middle = ordered_glyphs(item, glyphs, units_per_em, &parts.middle).unwrap_or_default();
+    let end = place(clusters.ending(parts.end.clone()), &parts.end);
+    let mut out = [start, middle, end];
+    if item.is_rtl() {
+        out.reverse();
     }
-    out
+    out.into_iter().flatten().collect()
 }
 
 /// The glyphs of the part `range` of an item, as [`line_glyphs`] gives
@@ -923,5 +906,135 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Every line of words with ligatures divided at soft hyphens, and in
+    /// Hebrew, where those divide nothing, at zero-width spaces, draws
+    /// glyphs as wide as the paragraph builder measured, right to left too,
+    /// in a font whose advances are known (`caret-font.py`).
+    #[test]
+    fn divided_ligatures_are_as_wide_as_measured() {
+        let data = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../folio/tests/fonts/FolioCarets.ttf"
+        ))
+        .unwrap();
+        let font = folio_text::TextFont::new(std::sync::Arc::new(data), 0).unwrap();
+        for (word, rtl) in [
+            ("\u{5d0}\u{5dc}\u{200b}\u{5de}", true),
+            ("\u{5d0}\u{200b}\u{5dc}\u{200b}\u{5de}", true),
+            ("of\u{ad}fi", false),
+            ("of\u{ad}f\u{ad}io", false),
+            ("f\u{ad}lof\u{ad}i", false),
+        ] {
+            let text: EcoString = [word; 12].join(" ").into();
+            let shaped = folio_text::shape(&folio_text::Paragraph {
+                segments: EcoVec::from([folio_text::Segment {
+                    range: 0..text.len(),
+                    kind: SegmentKind::Text {
+                        font: Some(font.clone()),
+                        features: EcoVec::new(),
+                        case: folio_text::Case::AsWritten,
+                    },
+                    lang: None,
+                    hyphenate: false,
+                    anchor: false,
+                }]),
+                text,
+            });
+            assert_eq!(shaped.level == 1, rtl);
+            let mut cuts = 0;
+            for width in 4..60 {
+                cuts += check_lines(&shaped, f64::from(width));
+            }
+            assert!(cuts > 10, "{word:?}: {cuts}");
+        }
+    }
+
+    /// Checks the lines of a paragraph of one item at a width, and returns
+    /// how many of them divide a cluster.
+    fn check_lines(shaped: &Shaped, width: f64) -> usize {
+        use crate::layout::paragraph::{
+            Align, LineSlot, ParagraphInput, ParagraphStyle, SegmentMetrics, hyphen_glyphs,
+            layout_paragraph,
+        };
+        let metrics = SegmentMetrics {
+            size: Abs::pt(10.0),
+            tracking: Abs::pt(0.5),
+            ascent: Abs::pt(8.0),
+            descent: Abs::pt(2.0),
+            shift: Abs::zero(),
+            cap_height: Abs::pt(7.0),
+            x_height: Abs::pt(5.0),
+            gap: None,
+        };
+        let input = ParagraphInput {
+            shaped,
+            style: ParagraphStyle {
+                leading: Abs::pt(2.0),
+                strut: None,
+                indent: Abs::zero(),
+                align: Align::Start,
+                justify: false,
+                protrusion: false,
+                font_size: Abs::pt(10.0),
+                hung_from: None,
+                hang: None,
+                looser: false,
+                from: None,
+            },
+            segments: EcoVec::from([metrics]),
+            objects: EcoVec::new(),
+            boxes: EcoVec::new(),
+        };
+        let slot = LineSlot {
+            offset: Abs::zero(),
+            width: Abs::pt(width),
+        };
+        let item = &shaped.items[0];
+        let ItemKind::Glyphs {
+            glyphs,
+            units_per_em,
+        } = &item.kind
+        else {
+            panic!("the text has a font");
+        };
+        assert_eq!(item.range, 0..shaped.text().len());
+        let (hyphen, _) = hyphen_glyphs(&shaped.paragraph.segments[0], '-').unwrap();
+        let hyphen: i32 = hyphen.iter().map(|g| g.x_advance).sum();
+        let mut cuts = 0;
+        for line in &layout_paragraph(&input, &[slot], None).lines {
+            let range = line.range.start..line.content_end;
+            let placed = line_glyphs(shaped, item, glyphs, *units_per_em, range.clone());
+            let units: i32 = placed.iter().map(|p| p.glyph.x_advance).sum();
+            let shown = &shaped.text()[range.clone()];
+            let hyphens = usize::from(line.hyphen);
+            let drawn = f64::from(units + hyphen * i32::from(line.hyphen)) / 100.0
+                + 0.5 * (shown.chars().count() + hyphens) as f64;
+            assert!(
+                (line.width.to_pt() - drawn).abs() < 1e-9,
+                "{shown:?} is measured {} and drawn {drawn}",
+                line.width.to_pt()
+            );
+            // The glyphs show the line's text, each byte once, in the
+            // order it is read.
+            let mut shows: Vec<_> = placed.iter().map(|p| p.cluster..p.end).collect();
+            if item.is_rtl() {
+                shows.reverse();
+            }
+            shows.dedup();
+            assert_eq!(shows.first().map(|r| r.start), Some(range.start));
+            assert_eq!(shows.last().map(|r| r.end), Some(range.end));
+            assert!(
+                shows.windows(2).all(|w| w[0].end == w[1].start),
+                "{shows:?}"
+            );
+            cuts += [range.start, range.end]
+                .iter()
+                .filter(|&&at| at < item.range.end)
+                .filter(|&&at| glyphs.iter().all(|g| g.cluster as usize != at))
+                .count();
+        }
+        cuts
     }
 }

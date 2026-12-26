@@ -63,12 +63,13 @@ page 2 419.53 × 595.28, 14 line(s)
           box (0.00, 0.00) 335.53 × 31.38 main.fol:24:1 baselines 21.35..21.35 keep penalty 10000
             text (0.00, 21.35) SourceSans3-Bold 16.80 w 72.27 9 glyph(s) "Efficiency"
           box (0.00, 38.38) 335.53 × 141.47 main.fol:26:1 baselines 19.05..132.23
-            text (0.00, 19.05) SourceSerif4-Regular 14.00 w 331.16 50 glyph(s) "The efficiency of a device is the fraction of the en"
-            text (331.16, 19.05) SourceSerif4-Regular 14.00 w 4.37 1 glyph(s) "-"
-            text (0.00, 47.35) SourceSerif4-Regular 14.00 w 335.53 55 glyph(s) "ergy put in that ends up in useful stores. No device is"
-            text (0.00, 75.64) SourceSerif4-Regular 14.00 w 335.53 50 glyph(s) "fully efficient, because some energy is always moved"
-            text (0.00, 103.94) SourceSerif4-Regular 14.00 w 335.53 54 glyph(s) "to stores where it is not useful, most often by heating"
-            text (0.00, 132.23) SourceSerif4-Regular 14.00 w 111.34 17 glyph(s) "the surroundings."
+            text (0.00, 19.05) SourceSerif4-Regular 14.00 w 335.53 54 glyph(s) "The efficiency of a device is the fraction of the energy"
+            text (0.00, 47.35) SourceSerif4-Regular 14.00 w 331.16 59 glyph(s) "put in that ends up in useful stores. No device is fully ef"
+            text (331.16, 47.35) SourceSerif4-Regular 14.00 w 4.37 1 glyph(s) "-"
+            text (0.00, 75.64) SourceSerif4-Regular 14.00 w 335.53 53 glyph(s) "ficient, because some energy is always moved to stores"
+            text (0.00, 103.94) SourceSerif4-Regular 14.00 w 331.16 52 glyph(s) "where it is not useful, most often by heating the sur"
+            text (331.16, 103.94) SourceSerif4-Regular 14.00 w 4.37 1 glyph(s) "-"
+            text (0.00, 132.23) SourceSerif4-Regular 14.00 w 67.82 10 glyph(s) "roundings."
           box (0.00, 191.05) 335.53 × 29.26 main.fol:28:2 baselines 25.28..25.28
             shape (0.00, 0.00) M(0.00, 0.00) L(335.53, 0.00) L(335.53, 29.26) L(0.00, 29.26) Z fill #e8eef7ff NonZero main.fol:28:2
             shape (0.00, 89.54) M(0.00, -89.54) L(5.60, -89.54) L(5.60, -60.28) L(0.00, -60.28) L(0.00, -89.54) Z fill #1f5fa8ff EvenOdd styles/handout.fsty:22:13

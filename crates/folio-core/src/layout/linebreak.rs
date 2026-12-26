@@ -129,10 +129,12 @@ pub struct Candidate {
     /// The totals of the paragraph up to `offset`.
     pub start: Totals,
     /// The width added at the end of a line that ends here: an inserted
-    /// hyphen.
+    /// hyphen, and what the glyphs before it gain or lose where the break
+    /// divides a ligature.
     pub end_extra: f64,
     /// The width added at the start of the line after this break: the
-    /// hyphen that Polish repeats.
+    /// hyphen that Polish repeats, and what the glyphs after it gain or lose
+    /// where the break divides a ligature.
     pub start_extra: f64,
     /// How far the last character of a line that ends here hangs out.
     pub protrude_end: f64,
@@ -174,6 +176,19 @@ pub struct Breakable {
     /// The break opportunities, in order, ending with the mandatory break
     /// at the end of the paragraph.
     pub candidates: Vec<Candidate>,
+    /// The lines whose width is not the sum of what their two breaks say,
+    /// ordered by their breaks' offsets.
+    pub short: Vec<Short>,
+}
+
+/// A line inside one word that a break divides in a ligature, so close to
+/// its other break that both change the same glyphs.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Short {
+    /// The offsets of the break it starts after and the break it ends at.
+    pub breaks: (usize, usize),
+    /// How much wider it is than its breaks alone say.
+    pub extra: f64,
 }
 
 /// How a paragraph is broken.
@@ -346,6 +361,12 @@ impl Breakable {
             start.start
         };
         let mut natural = end_totals.width - start.start.width + end.end_extra + start.start_extra;
+        if !self.short.is_empty()
+            && let breaks = (start.offset, end.offset)
+            && let Ok(i) = self.short.binary_search_by_key(&breaks, |s| s.breaks)
+        {
+            natural += self.short[i].extra;
+        }
         if line == 0 {
             natural += params.indent;
         }
@@ -788,6 +809,7 @@ mod tests {
         Breakable {
             start: Candidate::paragraph_start(0.0),
             candidates,
+            short: Vec::new(),
         }
     }
 
