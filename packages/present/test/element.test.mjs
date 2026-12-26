@@ -10,38 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chromium, imports, serve } from "./browser.mjs";
-
-// A display list of a 100 × 50 point slide with a red rectangle over its
-// left half, or its right half, as `folio_render::wire` writes it.
-function slideList(x0 = 0) {
-  const b = [];
-  const u8 = (v) => b.push(v);
-  const f32 = (v) => {
-    const x = new Uint8Array(4);
-    new DataView(x.buffer).setFloat32(0, v, true);
-    b.push(...x);
-  };
-  const body = [];
-  const bu8 = (v) => body.push(v);
-  const bf32 = (v) => {
-    const x = new Uint8Array(4);
-    new DataView(x.buffer).setFloat32(0, v, true);
-    body.push(...x);
-  };
-  bu8(0); bu8(0); // Its span.
-  bu8(5); // Five segments: a closed rectangle.
-  for (const [seg, x, y] of [[0, x0, 0], [1, x0 + 50, 0], [1, x0 + 50, 50], [1, x0, 50]]) { bu8(seg); bf32(x); bf32(y); }
-  bu8(3);
-  bu8(1); bu8(0); bu8(255); bu8(0); bu8(0); bu8(255); // A red fill.
-  bu8(0); bu8(0); // Non-zero; no stroke.
-  for (const v of [0x46, 0x44, 0x4c, 3, 0]) u8(v);
-  f32(100); f32(50);
-  u8(0); u8(0); // The list's span.
-  u8(1); // One item: a path.
-  u8(1); u8(body.length);
-  b.push(...body);
-  return b;
-}
+import { slideList } from "./lists.mjs";
 
 const page = `<!doctype html>
 ${imports}

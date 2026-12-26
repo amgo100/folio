@@ -68,6 +68,9 @@ export class FolioSlideElement extends HTMLElement {
   #nextPart = 0;
   // The place the window last showed, null until its first state.
   #place: Place | null = null;
+  // The list last on screen, which the page keeps while a new one waits
+  // for its glyphs.
+  #visible: DisplayList | null = null;
   // The move whose effects start when the page shows its place.
   #move: (() => boolean) | null = null;
   #painted: Uint8Array | null = null;
@@ -134,6 +137,7 @@ export class FolioSlideElement extends HTMLElement {
     this.#painted = null;
     this.#paintedKey = null;
     this.#place = null;
+    this.#visible = null;
     this.#showAtOnce();
     if (!window) return;
     this.#unsubscribe = window.subscribe((message) => this.#receive(message as Message));
@@ -169,7 +173,7 @@ export class FolioSlideElement extends HTMLElement {
   #receive(message: Message): void {
     if (message.type !== "state" || message.seq < this.#seq) return;
     this.#seq = message.seq;
-    const before = { place: this.#place, step: this.#step, list: this.#shown?.list ?? null };
+    const before = { place: this.#place, step: this.#step, shown: this.#shown?.list ?? null };
     if (message.step) this.#step = message.step;
     if ("nextStep" in message && message.nextStep !== undefined) this.#nextStep = message.nextStep;
     this.#place = message.state.place;
@@ -188,8 +192,17 @@ export class FolioSlideElement extends HTMLElement {
     if (!message.step) return;
     // What played before goes on until the page shows the new place, which
     // may wait for its glyphs.
-    this.#move = message.forward ? this.#playOf(before.place, before.step, before.list) : null;
+    this.#move = message.forward ? this.#playOf(before.place, before.step, before.shown) : null;
     if (!this.#move) this.#showAtOnce();
+    // A page that shows it already is not painted again.
+    else if (this.#shown && this.#shown.list === this.#visible) this.#playMove();
+  }
+
+  /** Starts the effects of the last move, which the page now shows, if it has any. */
+  #playMove(): void {
+    const play = this.#move;
+    this.#move = null;
+    if (play && !play()) this.#effects.stop();
   }
 
   /** Ends the effects, and leaves out those of the last move. */
@@ -202,25 +215,30 @@ export class FolioSlideElement extends HTMLElement {
    * How to play the move to the place shown from the one before it, given
    * its step and the list it showed; null where it has no effects.
    */
-  #playOf(from: Place | null, fromStep: StepLists | null, fromList: DisplayList | null): (() => boolean) | null {
+  #playOf(from: Place | null, fromStep: StepLists | null, fromShown: DisplayList | null): (() => boolean) | null {
     const effects = this.#window?.effects;
     const to = this.#place;
     const toStep = this.#step;
     if (this.show === "next" || !effects || !from || !to || !fromStep || !toStep) return null;
     if (from.slide !== to.slide) {
-      if (!fromList) return null;
-      return () => !!this.#shown && this.#effects.playTransition(effects, fromList, this.#shown.list);
+      // From what is on screen, which is a slide before that one's where
+      // the moves outran the paints.
+      const visible = this.#visible;
+      if (!visible) return null;
+      return () => !!this.#shown && this.#effects.playTransition(effects, visible, this.#shown.list);
     }
     if (from.step === to.step) return null;
     // What a step changes is told by the same page on the step before, both
-    // as the core laid them out, whose items the effects name, and not as
-    // painted for their dynamic elements.
+    // as the core laid them out, whose items the effects name; it is drawn
+    // as painted for their dynamic elements.
     const part = to.part ?? 0;
+    const shown = (from.part ?? 0) === part ? fromShown : null;
     return () => {
       const list = pageOf(toStep, part);
       if (!list) return false;
       const old = pageOf(fromStep, part) ?? { ...list, items: [] };
-      return this.#effects.playStep(effects, part, { step: from.step, list: old }, { step: to.step, list });
+      return this.#effects.playStep(effects, part,
+        { step: from.step, list: old, shown }, { step: to.step, list, shown: this.#shown?.list });
     };
   }
 
@@ -232,14 +250,13 @@ export class FolioSlideElement extends HTMLElement {
     const from: Uint8Array | StepLists | null = !next && this.#painted ? this.#painted : step;
     const part = next ? this.#nextPart : this.#part;
     if (this.#shown?.from !== from || this.#shown?.part !== part) {
-      const bytes = !from ? null : from instanceof Uint8Array ? from : from.lists[part] ?? null;
-      const message = bytes ? decode(bytes) : null;
-      if (message?.kind === "list" && from) {
-        this.#shown = { from, part, list: message.list };
+      const list = !from ? null : from instanceof Uint8Array ? listOf(from) : pageOf(from, part);
+      if (list && from) {
+        this.#shown = { from, part, list };
         // Its paint is timed from the state that brought it.
         this.#shownSeq = this.#seq;
         this.#receivedAt = performance.now();
-        this.#page.show(message.list);
+        this.#page.show(list);
       } else {
         // Nothing to show: the next step at the deck's end.
         this.#shown = null;
@@ -263,10 +280,9 @@ export class FolioSlideElement extends HTMLElement {
 
   #onPainted(painted: Painted): void {
     if (painted.current && this.#shown) {
+      this.#visible = this.#shown.list;
       this.#effects.showing(this.#shown.list);
-      const play = this.#move;
-      this.#move = null;
-      if (play && !play()) this.#effects.stop();
+      this.#playMove();
     }
     this.#effects.refresh();
     const window = this.#window;
@@ -299,11 +315,20 @@ export class FolioSlideElement extends HTMLElement {
   }
 }
 
-/** A page of a step as the core laid it out. */
+function listOf(bytes: Uint8Array): DisplayList | null {
+  const message = decode(bytes);
+  return message.kind === "list" ? message.list : null;
+}
+
+// The pages decoded of each step a window still has.
+const decoded = new WeakMap<StepLists, (DisplayList | null)[]>();
+
+/** A page of a step as the core laid it out, decoded once. */
 function pageOf(step: StepLists, part: number): DisplayList | null {
-  const bytes = step.lists[part];
-  const message = bytes ? decode(bytes) : null;
-  return message?.kind === "list" ? message.list : null;
+  let pages = decoded.get(step);
+  if (!pages) decoded.set(step, pages = []);
+  if (pages[part] === undefined) pages[part] = step.lists[part] ? listOf(step.lists[part]) : null;
+  return pages[part];
 }
 
 /** Defines `<folio-slide>` (or `name`) once. */

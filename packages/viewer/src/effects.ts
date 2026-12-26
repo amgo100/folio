@@ -12,7 +12,8 @@
 // the new one: what is the same in both, and what changes without an
 // effect, as one picture drawn once, and what each effect moves as a
 // picture of its own, drawn with its opacity, clip, offset or scale at each
-// frame. The core says which controls hold what each item of a list draws
+// frame. Both follow the page as it is shown, whose dynamic elements and
+// animations go on. The core says which controls hold what each item of a list draws
 // (`SlideEffects.holders`); an item plays the effect of the nearest of them
 // whose state the step changes. Text after a `#pause` in a paragraph is
 // held by no control: what a run of glyphs gains after the glyphs it had
@@ -61,8 +62,14 @@ export interface SlideEffects {
   holders: Held[][][];
 }
 
-/** A page of a step, as the core laid it out: what `holders` name the items of. */
-export interface StepPage { step: number; list: DisplayList }
+/** A page of a step. */
+export interface StepPage {
+  step: number;
+  /** As the core laid it out: what `holders` name the items of. */
+  list: DisplayList;
+  /** As the view shows it, its dynamic elements and animations where they stand, where that differs. */
+  shown?: DisplayList | null | undefined;
+}
 
 /** What a player reports of the effects it plays, for tests and measurements. */
 export interface EffectReport {
@@ -102,16 +109,21 @@ type Role = "entrance" | "exit" | "emphasis" | "emphasis-from" | "emphasis-to" |
 interface Box { x: number; y: number; w: number; h: number }
 interface Effect { name: string; side: string; ms: number }
 /** What one effect moves. */
-interface Group extends Effect { role: Role; items: Item[] }
+interface Group extends Effect { role: Role }
 /** A group's picture, its box in pixels, and for `grow` the picture grown. */
-interface Picture extends Effect { role: Role; box: Box; picture: AnyCanvas; grown: AnyCanvas | null }
-/** What a move shows: what stands still, and what each effect moves. */
+interface Picture extends Group { box: Box; picture: AnyCanvas; grown: AnyCanvas | null }
+/** An item, or a part of a run, and the effect that moves it; null for what stands still. */
+interface Piece { item: Item; group: Group | null }
+/** What a move shows. */
 interface Plan {
   size: DisplayList;
-  base: readonly Item[];
+  /** The effects, in the order they are drawn. */
   groups: Group[];
-  /** For the items of the new page of which effects move a part, by signature, the parts that stand. */
-  standing: Map<string, Item[]>;
+  /** What the place before leaves on the page. */
+  before: Piece[];
+  /** The new place: the list the core laid out, and the pieces of each of its items. */
+  layout: DisplayList;
+  pieces: Piece[][];
 }
 /** The pictures of a plan at one scale. */
 interface Made {
@@ -167,6 +179,7 @@ export class EffectPlayer {
    * page `part`; whether anything plays. What played before stops.
    */
   playStep(effects: SlideEffects, part: number, from: StepPage, to: StepPage): boolean {
+    this.live = to.shown ?? to.list;
     return this.begin("step", () => stepPlan(effects, part, from, to));
   }
 
@@ -175,11 +188,14 @@ export class EffectPlayer {
    * from what the player shows over it; whether it plays.
    */
   playTransition(effects: SlideEffects, from: DisplayList, to: DisplayList): boolean {
+    this.live = to;
     return this.begin("transition", () => {
       const effect = effectFrom(effects.transition);
-      return effect && {
-        size: to, base: from.items, standing: new Map(),
-        groups: [{ ...effect, role: "transition", items: to.items }],
+      if (!effect) return null;
+      const group: Group = { ...effect, role: "transition" };
+      return {
+        size: to, groups: [group], before: from.items.map((item) => ({ item, group: null })),
+        layout: to, pieces: to.items.map((item) => [{ item, group }]),
       };
     });
   }
@@ -203,13 +219,13 @@ export class EffectPlayer {
 
   /**
    * The list the page below shows now, which dynamic elements and
-   * animations change while a step is shown: what `grow` holds over the
-   * page is drawn over it. A view tells of each list it shows.
+   * animations change while a step is shown: the effects play over it. A
+   * view tells of each list it shows.
    */
   showing(list: DisplayList): void {
     if (this.live === list) return;
     this.live = list;
-    if (this.playing?.held) this.rebuildSoon();
+    if (this.playing) this.rebuildSoon();
   }
 
   private begin(kind: Playing["kind"], plan: () => Plan | null): boolean {
@@ -221,7 +237,7 @@ export class EffectPlayer {
     try {
       const planned = plan();
       if (!planned?.groups.length || !this.options.resources()) return false;
-      const made = this.build(planned, from);
+      const made = this.build(planned, false, from);
       const playing: Playing = {
         kind, plan: planned, made, from, start: performance.now(),
         end: Math.max(...planned.groups.map((g) => g.ms)),
@@ -264,7 +280,6 @@ export class EffectPlayer {
       // What `grow` emphasises stays grown while the step is shown, and
       // the page around it goes on.
       playing.held = true;
-      if (this.live && this.live !== playing.plan.size) this.rebuildSoon();
       this.tell("end", playing);
       return;
     }
@@ -328,7 +343,7 @@ export class EffectPlayer {
     const playing = this.playing;
     if (!playing) return;
     this.pooledNext = playing.from ? 1 : 0;
-    playing.made = this.build(playing.held ? heldPlan(playing.plan, this.live) : playing.plan, playing.from);
+    playing.made = this.build(playing.plan, playing.held, playing.from);
     this.compose(Math.min(performance.now() - playing.start, playing.end));
   }
 
@@ -342,7 +357,8 @@ export class EffectPlayer {
     };
   }
 
-  private build(plan: Plan, from: AnyCanvas | null): Made {
+  private build(plan: Plan, held: boolean, from: AnyCanvas | null): Made {
+    const { base: still, moved } = itemsOf(plan, this.live, held);
     const { width, height, scale } = this.sizeOf(plan.size);
     const state = drawState();
     const layer = (items: readonly Item[], at: number, background: boolean) => {
@@ -359,15 +375,14 @@ export class EffectPlayer {
       if (resources) drawItems(ctx, items, at, resources, state);
       return canvas;
     };
-    const base = from ?? layer(plan.base, scale, true);
-    const pictures = plan.groups.map((group): Picture => {
+    const base = from ?? layer(still, scale, true);
+    const pictures = [...moved].map(([group, items]): Picture => {
       const whole = group.role === "transition";
-      const box = whole ? { x: 0, y: 0, w: width, h: height } : unionBox(group.items, scale);
+      const box = whole ? { x: 0, y: 0, w: width, h: height } : unionBox(items, scale);
       return {
-        role: group.role, name: group.name, side: group.side, ms: group.ms, box,
-        picture: layer(group.items, scale, whole),
+        ...group, box, picture: layer(items, scale, whole),
         // Grown, it is drawn again at its size, not stretched.
-        grown: group.name === "grow" ? layer(grownItems(group.items, box, scale), scale * GROW, false) : null,
+        grown: group.name === "grow" ? layer(grownItems(items, box, scale), scale * GROW, false) : null,
       };
     });
     const incomplete = state.missing > 0 || state.approximate > 0 || state.waiting;
@@ -526,8 +541,16 @@ function changeOfChain(effects: SlideEffects, chain: number, a: number, b: numbe
   return emphasis;
 }
 
+const signatures = new WeakMap<Item, string>();
+
 /** An item's signature: equal for items that draw the same. */
 function signature(item: Item): string {
+  let known = signatures.get(item);
+  if (known === undefined) signatures.set(item, known = describe(item));
+  return known;
+}
+
+function describe(item: Item): string {
   switch (item.kind) {
     case "glyphs":
       return `g${item.font}|${item.size}|${css(item.fill)}|${item.origin.x}|${item.origin.y}|${
@@ -614,90 +637,124 @@ function stepPlan(effects: SlideEffects, part: number, from: StepPage, to: StepP
   const matched = keys.map((key) => unmatched.get(key)?.shift() !== undefined);
   const left = new Set([...unmatched.values()].flat());
 
-  const base: Item[] = [];
-  const standing: Plan["standing"] = new Map();
   const groups = new Map<string, Group>();
-  const add = (control: StepControl, role: Role, effect: Effect, item: Item) => {
+  const groupOf = (control: StepControl, role: Role, effect: Effect): Group => {
     const key = `${effects.controls.indexOf(control)}|${role}`;
-    const group = groups.get(key);
-    if (group) group.items.push(item);
-    else groups.set(key, { ...effect, role, items: [item] });
+    let group = groups.get(key);
+    if (!group) groups.set(key, group = { ...effect, role });
+    return group;
   };
   // The pause the step reaches, whose entrance text after it plays.
   const pause = effects.controls.find((c) => c.kind === "pause" && changeOf(c, a, b) === "in");
   const pauseEffect = effectFrom(pause?.entrance ?? null);
 
-  to.list.items.forEach((item, i) => {
-    const stands: Item[] = [];
-    let grows = false;
-    for (const { item: piece, change } of partsOf(effects, item, toHeld[i], a, b)) {
+  const pieces = to.list.items.map((item, i) =>
+    partsOf(effects, item, toHeld[i], a, b).flatMap(({ item: piece, change }): Piece[] => {
       if (change?.change === "emph") {
         const effect = effectFrom(change.control.emphasis);
         const scales = effect?.name === "grow" || effect?.name === "pulse";
         if (effect && (scales || !matched[i])) {
-          add(change.control, scales ? "emphasis" : "emphasis-to", effect, piece);
-          if (effect.name === "grow") grows = true;
-          else stands.push(piece);
-          continue;
+          return [{ item: piece, group: groupOf(change.control, scales ? "emphasis" : "emphasis-to", effect) }];
         }
       } else if (change?.change === "in" && !matched[i]) {
         const effect = effectFrom(change.control.entrance);
-        if (effect) {
-          add(change.control, "entrance", effect, piece);
-          stands.push(piece);
-          continue;
-        }
+        if (effect) return [{ item: piece, group: groupOf(change.control, "entrance", effect) }];
       } else if (!change && !matched[i] && pause && pauseEffect && piece.kind === "glyphs") {
         // Text after a pause: what a run gains after the glyphs it had, or
         // a run new on a layout that is otherwise the same.
         const gained = gainedAfter(from.list, left, piece);
         if (gained) {
-          base.push(gained.kept);
-          add(pause, "entrance", pauseEffect, gained.added);
-          stands.push(piece);
-          continue;
+          return [
+            { item: gained.kept, group: null },
+            { item: gained.added, group: groupOf(pause, "entrance", pauseEffect) },
+          ];
         }
         if (sameLayout && !overlapsLeft(from.list, left, piece)) {
-          add(pause, "entrance", pauseEffect, piece);
-          stands.push(piece);
-          continue;
+          return [{ item: piece, group: groupOf(pause, "entrance", pauseEffect) }];
         }
       }
-      base.push(piece);
-      stands.push(piece);
-    }
-    if (grows) standing.set(keys[i], stands);
-  });
-  for (const i of left) {
-    for (const { item, change } of partsOf(effects, from.list.items[i], fromHeld[i], a, b)) {
+      return [{ item: piece, group: null }];
+    }));
+  const leaving = from.list.items.map((old, i): Piece[] => !left.has(i) ? []
+    : partsOf(effects, old, fromHeld[i], a, b).flatMap(({ item, change }): Piece[] => {
       if (change?.change === "out") {
         const effect = effectFrom(change.control.exit);
-        if (effect) add(change.control, "exit", effect, item);
+        if (effect) return [{ item, group: groupOf(change.control, "exit", effect) }];
       } else if (change?.change === "emph") {
         const effect = effectFrom(change.control.emphasis);
         if (effect && effect.name !== "grow" && effect.name !== "pulse") {
-          add(change.control, "emphasis-from", effect, item);
+          return [{ item, group: groupOf(change.control, "emphasis-from", effect) }];
         }
       }
-    }
-  }
+      return [];
+    }));
   // The emphasised look is drawn over the look it leaves.
   const order = (g: Group) => (g.role === "emphasis-from" ? 0 : 1);
-  return { size: to.list, base, standing, groups: [...groups.values()].sort((x, y) => order(x) - order(y)) };
+  return {
+    size: to.list, groups: [...groups.values()].sort((x, y) => order(x) - order(y)),
+    before: onLive(leaving, from.list, from.shown ?? null).filter((piece) => piece.group),
+    layout: to.list, pieces,
+  };
 }
 
 /**
- * What stays of a plan once its effects have ended: what `grow` emphasises,
- * grown over the page as it is `live`, whose dynamic elements and
- * animations go on.
+ * The items of a plan's pictures, the new place as it is `live`: what
+ * stands still, and what each effect moves. Once the effects are `held`,
+ * only what `grow` emphasises is moved, and what they brought in stands.
  */
-function heldPlan(plan: Plan, live: DisplayList | null): Plan {
-  if (!live) return plan;
-  return {
-    ...plan,
-    base: live.items.flatMap((item) => plan.standing.get(signature(item)) ?? [item]),
-    groups: plan.groups.filter((g) => g.name === "grow"),
+function itemsOf(plan: Plan, live: DisplayList | null, held: boolean): { base: Item[]; moved: Map<Group, Item[]> } {
+  const base: Item[] = [];
+  const moved = new Map<Group, Item[]>();
+  for (const group of plan.groups) if (!held || group.name === "grow") moved.set(group, []);
+  const add = ({ item, group }: Piece) => ((group && moved.get(group)) ?? base).push(item);
+  if (!held) plan.before.forEach(add);
+  onLive(plan.pieces, plan.layout, live).forEach(add);
+  return { base, moved };
+}
+
+/**
+ * The pieces of a page as it is shown `live`, given those of each item of
+ * its `layout`. Dynamic elements and animations replace items of the layout
+ * by others: these move with the effect that moves all they stand for, and
+ * stand still where there is no such one.
+ */
+function onLive(pieces: Piece[][], layout: DisplayList, live: DisplayList | null): Piece[] {
+  if (!live || live === layout) return pieces.flat();
+  const places = new Map<string, number[]>();
+  layout.items.forEach((item, i) => {
+    const key = signature(item);
+    const list = places.get(key);
+    if (list) list.push(i);
+    else places.set(key, [i]);
+  });
+  const out: Piece[] = [];
+  // The first item of the layout not passed yet, and the live items since
+  // that are none of the layout's.
+  let next = 0;
+  let fresh: Item[] = [];
+  const pass = (end: number) => {
+    if (fresh.length) {
+      const stoodFor = next < end ? pieces.slice(next, end).flat()
+        : next > 0 && end < pieces.length ? [...pieces[next - 1].slice(-1), ...pieces[end].slice(0, 1)] : [];
+      const group = stoodFor[0]?.group ?? null;
+      const moves = stoodFor.every((piece) => piece.group === group);
+      for (const item of fresh) out.push({ item, group: moves ? group : null });
+    }
+    fresh = [];
+    next = end;
   };
+  for (const item of live.items) {
+    const at = places.get(signature(item))?.find((i) => i >= next);
+    if (at === undefined) {
+      fresh.push(item);
+      continue;
+    }
+    pass(at);
+    out.push(...pieces[at]);
+    next = at + 1;
+  }
+  pass(pieces.length);
+  return out;
 }
 
 /**

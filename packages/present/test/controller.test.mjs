@@ -366,6 +366,38 @@ test("a slide's effects come once, and only a move to the next place plays them"
   controller.close();
 });
 
+test("a step that cannot be laid out once is sent with the next state", async () => {
+  const core = fakeCore();
+  const { presenter, step } = core;
+  core.presenter = () => {
+    const state = presenter();
+    return { ...state, next: state.place.slide === 0 ? { slide: 1, step: 1 } : null };
+  };
+  const controller = new SessionController(core);
+  const channel = new MessageChannel();
+  controller.attachPresenter(channel.port1);
+  const w = new PresentWindow(channel.port2);
+  await settle();
+  let failing = true;
+  core.step = (slide, at) => {
+    if (slide === 1 && failing) throw new Error("not now");
+    return step(slide, at);
+  };
+  try {
+    controller.command({ type: "next" });
+  } catch {
+    // The host hears of it.
+  }
+  await settle();
+  failing = false;
+  controller.tick(1);
+  await settle();
+  assert.deepEqual(w.state.state.place, { slide: 0, step: 2 });
+  assert.deepEqual([...w.step.lists[0]], [0, 2]);
+  assert.deepEqual([...w.nextStep.lists[0]], [1, 1]);
+  controller.close();
+});
+
 test("a page of a step is a place of its own", async () => {
   // A slide longer than its page (#2044): the lists of its step come with
   // each of its places, and `goTo` names the page.

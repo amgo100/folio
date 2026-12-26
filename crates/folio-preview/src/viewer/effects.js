@@ -74,11 +74,13 @@ function playMove(before, place, list) {
   if (before.slide !== place.slide) return !!list && effectPlayer.playTransition(effects, list, shownPage.list);
   if (before.step === place.step) return false;
   // What a step changes is told by the same page on the step before, as the
-  // server laid it out (`layoutAt`), whose items the slide's holders name,
-  // and not as painted for its dynamic elements (`runtime.js`).
+  // server laid it out (`layoutAt`), whose items the slide's holders name;
+  // it is drawn as painted for its dynamic elements (`runtime.js`).
   const to = layoutAt(place);
   const from = pagesAt(before)[place.part] || { ...to, items: [] };
-  return effectPlayer.playStep(effects, place.part, { step: before.step, list: from }, { step: place.step, list: to });
+  const shown = before.part === place.part ? list : null;
+  return effectPlayer.playStep(effects, place.part,
+    { step: before.step, list: from, shown }, { step: place.step, list: to, shown: shownPage.list });
 }
 
 // eslint-disable-next-line no-global-assign

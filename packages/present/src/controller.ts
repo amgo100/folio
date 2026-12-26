@@ -387,21 +387,25 @@ export class SessionController {
 
   /**
    * What a window is sent where the place shown is not the one it has: the
-   * step's lists, the slide's effects where it has another's, and whether
-   * the place is the next after the one it had. Nothing otherwise.
+   * step's lists, a presenter's next step's too, the slide's effects where
+   * it has another's, and whether the place is the next after the one it
+   * had. Nothing otherwise. The channel is changed once the core has given
+   * all of it: a step that cannot be laid out now is asked for again with
+   * the next state.
    */
-  #moved(channel: Channel, seq: number, place: Place, next: () => Place | null): Move {
+  #moved(channel: Channel, seq: number, place: Place): Move & { nextStep?: StepLists | null } {
     const at = key(place);
     if (channel.has === at) return {};
     const core = this.#core;
-    const move: Move = { step: core.step(place.slide, place.step), forward: channel.next === at };
-    if (channel.effectsOf !== place.slide) {
-      move.effects = core.effects?.(place.slide) ?? null;
-      channel.effectsOf = place.slide;
-    }
-    const after = next();
+    const move: Move & { nextStep?: StepLists | null } = {
+      step: core.step(place.slide, place.step), forward: channel.next === at,
+    };
+    if (channel.effectsOf !== place.slide) move.effects = core.effects?.(place.slide) ?? null;
+    const next = core.presenter()?.next ?? null;
+    if (channel.role === "presenter") move.nextStep = next ? core.step(next.slide, next.step) : null;
     channel.has = at;
-    channel.next = after && key(after);
+    channel.next = next && key(next);
+    channel.effectsOf = place.slide;
     channel.drawnSeq = seq;
     return move;
   }
@@ -412,18 +416,17 @@ export class SessionController {
       const state = core.audience();
       if (!state) return;
       const painted = this.#painted(channel, seq);
-      const move = this.#moved(channel, seq, state.place, () => core.presenter()?.next ?? null);
+      const move = this.#moved(channel, seq, state.place);
       const message: AudienceMessage = { type: "state", seq, state, screen: this.screen, painted, ...move };
       channel.port.postMessage(message);
     } else {
       const state = core.presenter();
       if (!state) return;
       const painted = this.#painted(channel, seq);
-      const move = this.#moved(channel, seq, state.place, () => state.next);
+      const move = this.#moved(channel, seq, state.place);
       const message: PresenterMessage = {
         type: "state", seq, state, screen: this.screen, clock: this.clock, painted, ...move,
       };
-      if (move.step) message.nextStep = state.next ? core.step(state.next.slide, state.next.step) : null;
       channel.port.postMessage(message);
     }
   }
