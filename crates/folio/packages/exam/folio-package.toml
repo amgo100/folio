@@ -4,7 +4,7 @@
 
 [package]
 name = "exam"
-version = "0.1.0-alpha.6"
+version = "0.1.0-alpha.7"
 folio-component = "1"
 edition = "2027"
 entry = "lib.fol"

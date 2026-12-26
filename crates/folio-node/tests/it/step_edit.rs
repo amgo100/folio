@@ -9,7 +9,7 @@ const MAIN: &str = "#slide[\n= Motion\n\n#uncover(\"2-\")[Later.]\n\n#pause\nLas
 
 fn host() -> Host {
     let mut host = Host::new(
-        "[components]\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.6\"\n",
+        "[components]\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.7\"\n",
         None,
     )
     .expect("a manifest");

@@ -20,7 +20,7 @@ fn a_build_is_checked_without_its_output() {
 
     // A build that fails before layout has no pages, but its diagnostics.
     host.set_manifest(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.6\"\n\
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.7\"\n\
          lang = \"en-GB\"\nstyles = [\"missing.fsty\"]\n\n[components]\nexam = {}\n",
     )
     .expect("the manifest reads");

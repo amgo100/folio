@@ -40,7 +40,7 @@ fn compiles_one_build_and_reports_bad_names() {
 #[test]
 fn an_edit_in_memory_reaches_the_next_build() {
     let mut host = Host::new(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.6\"\n",
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.7\"\n",
         None,
     )
     .expect("a manifest");

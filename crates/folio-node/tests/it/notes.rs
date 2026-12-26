@@ -15,7 +15,7 @@ const MAIN: &str = "First line of text, long enough to wrap over more than one l
 
 fn project() -> Host {
     let mut host = Host::new(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.6\"\n\
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.7\"\n\
          styles = [\"main.fsty\"]\n",
         None,
     )
@@ -290,7 +290,7 @@ fn a_note_in_a_declared_note_set_in_the_text_is_moved() {
 fn the_pages_list_the_notes_that_hang_on_an_anchor() {
     let listed = |placement: &str, ghosts: bool| {
         let mut host = Host::new(
-            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.6\"\n\
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.7\"\n\
              styles = [\"main.fsty\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n\
              [variants.markscheme]\ntargets = [\"pdf\"]\n",
             None,
