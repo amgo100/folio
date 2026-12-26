@@ -2602,12 +2602,15 @@ impl Toll {
     /// `soft`, and goes against constraints for `hard`. The empty part costs
     /// what it does for the page alone, and its share of a page's paper: else
     /// a path over pages that all leave a little empty would seem as good as
-    /// one that comes further in as many.
+    /// one that comes further in as many. Every cost is a whole number of
+    /// 256ths, so that sums are exact in any order and paths that cost the
+    /// same are found to.
     fn new(empty: f64, soft: f64, hard: f64) -> Self {
+        let exact = |cost: f64| ((cost * 256.0).round() / 256.0).to_bits();
         Self {
-            gap: (FILL * empty * empty + PAGE * empty).to_bits(),
-            soft: soft.to_bits(),
-            hard: hard.to_bits(),
+            gap: exact(FILL * empty * empty + PAGE * empty),
+            soft: exact(soft),
+            hard: exact(hard),
         }
     }
 

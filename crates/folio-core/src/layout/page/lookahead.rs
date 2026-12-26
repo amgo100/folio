@@ -15,11 +15,12 @@
 //! **The search** breaks a page once for each state it may start from, which
 //! gives every place it may end at with what that costs and the state it
 //! leaves ([`tries`]), and goes on with the cheapest path so far until none
-//! left can be cheaper than the best one through the window. A path is allowed where the constraints it
-//! goes against cost no more in all than those of the forward path, and it
-//! is taken where it costs at least [`GAIN`] less. Of paths that cost the
-//! same, one whose first page takes its forward end is taken first, then the
-//! one whose first page ends latest.
+//! left can be cheaper than the best one through the window. A path is
+//! allowed where the constraints it goes against cost no more in all than
+//! those of the forward path, and it is taken where it costs at least
+//! [`GAIN`] less. Of paths that cost the same, one whose first page takes
+//! its forward end is taken first, then the one whose first page ends
+//! latest.
 //!
 //! **What it depends on** is the layout part of the flow state coming into
 //! the page, the setups of the pages of the window and what they read of the
@@ -399,10 +400,7 @@ impl<'a> Lookahead<'a> {
                     _ => prepare(n + i, start.at, start.part.clone()).frame,
                 };
                 let found = cache.window(&request, &start.part, None, true, &mut frame);
-                window = Some(found.unwrap_or_else(|| {
-                    let w = self.search(n, start, prepare);
-                    w
-                }));
+                window = Some(found.unwrap_or_else(|| self.search(n, start, prepare)));
             }
         }
         let end = window.as_ref().and_then(|window| window.end);

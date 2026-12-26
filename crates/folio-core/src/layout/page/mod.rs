@@ -3692,7 +3692,7 @@ fn build_pages(
         let page = &styled.master(name.map(|n| n.as_str()), false, false).page;
         !matches!(
             page.value(props, super::builtin(props, "page-breaks")),
-            Some(Value::Str(word)) if word == "forward"
+            Some(Value::Keyword(word)) if word.as_str() == "forward"
         )
     };
     // What each page's style gives its floats (SPEC §7.5): shares of the

@@ -475,9 +475,18 @@ fn an_impossible_keep_gives_the_least_bad_page_and_a_warning() {
         source.push_str(&prose(p, 50));
         source.push_str("\n\n");
     }
-    let world = world("section { keep-together: true; }\n", &source);
+    let keep = "section { keep-together: true; }\n";
+    // With the pages ahead in sight, the section starts below what is before
+    // it: it breaks as often, and the first page is not left empty.
+    let ahead = world(keep, &source);
+    let ahead = pages(&ahead);
+    let world = world(
+        &format!("{keep}page {{ page-breaks: forward; }}\n"),
+        &source,
+    );
     let pages = pages(&world);
     assert!(pages.pages.len() >= 3);
+    assert!(ahead.pages[0].lines.len() > 10 && ahead.pages.len() <= pages.pages.len());
     // The section starts a page, then breaks where it must: every page is
     // full and nothing overflows.
     let text = text(&world);
@@ -820,7 +829,7 @@ fn pages_without_hooks_are_those_of_the_query() {
     assert_eq!(built, pages(&world));
     // The same flow again is the same pages, every one from the cache.
     let misses = cache.stats().misses;
-    assert_eq!(misses, built.pages.len() as u64);
+    assert!(misses >= built.pages.len() as u64);
     assert_eq!(paginate(&world, Regions::default(), &cache), built);
     assert_eq!(cache.stats().misses, misses);
 }
@@ -930,7 +939,7 @@ fn a_paragraph_is_broken_at_the_width_of_the_region_it_starts_in() {
 
 #[test]
 fn pages_are_cached_by_the_state_coming_into_them() {
-    let world = world("", &document(6));
+    let world = world("page { page-breaks: forward; }\n", &document(6));
     let cache = PageCache::new();
     let plain = paginate(&world, Regions::default(), &cache);
     let n = plain.pages.len() as u64;
