@@ -145,8 +145,8 @@ fn the_acceptance_exam_reads_its_questions() {
     let order = [
         at("with a velocity of 18 metres per second at 35 degrees to the horizontal"),
         at("is in the air for about 2.1 seconds."),
+        at("State and explain how the distance would change"),
         at("paragraph: (Total for Question 2: 8 marks)"),
-        at("A child pulls a sledge"),
     ];
     assert!(order.is_sorted(), "{text}");
     assert_eq!(text.matches("(Total for Question 2").count(), 1, "{text}");

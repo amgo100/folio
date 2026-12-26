@@ -767,6 +767,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // two spreads avoids the block, and one that falls in it is a warning
     // (D-1340-1).
     prop("keep-on-spread", Bool, Value::Bool(false), Layout);
+    // SPEC §7.1 (#2102): what a page break inside the block costs, beside
+    // the 1000 of an empty page, added up over nested blocks (D-2102-1).
+    prop("break-cost", Number, Value::Int(0), Layout);
     prop(
         "break-before",
         any_of([

@@ -415,6 +415,9 @@ pub struct BlockBox {
     /// §7.1): a page break inside it is avoided where a right-hand page of
     /// a two-sided document ends.
     pub keep_on_spread: bool,
+    /// What a page break inside it costs (`break-cost`, SPEC §7.1), of the
+    /// [`FILL`](super::FILL) an empty page costs: zero for nothing.
+    pub break_cost: Scalar,
     /// Whether it may be broken across pages at all: `false` avoids a
     /// break inside it more strongly than `keep-together`.
     pub breakable: bool,
@@ -886,6 +889,11 @@ impl BlockBox {
             keep_with_next: flag("keep-with-next"),
             keep_together: flag("keep-together"),
             keep_on_spread: flag("keep-on-spread"),
+            break_cost: Scalar::new(match value("break-cost") {
+                Some(Value::Int(n)) => *n as f64,
+                Some(Value::Number(n)) => n.get(),
+                _ => 0.0,
+            }),
             breakable: !matches!(value("breakable"), Some(Value::Bool(false))),
             break_before: match value("break-before") {
                 Some(Value::Keyword(k)) => match k.as_str() {
@@ -1536,6 +1544,7 @@ mod tests {
             keep_with_next: false,
             keep_together: false,
             keep_on_spread: false,
+            break_cost: Scalar::new(0.0),
             breakable: true,
             break_before: BreakBefore::Auto,
             min_height: Abs::zero(),

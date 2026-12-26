@@ -1358,6 +1358,7 @@ impl<'a> Run<'a> {
             }
             next.penalty += item.inside.penalty;
             next.spreads += item.inside.spreads;
+            next.soft += item.inside.soft;
             next.constraints
                 .extend(item.inside.constraints.iter().copied());
             for (c, run) in runs.iter().enumerate() {
@@ -1373,6 +1374,7 @@ impl<'a> Run<'a> {
                         let b = run.boundary(m);
                         next.penalty += b.penalty;
                         next.spreads += b.spreads;
+                        next.soft += b.soft;
                         next.constraints.extend(b.constraints.iter().copied());
                         // A page break a block inside a cell asks for
                         // breaks the row there, where it may break
@@ -2757,7 +2759,7 @@ pub(super) fn break_page<'a>(
         } else {
             0.0
         };
-        let cost = FILL * empty * empty + boundary.penalty + spread + split + deferred;
+        let cost = FILL * empty * empty + boundary.cost() + spread + split + deferred;
         if k >= must && best.as_ref().is_none_or(|(_, c, _, _)| cost <= *c) {
             best = Some((k + 1, cost, placed.clone(), floats.len()));
         }
@@ -4136,7 +4138,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         cost: if found.forced {
             0.0
         } else {
-            run.boundary(found.end).penalty
+            run.boundary(found.end).cost()
         }
         .to_bits(),
         last_line: last.map_or(Abs::zero(), |leaf| leaf.height()),
