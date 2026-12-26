@@ -1,0 +1,7 @@
+#doc(title: [Kinetic energy])
+
+= Kinetic energy
+
+A moving body has kinetic energy $E = 1/2 m v^2$.
+
+#include "/activities/ramp.fol"

@@ -160,6 +160,21 @@ impl JsProject {
         self.host.set_manifest(&text).map_err(js)
     }
 
+    /// Builds another content file of the project than the one `folio.toml`
+    /// names as `project.entry`, or that one again with `null`: one
+    /// document of a project that holds several, such as one per lesson.
+    #[napi]
+    pub fn set_entry(&mut self, path: Option<String>) -> Result<()> {
+        self.host.set_entry(path.as_deref()).map_err(js)
+    }
+
+    /// The content file the builds start from: the one `setEntry` chose, or
+    /// the one `folio.toml` names.
+    #[napi]
+    pub fn entry(&self) -> String {
+        self.host.entry().to_owned()
+    }
+
     /// Replaces the lockfile, or removes it with `null`.
     #[napi]
     pub fn set_lockfile(&mut self, text: Option<String>) -> Result<()> {

@@ -23,6 +23,14 @@ The host exports a folder or a zip file (`folio::portable::export`, or
   one, so changing this file changes nothing but a note in the import's
   report.
 
+A project may hold several documents, such as one per lesson. Where the
+host chose one (`Project.setEntry` in `folio-node`), the copy holds that
+document alone: `folio.toml` names it as `entry`, and only the files its
+builds read are there. `left_out` in `.folio-export.json` lists the
+project's other files: give no file of yours one of those paths, or the
+import refuses the copy. Leave `entry` as it is; the import puts the host's
+back.
+
 System fonts that `folio.lock` locks are not in the copy, since a font's
 licence may not allow sharing it: the export's notes name each one, and the
 agent's machine needs it installed (`folio fonts lock` stores it in the

@@ -560,6 +560,7 @@ fn values_of(args: &[OsString], flag: &str) -> Vec<String> {
 /// other than `--report` (a test keeps them in step with the command line);
 /// `folio build` has the same, as their shared flags.
 const CHECK_VALUED: &[&str] = &[
+    "--entry",
     "--variant",
     "--versions",
     "--target",

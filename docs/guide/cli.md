@@ -62,6 +62,7 @@ A build is one variant for one target, such as the mark scheme as a PDF. `folio 
 
 | Option | Meaning |
 | --- | --- |
+| `--entry <FILE>` | The document to build, a content file, instead of `project.entry` ([several documents](#several-documents-in-one-project)) |
 | `--variant <VARIANT>` | Only this variant; repeat for several |
 | `--versions <VERSION>` | Only this shuffled version; repeat for several |
 | `--target <TARGET>` | Only this target (`pdf`, `docx`, `pptx`, `live`); repeat for several |
@@ -74,13 +75,31 @@ folio build --variant answers
 folio build --root docs/guide/examples/cli/shuffled --versions B --variant quiz
 ```
 
+## Several documents in one project
+
+Lessons that share activities, stylesheets and a house style can live in one project, each with a content file of its own. `folio.toml` names one of them as its `entry`; `--entry` names another:
+
+```sh
+$ folio build
+wrote out/lessons/kinetic-energy/slides.pdf
+$ folio build --entry lessons/momentum/slides.fol
+wrote out/lessons/momentum/slides.pdf
+```
+
+[`examples/cli/lessons`](examples/cli/lessons/) is that project. Both lessons include the same activity with `#include "/activities/ramp.fol"`; a path that starts with `/` is read from the project's top folder.
+
+- The file is given relative to the folder you are in or to the project; where both have one, the folder you are in wins.
+- Everything else in `folio.toml`, such as variants, styles and components, holds for every document.
+- Each document writes files of its own, since the default output path has the document's folder in it (`{dir}`). If you set [`[output] path`](#output) yourself, keep `{dir}` or `{stem}` in it: a path that would have one lesson replace another is an error.
+- `folio build`, `check`, `watch`, `present`, `query`, `fmt`, `promote` and `fonts lock` take `--entry`, one document at a time. Folio Studio and the language server open the `entry` of `folio.toml`.
+
 ## `folio build`
 
 Builds the outputs and writes them where `[output] path` says (by default `out/`).
 
 | Option | Meaning |
 | --- | --- |
-| `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler` | See [choosing builds](#choosing-builds) |
+| `--entry`, `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler` | See [choosing builds](#choosing-builds) |
 | `--color <WHEN>` | `auto`, `always` or `never` |
 | `--diagnostics <FORMAT>` | `human` (the default) or `json` |
 | `--strict[=report]` | Force strict mode for this build: formatting in content is an error. With `=report` the violations are warnings and the build goes on ([strict mode](stylesheets.md#strict-mode)) |
@@ -100,7 +119,7 @@ Runs every build up to the point of writing and reports the same diagnostics as 
 
 | Option | Meaning |
 | --- | --- |
-| `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler` | See [choosing builds](#choosing-builds) |
+| `--entry`, `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler` | See [choosing builds](#choosing-builds) |
 | `--color <WHEN>` | `auto`, `always` or `never` |
 | `--diagnostics <FORMAT>` | `human` (the default) or `json` |
 | `--layout` | Also report the softer layout problems: underfull lines, widows and orphans, keeps and unbreakable blocks that a page break split, and pictures with no room to be centred by their own `center`. Overfull lines and content too tall for a page are always reported |
@@ -182,6 +201,7 @@ wrote out/main-answers.pdf
 | Option | Meaning |
 | --- | --- |
 | `--variant <VARIANT>` | The variant to preview [default: the first the manifest builds for PDF] |
+| `--entry <FILE>` | The document to preview, a content file, instead of `project.entry` ([several documents](#several-documents-in-one-project)) |
 | `--versions <VERSION>` | The shuffled version to preview [default: the first]; the diagnostics shown are those of every version |
 | `--root <DIR>` | The project folder |
 | `--port <PORT>` | The port to serve the preview on, on 127.0.0.1 [default: any free one] |
@@ -210,6 +230,7 @@ The presenter view, with the notes, the next step and the time: http://127.0.0.1
 | Option | Meaning |
 | --- | --- |
 | `--variant <VARIANT>` | The variant to present [default: the first the manifest builds for the live target, else the first it builds for PDF] |
+| `--entry <FILE>` | The document to present, a content file, instead of `project.entry` ([several documents](#several-documents-in-one-project)) |
 | `--root <DIR>` | The project folder |
 | `--port <PORT>` | The port to serve the presentation on, on 127.0.0.1 [default: any free one] |
 | `--today <DATE>` | The date that scripts see as `today` |
@@ -232,6 +253,7 @@ Rewrites the project's `.fol` and `.fsty` files in the canonical layout. It chan
 | Option | Meaning |
 | --- | --- |
 | `--check` | Change no file: report each file that is not formatted as an `unformatted` error, and exit with code 1 if there is one |
+| `--entry <FILE>` | Format the files this document reads, a content file, instead of `project.entry` ([several documents](#several-documents-in-one-project)) |
 | `--root <DIR>` | The project folder |
 | `--compiler <VERSION>` | `current` runs the running `folio` instead of the pinned version |
 | `--color <WHEN>` | `auto`, `always` or `never` |
@@ -275,7 +297,7 @@ folio query 'figure[caption]'
 | Argument or option | Meaning |
 | --- | --- |
 | `<SELECTOR>` | The elements to find, as a [stylesheet selector](stylesheets.md#rules-and-selectors): `question`, `exam.part[marks>=2]`, `heading:first` |
-| `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler` | See [choosing builds](#choosing-builds) |
+| `--entry`, `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler` | See [choosing builds](#choosing-builds) |
 | `--color <WHEN>` | `auto`, `always` or `never` |
 | `--diagnostics <FORMAT>` | `human` (the default), or `json` to put diagnostics only into the document |
 
@@ -297,6 +319,7 @@ folio promote main.fol:9 --class roomy
 | `<FILE:LINE>` | Where the override starts, as `file:line` or `file:line:column`: an element call with layout hints or `override`, or a scoped `#rule` |
 | `--class <NAME>` | Move it into a rule for this class, which the element is given, instead of an id rule in the overrides sheet |
 | `--sheet <FILE>` | The stylesheet for the class rule [default: the first of `project.styles`] |
+| `--entry <FILE>` | The document whose pages must stay the same, a content file, instead of `project.entry` ([several documents](#several-documents-in-one-project)) |
 | `--root <DIR>` | The project folder |
 | `--compiler <VERSION>` | `current` runs the running `folio` instead of the pinned version |
 | `--color <WHEN>` | `auto`, `always` or `never` |
@@ -317,6 +340,7 @@ folio fonts lock "Libertinus Serif"
 | --- | --- |
 | `[FAMILY]...` | The families to lock, every face of each that the system has [default: every system font the project's builds, in every version, set text in] |
 | `--update` | Lock a face again when its installed file no longer has the hash it is locked by |
+| `--entry <FILE>` | The document whose fonts to lock, a content file, instead of `project.entry` ([several documents](#several-documents-in-one-project)) |
 | `--root <DIR>` | The project folder |
 | `--color <WHEN>` | `auto`, `always` or `never` |
 
@@ -427,7 +451,7 @@ Paths are relative to the folder of `folio.toml`, use `/`, and stay inside the p
 
 | Key | Meaning | When left out |
 | --- | --- | --- |
-| `entry` | The content file the build starts from | Required |
+| `entry` | The content file the build starts from, unless `--entry` names [another](#several-documents-in-one-project) | Required |
 | `edition` | The language edition: `"2027"` | Required |
 | `compiler` | The exact compiler version, such as `"0.1.0-alpha.7"` | Required |
 | `lang` | The document language, such as `"en-GB"` or `"pl"`: words such as *Figure*, quotation marks, hyphenation, the decimal marker | `"en"` |
@@ -473,12 +497,12 @@ Without any variant, the document is built once, for PDF. See [the variants guid
 
 | Key | Meaning | When left out |
 | --- | --- | --- |
-| `path` | Where each output is written, with the placeholders `{stem}` (the entry file's name without `.fol`), `{variant}`, `{version}` and `{ext}` | `"out/{stem}-{variant}-{version}.{ext}"` |
+| `path` | Where each output is written, with the placeholders `{dir}` (the entry file's folder in the project), `{stem}` (its name without `.fol`), `{variant}`, `{version}` and `{ext}` | `"out/{dir}/{stem}-{variant}-{version}.{ext}"` |
 | `embed-fonts` | `true` puts the fonts the text uses into every DOCX and PPTX output, so that the file looks the same on a computer that does not have them. A font whose licence forbids embedding is an error that names it. Only TrueType fonts are embedded: whole, so that any letter can be typed later in Word or PowerPoint, which adds some 100 to 200 KB or more for each of regular, bold and italic that the text uses; Word and PowerPoint ignore fonts with CFF outlines (most `.otf` files), so those are not embedded, whatever their licence, with a warning, and recipients need them installed | `false`: the file only names its fonts, and `--report export` lists those the recipients need installed |
 | `office` | How Word and PowerPoint files are written. `"editable"` is for files to work on in Office, with its standard styles, lists, tables, layouts and placeholders: lines and pages may break elsewhere than in the PDF, and decoration Office has no ordinary form for is left out and listed by `--report export`. `"match-pdf"` keeps them as close to the PDF as Office allows | `"editable"` |
 | `pdf-standard` | The accessibility standard PDF outputs are written for. `"ua-1"` is PDF/UA-1, in PDF 1.7, which every reader opens; formulas carry a description in words. `"ua-2"` is PDF/UA-2, in PDF 2.0; formulas carry MathML, so a screen reader that knows it can read and explore them as maths. Either way the document needs a title, and one that falls short of the standard is written without claiming it, with a warning that says why | `"ua-1"` |
 
-A placeholder with nothing to fill it is left out with one separator next to it, so the default gives `out/main.pdf` for a project without variants or versions. Two outputs with the same path are an error.
+A placeholder with nothing to fill it is left out with one separator next to it, so the default gives `out/main.pdf` for `main.fol` in a project without variants or versions. Two outputs with the same path are an error.
 
 ### `[leaks]`
 

@@ -93,6 +93,15 @@ if (root) {
   assert.equal(pinned.length, 1, built.diagnostics);
   assert.equal(pinned[0].severity, "warning");
 
+  const entry = project.entry();
+  assert.throws(() => project.setEntry("folio.toml"));
+  assert.equal(project.entry(), entry);
+  project.setSource("lessons/one.fol", "= One\n");
+  project.setEntry("lessons/one.fol");
+  assert.equal(project.entry(), "lessons/one.fol");
+  project.setEntry(null);
+  assert.equal(project.entry(), entry);
+
   project.setManifest(manifest);
   assert.equal(project.pin().matches, compiler === project.pin().pinned);
 }

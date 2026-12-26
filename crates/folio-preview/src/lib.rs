@@ -261,6 +261,8 @@ pub struct Options {
     pub idle: Duration,
     /// The date that scripts see as `today`, in place of `project.today`.
     pub today: Option<folio::Date>,
+    /// The content file to preview, in place of `project.entry`.
+    pub entry: Option<folio::ProjectPath>,
     /// Called with every build the manifest declares, compiled, once the
     /// project has been unchanged for [`Self::idle`] after a revision, to
     /// write them; not while `folio.toml` or `folio.lock` has errors or
@@ -285,6 +287,7 @@ impl Options {
             closed_debounce: Duration::from_millis(1),
             idle: Duration::from_secs(1),
             today: None,
+            entry: None,
             on_outputs: None,
             on_event: None,
         }
@@ -340,6 +343,12 @@ impl Options {
         self
     }
 
+    /// Sets the content file to preview, in place of `project.entry`.
+    pub fn entry(mut self, entry: Option<folio::ProjectPath>) -> Self {
+        self.entry = entry;
+        self
+    }
+
     /// Sets the hook that writes outputs.
     pub fn on_outputs(mut self, hook: impl Fn(&Outputs) + Send + Sync + 'static) -> Self {
         self.on_outputs = Some(Arc::new(hook));
@@ -366,6 +375,7 @@ impl Debug for Options {
             .field("closed_debounce", &self.closed_debounce)
             .field("idle", &self.idle)
             .field("today", &self.today)
+            .field("entry", &self.entry)
             .field("on_outputs", &self.on_outputs.as_ref().map(|_| ".."))
             .field("on_event", &self.on_event.as_ref().map(|_| ".."))
             .finish()

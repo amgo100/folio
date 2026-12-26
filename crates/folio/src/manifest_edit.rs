@@ -84,7 +84,12 @@ pub struct GroupSettings {
 
 /// The settings of the manifest a world holds.
 pub fn settings(world: &World) -> Settings {
-    let m = world.manifest();
+    // The file's own, where another entry is built in place of the one it
+    // names ([`World::set_entry`]).
+    let written = world
+        .entry()
+        .and_then(|_| Manifest::parse(world.manifest_text(), World::MANIFEST).ok());
+    let m = written.as_ref().unwrap_or(world.manifest());
     let strings = |v: &[folio_syntax::Spanned<ProjectPath, folio_syntax::DiagSpan>]| {
         v.iter()
             .map(|p| p.v.as_str().to_owned())

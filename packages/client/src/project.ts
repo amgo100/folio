@@ -58,6 +58,10 @@ export interface ProjectLike {
   readonly compilerVersion: string;
   pin(): Pin;
   setManifest(text: string): void;
+  /** Builds another content file than `project.entry` names, or that one again with `null`. */
+  setEntry(path: string | null): void;
+  /** The content file the builds start from. */
+  entry(): string;
   setLockfile(text: string | null): void;
   setSource(path: string, text: string): void;
   removeSource(path: string): boolean;
@@ -97,6 +101,8 @@ class ServedProject {
   compilerVersion() { return this.project.compilerVersion; }
   pin() { return this.project.pin(); }
   setManifest(text: string) { this.project.setManifest(text); }
+  setEntry(path: string | null) { this.project.setEntry(path); }
+  entry() { return this.project.entry(); }
   setLockfile(text: string | null) { this.project.setLockfile(text); }
   setSource(path: string, text: string) { this.project.setSource(path, text); }
   removeSource(path: string) { return this.project.removeSource(path); }
@@ -160,6 +166,9 @@ export class ProjectClient {
   /** The version the project pins and whether this core builds it. */
   pin(): Promise<Pin> { return this.call("pin"); }
   setManifest(text: string): Promise<void> { return this.call("setManifest", text); }
+  /** Builds another document of the project than `folio.toml` names, or that one again with `null`. */
+  setEntry(path: string | null): Promise<void> { return this.call("setEntry", path); }
+  entry(): Promise<string> { return this.call("entry"); }
   setLockfile(text: string | null): Promise<void> { return this.call("setLockfile", text); }
   setSource(path: string, text: string): Promise<void> { return this.call("setSource", path, text); }
   removeSource(path: string): Promise<boolean> { return this.call("removeSource", path); }
