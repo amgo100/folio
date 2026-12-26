@@ -1,0 +1,11 @@
+page {
+  page-size: 105mm 148mm;
+  margin-top: 12mm; margin-bottom: 14mm; margin-inner: 12mm; margin-outer: 12mm;
+}
+page footer { content: page-number(); align: center; font-size: 7pt; }
+page.alone { page-breaks: forward; }
+doc { font: "Source Serif 4"; font-size: 9pt; }
+section.alone { break-before: page(alone); }
+example { breakable: false; padding: 5pt; border: 0.5pt solid; space-before: 6pt; space-after: 6pt; }
+exercise { break-cost: 60; space-before: 6pt; space-after: 6pt; }
+figure { placement: auto; }

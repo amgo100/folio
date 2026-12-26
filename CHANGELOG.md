@@ -15,7 +15,7 @@ write with it, starting with [Getting started](docs/guide/getting-started.md).
 "Folio" is a working name: the project is renamed before anything is
 published (SPEC §16.1).
 
-The version is `0.1.0-alpha.5`, a pre-release: `folio --version` and
+The version is `0.1.0-alpha.6`, a pre-release: `folio --version` and
 Folio Studio's *Help > About Folio Studio…* name it with the commit it was
 built from. A project made with one pre-release builds with the next, with a
 warning that offers to move its pin.
@@ -105,6 +105,10 @@ warning that offers to move its pin.
   avoided, footnotes at the foot of the page, page references, bookmarks
   and links. The PDF is tagged for accessibility, and meets PDF/UA-1 when
   the document has a title.
+- **Pages that end in good places**: Folio looks at the three pages after a
+  page before it ends it, so a figure or a box that just misses the foot of
+  a page no longer leaves half of it empty. `break-cost` says how much paper
+  a block may waste to stay whole, and an exam's questions have one.
 - **Make slides from the same source**: each `#slide[..]` is a slide.
   A heading between slides starts a section of the deck, and the other
   text between them is notes for a handout, on no slide. The sections

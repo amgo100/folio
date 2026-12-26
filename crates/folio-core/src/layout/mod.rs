@@ -48,7 +48,8 @@
 //!   for the flow can shrink as a page is filled, as footnotes make it;
 //!   [`Regions`] holds test hooks that choose a page's master, vary its
 //!   width and reserve space at its foot.
-//! - **Breaking**: strictly forward, each page at its cheapest break, where
+//! - **Breaking**: front to back, each page at its cheapest break, or in a
+//!   PDF where it and the pages after it cost the least together, where
 //!   a break costs how empty it leaves the page plus the penalties of the
 //!   widow, orphan and keep constraints it goes against ([`WIDOW`],
 //!   [`KEEP`], [`UNBREAKABLE`]); `break-before` forces one. Constraints are

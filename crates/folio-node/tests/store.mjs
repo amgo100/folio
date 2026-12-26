@@ -33,7 +33,7 @@ class MapStore {
 }
 
 const manifest =
-  '[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.1.0-alpha.5"\nlang = "en-GB"\n' +
+  '[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.1.0-alpha.6"\nlang = "en-GB"\n' +
   'styles = ["main.fsty"]\n\n[variants.notes]\ntargets = ["pdf", "pptx", "docx"]\n\n' +
   '[components]\n"@school/house" = { version = "1.2" }\n';
 let main = "";

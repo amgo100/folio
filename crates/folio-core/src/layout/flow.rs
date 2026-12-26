@@ -32,7 +32,7 @@
 //! `breakable: false`, [`UNBREAKABLE`]; inside one with `keep-on-spread`,
 //! [`KEEP`] where the page is the last of its spread; inside one with
 //! `break-cost`, that number, up to [`MOST_SOFT`] in all; before the line that
-//! closes a template's grid, [`KEEP`]. A block with `break-before: page`
+//! closes a template's grid, [`CLOSING`]. A block with `break-before: page`
 //! forces a break before it; `odd-page` and `even-page` also ask for a page
 //! of that parity, and `column` breaks nothing in a body of one column. Costs add up, and they are costs, not rules: the page
 //! builder takes the cheapest break and reports the constraints it had to
@@ -92,6 +92,12 @@ pub const WIDOW: f64 = 150.0;
 /// the next, or breaks one with `keep-together`: more than any page fill
 /// costs.
 pub const KEEP: f64 = 10_000.0;
+/// The cost of a break that leaves a page starting with a line that closes
+/// a template's grid, or with a trailer: over [`KEEP`] by more than an empty
+/// page and a widow cost, so that where one of the two has to give, a
+/// question's total stays with its last part and the text above the part is
+/// what is cut off (D-1939-1).
+pub(super) const CLOSING: f64 = KEEP + 1_500.0;
 /// The cost of a break inside a block with `breakable: false`.
 pub const UNBREAKABLE: f64 = 100_000.0;
 /// The most that the `break-cost` of the blocks a break falls in cost
@@ -2046,6 +2052,30 @@ pub(super) struct Boundary {
     pub constraints: EcoVec<Constraint>,
 }
 
+impl Boundary {
+    /// Whether it equals `other`, quickly where they are of one block.
+    fn same(&self, other: &Self) -> bool {
+        let Self {
+            parts,
+            penalty,
+            spreads,
+            soft,
+            forced,
+            column,
+            parity,
+            constraints,
+        } = self;
+        *penalty == other.penalty
+            && *spreads == other.spreads
+            && *soft == other.soft
+            && *forced == other.forced
+            && *column == other.column
+            && *parity == other.parity
+            && shared(parts, &other.parts)
+            && shared(constraints, &other.constraints)
+    }
+}
+
 impl Hash for Boundary {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.parts.hash(state);
@@ -2240,7 +2270,41 @@ pub(super) struct Item {
     pub closed: bool,
 }
 
+/// Whether the two are equal: at once where they share their elements, as
+/// those of a block kept from an earlier flow do.
+fn shared<T: PartialEq>(a: &EcoVec<T>, b: &EcoVec<T>) -> bool {
+    std::ptr::eq(a.as_slice(), b.as_slice()) || a == b
+}
+
 impl Item {
+    /// Whether it equals `other`, quickly where they are of one block.
+    pub(super) fn same(&self, other: &Self) -> bool {
+        let Self {
+            before,
+            leaf,
+            stack,
+            inside,
+            floats,
+            wraps,
+            beside,
+            clears,
+            blank,
+            over,
+            closed,
+        } = self;
+        *clears == other.clears
+            && *blank == other.blank
+            && *over == other.over
+            && *closed == other.closed
+            && *leaf == other.leaf
+            && before.same(&other.before)
+            && shared(stack, &other.stack)
+            && inside.same(&other.inside)
+            && shared(floats, &other.floats)
+            && shared(wraps, &other.wraps)
+            && shared(beside, &other.beside)
+    }
+
     /// Has the `wrap` floats anchored before it stand beside it (SPEC
     /// §7.7): they are its own, not of the boundary before it.
     fn take_wraps(&mut self) {
@@ -2848,8 +2912,8 @@ impl Flow {
     }
 }
 
-/// The paragraphs and blocks of recent flows, so that one equal to a
-/// paragraph or block of an earlier flow is the same `Arc`. A flow is built
+/// The paragraphs, blocks and bands of recent flows, so that one equal to a
+/// paragraph, block or band of an earlier flow is the same `Arc`. A flow is built
 /// anew after every edit; with its unchanged parts shared, the page cache
 /// compares the leaves and boundaries a page read by pointer rather than
 /// by content. Kept with the page cache, by its clock.
@@ -2857,6 +2921,7 @@ impl Flow {
 pub(super) struct Shared {
     paragraphs: Interned<ParagraphInfo>,
     blocks: Interned<BlockBox>,
+    bands: Interned<Band>,
     /// What the build's flow made of each top-level block (#831), by a
     /// fingerprint of what it read.
     segments: Interned<Segment>,
@@ -2900,6 +2965,12 @@ impl Shared {
         intern(&self.paragraphs, hasher.finish(), info, now)
     }
 
+    /// A band of a grid, as the `Arc` of an equal one from a recent flow if
+    /// there is one.
+    fn band(&self, band: Band, now: u64) -> Arc<Band> {
+        intern(&self.bands, band.hash, band, now)
+    }
+
     /// A block's box, as the `Arc` of an equal one from a recent flow if
     /// there is one.
     pub(super) fn block(&self, block: Arc<BlockBox>, now: u64) -> Arc<BlockBox> {
@@ -2927,6 +2998,7 @@ impl Shared {
         }
         sweep(&self.paragraphs, now, age);
         sweep(&self.blocks, now, age);
+        sweep(&self.bands, now, age);
         sweep(&self.segments, now, age);
     }
 
@@ -5674,13 +5746,13 @@ impl Builder<'_> {
         {
             item.closed = true;
         }
-        line.before.penalty += KEEP;
+        line.before.penalty += CLOSING;
         line.before.constraints.push(Constraint::ClosingLine(span));
     }
 
     /// Keeps the line that closes a template, leaf `start`, with the last
     /// line of the grid before it (SPEC §5.3, D-1939-1): a break between
-    /// them costs [`KEEP`], and the page builder breaks the grid's last
+    /// them costs [`CLOSING`], and the page builder breaks the grid's last
     /// band where a line of it goes with the closing line.
     fn close_grid(&mut self, start: usize, span: Span) {
         let Some((above, [line, ..])) = self.items.split_at_mut_checked(start) else {
@@ -5691,7 +5763,7 @@ impl Builder<'_> {
         };
         if matches!(band.leaf, Leaf::Band(_)) {
             band.closed = true;
-            line.before.penalty += KEEP;
+            line.before.penalty += CLOSING;
             line.before.constraints.push(Constraint::ClosingLine(span));
         }
     }
@@ -6010,7 +6082,7 @@ impl Builder<'_> {
             let mut hasher = Fx::default();
             band.hash(&mut hasher);
             band.hash = hasher.finish();
-            let band = Arc::new(band);
+            let band = self.shared.band(band, self.now);
             if header {
                 headers.push(band.clone());
             }
@@ -6304,7 +6376,8 @@ impl Builder<'_> {
         let at = self.items.len();
         self.cells.push((at, origins.into_iter().collect()));
         self.marks.extend(marks.into_iter().map(|m| (at, m)));
-        self.leaf(Leaf::Band(Arc::new(band)), Origin::Empty);
+        let band = self.shared.band(band, self.now);
+        self.leaf(Leaf::Band(band), Origin::Empty);
     }
 
     /// Adds to `out` the blocks of `children` that container `index` sees,

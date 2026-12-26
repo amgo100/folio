@@ -93,7 +93,7 @@ fn one_paragraph(notes: usize, words: usize, note: usize) -> String {
 #[test]
 fn per_page_notes_that_do_not_settle_warn_and_keep_their_numbers() {
     let world = world(
-        "page { counter-reset: footnote; }\n",
+        "page { counter-reset: footnote; page-breaks: forward; }\n",
         &one_paragraph(30, 4, 4),
     );
     let diags = diagnostics(&world);

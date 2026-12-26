@@ -90,11 +90,12 @@ Questions are numbered *1*, *2*, *3* through the paper. Parts are numbered
 their part. The parts of the next question start again at *(a)*.
 
 A question that does not fit at the foot of a page starts the next page,
-unless that would leave more than about a quarter of the page empty. Then
+unless that would leave more than about two fifths of the page empty. Then
 it breaks, between two of its parts rather than inside one where it can.
 [`break-cost`](stylesheets.md#page-setup) in your stylesheet changes how
-much paper that may take; `question, part { break-cost: 0; }` fills every
-page.
+much paper that may take; `question, part { break-cost: 0; }` lets questions
+break wherever a page is full. In a PDF, a question's text always stays on the
+page of its figure or first part.
 
 A label after a question or part lets the text refer to it:
 

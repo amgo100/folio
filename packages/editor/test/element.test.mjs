@@ -239,3 +239,76 @@ test("typing English, Polish and pinyin through EditContext reaches the core", {
     server.close();
   }
 });
+
+test("a layout leaves the caret's line where it stands in a window that scrolls as a whole (#2103)", { skip: !chromium }, async () => {
+  const server = serveFiles();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch();
+  try {
+    const tab = await browser.newPage({ viewport: { width: 700, height: 200 } });
+    await tab.goto(`http://127.0.0.1:${server.address().port}/`);
+    await tab.evaluate(() => window.ready);
+    // At the end of the second line, 24 pt down the page.
+    const box = await tab.locator("#e").boundingBox();
+    await tab.mouse.click(box.x + 2 * 100, box.y + 2 * 31);
+    const line = () => tab.evaluate(async () => {
+      await window.settled();
+      return document.getElementById("e").shadowRoot.querySelector(".caret").getBoundingClientRect().top;
+    });
+    const scrolled = () => tab.evaluate(() => document.scrollingElement.scrollTop);
+    const scrollTo = (top) => tab.evaluate((to) => { document.scrollingElement.scrollTop = to; }, top);
+    // Text above the caret's line, and a letter at the caret before the
+    // pages are drawn again.
+    const above = (text, letter) => tab.evaluate(async ([text, letter]) => {
+      const { session } = document.getElementById("e");
+      await session.edit("main.fol", "Above", [{ op: "editSource", range: { start: 0, end: 0 }, text }]);
+      if (letter) await session.insertText(letter);
+    }, [text, letter]);
+    const step = 2 * 14;
+    const stood = await line();
+    await above("One\n\nTwo\n\n", "");
+    assert.ok(Math.abs(await line() - stood) < 1, `the line stays at ${stood}: ${await line()}`);
+    assert.equal(await scrolled(), 2 * step);
+    await above("Three\n\n", "s");
+    assert.ok(Math.abs(await line() - stood) < 1, `the line stays at ${stood}: ${await line()}`);
+    assert.equal(await scrolled(), 3 * step);
+    // Pages that come between the two presses of a double click leave the
+    // line pressed under the pointer.
+    const at = [box.x + 2 * 100, await line() + 6];
+    const pressed = () => tab.evaluate(async () => {
+      await window.settled();
+      const { session } = document.getElementById("e");
+      const { text, focus } = { text: session.text("main.fol"), focus: session.focus };
+      return text.slice(text.lastIndexOf("\n", focus.offset - 1) + 1).split("\n")[0];
+    });
+    await tab.mouse.click(...at);
+    const first = await pressed();
+    await above("Half\n\n", "");
+    await line();
+    await tab.mouse.click(...at);
+    assert.equal(await pressed(), first);
+    // A caret the host put elsewhere (on the line above) before new pages
+    // are drawn is no line to hold: the host scrolls by the new pages, as
+    // Studio's keyboard test does before its double click.
+    const left = await tab.evaluate(async () => {
+      const { session } = document.getElementById("e");
+      const top = document.scrollingElement.scrollTop;
+      await session.edit("main.fol", "Above", [{ op: "editSource", range: { start: 0, end: 0 }, text: "Zero\n\n" }]);
+      await session.settled();
+      const line = session.text("main.fol").lastIndexOf("\n\n", session.focus.offset - 1);
+      await session.select("main.fol", line, line);
+      await window.settled();
+      return document.scrollingElement.scrollTop - top;
+    });
+    assert.equal(left, 0);
+    // The pages do not move for a line that is out of view.
+    await scrollTo(500);
+    assert.ok(await line() < 0);
+    await above("Four\n\n", "");
+    await line();
+    assert.equal(await scrolled(), 500);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
