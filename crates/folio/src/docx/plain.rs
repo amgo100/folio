@@ -786,14 +786,13 @@ fn content<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         }
     }
     // The room of a sized block with nothing in it.
-    if cx.drafts.len() == first {
-        if !ruled(cx, block, &boxed)
-            && let height = boxed.min_height
-            && height > Abs::zero()
-            && !matches!(block.table, Some(TableRole::Cell(_)))
-        {
-            empty(cx, block, Some(height));
-        }
+    if cx.drafts.len() == first
+        && !ruled(cx, block, &boxed)
+        && let height = boxed.min_height
+        && height > Abs::zero()
+        && !matches!(block.table, Some(TableRole::Cell(_)))
+    {
+        empty(cx, block, Some(height));
     }
 }
 
