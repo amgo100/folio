@@ -297,3 +297,23 @@ fn a_made_layout_keeps_its_backdrop() {
     assert!(layouts.iter().all(|l| lines(l) == 1), "{layouts:?}");
     assert_eq!(lines(&slides[0]), 0, "{}", slides[0]);
 }
+
+/// A caption above its table goes with it, not with the one before.
+#[test]
+fn a_caption_above_stays_with_its_table() {
+    let rows = |name: &str| format!("| {name} | two |\n").repeat(7);
+    let figure = |name: &str| {
+        let table = rows(name);
+        format!("#figure[#grid(column-tracks: (1fr, 1fr))[\n{table}]][About {name}.]\n\n")
+    };
+    let (one, two) = (figure("alpha"), figure("beta"));
+    let styles = "render figure { header: slot(caption); body: slot(body); }\n";
+    let slides = slides(styles, &format!("#slide[\n= Title\n\n{one}{two}]\n"));
+    assert!(slides.len() > 1);
+    for name in ["alpha", "beta"] {
+        let slide = slides
+            .iter()
+            .find(|s| s.contains(&format!("About {name}.")));
+        assert!(slide.expect(name).contains(&format!(">{name}<")), "{name}");
+    }
+}

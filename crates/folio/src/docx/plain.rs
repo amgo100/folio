@@ -404,12 +404,12 @@ fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         let indent = u32::try_from(start).unwrap_or(0);
         let mut grid = table::Grid::callout(callout_name(cx, block), &boxed, twips(width), indent);
         grid.whole = page_share(cx, block.location).is_some_and(|share| share <= MOST_WHOLE);
-        // A row can't end with a table, as a title of more than text would.
+        // Word ends no row with a table without an empty line below it.
         let title = (block.children.iter()).find_map(|child| match child {
             TextFlow::Block(b) if text::is_part(b, folio_core::style::HEADER_PART) => Some(b),
             _ => None,
         });
-        let plain = title.is_some_and(|b| !holds(cx, b, &|cx, flow| more_than_text(cx, flow)));
+        let plain = title.is_some_and(|b| !holds(cx, b, &may_be_table));
         let framing = Framing {
             at: block.location,
             titled: plain && !grid.whole,
@@ -543,6 +543,19 @@ fn holds(cx: &Cx<'_>, block: &TextBlock, found: &dyn Fn(&Cx<'_>, &TextFlow) -> b
 fn anchors_note(cx: &Cx<'_>, flow: &TextFlow) -> bool {
     matches!(flow, TextFlow::Paragraph(index)
         if !cx.collected.paragraphs[*index].notes.is_empty())
+}
+
+/// Whether a block may be written as a table: a grid, or a box.
+fn may_be_table(cx: &Cx<'_>, flow: &TextFlow) -> bool {
+    let TextFlow::Block(block) = flow else {
+        return false;
+    };
+    let boxed = block_box(cx.props, block);
+    block.table.is_some()
+        || boxed.rules.is_some()
+        || boxed.background.is_some()
+        || boxed.border != Default::default()
+        || block.backdrop.is_some()
 }
 
 /// Whether a block in a frame is more than a paragraph of text, which a

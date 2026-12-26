@@ -2,8 +2,6 @@
 //! measured by Folio's layout: a text's height is estimated from its length,
 //! for PowerPoint sets it, and grows or shrinks it as it is edited.
 
-use std::cmp::Reverse;
-
 use folio_ooxml::shapes::Segment;
 
 use super::*;
@@ -20,9 +18,9 @@ const STEPS: i64 = 8;
 
 /// What a region holds, in order.
 pub(super) enum Node {
-    /// Paragraphs, by their places among the slide's, and whether they are a
-    /// figure's caption.
-    Text(Vec<usize>, bool),
+    /// Paragraphs, by their places among the slide's, and what of a figure's
+    /// caption they are.
+    Text(Vec<usize>, Captions),
     /// A shape.
     Object(Key),
     /// Columns side by side, each with its share of the width.
@@ -270,13 +268,21 @@ impl Stacker<'_> {
 
     /// Shrinks the texts of a region alike, by what the fullest one needs.
     fn even(&self, slots: &mut [Slot]) {
-        let own = slots.iter().filter_map(|slot| match &slot.what {
-            What::Text { shrink, .. } => *shrink,
+        let texts = |slot: &Slot| match &slot.what {
+            What::Text { texts, .. } => Some((texts.clone(), slot.frame)),
             What::Object(..) => None,
-        });
-        let Some(least) = own.min_by_key(|s| (s.font_scale, Reverse(s.line_reduction))) else {
+        };
+        let own: Vec<(Vec<usize>, Frame)> = slots.iter().filter_map(texts).collect();
+        let ratios = own.iter().filter_map(|(texts, at)| self.ratio(texts, *at));
+        let Some(ratio) = ratios.min_by(f64::total_cmp) else {
             return;
         };
+        // Lines further apart lose the least of their height.
+        let percent = own.iter().map(|(texts, _)| self.percent(texts)).max();
+        let least = shrinking(ratio, percent.unwrap_or(SINGLE));
+        if least == WHOLE {
+            return;
+        }
         for slot in slots {
             if let What::Text { shrink, .. } = &mut slot.what {
                 *shrink = Some(least);
@@ -296,13 +302,13 @@ impl Stacker<'_> {
             let joins = above;
             above = false;
             match node {
-                Node::Text(_, true) if at > 0 && object(nodes[at - 1]) => {
+                Node::Text(_, Captions::Below) if at > 0 && object(nodes[at - 1]) => {
                     units
                         .last_mut()
                         .into_iter()
                         .for_each(|u| u.push(Part::Whole(node)));
                 }
-                Node::Text(_, true) if nodes.get(at + 1).is_some_and(|n| object(n)) => {
+                Node::Text(_, Captions::Above) if nodes.get(at + 1).is_some_and(|n| object(n)) => {
                     units.push(vec![Part::Whole(node)]);
                     above = true;
                 }
@@ -322,8 +328,9 @@ impl Stacker<'_> {
                 out.push(Vec::new());
                 used = 0;
             }
+            // The space between parts of a unit is in what it needs.
             used += need;
-            for part in unit {
+            for (n, part) in unit.into_iter().enumerate() {
                 let Some(page) = out.last_mut() else {
                     continue;
                 };
@@ -333,7 +340,7 @@ impl Stacker<'_> {
                         Part::Own(Node::Text(more, caption)),
                     ) if *own == caption => texts.extend(more),
                     (last, part) => {
-                        used += if last.is_some() { GAP } else { 0 };
+                        used += if last.is_some() && n == 0 { GAP } else { 0 };
                         page.push(part);
                     }
                 }
@@ -398,7 +405,7 @@ impl Stacker<'_> {
                     if walked.objects.get(key).map(sort) == Some(Sort::Picture))
             };
             filling = (nodes.iter().position(is_picture))
-                .or_else(|| nodes.iter().position(|n| matches!(n, Node::Object(_))));
+                .or_else(|| nodes.iter().position(|n| !matches!(n, Node::Text(..))));
         }
         if let Some(at) = filling {
             for (n, height) in heights.iter_mut().enumerate() {
@@ -418,11 +425,16 @@ impl Stacker<'_> {
                 Node::Text(texts, caption) => {
                     let shrink = self.shrink(texts, at);
                     let name = match (caption, kind) {
-                        (true, _) | (_, PlaceholderKind::Picture) => "Caption",
+                        (Captions::Above | Captions::Below, _) | (_, PlaceholderKind::Picture) => {
+                            "Caption"
+                        }
                         (_, PlaceholderKind::Other(name)) => name,
                         _ => "Text",
                     };
-                    let kind = self.kind(name, matches!(kind, PlaceholderKind::Body) && !caption);
+                    let kind = self.kind(
+                        name,
+                        matches!(kind, PlaceholderKind::Body) && *caption == Captions::Nothing,
+                    );
                     out.push(Slot {
                         frame: at,
                         kind: Some(kind),
@@ -463,14 +475,16 @@ impl Stacker<'_> {
         }
     }
 
+    /// What share of its height a text has at `at`, where it needs more.
+    fn ratio(&self, texts: &[usize], at: Frame) -> Option<f64> {
+        let need = self.text(texts, at.width);
+        let inside = |h: i64| (h - 2 * INSET_Y).max(1) as f64;
+        (need > at.height).then(|| inside(at.height) / inside(need))
+    }
+
     /// How paragraphs shrink to fit a placeholder at `at`.
     fn shrink(&self, texts: &[usize], at: Frame) -> Option<Shrink> {
-        let need = self.text(texts, at.width);
-        if need <= at.height {
-            return None;
-        }
-        let inside = |h: i64| (h - 2 * INSET_Y).max(1) as f64;
-        let ratio = inside(at.height) / inside(need);
+        let ratio = self.ratio(texts, at)?;
         Some(shrinking(ratio, self.percent(texts))).filter(|s| *s != WHOLE)
     }
 

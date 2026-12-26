@@ -352,7 +352,15 @@ fn used(
             false => captioned > 0,
         })
     };
+    // Whether it is of the title of a long box, which has a row of its own.
+    let framing = cx.plain.as_ref().and_then(|p| p.framing);
+    let title = framing.is_some_and(|framing| {
+        framing.titled
+            && (cx.enclosing.iter())
+                .any(|b| b.location == framing.at && is_part(b, folio_core::style::HEADER_PART))
+    });
     let keep = own.keep_next == Some(true)
+        || title
         || number.is_some() && around.as_ref().is_some_and(|(b, _)| component(b))
         || named_text && !total
         || picture && caption(cx, false) == Some(true)
@@ -361,13 +369,7 @@ fn used(
         || (cx.enclosing.last()).is_some_and(|b| is_part(b, folio_core::style::HEADER_PART));
     // Word would keep the whole row with what follows its table, but a
     // title's own row with the row below it.
-    let row = (cx.plain.as_ref().and_then(|p| p.framing)).is_some_and(|framing| {
-        let title = (cx.enclosing.last()).is_some_and(|b| {
-            b.location == framing.at && is_part(b, folio_core::style::HEADER_PART)
-        });
-        !framing.titled || !title
-    });
-    let keep = keep && !row;
+    let keep = keep && (framing.is_none() || title);
     format.keep_next = keep.then_some(true);
     if format.line.is_none() && format.line_exact.is_none() {
         format.line = Some(match picture {

@@ -30,8 +30,8 @@ pub(super) struct State {
     /// What the region being written holds that is not its text, each with
     /// the number of the text's paragraphs before it.
     marks: Vec<(usize, Item)>,
-    /// Whether each of the text's paragraphs is of a figure.
-    captions: Vec<bool>,
+    /// Whether each of the text's paragraphs is of a figure's caption.
+    captions: Vec<Captions>,
     /// The space the blocks since the last paragraph ask for, in EMU of
     /// layout's.
     gap: i64,
@@ -47,10 +47,20 @@ pub(super) struct State {
     scale: (f64, f64),
 }
 
+/// What of a figure's caption a paragraph is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Captions {
+    #[default]
+    Nothing,
+    /// One that stands above what it names.
+    Above,
+    Below,
+}
+
 /// A part of a region of a slide, in the order of the document.
 enum Item {
-    /// A paragraph, the block it is of and whether that is in a figure.
-    Text(Box<Paragraph>, Location, bool),
+    /// A paragraph, the block it is of and what of a caption it is.
+    Text(Box<Paragraph>, Location, Captions),
     /// A picture, a table or a drawing.
     Free(Free, Align),
     /// A box with its text.
@@ -1375,8 +1385,18 @@ impl<'a> Cx<'a> {
             let percent = (percent_for(pitch, size.max(1.0) * 1.2) + 2_500) / 5_000 * 5_000;
             paragraph.line_percent = (percent != SINGLE).then_some(percent.max(5_000));
         }
-        let caption = |b: &&TextBlock| b.part.as_ref().is_some_and(|p| p.as_str() == "caption");
-        let caption = self.enclosing_blocks.iter().any(caption);
+        let is_caption = |b: &TextBlock| b.part.as_ref().is_some_and(|p| p.as_str() == "caption");
+        let blocks = &self.enclosing_blocks;
+        let caption = match blocks.iter().rposition(|b| is_caption(b)) {
+            None => Captions::Nothing,
+            Some(at) => {
+                let figure = at.checked_sub(1).and_then(|n| blocks[n].children.first());
+                match figure {
+                    Some(TextFlow::Block(first)) if is_caption(first) => Captions::Above,
+                    _ => Captions::Below,
+                }
+            }
+        };
         let on_slide = self.owners.is_some();
         let state = self.plain_state();
         let gap = std::mem::take(&mut state.gap);
