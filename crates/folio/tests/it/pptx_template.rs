@@ -19,6 +19,7 @@ fn template() -> Vec<u8> {
         height,
     };
     let title = |y| LayoutPlaceholder {
+        align: None,
         anchor: None,
         kind: PlaceholderKind::Title,
         frame: frame(y, 1_143_000),
@@ -35,6 +36,7 @@ fn template() -> Vec<u8> {
                 placeholders: vec![
                     title(274_638),
                     LayoutPlaceholder {
+                        align: None,
                         anchor: None,
                         kind: PlaceholderKind::Body,
                         frame: frame(1_600_200, 4_525_963),

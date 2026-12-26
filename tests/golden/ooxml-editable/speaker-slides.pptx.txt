@@ -312,15 +312,14 @@
       </a:lvl9pPr>
     </p:titleStyle>
     <p:bodyStyle>
-      <a:lvl1pPr algn="l" indent="-381000" marL="762000">
+      <a:lvl1pPr algn="l" indent="0" marL="0">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
           <a:spcPts val="400"/>
         </a:spcBef>
-        <a:buFont typeface="Arial"/>
-        <a:buChar char="•"/>
+        <a:buNone/>
         <a:defRPr b="0" i="0" sz="2000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
@@ -330,7 +329,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl1pPr>
-      <a:lvl2pPr algn="l" indent="-381000" marL="1524000">
+      <a:lvl2pPr algn="l" indent="-381000" marL="762000">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -348,7 +347,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl2pPr>
-      <a:lvl3pPr algn="l" indent="-381000" marL="2286000">
+      <a:lvl3pPr algn="l" indent="-381000" marL="1524000">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -366,7 +365,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl3pPr>
-      <a:lvl4pPr algn="l" indent="-381000" marL="3048000">
+      <a:lvl4pPr algn="l" indent="-381000" marL="2286000">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -384,7 +383,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl4pPr>
-      <a:lvl5pPr algn="l" indent="-381000" marL="3810000">
+      <a:lvl5pPr algn="l" indent="-381000" marL="3048000">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -402,7 +401,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl5pPr>
-      <a:lvl6pPr algn="l" indent="-381000" marL="4572000">
+      <a:lvl6pPr algn="l" indent="-381000" marL="3810000">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -420,7 +419,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl6pPr>
-      <a:lvl7pPr algn="l" indent="-381000" marL="5334000">
+      <a:lvl7pPr algn="l" indent="-381000" marL="4572000">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -438,7 +437,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl7pPr>
-      <a:lvl8pPr algn="l" indent="-381000" marL="6096000">
+      <a:lvl8pPr algn="l" indent="-381000" marL="5334000">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -456,7 +455,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl8pPr>
-      <a:lvl9pPr algn="l" indent="-381000" marL="6858000">
+      <a:lvl9pPr algn="l" indent="-381000" marL="6096000">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -1126,9 +1125,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>An object moving in a circle at a constant speed is accelerating, because the direction of its velocity changes.</a:t>
@@ -1287,6 +1283,7 @@
               </a:bodyPr>
               <a:lstStyle/>
               <a:p>
+                <a:pPr lvl="1"/>
                 <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t>The resultant force points towards the centre of the circle.</a:t>
@@ -1294,6 +1291,7 @@
                 <a:endParaRPr lang="en-GB"/>
               </a:p>
               <a:p>
+                <a:pPr lvl="1"/>
                 <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t>Its size is </a:t>
@@ -1407,6 +1405,7 @@
               </a:bodyPr>
               <a:lstStyle/>
               <a:p>
+                <a:pPr lvl="1"/>
                 <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t>The resultant force points towards the centre of the circle.</a:t>
@@ -1414,6 +1413,7 @@
                 <a:endParaRPr lang="en-GB"/>
               </a:p>
               <a:p>
+                <a:pPr lvl="1"/>
                 <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t>Its size is </a:t>
@@ -1584,7 +1584,7 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr>
+            <a:pPr lvl="1">
               <a:buAutoNum type="arabicPeriod"/>
             </a:pPr>
             <a:r>
@@ -1594,7 +1594,7 @@
             <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
-            <a:pPr>
+            <a:pPr lvl="1">
               <a:buAutoNum startAt="2" type="arabicPeriod"/>
             </a:pPr>
             <a:r>

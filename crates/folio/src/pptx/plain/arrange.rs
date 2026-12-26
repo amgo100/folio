@@ -325,11 +325,26 @@ impl Stacker<'_> {
         }
         for unit in units {
             let own: Vec<&Node> = unit.iter().map(Part::node).collect();
-            let need = self.total(&own, width, 1.0).min(room);
-            if used > 0 && used + need > room {
-                out.push(Vec::new());
-                used = 0;
-            }
+            // A picture may be made smaller to stay with the text above it.
+            let least = self.total(&own, width, LEAST_PICTURE);
+            // Paragraphs in a row share a placeholder.
+            let shares = match (out.last().and_then(|page| page.last()), unit.first()) {
+                (Some(Part::Own(Node::Text(_, own))), Some(Part::Own(Node::Text(_, next)))) => {
+                    own == next
+                }
+                _ => false,
+            };
+            let gap = if used > 0 && !shares { GAP } else { 0 };
+            let free = room - used - gap;
+            let free = match used > 0 && least > free {
+                true => {
+                    out.push(Vec::new());
+                    used = 0;
+                    room
+                }
+                false => free,
+            };
+            let need = self.total(&own, width, 1.0).min(free);
             // The space between parts of a unit is in what it needs.
             used += need;
             for (n, part) in unit.into_iter().enumerate() {

@@ -30,6 +30,16 @@ test("the dialog exports the builds ticked and says what their checks found", { 
     assert.equal(await chip(name).getAttribute("aria-pressed"), "true", name);
   }
   await until("the dialog lists five files", (s) => s.exportDialog.chosen.length === 5);
+  // How the Word and PowerPoint files are written, kept in folio.toml.
+  const office = dialog.getByLabel("Word and PowerPoint files");
+  for (const mode of ["match-pdf", "editable"]) {
+    await office.selectOption(mode);
+    const end = Date.now() + 10_000;
+    const written = () => readFileSync(join(root, "folio.toml"), "utf8").includes(`office = "${mode}"`);
+    while (!written() && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(written(), mode);
+    assert.equal(await office.inputValue(), mode);
+  }
   // Two unticked: three files left.
   await chip("Markscheme PDF").click();
   await chip("Markscheme Word").click();
@@ -80,7 +90,10 @@ test("an export never replaces a file that another build reads", { skip }, async
   const main = readFileSync(join(root, "main.fol"), "utf8");
   writeFileSync(join(root, "main.fol"), `${main}\n#if variant == "notes" [#read("data/exam-pdf.txt")]\n`);
   const manifest = readFileSync(join(root, "folio.toml"), "utf8");
-  writeFileSync(join(root, "folio.toml"), `${manifest}\n[variants.notes]\ntargets = ["pdf"]\n\n[output]\npath = "data/{variant}-{ext}.txt"\n`);
+  // The first test wrote the `[output]` table.
+  assert.ok(manifest.includes("[output]\n"));
+  writeFileSync(join(root, "folio.toml"),
+    `${manifest.replace("[output]\n", '[output]\npath = "data/{variant}-{ext}.txt"\n')}\n[variants.notes]\ntargets = ["pdf"]\n`);
   const exam = { variant: "exam", version: null, target: "pdf" };
   // Studio reads the files changed on disk after a moment.
   const taken = () => window.evaluate(async () => {

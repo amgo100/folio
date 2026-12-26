@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use folio_core::project::{Manifest, ProjectError, ProjectPath};
+use folio_core::project::{Manifest, OfficeMode, ProjectError, ProjectPath};
 use serde::{Deserialize, Serialize};
 use toml_edit::{Array, DocumentMut, Item, Table, value};
 
@@ -38,6 +38,9 @@ pub struct Settings {
     pub output: String,
     /// Whether DOCX and PPTX outputs embed their fonts.
     pub embed_fonts: bool,
+    /// How DOCX and PPTX outputs are written (`[output] office`,
+    /// D-2031-1): `editable` or `match-pdf`.
+    pub office: &'static str,
     /// Every target a variant may name.
     pub targets: Vec<&'static str>,
 }
@@ -63,6 +66,9 @@ pub struct VariantSettings {
     /// The value of each switch of the project in it, by the switch's
     /// name: what it gives, or else the default.
     pub switches: BTreeMap<String, String>,
+    /// How its DOCX and PPTX outputs are written, where it says so itself
+    /// rather than leaving it to `[output]`.
+    pub office: Option<&'static str>,
 }
 
 /// A numbering group's settings.
@@ -108,6 +114,7 @@ pub fn settings(world: &World) -> Settings {
                     .into_iter()
                     .map(|(switch, value)| (switch.to_string(), value.to_string()))
                     .collect(),
+                office: v.office.map(|mode| mode.v.as_str()),
             })
             .collect(),
         groups: m
@@ -121,6 +128,7 @@ pub fn settings(world: &World) -> Settings {
             .collect(),
         output: m.output.path.v.as_str().to_owned(),
         embed_fonts: m.output.embed_fonts.v,
+        office: m.output.office.v.as_str(),
         targets: folio_component::Target::ALL
             .iter()
             .map(|t| t.as_str())
@@ -207,6 +215,12 @@ pub enum Change {
         /// The pattern, as `[output] path` takes it.
         path: String,
     },
+    /// Sets how DOCX and PPTX outputs are written, where a variant does
+    /// not say so itself.
+    SetOffice {
+        /// `editable` or `match-pdf`, as `[output] office` takes it.
+        mode: String,
+    },
     /// Sets whether DOCX and PPTX outputs embed their fonts.
     SetEmbedFonts {
         /// Whether they do.
@@ -233,6 +247,7 @@ impl Change {
             Self::RemoveGroup { .. } => "Remove Numbering Group",
             Self::SetOutput { .. } => "Set Output Path",
             Self::SetEmbedFonts { .. } => "Embed Fonts",
+            Self::SetOffice { .. } => "Set Word and PowerPoint Files",
             Self::PinCompiler => "Pin This Compiler",
         }
     }
@@ -454,6 +469,12 @@ pub fn edit(text: &str, change: &Change) -> Result<String, String> {
             } else {
                 output["path"] = value(path.as_str());
             }
+        }
+        Change::SetOffice { mode } => {
+            // Written whichever it is, so that the choice stays the
+            // project's own; a name that is no mode is refused below.
+            let output = table(root, "output", false)?;
+            set(output, OfficeMode::KEY, value(mode.as_str()));
         }
         Change::SetEmbedFonts { on } => {
             let output = table(root, "output", false)?;
@@ -691,5 +712,20 @@ mod tests {
             ),
             "{out}"
         );
+    }
+
+    #[test]
+    fn the_office_mode() {
+        let mode = |mode: &str| Change::SetOffice { mode: mode.into() };
+        let out = change(ACCEPTANCE, mode("editable"));
+        assert!(out.ends_with("[output]\noffice = \"editable\"\n"), "{out}");
+        // Written over the one there, whose comment stays.
+        let text = out.replace("\"editable\"\n", "\"editable\" # to share\n");
+        let out = change(&text, mode("match-pdf"));
+        assert!(
+            out.ends_with("[output]\noffice = \"match-pdf\" # to share\n"),
+            "{out}"
+        );
+        assert!(edit(ACCEPTANCE, &mode("pretty")).is_err());
     }
 }

@@ -18,11 +18,15 @@ use folio_ooxml::deck::Align;
 use folio_ooxml::template::{Template, TemplateLayout};
 
 use super::*;
-use arrange::{Node, Page, Sort, What};
+use arrange::{Node, Page, Slot, Sort, What};
 use layouts::Layouts;
 
 mod arrange;
 mod layouts;
+
+/// The smallest scale `slide-overflow: auto` shrinks text to before it splits
+/// the slide: smaller text is hard to read, and a person would start another.
+const LEAST_TEXT: f64 = 0.8;
 
 /// What the walk of the text keeps.
 #[derive(Default)]
@@ -44,6 +48,8 @@ pub(super) struct State {
     /// The colour of a fill that is left out, which its text takes where it
     /// was light on dark.
     ink: Option<Color>,
+    /// The colour of the text of the slide's master.
+    color: Option<Color>,
     scale: (f64, f64),
 }
 
@@ -553,6 +559,7 @@ fn walk<'a>(cx: &mut Cx<'a>, of: &Of<'a, '_>, source: Source<'_>) -> Raw {
         _ => Rgb(0xff, 0xff, 0xff),
     };
     cx.cell_base = of.template.is_none().then(|| style.body.clone());
+    cx.plain_state().color = style.body.color;
     cx.skip.clear();
     cx.pictures.clear();
     let sheet_layout = of.sheet_layout(slide);
@@ -966,7 +973,10 @@ impl<'a> Maker<'_, 'a, '_> {
             }
         };
         let start = cx.blocks.get(&self.source.slide.start).map(|b| &b.style);
-        let fitting = Fitting::of(cx.props, &self.of.styled.root.style, start);
+        let fitting = Fitting {
+            least: LEAST_TEXT,
+            ..Fitting::of(cx.props, &self.of.styled.root.style, start)
+        };
         let body_size = self.master().body.size;
         let arranged = arrange::pages(full, (self.of.size, body_size), fitting);
         if arranged.error {
@@ -1056,7 +1066,7 @@ impl<'a> Maker<'_, 'a, '_> {
         let needed: Vec<_> = page
             .slots
             .iter()
-            .filter_map(|slot| Some((slot.kind.clone()?, slot.frame)))
+            .filter_map(|slot| Some((slot.kind.clone()?, slot.frame, self.aligned(slot, full))))
             .collect();
         let layout = self
             .layouts
@@ -1152,6 +1162,25 @@ impl<'a> Maker<'_, 'a, '_> {
         (slides.collect(), joined.planned)
     }
 
+    /// How a caption is aligned, which its placeholder on a layout of the
+    /// deck's own then says, so that a new slide's stands alike.
+    fn aligned(&self, slot: &Slot, full: &Walked) -> Option<Align> {
+        let What::Text { texts, .. } = &slot.what else {
+            return None;
+        };
+        let named = |name: &str| {
+            name.trim_end_matches(|c: char| c == ' ' || c.is_ascii_digit()) == "Caption"
+        };
+        if self.of.template.is_some()
+            || !matches!(&slot.kind, Some(PlaceholderKind::Other(name)) if named(name.as_str()))
+        {
+            return None;
+        }
+        let mut own = texts.iter().filter_map(|at| full.texts.get(*at));
+        let first = own.next()?.0.align?;
+        own.all(|(p, _)| p.align == Some(first)).then_some(first)
+    }
+
     /// A step's slide, as the planner takes it.
     fn made(
         &self,
@@ -1202,6 +1231,14 @@ impl<'a> Maker<'_, 'a, '_> {
                     if let Some(shrunk) = shrink {
                         let percent = percent_of(&body);
                         shrink_text(&mut body, *shrunk, percent);
+                    }
+                    if self.of.template.is_none() {
+                        let aligned = self.aligned(slot, full);
+                        for paragraph in &mut body.paragraphs {
+                            of_master(paragraph);
+                            as_display(paragraph);
+                            paragraph.align = paragraph.align.filter(|own| Some(*own) != aligned);
+                        }
                     }
                     if slot.kind == Some(PlaceholderKind::Body) && slide.body.is_none() {
                         slide.body = Some(body);
@@ -1254,6 +1291,35 @@ impl<'a> Maker<'_, 'a, '_> {
             alerted,
             step,
         }
+    }
+}
+
+/// Gives a paragraph of a placeholder the level of the deck's own master
+/// that it stands at ([`folio_ooxml::deck::Deck::editable`]): plain text the
+/// first, which needs nothing said, and a list's the ones after it.
+fn of_master(paragraph: &mut Paragraph) {
+    let listed = paragraph.level > 0 || paragraph.level_hang.is_some();
+    match paragraph.bullet {
+        Bullet::None if !listed => {
+            if paragraph.hang.is_none() && paragraph.inset.0 <= 0 {
+                paragraph.bullet = Bullet::Inherit;
+            }
+        }
+        _ => paragraph.level = (paragraph.level + 1).min(8),
+    }
+}
+
+/// Makes a centred line that holds one formula and nothing else a display
+/// formula, as PowerPoint makes it for whoever types one there.
+fn as_display(paragraph: &mut Paragraph) {
+    if let [math] = &mut paragraph.math[..]
+        && paragraph.align == Some(Align::Center)
+        && paragraph.runs.iter().all(|run| run.text.trim().is_empty())
+    {
+        paragraph.runs.clear();
+        math.at = 0;
+        math.math.display = true;
+        math.math.paragraph = true;
     }
 }
 
@@ -1622,13 +1688,39 @@ impl<'a> Cx<'a> {
         if self.hiding == 0
             && let Some(TableRole::Grid { header_rows }) = &block.table
         {
-            let (table, cells) = self.table(block, *header_rows, fonts);
+            let (mut table, cells) = self.table(block, *header_rows, fonts);
+            if table.header {
+                self.plain_header(&mut table);
+            }
             free.push(Free {
                 location: block.location,
                 kind: FreeKind::Table(table, cells),
             });
         }
         true
+    }
+
+    /// Leaves the look of a table's header row to PowerPoint's table style,
+    /// whose letters go with its fill, but for a colour other than the
+    /// text's around it and bold letters.
+    fn plain_header(&mut self, table: &mut Table) {
+        let usual = self.plain_state().color;
+        let plain = |style: &mut TextStyle| {
+            style.color = style.color.filter(|color| Some(*color) != usual);
+            style.bold = style.bold.filter(|bold| *bold);
+        };
+        let Some((_, cells)) = table.rows.first_mut() else {
+            return;
+        };
+        for cell in cells {
+            let TableCell::Cell { body, .. } = cell else {
+                continue;
+            };
+            for paragraph in &mut body.paragraphs {
+                paragraph.runs.iter_mut().for_each(|r| plain(&mut r.style));
+                paragraph.math.iter_mut().for_each(|m| plain(&mut m.style));
+            }
+        }
     }
 
     /// Writes a grid that arranges pictures and text: each of its rows as
