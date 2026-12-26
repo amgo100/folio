@@ -1012,7 +1012,7 @@ pub struct ParagraphStyle {
     /// one look, as its own `Heading 1` and `Heading 1 Char`.
     pub link: Option<String>,
     /// The id of the style of the paragraph after one of it (`w:next`),
-    /// which Enter gives; `None` for the usual one ([`next_style`]).
+    /// which Enter gives; `None` for the usual one (`next_style`).
     pub next: Option<String>,
     /// Its paragraph formatting; none for a character style.
     pub paragraph: ParagraphFormat,
