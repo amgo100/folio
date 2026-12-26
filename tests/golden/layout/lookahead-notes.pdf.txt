@@ -266,9 +266,9 @@ page 9 297.64 × 419.53, 14 line(s)
           shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 130.71) stroke #000000ff 0.50 Butt Miter main.fol:100:2
           shape (0.00, 0.00) M(229.36, 0.00) L(229.36, 130.71) stroke #000000ff 0.50 Butt Miter main.fol:100:2
           box (5.50, 10.00) 218.61 × 54.57 main.fol:101:3 baselines 12.25..48.63
-            text (0.00, 12.25) SourceSerif4-Regular 9.00 w 210.79 54 glyph(s) "A car on an icy hill is the same problem with the coef"
-            text (210.79, 12.25) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
-            text (0.00, 30.44) SourceSerif4-Regular 9.00 w 224.07 60 glyph(s) "ficient near 0.1. It slips at less than 6 degrees, which is a"
+            text (0.00, 12.25) SourceSerif4-Regular 9.00 w 215.80 54 glyph(s) "A car on an icy hill is the same problem with the coeffi"
+            text (215.80, 12.25) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
+            text (0.00, 30.44) SourceSerif4-Regular 9.00 w 218.61 59 glyph(s) "cient near 0.1. It slips at less than 6 degrees, which is a"
             text (0.00, 48.63) SourceSerif4-Regular 9.00 w 76.49 20 glyph(s) "slope of one in ten."
           box (5.50, 69.07) 218.61 × 36.38 main.fol:103:3 baselines 12.25..30.44
             text (0.00, 12.25) SourceSerif4-Regular 9.00 w 218.61 57 glyph(s) "Winter tyres raise the coefficient to about 0.2, and so the"
