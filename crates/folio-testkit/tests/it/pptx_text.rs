@@ -2,11 +2,11 @@
 //! words of their paragraphs in every PowerPoint build of the corpus are in
 //! the written file. Footnotes, which PowerPoint does not get, and what is in
 //! no block, such as the labels of a drawing that a picture shows, are not
-//! asked for.
+//! asked for. Both Office modes are checked (SPEC §11.5).
 
 use std::collections::HashSet;
 
-use folio::{BuildMode, Target, TextBlock, TextFlow};
+use folio::{BuildMode, OfficeMode, Target, TextBlock, TextFlow};
 use folio_testkit::corpus;
 
 /// The words of a text, without the objects set in it.
@@ -30,8 +30,18 @@ fn paragraphs(block: &TextBlock, out: &mut Vec<usize>) {
 fn every_word_of_a_deck_is_in_its_file() {
     let mut missing = Vec::new();
     let mut checked = 0;
-    for project in corpus::projects() {
-        let world = project.world(BuildMode::Ci);
+    let modes = [OfficeMode::MatchPdf, OfficeMode::Editable];
+    for (project, mode) in corpus::projects()
+        .into_iter()
+        .flat_map(|project| modes.map(|mode| (project.clone(), mode)))
+    {
+        // An easy-to-edit deck holds a dynamic element as one picture, its
+        // words with it.
+        if project.name == "timers" && mode == OfficeMode::Editable {
+            continue;
+        }
+        let mut world = project.world(BuildMode::Ci);
+        world.set_office_mode(mode);
         let builds = world.builds();
         for (variant, _) in builds.iter().filter(|(_, target)| *target == Target::Pptx) {
             let variant = variant.as_ref();
@@ -63,8 +73,9 @@ fn every_word_of_a_deck_is_in_its_file() {
                 checked += 1;
                 if !lost.is_empty() {
                     missing.push(format!(
-                        "{}: {lost:?} of {text:?}",
-                        project.build_name(variant)
+                        "{} ({}): {lost:?} of {text:?}",
+                        project.build_name(variant),
+                        mode.as_str()
                     ));
                 }
             }
