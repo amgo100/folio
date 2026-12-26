@@ -1,0 +1,117 @@
+#doc(title: [Motion on a slope])
+
+#element example() { kind: block }
+
+#element exercise() { kind: block }
+
+#let slope(rise) = draw(unit: 10mm, alt: "A right-angled triangle whose long side is the slope, with an arrow down from its middle.")[
+  #path((0, 0), (6, 0), (6, rise), closed: true)
+  #arrow((3, rise / 2), (3, 0.3))
+]
+
+= The forces <forces>
+
+A block that rests on a slope is held by three forces: its weight, the normal force of the surface and friction. While the block is at rest they add up to nothing, whichever axes are chosen. The usual choice is one axis along the slope and one across it, since the block can only move along the surface.#footnote[Any other pair of axes gives the same motion, with longer equations.]
+
+The part of the weight along the slope grows with the angle, and the part across it falls. Friction can balance the first only up to a limit, which is itself a share of the second. So there is one angle at which the block begins to slip, and it does not depend on the mass.
+
+#figure(slope(3.8))[A block on a slope, with its weight.]
+
+A heavier block presses harder on the surface, so that friction may be larger, and in the same proportion more is needed. The two effects cancel. This is worth checking with a book on a tilted board before the lesson goes on.
+
+#example[
+  A block begins to slip at an angle of 27 degrees. The coefficient of friction is the tangent of that angle, which is about 0.51.
+
+  The mass is not needed. If a question gives one, it is there for a later part, or to see whether it is used without need.
+
+  At a smaller angle the friction is smaller too: it balances the weight along the slope, and is not at its limit.
+]
+
+= The motion <motion>
+
+Once the block slips, friction has a fixed size, a little below its limit at rest. The forces along the slope no longer add up to nothing, and the block speeds up evenly. All the equations of uniformly accelerated motion then hold along the slope.#footnote[The acceleration is that of free fall, less the share that the angle and the friction take.]
+
+The section on forces, #ref(<forces>, form: "page"), gives what is needed here. The section on energy, #ref(<energy>, form: "page"), reaches the same speed at the foot without the time that the motion takes.
+
+#exercise[
+  A block starts from rest at the top of a slope 2.0 m long, at 40 degrees to the horizontal. The coefficient of friction is 0.30.
+
+  Find the acceleration of the block.
+
+  Find its speed at the foot of the slope.
+
+  Find how long it takes to get there.
+]
+
+A smooth slope is the limit in which friction is left out. The acceleration then depends on the angle alone, and measurements of the time on a gentle slope were the first good measurements of free fall.
+
+#figure(slope(4.2))[A steeper drawing of the same slope.]
+
+The time falls as the angle grows, but not in proportion. Between 10 and 20 degrees it falls by almost a third, between 60 and 70 degrees by hardly anything.
+
+#example[
+  On a smooth slope of 30 degrees the acceleration is half that of free fall. A slope 2.5 m long takes a little over one second.
+
+  Twice the length takes longer by the square root of two, not twice as long.
+
+  Compare the time with that of a ball dropped from the same height: the ball is first, though both arrive with the same speed.
+]
+
+= The energy <energy>
+
+The weight does the same work on any way down, as only the height counts. On a smooth slope all of it becomes kinetic energy, and the speed at the foot is that of a free fall from the same height.#footnote[A rolling ball is slower, as part of the energy goes into its rotation.]
+
+Friction takes its share in proportion to the length of the way. A long gentle slope and a short steep one of the same height therefore end with different speeds, unless both are smooth.
+
+#exercise[
+  A child of mass 25 kg slides from a height of 3.0 m and reaches the ground at 4.0 m/s.
+
+  Find the energy lost to friction.
+
+  The slide is 6.0 m long. Find the mean force of friction.
+
+  Suggest why the force is not the same all the way.
+]
+
+The work of friction warms the surfaces. For the child it is enough to feel, spread over the slide it is not enough to measure with a thermometer from the laboratory.
+
+#figure(slope(4))[The height is what counts for the energy.]
+
+The three sections give one picture. Forces tell when the block begins to move, the equations of motion tell how long it takes, and energy tells how fast it ends, with less to calculate than either.
+
+#example[
+  Which way is quickest depends on what is asked. For a time, use the forces. For a speed, use the energy.
+
+  Where a question asks for both, find the speed first and take the time from the mean speed, which is half of it.
+
+  Check the result against a free fall from the same height: the time on the slope must be longer.
+]
+
+#section(class: "alone")[= Further questions
+
+Each page of this section ends as late as it can, whatever follows on the next one.
+
+#exercise[
+  Two blocks of the same material and different masses are placed on a slope that is raised slowly. Say which one slips first, and explain your answer.
+
+  Describe how the result changes when the lighter one is placed on top of the heavier one.
+]
+
+#example[
+  A car on an icy hill is the same problem with the coefficient near 0.1. It slips at less than 6 degrees, which is a slope of one in ten.
+
+  Winter tyres raise the coefficient to about 0.2, and so the slope to one in five.
+
+  Grit raises it further, which is why it goes on hills first.
+]
+
+The questions above can be tried with a ruler, a coin and a book. A coin on a ruler slips at much the same angle each time, and the spread of ten trials gives a fair estimate of the uncertainty.
+
+#example[
+  Ten trials gave angles between 19 and 23 degrees, with a mean of 21 degrees.
+
+  The coefficient is then between 0.34 and 0.42, or 0.38 with an uncertainty of 0.04.
+
+  A second coin of another size gives the same, within the uncertainty.
+]
+]

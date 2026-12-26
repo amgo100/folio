@@ -1,5 +1,5 @@
 //! The page builder (SPEC §7.1, §2.3): a build's flow broken into pages of
-//! one master, strictly forward, and each page assembled into a fragment.
+//! one master, front to back, and each page assembled into a fragment.
 //!
 //! **Breaking.** Each page is filled from where the previous one ended,
 //! which may be inside a paragraph. Its builder breaks the paragraphs that
@@ -13,9 +13,11 @@
 //! ([`FILL`] times the square of the empty fraction) plus the penalties of
 //! the constraints it goes against ([`super::flow`]). Ties go to the later
 //! break, a forced break ends the page where it stands, and the end of the
-//! flow ends the last. No page is reconsidered once it is broken, which is
-//! what makes the page cache and, later, the convergence short-circuit
-//! sound (§2.3). A leaf that does not fit on an empty page is placed anyway,
+//! flow ends the last. In a PDF a page may end elsewhere, for the sake of
+//! the pages after it ([`lookahead`]). No page is reconsidered once it is
+//! broken, and where it ends depends on nothing before it but the state
+//! coming into it, which is what makes the page cache and the convergence
+//! short-circuit sound (§2.3). A leaf that does not fit on an empty page is placed anyway,
 //! overflowing it, with a warning.
 //!
 //! **Fragments.** A page is a fragment of the master's size holding one
@@ -3015,7 +3017,7 @@ fn report_slide_overflow(db: &dyn Db, build: Build<'_>, pages: &Pages) {
 /// The pages of a build through the page with index `last`, or all of
 /// them when it has no more; or `None` when the document could not be
 /// styled. The preview lays out the pages a reader sees before the rest
-/// (SPEC §12.2): page breaking is strictly forward, so the pages before
+/// (SPEC §12.2): page breaking goes front to back, so the pages before
 /// the last visible one are needed anyway, and those after it are not.
 ///
 /// Each page is what [`pages()`] makes of it, through the same page

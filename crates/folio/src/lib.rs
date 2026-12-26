@@ -1242,7 +1242,7 @@ pub fn lines_in(
 
 /// Lays out a variant of the world's document for a target into pages
 /// (SPEC §7.1): its blocks and lines broken into pages of the default page
-/// master, strictly forward, each page a fragment holding nested
+/// master, front to back, each page a fragment holding nested
 /// fragments for its blocks, with their glyph runs, backgrounds, borders,
 /// baselines and keep data; or `None` when the document could not be
 /// styled. The variant is `None` only for a project that declares no
