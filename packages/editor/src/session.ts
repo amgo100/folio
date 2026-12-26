@@ -868,26 +868,24 @@ export class EditorSession {
 
   /**
    * The caret's place in the text now, to find where the pages show it after edits and layouts (`markBox`):
-   * none where they do not show it and the caret stands at a stop after it, as in an answer the variant hides.
+   * where they do not show it and the caret stands at a stop after it, as in an answer the variant hides,
+   * that stop's.
    */
   mark(): CaretPlace | null {
-    if (!this.focus || !this.reached()) return null;
-    return { ...this.focus, seq: this.edits.length + this.editsDropped };
+    const stop = this.stop();
+    if (!this.focus || stop === null) return null;
+    const { path, offset } = this.focus;
+    const shown = Math.max(offset, this.current(this.map, this.mapSeq, stop));
+    return { path, offset: shown, seq: this.edits.length + this.editsDropped };
   }
 
   /** Where the pages shown have a place kept earlier: text typed at it since comes after it. */
   markBox({ path, offset, seq }: CaretPlace): CaretBox | null {
     const at = this.through(path, offset, seq, Infinity, "before");
     // The caret's own stop may be the second at its offset, a line's start.
-    if (path === this.focus?.path && at === this.focus.offset && this.reached()) return this.view().caret;
+    if (path === this.focus?.path && at === this.focus.offset && this.mark()?.offset === at) return this.view().caret;
     const stop = this.stopBefore(path, at);
     return stop === null ? null : this.map.caret(stop);
-  }
-
-  /** Whether the caret's stop is at its place or before it. */
-  private reached(): boolean {
-    const stop = this.stop();
-    return stop !== null && this.current(this.map, this.mapSeq, stop) <= this.focus!.offset;
   }
 
   /** The stop whose offset the edits since the pages shown moved to `offset` of `path`, or else the nearest before it. */
