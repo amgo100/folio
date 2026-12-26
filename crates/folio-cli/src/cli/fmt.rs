@@ -67,9 +67,13 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
         Ok(loader) => loader,
         Err(e) => return fail(e.to_string()),
     };
+    let entry = match project::entry(&root, args.entry.as_deref()) {
+        Ok(entry) => entry,
+        Err(message) => return fail(message),
+    };
     // A world that turns a panic of the evaluations below into an error,
     // so that formatting, which needs no build, still runs.
-    let mut world = match loader.world(World::builder().long_lived(true)) {
+    let mut world = match loader.world(World::builder().long_lived(true).entry(entry)) {
         Ok(world) => world,
         Err(LoadError::Project(errors)) => {
             report.diagnostics(&errors.files, &errors.diagnostics);

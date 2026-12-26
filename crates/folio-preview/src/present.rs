@@ -301,6 +301,7 @@ pub struct PresentOptions {
     port: u16,
     system_fonts: bool,
     today: Option<Date>,
+    entry: Option<folio::ProjectPath>,
 }
 
 impl PresentOptions {
@@ -314,6 +315,7 @@ impl PresentOptions {
             port: 0,
             system_fonts: true,
             today: None,
+            entry: None,
         }
     }
 
@@ -340,6 +342,12 @@ impl PresentOptions {
     /// The date that scripts see as `today`, in place of the manifest's.
     pub fn today(mut self, today: Option<Date>) -> Self {
         self.today = today;
+        self
+    }
+
+    /// The content file to present, in place of `project.entry`.
+    pub fn entry(mut self, entry: Option<folio::ProjectPath>) -> Self {
+        self.entry = entry;
         self
     }
 }
@@ -560,7 +568,10 @@ impl Presenter {
     /// project cannot be read, the variant is not declared, the build has
     /// errors, or it has no slides.
     pub fn start(options: PresentOptions) -> Result<Self, StartError> {
-        let builder = World::builder().long_lived(true).mode(BuildMode::Watch);
+        let builder = World::builder()
+            .long_lived(true)
+            .mode(BuildMode::Watch)
+            .entry(options.entry.clone());
         let mut loader =
             Loader::new(&options.root).map_err(|e| StartError::message(e.to_string()))?;
         let mut world = match loader.world(builder) {

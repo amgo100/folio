@@ -46,6 +46,12 @@ pub(crate) struct WatchArgs {
     #[arg(long = "versions", value_name = "VERSION")]
     version: Option<String>,
 
+    /// The content file to build, in place of `project.entry` of
+    /// folio.toml: one document of a project that holds several, such as
+    /// lessons/forces/slides.fol
+    #[arg(long, value_name = "FILE")]
+    entry: Option<String>,
+
     /// The project directory, which holds folio.toml [default: the current
     /// directory or the nearest one above it that holds folio.toml]
     #[arg(long, value_name = "DIR")]
@@ -87,6 +93,10 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
         Ok(root) => root,
         Err(message) => return fail(message),
     };
+    let entry = match project::entry(&root, args.entry.as_deref()) {
+        Ok(entry) => entry,
+        Err(message) => return fail(message),
+    };
     let current = args.compiler.is_some();
     let Ok(pin) = check_pin(&root, current, color) else {
         return ExitCode::from(FAILURE);
@@ -94,7 +104,7 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
     // A variant or version the manifest does not declare is an error, as
     // for `folio build`. A manifest with errors is the preview's to report.
     if let Ok(text) = std::fs::read_to_string(root.join(project::MANIFEST))
-        && let Ok(manifest) = Manifest::parse(&text, World::MANIFEST)
+        && let Ok(manifest) = Manifest::parse_for(&text, World::MANIFEST, entry.as_ref())
         && let Err(error) = declares(&manifest, args.variant.as_slice(), args.version.as_slice())
     {
         print(&TextFiles::new(), &[error], color);
@@ -113,6 +123,7 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
     let mut options = Options::new(&root)
         .port(args.port)
         .today(args.today)
+        .entry(entry.clone())
         .on_event({
             let shown = shown.clone();
             move |event| updated(event, &shown, color)

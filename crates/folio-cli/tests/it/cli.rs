@@ -1706,3 +1706,99 @@ fn report_export_lists_a_deck_s_animation_coverage() {
     assert_eq!(export["coverage"]["effects"], 1);
     assert_eq!(export["coverage"]["transitions"], 2);
 }
+
+/// Two lessons that include the same activity, which has an image.
+fn lessons() -> tempfile::TempDir {
+    let lesson = |title: &str| format!("= {title}\n\n#include \"/activities/ramp.fol\"\n");
+    project(&[
+        (
+            "folio.toml",
+            &MANIFEST.replace("main.fol", "lessons/energy/slides.fol"),
+        ),
+        ("lessons/energy/slides.fol", &lesson("Energy")),
+        ("lessons/forces/slides.fol", &lesson("Forces")),
+        (
+            "activities/ramp.fol",
+            "Release the trolley.\n\n#image(\"ramp.svg\", alt: \"A ramp\", width: 20%)\n",
+        ),
+        (
+            "activities/ramp.svg",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\">\
+             <path d=\"M0 20L40 20L40 0Z\"/></svg>",
+        ),
+    ])
+}
+
+/// One project holds several documents, and `--entry` chooses the one to
+/// build, each to a file of its own, with `folio.toml` as it is (#2097).
+#[test]
+fn builds_the_document_chosen_by_entry() {
+    let dir = lessons();
+    let root = dir.path();
+    let manifest = fs::read(root.join("folio.toml")).unwrap();
+    let forces = "lessons/forces/slides.fol";
+    let run = |dir: &Path, args: &[&str]| {
+        let output = folio(dir, args);
+        assert!(output.status.success(), "{}", stderr(&output));
+        stderr(&output)
+    };
+    assert!(run(root, &["build"]).ends_with("wrote out/lessons/energy/slides.pdf\n"));
+    let energy = fs::read(root.join("out/lessons/energy/slides.pdf")).unwrap();
+    let wrote = run(root, &["build", "--entry", forces]);
+    assert!(wrote.ends_with("wrote out/lessons/forces/slides.pdf\n"));
+    let read = |path: &str| fs::read(root.join(path)).unwrap();
+    assert_eq!(read("out/lessons/energy/slides.pdf"), energy);
+    assert_ne!(read("out/lessons/forces/slides.pdf"), energy);
+    assert_eq!(read("folio.toml"), manifest);
+
+    // A path from the current directory names the file too, before one of
+    // the same name at the top of the project.
+    fs::write(root.join("slides.fol"), "= Top\n").unwrap();
+    fs::remove_dir_all(root.join("out")).unwrap();
+    let inside = root.join("lessons/forces");
+    run(&inside, &["build", "--entry", "slides.fol"]);
+    assert!(root.join("out/lessons/forces/slides.pdf").is_file());
+    assert!(!root.join("out/lessons/energy").exists());
+
+    // The other commands take the document too.
+    run(root, &["check", "--entry", forces]);
+    let output = folio(root, &["query", "heading", "--entry", forces]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let found = String::from_utf8(output.stdout).unwrap();
+    assert!(found.contains("Forces") && !found.contains("Energy"));
+    fs::write(root.join(forces), "=  Forces\n").unwrap();
+    run(root, &["fmt", "--check"]);
+    let output = folio(root, &["fmt", "--check", "--entry", forces]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains(forces), "{}", stderr(&output));
+}
+
+#[test]
+fn an_entry_that_cannot_be_built_is_an_error() {
+    let dir = lessons();
+    let root = dir.path();
+    let fails = |args: &[&str], expected: &str| {
+        let output = folio(root, args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        let text = stderr(&output);
+        assert!(text.contains(expected), "{args:?}: {text}");
+        assert!(!root.join("out").exists(), "{args:?}");
+    };
+    fails(
+        &["build", "--entry", "lessons/none.fol"],
+        "lessons/none.fol",
+    );
+    fails(&["build", "--entry", "folio.toml"], "--entry: ");
+    fails(&["build", "--entry", "../slides.fol"], "--entry: ");
+    // An output path that would have one lesson replace another.
+    let manifest = fs::read_to_string(root.join("folio.toml")).unwrap();
+    fs::write(
+        root.join("folio.toml"),
+        format!("{manifest}\n[output]\npath = \"out/{{stem}}.{{ext}}\"\n"),
+    )
+    .unwrap();
+    fails(
+        &["build", "--entry", "lessons/forces/slides.fol"],
+        "hint: add `{dir}` to the path",
+    );
+}

@@ -65,6 +65,9 @@ pub struct World {
     /// point into.
     manifest_text: Lines<String>,
     lockfile_text: Option<Lines<String>>,
+    /// The content file built in place of `project.entry`, if one was
+    /// chosen ([`World::set_entry`]).
+    entry: Option<ProjectPath>,
     /// The bytes before the text of each source read from disk that start
     /// with some: a byte order mark, which the loader leaves out of the
     /// text ([`Files::text_start`]). A data file's mark is not kept here:
@@ -229,6 +232,7 @@ pub struct WorldBuilder {
     hook: Option<Hook>,
     long_lived: bool,
     font_settings: Option<FontSettings>,
+    entry: Option<ProjectPath>,
     bundled: Vec<crate::bundled::BundledPackage>,
 }
 
@@ -245,6 +249,7 @@ impl Default for WorldBuilder {
             hook: None,
             long_lived: false,
             font_settings: None,
+            entry: None,
             bundled: crate::bundled::PACKAGES.to_vec(),
         }
     }
@@ -388,6 +393,13 @@ impl WorldBuilder {
         self
     }
 
+    /// Builds another content file of the project than the one
+    /// `project.entry` names, if one is given ([`World::set_entry`]).
+    pub fn entry(mut self, entry: Option<ProjectPath>) -> Self {
+        self.entry = entry;
+        self
+    }
+
     /// Builds the world from the text of `folio.toml` and of `folio.lock`,
     /// if the project has one. Fails with every error in either file.
     ///
@@ -396,7 +408,7 @@ impl WorldBuilder {
     /// holds both texts under [`World::MANIFEST`] and [`World::LOCKFILE`].
     pub fn build(self, manifest: &str, lockfile: Option<&str>) -> Result<World, Vec<ProjectError>> {
         let (manifest_text, lockfile_text) = (manifest, lockfile);
-        let manifest = Manifest::parse(manifest, World::MANIFEST);
+        let manifest = Manifest::parse_for(manifest, World::MANIFEST, self.entry.as_ref());
         let lockfile = parse_lockfile(lockfile);
         let (manifest, lockfile) = match (manifest, lockfile) {
             (Ok(m), Ok(l)) => (m, l),
@@ -445,6 +457,7 @@ impl WorldBuilder {
             nodes: Arc::default(),
             manifest_text: Lines::new(manifest_text.to_owned()),
             lockfile_text: lockfile_text.map(|text| Lines::new(text.to_owned())),
+            entry: self.entry,
             text_starts: Arc::default(),
             kept: self.long_lived.then(Arc::default),
             strict_a11y: false,
@@ -485,6 +498,7 @@ impl Debug for WorldBuilder {
             .field("hook", &self.hook.is_some())
             .field("long_lived", &self.long_lived)
             .field("font_settings", &self.font_settings)
+            .field("entry", &self.entry)
             .field("bundled", &self.bundled)
             .finish()
     }
@@ -633,14 +647,15 @@ impl World {
 
     /// Replaces the manifest with the text of `folio.toml`. Fails with every
     /// error in it and keeps the old manifest. A manifest equal to the
-    /// current one changes nothing.
+    /// current one changes nothing. A content file chosen in place of its
+    /// `project.entry` ([`World::set_entry`]) stays chosen.
     ///
     /// The errors point into the new text by byte range, which the world
     /// does not keep: resolve them against a
     /// [`TextFiles`](crate::diag::TextFiles) that holds it under
     /// [`World::MANIFEST`], not against the world.
     pub fn set_manifest(&mut self, text: &str) -> Result<(), Vec<ProjectError>> {
-        let manifest = Manifest::parse(text, Self::MANIFEST)?;
+        let manifest = Manifest::parse_for(text, Self::MANIFEST, self.entry.as_ref())?;
         if self.manifest_text.text() != text {
             self.manifest_text = Lines::new(text.to_owned());
         }
@@ -654,6 +669,47 @@ impl World {
             }
         }
         Ok(())
+    }
+
+    /// Builds another content file of the project than the one
+    /// `project.entry` names, as `folio build --entry` does, or that one
+    /// again with `None` (SPEC §4.1, D-2097-1): a project may hold several
+    /// documents that share its stylesheets, fonts, components and
+    /// content. [`World::manifest`] then has the chosen file as its entry,
+    /// and the outputs are named after it. Reads `folio.toml`'s text again,
+    /// so it undoes [`World::set_formatting_mode`] and
+    /// [`World::set_office_mode`], and fails, changing nothing, where the
+    /// output path does not keep the documents' outputs apart; the errors
+    /// point into [`World::manifest_text`].
+    ///
+    /// A file the project does not have is an error of the builds, as for
+    /// `project.entry`.
+    pub fn set_entry(&mut self, entry: Option<ProjectPath>) -> Result<(), Vec<ProjectError>> {
+        if self.entry == entry {
+            return Ok(());
+        }
+        let before = std::mem::replace(&mut self.entry, entry);
+        let text = self.manifest_text.text().to_owned();
+        if let Err(errors) = self.set_manifest(&text) {
+            self.entry = before;
+            return Err(errors);
+        }
+        // Where a store or folder marked the outputs, those are the new
+        // document's now.
+        if self
+            .unreadable_sources()
+            .any(|(_, why)| matches!(why, Unreadable::Output(_)))
+        {
+            let outputs = crate::loader::output_builds(self);
+            crate::store::mark_outputs(self, &outputs);
+        }
+        Ok(())
+    }
+
+    /// The content file chosen in place of `project.entry`, if any
+    /// ([`World::set_entry`]).
+    pub fn entry(&self) -> Option<&ProjectPath> {
+        self.entry.as_ref()
     }
 
     /// Replaces the lockfile with the text of `folio.lock`, or removes it.
@@ -1414,6 +1470,7 @@ impl World {
             nodes: self.nodes.clone(),
             manifest_text: self.manifest_text.clone(),
             lockfile_text: self.lockfile_text.clone(),
+            entry: self.entry.clone(),
             text_starts: self.text_starts.clone(),
             kept: self.kept.as_ref().map(|_| Arc::default()),
             strict_a11y: self.strict_a11y,

@@ -616,3 +616,103 @@ fn a_path_given_twice_is_refused() {
         Err(PortableError::Path(_))
     ));
 }
+
+/// A copy of one document of a project that holds several: its entry, the
+/// files its builds read and the packages, and nothing of the others
+/// (D-2097-1).
+#[test]
+fn a_copy_of_one_document_holds_what_it_reads() {
+    let (mut memory, _) = host();
+    let other = "lessons/forces/slides.fol";
+    memory.insert(other, "= Forces\n\n#include \"/shared.fol\"\n");
+    memory.insert(
+        "shared.fol",
+        "#aside[Push.]\n\n#image(\"ramp.svg\", alt: \"A ramp\")\n",
+    );
+    memory.insert(
+        "ramp.svg",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\">\
+         <path d=\"M0 20L40 20L40 0Z\"/></svg>",
+    );
+    let mut host = store::world(&mut memory, World::builder()).unwrap();
+    served::serve(
+        &mut host,
+        "@school/house",
+        package("@school/house", "callout", "callout { color: #c00000; }"),
+    )
+    .unwrap();
+    let entry = folio::ProjectPath::content_file(other).unwrap();
+    host.set_entry(Some(entry)).unwrap();
+    let before = outputs(&host);
+
+    let export = portable::export(&host);
+    assert!(
+        export.notes.iter().any(|n| n.contains(other)),
+        "{:?}",
+        export.notes
+    );
+    let files = export.portable.files();
+    for held in [
+        other,
+        "shared.fol",
+        "ramp.svg",
+        "main.fsty",
+        "folio.lock",
+        "@school/house/lib.fol",
+        "@school/extra/lib.fol",
+    ] {
+        assert!(files.contains_key(held), "{held}");
+    }
+    assert!(!files.contains_key("main.fol") && !files.contains_key("data/g.csv"));
+
+    // The agent's folder builds the document as it is.
+    let dir = tempfile::tempdir().unwrap();
+    export.portable.write_dir(dir.path()).unwrap();
+    assert_eq!(outputs(&cli_world(dir.path())), before);
+
+    // The host gets its own `folio.toml` back, and the document's builds.
+    let back = Portable::read_dir(dir.path()).unwrap();
+    let import = portable::import(&back, Some(&export.exported), World::builder()).unwrap();
+    assert!(import.ok(), "{}", import.to_json());
+    assert_eq!(import.notes, Vec::<String>::new());
+    assert_eq!(
+        std::str::from_utf8(&import.files.files()["folio.toml"]).unwrap(),
+        MANIFEST
+    );
+    let built: Vec<_> = import
+        .builds
+        .iter()
+        .map(|b| b.output.as_ref().map(|o| o.to_vec()))
+        .collect();
+    let expected: Vec<_> = before.into_iter().map(|(_, output)| output).collect();
+    assert_eq!(built, expected);
+
+    // A file the agent adds may not replace one it was not shown.
+    let left_out = ["data/g.csv", "main.fol"].map(String::from);
+    assert_eq!(export.exported.left_out, left_out);
+    std::fs::write(dir.path().join("main.fol"), "= Mine\n").unwrap();
+    let back = Portable::read_dir(dir.path()).unwrap();
+    let import = portable::import(&back, Some(&export.exported), World::builder()).unwrap();
+    assert!(!import.ok());
+    let [error] = &import.project_errors[..] else {
+        panic!("{:?}", import.project_errors)
+    };
+    assert!(error.message.contains("`main.fol`"), "{}", error.message);
+
+    // The declared entry, chosen by name, is one document too.
+    let main = folio::ProjectPath::content_file("main.fol").unwrap();
+    host.set_entry(Some(main)).unwrap();
+    let export = portable::export(&host);
+    assert_eq!(export.exported.entry, None);
+    assert!(export.exported.left_out.iter().any(|path| path == other));
+    host.set_entry(Some(folio::ProjectPath::content_file(other).unwrap()))
+        .unwrap();
+
+    // A build with errors hides what it would read, so all is copied.
+    host.set_source("shared.fol", "#nothing-of-the-sort()\n")
+        .unwrap();
+    let export = portable::export(&host);
+    assert!(export.portable.files().contains_key("main.fol"));
+    assert_eq!(export.exported.left_out, Vec::<String>::new());
+    assert!(export.notes.iter().any(|n| n.contains("has errors")));
+}

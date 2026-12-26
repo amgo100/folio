@@ -462,6 +462,7 @@ struct Settings {
     closed_debounce: Duration,
     idle: Duration,
     today: Option<folio::Date>,
+    entry: Option<folio::ProjectPath>,
     on_outputs: Option<OutputsHook>,
     on_event: Option<Hook>,
 }
@@ -486,6 +487,7 @@ pub(crate) fn prepare(root: &Path, options: &Options) -> Result<Pending, Error> 
         closed_debounce: options.closed_debounce,
         idle: options.idle,
         today: options.today,
+        entry: options.entry.clone(),
         on_outputs: options.on_outputs.clone(),
         on_event: options.on_event.clone(),
     };
@@ -1105,7 +1107,10 @@ impl Engine {
         self.world = None;
         self.errors = None;
         self.unreadable = false;
-        let builder = World::builder().long_lived(true).mode(BuildMode::Watch);
+        let builder = World::builder()
+            .long_lived(true)
+            .mode(BuildMode::Watch)
+            .entry(self.settings.entry.clone());
         let mut world = match self.loader.world(builder) {
             Ok(world) => world,
             Err(LoadError::Project(errors)) => {

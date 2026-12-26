@@ -97,6 +97,12 @@ pub(crate) struct ProjectArgs {
     #[arg(long, value_name = "DATE", value_parser = parse_date)]
     pub(crate) today: Option<Date>,
 
+    /// The content file to build, in place of `project.entry` of
+    /// folio.toml: one document of a project that holds several, such as
+    /// lessons/forces/slides.fol
+    #[arg(long, value_name = "FILE")]
+    pub(crate) entry: Option<String>,
+
     /// The project directory, which holds folio.toml [default: the current
     /// directory or the nearest one above it that holds folio.toml]
     #[arg(long, value_name = "DIR")]
@@ -235,6 +241,12 @@ pub(crate) struct FmtArgs {
     /// edits that would format it, and exit with status 1 if there is one
     #[arg(long)]
     pub(crate) check: bool,
+
+    /// The content file to build, in place of `project.entry` of
+    /// folio.toml: one document of a project that holds several, such as
+    /// lessons/forces/slides.fol
+    #[arg(long, value_name = "FILE")]
+    pub(crate) entry: Option<String>,
 
     /// The project directory, which holds folio.toml [default: the current
     /// directory or the nearest one above it that holds folio.toml]

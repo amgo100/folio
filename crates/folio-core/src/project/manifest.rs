@@ -42,7 +42,9 @@ pub struct Manifest {
 /// `[project]`: the entry point, pinned versions, language and stylesheets.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Project {
-    /// The content file that compilation starts from.
+    /// The content file that compilation starts from: the one `folio.toml`
+    /// names, or the one chosen in its place, without a source location
+    /// ([`Manifest::parse_for`]).
     pub entry: Spanned<ProjectPath>,
     /// The language edition (SPEC §2.4).
     pub edition: Spanned<Edition>,
@@ -324,8 +326,8 @@ pub struct Leaks {
 /// `[output]`: where outputs are written (SPEC §6.4).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Output {
-    /// The path of each output file. `out/{stem}-{variant}.{ext}` when not
-    /// given.
+    /// The path of each output file.
+    /// `out/{dir}/{stem}-{variant}-{version}.{ext}` when not given.
     pub path: Spanned<OutputPattern>,
     /// `embed-fonts`: whether DOCX and PPTX outputs embed the
     /// fonts they use, where the fonts' licences allow (SPEC §2.5,
@@ -416,13 +418,14 @@ impl Default for Output {
 }
 
 /// The path of an output file, relative to the project, with the
-/// placeholders `{stem}` (the entry file's name without extension),
-/// `{variant}`, `{version}` and `{ext}` (the target's file extension).
+/// placeholders `{dir}` (the entry file's directory in the project),
+/// `{stem}` (its name without extension), `{variant}`, `{version}` and
+/// `{ext}` (the target's file extension).
 #[derive(Clone, Eq, PartialEq, Hash)]
 pub struct OutputPattern(EcoString);
 
 impl OutputPattern {
-    const PLACEHOLDERS: &[&str] = &["stem", "variant", "version", "ext"];
+    const PLACEHOLDERS: &[&str] = &["dir", "stem", "variant", "version", "ext"];
 
     /// The pattern as written, normalised.
     pub fn as_str(&self) -> &str {
@@ -441,15 +444,20 @@ impl OutputPattern {
     /// a file name without a stem, `{variant}` becomes `{stem}`. So
     /// `out/{stem}-{variant}.{ext}` gives `out/main.pdf`. `version` is
     /// `None` for a project without versions, which leaves `{version}` out
-    /// in the same way, before `{variant}`.
+    /// in the same way, before `{variant}`. So is `{dir}`, first of all, for
+    /// an `entry` at the top of the project.
     pub fn resolve(
         &self,
-        stem: &str,
+        entry: &ProjectPath,
         variant: Option<&str>,
         version: Option<&str>,
         ext: &str,
     ) -> EcoString {
+        let (dir, stem) = (entry.directory(), entry.stem());
         let mut pattern = self.0.clone();
+        if dir.is_empty() {
+            pattern = without(&pattern, "{dir}");
+        }
         if version.is_none() {
             pattern = without(&pattern, "{version}");
         }
@@ -463,6 +471,7 @@ impl OutputPattern {
             out.push_str(&rest[..open]);
             let close = rest[open..].find('}').map_or(rest.len(), |c| open + c);
             out.push_str(match &rest[open + 1..close] {
+                "dir" => dir,
                 "stem" => stem,
                 "variant" => variant.unwrap_or_default(),
                 "version" => version.unwrap_or_default(),
@@ -514,7 +523,7 @@ impl OutputPattern {
     }
 }
 
-/// An output pattern with every `placeholder` (`{variant}` or `{version}`)
+/// An output pattern with every `placeholder` (`{dir}`, `{variant}` or `{version}`)
 /// left out, with the separator after it when it starts a path segment, or
 /// the one before it otherwise. One that would leave a file name without a
 /// stem, as in `out/{variant}.{ext}`, becomes `{stem}` instead.
@@ -545,7 +554,7 @@ fn without(pattern: &str, placeholder: &str) -> EcoString {
 
 impl Default for OutputPattern {
     fn default() -> Self {
-        Self("out/{stem}-{variant}-{version}.{ext}".into())
+        Self("out/{dir}/{stem}-{variant}-{version}.{ext}".into())
     }
 }
 
@@ -584,6 +593,20 @@ impl Manifest {
     ///
     /// Returns every error found, in source order.
     pub fn parse(text: &str, file: FileId) -> Result<Self, Vec<ProjectError>> {
+        Self::parse_for(text, file, None)
+    }
+
+    /// [`Manifest::parse`], with another content file of the project as the
+    /// entry where `entry` is given, in place of the one `project.entry`
+    /// names: a project that holds several documents, such as one per
+    /// lesson, is built for the one chosen (SPEC §4.1, D-2097-1). The
+    /// output path is checked for that entry, and must keep its outputs
+    /// apart from the other documents'.
+    pub fn parse_for(
+        text: &str,
+        file: FileId,
+        entry: Option<&ProjectPath>,
+    ) -> Result<Self, Vec<ProjectError>> {
         let mut cx = Cx::new(file);
         let doc = cx.parse(text);
         let root = Table::root(&doc);
@@ -601,7 +624,7 @@ impl Manifest {
             ],
         );
 
-        let project = match root.get("project") {
+        let mut project = match root.get("project") {
             Some(value) => value
                 .table(&mut cx, "`[project]`".into())
                 .and_then(|table| read_project(&mut cx, &table)),
@@ -613,6 +636,13 @@ impl Manifest {
                 None
             }
         };
+
+        // The entry `folio.toml` names, where another is built.
+        let mut declared = None;
+        if let (Some(project), Some(entry)) = (&mut project, entry) {
+            let chosen = Spanned::detached(entry.clone());
+            declared = Some(std::mem::replace(&mut project.entry, chosen).v);
+        }
 
         let components = root
             .get("components")
@@ -654,7 +684,15 @@ impl Manifest {
             .map(|table| {
                 let entry = project.as_ref().map(|p| &p.entry.v);
                 let versions = project.as_ref().map_or(&[][..], |p| &p.versions[..]);
-                read_output(&mut cx, &table, &variants, versions, entry, &components)
+                read_output(
+                    &mut cx,
+                    &table,
+                    &variants,
+                    versions,
+                    entry,
+                    declared.as_ref(),
+                    &components,
+                )
             })
             .unwrap_or_default();
 
@@ -794,10 +832,14 @@ impl Manifest {
         target: Target,
     ) -> Option<EcoString> {
         let ext = target.extension()?;
-        let stem = self.project.entry.v.stem();
         let variant = variant.map(Name::as_str);
         let version = version.map(Name::as_str);
-        Some(self.output.path.v.resolve(stem, variant, version, ext))
+        Some(
+            self.output
+                .path
+                .v
+                .resolve(&self.project.entry.v, variant, version, ext),
+        )
     }
 
     /// The versions every variant is built in: each declared version, or
@@ -1321,6 +1363,7 @@ fn read_output(
     variants: &[Variant],
     versions: &[Spanned<Name>],
     entry: Option<&ProjectPath>,
+    declared: Option<&ProjectPath>,
     components: &Components,
 ) -> Output {
     table.check_keys(
@@ -1405,10 +1448,48 @@ fn read_output(
         }
         if !shared && let Some((file, _)) = same_file(&files) {
             cx.error(
-                range,
+                range.clone(),
                 eco_format!("two outputs would be written to `{file}`"),
             )
             .hint("rename a variant or version, or separate them in the path with `/`");
+        }
+        // Another document of the project is built with the same path: a
+        // file of another name beside the one chosen, or, where the two
+        // stand in different directories, one of the same name.
+        if let Some(declared) = declared
+            && declared != entry
+        {
+            let meets = |other: Option<ProjectPath>| {
+                other.is_some_and(|other| {
+                    let others = output_files(&path.v, variants, versions, &other);
+                    files
+                        .iter()
+                        .any(|(file, _)| others.iter().any(|(other, _)| other == file))
+                })
+            };
+            let (dir, stem) = (entry.directory(), entry.stem());
+            let beside =
+                ProjectPath::new(format!("{dir}/other-{stem}.fol").trim_start_matches('/'));
+            let elsewhere = (declared.directory() != dir)
+                .then(|| ProjectPath::new(&format!("other/{dir}/{stem}.fol").replace("//", "/")))
+                .flatten();
+            let missing = if meets(beside) {
+                Some("{stem}")
+            } else if meets(elsewhere) {
+                Some("{dir}")
+            } else {
+                None
+            };
+            if let Some(placeholder) = missing {
+                cx.error(
+                    range,
+                    eco_format!(
+                        "`{}` and other documents of the project would write to the same file",
+                        entry.as_str()
+                    ),
+                )
+                .hint(eco_format!("add `{placeholder}` to the path"));
+            }
         }
     }
     Output {
@@ -1446,7 +1527,7 @@ fn output_files<'a>(
             builds.iter().filter_map(move |(variant, target)| {
                 let ext = target.extension()?;
                 let name = version.map(|v| v.v.as_str());
-                Some((pattern.resolve(entry.stem(), *variant, name, ext), *version))
+                Some((pattern.resolve(entry, *variant, name, ext), *version))
             })
         })
         .collect()

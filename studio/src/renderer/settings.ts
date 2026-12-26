@@ -349,7 +349,7 @@ export class SettingsDialog {
     box.addEventListener("change", () => void this.change({ op: "setEmbedFonts", on: box.checked }));
     embed.append(box, " Embed fonts in Word and PowerPoint files");
     field.append(
-      textField("Output paths", s.output, "output", "{stem}, {variant}, {version} and {ext} stand for each output's",
+      textField("Output paths", s.output, "output", "{dir}, {stem}, {variant}, {version} and {ext} stand for each output's",
         (v) => this.change({ op: "setOutput", path: v })),
       officeField(s, (mode) => void this.change({ op: "setOffice", mode })),
       embed,

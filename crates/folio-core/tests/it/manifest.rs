@@ -6,7 +6,8 @@ use std::num::NonZeroU16;
 
 use folio_core::diag::Severity;
 use folio_core::project::{
-    ComponentSource, FormattingMode, Lockfile, Manifest, Name, Output, ProjectError, Target,
+    ComponentSource, FormattingMode, Lockfile, Manifest, Name, Output, ProjectError, ProjectPath,
+    Target,
 };
 use folio_syntax::{DiagSpanKind, FileId};
 
@@ -76,6 +77,11 @@ fn render(text: &str, errors: &[ProjectError]) -> String {
         }
     }
     out
+}
+
+/// The path of a content file.
+fn content(path: &str) -> ProjectPath {
+    ProjectPath::content_file(path).unwrap()
 }
 
 /// The errors of an invalid manifest; `[project]` is prepended unless given.
@@ -241,11 +247,81 @@ fn defaults() {
     assert_eq!(m.version_keys(), [None]);
     assert_eq!(
         m.output.path.v.as_str(),
-        "out/{stem}-{variant}-{version}.{ext}"
+        "out/{dir}/{stem}-{variant}-{version}.{ext}"
     );
     assert_eq!(
-        m.output.path.v.resolve("main", Some("exam"), None, "pdf"),
+        m.output
+            .path
+            .v
+            .resolve(&content("main.fol"), Some("exam"), None, "pdf"),
         "out/main-exam.pdf"
+    );
+}
+
+/// `{dir}` is the entry's directory, and goes with one separator where the
+/// entry is at the top of the project (D-2097-1).
+#[test]
+fn output_paths_with_directories() {
+    let resolve = |pattern: &str, entry: &str| {
+        let m = parse(&format!("{PROJECT}\n[output]\npath = \"{pattern}\"\n"));
+        m.output.path.v.resolve(&content(entry), None, None, "pdf")
+    };
+    let lesson = "lessons/forces/slides.fol";
+    let default = "out/{dir}/{stem}-{variant}-{version}.{ext}";
+    assert_eq!(resolve(default, lesson), "out/lessons/forces/slides.pdf");
+    assert_eq!(resolve(default, "main.fol"), "out/main.pdf");
+    assert_eq!(
+        resolve("{dir}/out/{stem}.{ext}", lesson),
+        "lessons/forces/out/slides.pdf"
+    );
+    assert_eq!(
+        resolve("{dir}/out/{stem}.{ext}", "main.fol"),
+        "out/main.pdf"
+    );
+    assert_eq!(
+        resolve("out/{stem}-{dir}.{ext}", "main.fol"),
+        "out/main.pdf"
+    );
+}
+
+/// Another content file than `project.entry` is built with every check of
+/// the manifest made for it, and an output path that would mix the
+/// documents' files is an error (D-2097-1).
+#[test]
+fn another_entry_than_the_declared_one() {
+    let parse_for = |text: &str, entry: &str| {
+        Manifest::parse_for(text, file(), Some(&content(entry)))
+            .map(|m| {
+                assert_eq!(m.project.entry.v.as_str(), entry);
+                m.output_path(None, Target::Pdf).unwrap().to_string()
+            })
+            .map_err(|errors| render(text, &errors))
+    };
+    let with = |path: &str| format!("{PROJECT}\n[output]\npath = \"{path}\"\n");
+    let forces = "lessons/forces/slides.fol";
+    assert_eq!(
+        parse_for(PROJECT, forces).unwrap(),
+        "out/lessons/forces/slides.pdf"
+    );
+    assert_eq!(
+        parse_for(&with("out/{stem}.{ext}"), forces).unwrap_err(),
+        "`lessons/forces/slides.fol` and other documents of the project would write to the \
+         same file @ \"out/{stem}.{ext}\"\n  hint: add `{dir}` to the path\n"
+    );
+    assert_eq!(
+        parse_for(&with("out/{dir}.{ext}"), forces).unwrap_err(),
+        "`lessons/forces/slides.fol` and other documents of the project would write to the \
+         same file @ \"out/{dir}.{ext}\"\n  hint: add `{stem}` to the path\n"
+    );
+    // The declared entry chosen by name is no other document, and beside
+    // it the name tells files of one directory apart.
+    assert_eq!(
+        parse_for(&with("out/exam.{ext}"), "main.fol").unwrap(),
+        "out/exam.pdf"
+    );
+    assert_eq!(
+        parse_for(&with("out/{stem}.{ext}"), "other.fol").unwrap(),
+        "out/other.pdf"
     );
 }
 
@@ -253,7 +329,10 @@ fn defaults() {
 fn output_paths_without_variants() {
     let resolve = |pattern: &str| {
         let m = parse(&format!("{PROJECT}\n[output]\npath = \"{pattern}\"\n"));
-        m.output.path.v.resolve("main", None, None, "pdf")
+        m.output
+            .path
+            .v
+            .resolve(&content("main.fol"), None, None, "pdf")
     };
     assert_eq!(resolve("out/{stem}-{variant}.{ext}"), "out/main.pdf");
     assert_eq!(resolve("out/{stem}_{variant}.{ext}"), "out/main.pdf");
@@ -310,7 +389,10 @@ fn versions() {
 
     let resolve = |pattern: &str, variant, version| {
         let m = parse(&format!("{PROJECT}\n[output]\npath = \"{pattern}\"\n"));
-        m.output.path.v.resolve("main", variant, version, "pdf")
+        m.output
+            .path
+            .v
+            .resolve(&content("main.fol"), variant, version, "pdf")
     };
     let pattern = "out/{version}/{stem}-{variant}.{ext}";
     assert_eq!(
@@ -398,7 +480,10 @@ fn today_and_output() {
     assert_eq!(m.project.today.unwrap().v.to_string(), "2026-11-24");
     assert_eq!(m.output.path.v.as_str(), "build/{stem}.{ext}");
     assert_eq!(
-        m.output.path.v.resolve("main", Some("exam"), None, "pdf"),
+        m.output
+            .path
+            .v
+            .resolve(&content("main.fol"), Some("exam"), None, "pdf"),
         "build/main.pdf"
     );
 }
@@ -407,9 +492,9 @@ fn today_and_output() {
 fn review_edge_cases() {
     // Braces in a substituted value are not placeholders.
     let m = parse(&PROJECT.replace("main.fol", "{variant}.fol"));
-    let stem = m.project.entry.v.stem();
+    let entry = &m.project.entry.v;
     assert_eq!(
-        m.output.path.v.resolve(stem, Some("exam"), None, "pdf"),
+        m.output.path.v.resolve(entry, Some("exam"), None, "pdf"),
         "out/{variant}-exam.pdf"
     );
     // A colon is not a drive letter unless a separator or the end follows.
@@ -676,7 +761,7 @@ fn invalid_output() {
     assert_eq!(
         errors("\n[output]\npath = \"out/{stem\"\n"),
         "unmatched brace in `out/{stem` @ \"out/{stem\"\n  \
-         hint: placeholders are `{stem}`, `{variant}`, `{version}` or `{ext}`\n"
+         hint: placeholders are `{dir}`, `{stem}`, `{variant}`, `{version}` or `{ext}`\n"
     );
     assert_eq!(
         errors("\n[output]\npath = \"out/\"\n"),

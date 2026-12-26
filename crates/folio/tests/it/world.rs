@@ -1095,3 +1095,41 @@ fn a_panic_in_a_version_keeps_its_last_output() {
         assert!(checked.writes, "version {version:?}");
     }
 }
+
+/// Another content file is built in place of `project.entry` until it is
+/// taken back, across a new manifest, and one the output path would mix
+/// up with the others is refused (D-2097-1).
+#[test]
+fn an_entry_chosen_in_place_of_the_manifests() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let mut world = World::builder().build(manifest, None).unwrap();
+    world.set_source("main.fol", "= One\n").unwrap();
+    world.set_source("two/main.fol", "= Two\n").unwrap();
+    let path = |world: &World| {
+        let manifest = world.manifest();
+        manifest.output_path(None, Target::Pdf).unwrap()
+    };
+    let output = |world: &World| {
+        let compiled = folio::compile(world, Target::Pdf, None).unwrap();
+        compiled.output.unwrap()
+    };
+    let one = output(&world);
+    let two = folio::ProjectPath::content_file("two/main.fol").unwrap();
+    world.set_entry(Some(two.clone())).unwrap();
+    assert_eq!(world.entry(), Some(&two));
+    assert_eq!(path(&world), "out/two/main.pdf");
+    assert_ne!(output(&world), one);
+
+    let polish = format!("{manifest}lang = \"pl\"\n");
+    world.set_manifest(&polish).unwrap();
+    assert_eq!(path(&world), "out/two/main.pdf");
+    let mixed = format!("{manifest}\n[output]\npath = \"out/{{stem}}.{{ext}}\"\n");
+    assert!(world.set_manifest(&mixed).is_err());
+
+    world.set_entry(None).unwrap();
+    world.set_manifest(&mixed).unwrap();
+    assert!(world.set_entry(Some(two)).is_err());
+    assert_eq!(world.entry(), None);
+    assert_eq!(path(&world), "out/main.pdf");
+    assert_eq!(output(&world), one);
+}
