@@ -113,7 +113,7 @@ pub(crate) fn check_target(db: &dyn Db, build: Build<'_>) -> bool {
             if step_styled(db, build).is_none() {
                 return false;
             }
-            office_mode(db, build);
+            not_editable(db, build);
             // What each component's element becomes, warning of fallbacks.
             folio_core::mapping::target_mappings(db, build);
             pptx_written(db, build).written.is_some()
@@ -122,7 +122,6 @@ pub(crate) fn check_target(db: &dyn Db, build: Build<'_>) -> bool {
             if step_styled(db, build).is_none() {
                 return false;
             }
-            office_mode(db, build);
             // What each component's element becomes, warning of fallbacks.
             folio_core::mapping::target_mappings(db, build);
             docx_written(db, build).is_some()
@@ -130,9 +129,15 @@ pub(crate) fn check_target(db: &dyn Db, build: Build<'_>) -> bool {
     }
 }
 
-/// Warns that a build asks for the easy-to-edit Office mode, which no
-/// writer has yet (#2031): its file still matches the PDF.
-fn office_mode(db: &dyn Db, build: Build<'_>) {
+/// How a build's Word or PowerPoint file is written (SPEC §11.5).
+pub(crate) fn office_mode(db: &dyn Db, build: Build<'_>) -> OfficeMode {
+    let variant = build.variant(db).as_ref();
+    build.project(db).manifest(db).office(variant).v
+}
+
+/// Warns that a build asks for an easy-to-edit PowerPoint file, which is
+/// not written yet (#2031): its file still matches the PDF.
+fn not_editable(db: &dyn Db, build: Build<'_>) {
     let variant = build.variant(db).as_ref();
     let mode = build.project(db).manifest(db).office(variant);
     if mode.v == OfficeMode::Editable {
@@ -140,8 +145,7 @@ fn office_mode(db: &dyn Db, build: Build<'_>) {
             db,
             Diagnostic::warning(
                 mode.span,
-                "easy-to-edit Word and PowerPoint files are not written yet: this one matches \
-                 the PDF",
+                "easy-to-edit PowerPoint files are not written yet: this one matches the PDF",
             )
             .with_code("office-mode"),
         );

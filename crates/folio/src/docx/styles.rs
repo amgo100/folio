@@ -46,6 +46,8 @@ use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::{ColorSlot, Rgb};
 use folio_syntax::Span;
 
+pub(super) mod plain;
+
 /// Twentieths of a point.
 pub(super) fn twips(abs: Abs) -> u32 {
     (abs.to_pt() * 20.0).round().clamp(0.0, 31_680.0) as u32

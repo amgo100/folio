@@ -55,6 +55,9 @@ pub(super) struct Tables {
     /// The tables, in the order they start: a table's slot is taken when
     /// it starts and filled when its last cell is written.
     drafts: Vec<Option<TableDraft>>,
+    /// In an easy-to-edit document, the ends of its tables and boxes
+    /// ([`super::plain`]), which has no other drafts of them.
+    pub(super) plain: Vec<usize>,
     /// The margins above and beside the text of each cell with content, a
     /// table's before those of the tables in it ([`share_leading`]).
     insets: Vec<Inset>,
@@ -81,7 +84,10 @@ impl Tables {
     /// The index of the draft after the last cell's of table `k`, by its
     /// index in the drafts.
     pub(super) fn end(&self, k: usize) -> Option<usize> {
-        self.drafts.get(k)?.as_ref().map(|t| t.end)
+        match self.drafts.get(k) {
+            Some(draft) => draft.as_ref().map(|t| t.end),
+            None => self.plain.get(k).copied(),
+        }
     }
 
     /// How many tables have been started.
@@ -229,27 +235,27 @@ struct CellDraft {
 
 /// A table style's look, without its id and name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct Look {
-    borders: TableBorders,
-    margins: Margins,
-    fill: Option<Rgb>,
-    cell_fill: Option<Rgb>,
-    header_rule: Option<Line>,
+pub(super) struct Look {
+    pub(super) borders: TableBorders,
+    pub(super) margins: Margins,
+    pub(super) fill: Option<Rgb>,
+    pub(super) cell_fill: Option<Rgb>,
+    pub(super) header_rule: Option<Line>,
 }
 
 /// The look of one cell, as its box gives it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
-struct CellLook {
-    top: Option<Line>,
-    left: Option<Line>,
-    bottom: Option<Line>,
-    right: Option<Line>,
-    margins: Margins,
-    fill: Option<Rgb>,
+pub(super) struct CellLook {
+    pub(super) top: Option<Line>,
+    pub(super) left: Option<Line>,
+    pub(super) bottom: Option<Line>,
+    pub(super) right: Option<Line>,
+    pub(super) margins: Margins,
+    pub(super) fill: Option<Rgb>,
 }
 
 impl CellLook {
-    fn of(boxed: &BlockBox) -> Self {
+    pub(super) fn of(boxed: &BlockBox) -> Self {
         let Sides {
             top,
             right,
@@ -275,7 +281,7 @@ impl CellLook {
 
 /// Where Word sets the content of a cell or of a block written as one, for
 /// its `align-content`.
-fn cell_align(cx: &Cx<'_>, block: &TextBlock) -> Option<CellAlign> {
+pub(super) fn cell_align(cx: &Cx<'_>, block: &TextBlock) -> Option<CellAlign> {
     match AlignContent::of(&block.style, cx.props).unwrap_or_default() {
         AlignContent::Start => None,
         AlignContent::Center => Some(CellAlign::Center),
@@ -314,7 +320,7 @@ pub(super) fn line_style(stroke: &Stroke) -> LineStyle {
 
 /// A rule from its value, as layout reads a border: a thickness, a style
 /// and a colour, each optional; `None` for no rule.
-fn rule(value: &Value) -> Option<Line> {
+pub(super) fn rule(value: &Value) -> Option<Line> {
     let items: &[Value] = match value {
         Value::Array(items) => items,
         Value::None | Value::Auto => return None,
@@ -1236,7 +1242,7 @@ fn cell_room(
 /// last layout pass lays it out in the body of the master it is on; where
 /// layout has no grid, its places as
 /// layout counts them and columns of equal widths.
-fn layout(cx: &mut Cx<'_>, block: &TextBlock) -> GridLayout {
+pub(super) fn layout(cx: &mut Cx<'_>, block: &TextBlock) -> GridLayout {
     let body = super::sections::body_at(cx, cx.drafts.len());
     if !cx.tables.grids.iter().any(|(width, _)| *width == body) {
         let grids = super::grid::lines(cx)
@@ -1324,7 +1330,7 @@ fn layout(cx: &mut Cx<'_>, block: &TextBlock) -> GridLayout {
 /// rule of 0.8pt above and below it and one of 0.4pt under its header
 /// rows, and cells padded by a quarter of the text's size above and below
 /// and half of it at the sides.
-fn base_look(font_size: Abs) -> Look {
+pub(super) fn base_look(font_size: Abs) -> Look {
     let black = Rgb(0, 0, 0);
     let vertical = twips(font_size * 0.25);
     let horizontal = twips(font_size * 0.5);
@@ -1364,63 +1370,10 @@ pub(super) fn assemble(
         }
         return (body, Vec::new());
     }
-    // The styles: one per name and look, numbered where looks differ,
-    // their ids and names clear of the paragraph styles' and Word's.
-    let font_size = match cx
-        .collected
-        .root
-        .style
-        .value(cx.props, cx.props.builtin("font-size"))
-    {
-        Some(Value::Length(size)) => *size,
-        _ => Abs::pt(11.0),
-    };
-    let mut styles = vec![style(
-        "FolioTable",
-        "Folio Table",
-        true,
-        &base_look(font_size),
-    )];
-    let mut made_for: Vec<(String, Look, String)> = Vec::new();
-    let mut ids: Vec<String> = Vec::with_capacity(drafts.len());
-    for draft in drafts.iter().flatten() {
-        if let Some((_, _, id)) = made_for
-            .iter()
-            .find(|(name, look, _)| *name == draft.name && *look == draft.look)
-        {
-            ids.push(id.clone());
-            continue;
-        }
-        let taken = |id: &str, name: &str, styles: &[TableStyle]| {
-            styles.iter().any(|s| s.id == id || s.name == name)
-                || paragraph_styles
-                    .iter()
-                    .any(|s| s.id == id || s.name == name)
-                || BuiltinStyle::from_id(id).is_some()
-        };
-        // A name a paragraph style has, as a grid's export name gives the
-        // paragraphs in it, is the table's with ` Table`.
-        let mut wanted = draft.name.clone();
-        let paragraph = |id: &str, name: &str| {
-            paragraph_styles
-                .iter()
-                .any(|s| s.id == id || s.name == name)
-        };
-        if paragraph(&folio_ooxml::docx::styles::style_id(&wanted), &wanted) {
-            wanted = format!("{wanted} Table");
-        }
-        let base = folio_ooxml::docx::styles::style_id(&wanted);
-        let (mut id, mut name) = (base.clone(), wanted.clone());
-        let mut n = 2;
-        while taken(&id, &name, &styles) {
-            id = format!("{base}{n}");
-            name = format!("{wanted} {n}");
-            n += 1;
-        }
-        styles.push(style(&id, &name, false, &draft.look));
-        made_for.push((draft.name.clone(), draft.look.clone(), id.clone()));
-        ids.push(id);
-    }
+    let looks: Vec<(&str, &Look)> = (drafts.iter().flatten())
+        .map(|draft| (draft.name.as_str(), &draft.look))
+        .collect();
+    let (styles, ids) = table_styles(cx, &looks, paragraph_styles);
     let marks: HashMap<usize, usize> = made
         .iter()
         .enumerate()
@@ -1446,7 +1399,74 @@ pub(super) fn assemble(
     (body, styles)
 }
 
-fn style(id: &str, name: &str, default: bool, look: &Look) -> TableStyle {
+/// The table styles of tables with the names and looks `looks`, the default
+/// first, and the id of each table's.
+pub(super) fn table_styles(
+    cx: &Cx<'_>,
+    looks: &[(&str, &Look)],
+    paragraph_styles: &[ParagraphStyle],
+) -> (Vec<TableStyle>, Vec<String>) {
+    // The styles: one per name and look, numbered where looks differ,
+    // their ids and names clear of the paragraph styles' and Word's.
+    let font_size = match cx
+        .collected
+        .root
+        .style
+        .value(cx.props, cx.props.builtin("font-size"))
+    {
+        Some(Value::Length(size)) => *size,
+        _ => Abs::pt(11.0),
+    };
+    let mut styles = vec![style(
+        "FolioTable",
+        "Folio Table",
+        true,
+        &base_look(font_size),
+    )];
+    let mut made_for: Vec<(String, Look, String)> = Vec::new();
+    let mut ids: Vec<String> = Vec::with_capacity(looks.len());
+    for (own_name, own_look) in looks {
+        if let Some((_, _, id)) = made_for
+            .iter()
+            .find(|(name, look, _)| name == own_name && look == *own_look)
+        {
+            ids.push(id.clone());
+            continue;
+        }
+        let taken = |id: &str, name: &str, styles: &[TableStyle]| {
+            styles.iter().any(|s| s.id == id || s.name == name)
+                || paragraph_styles
+                    .iter()
+                    .any(|s| s.id == id || s.name == name)
+                || BuiltinStyle::from_id(id).is_some()
+        };
+        // A name a paragraph style has, as a grid's export name gives the
+        // paragraphs in it, is the table's with ` Table`.
+        let mut wanted = (*own_name).to_owned();
+        let paragraph = |id: &str, name: &str| {
+            paragraph_styles
+                .iter()
+                .any(|s| s.id == id || s.name == name)
+        };
+        if paragraph(&folio_ooxml::docx::styles::style_id(&wanted), &wanted) {
+            wanted = format!("{wanted} Table");
+        }
+        let base = folio_ooxml::docx::styles::style_id(&wanted);
+        let (mut id, mut name) = (base.clone(), wanted.clone());
+        let mut n = 2;
+        while taken(&id, &name, &styles) {
+            id = format!("{base}{n}");
+            name = format!("{wanted} {n}");
+            n += 1;
+        }
+        styles.push(style(&id, &name, false, own_look));
+        made_for.push(((*own_name).to_owned(), (*own_look).clone(), id.clone()));
+        ids.push(id);
+    }
+    (styles, ids)
+}
+
+pub(super) fn style(id: &str, name: &str, default: bool, look: &Look) -> TableStyle {
     TableStyle {
         id: id.to_owned(),
         name: name.to_owned(),
@@ -1456,6 +1476,8 @@ fn style(id: &str, name: &str, default: bool, look: &Look) -> TableStyle {
         fill: look.fill,
         cell_fill: look.cell_fill,
         header_rule: look.header_rule,
+        header_bold: false,
+        header_fill: None,
     }
 }
 
@@ -1783,6 +1805,8 @@ fn blocks(
             indent: draft.indent,
             columns: draft.columns,
             rows,
+            width: folio_ooxml::docx::TableWidth::Columns,
+            centered: false,
         }));
         if let Some((below, kept)) = below {
             let mut parting = super::body::low(false);

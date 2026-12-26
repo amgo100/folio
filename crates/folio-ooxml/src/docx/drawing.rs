@@ -211,6 +211,9 @@ impl PosAlign {
 /// How text wraps around an anchored drawing.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum Wrap {
+    /// None: it stands in the line as a letter does (`wp:inline`), wherever
+    /// its position would set it.
+    Inline,
     /// Above and below it, none beside it (`wp:wrapTopAndBottom`).
     TopAndBottom,
     /// Beside its box (`wp:wrapSquare`), on the sides given.
@@ -318,6 +321,30 @@ pub fn write_anchor(
         dist(frame.distance.left),
         dist(frame.distance.right),
     );
+    let cx = frame.width.max(0).to_string();
+    let cy = frame.height.max(0).to_string();
+    if frame.wrap == Wrap::Inline {
+        let sides = [
+            ("distT", "0"),
+            ("distB", "0"),
+            ("distL", "0"),
+            ("distR", "0"),
+        ];
+        w.start("wp:inline", &sides);
+        w.empty("wp:extent", &[("cx", &cx), ("cy", &cy)]);
+        w.empty(
+            "wp:docPr",
+            &[
+                ("id", &id.to_string()),
+                ("name", frame.name),
+                ("descr", frame.alt),
+            ],
+        );
+        w.empty("wp:cNvGraphicFramePr", &[]);
+        graphic(w);
+        w.end("wp:inline");
+        return;
+    }
     // Later drawings stand above earlier ones, as Word numbers them.
     let height = (251_658_240u32.saturating_add(id)).to_string();
     w.start(
@@ -341,15 +368,13 @@ pub fn write_anchor(
     w.empty("wp:simplePos", &[("x", "0"), ("y", "0")]);
     write_position(w, "wp:positionH", frame.horizontal);
     write_position(w, "wp:positionV", frame.vertical);
-    let cx = frame.width.max(0).to_string();
-    let cy = frame.height.max(0).to_string();
     w.empty("wp:extent", &[("cx", &cx), ("cy", &cy)]);
     w.empty(
         "wp:effectExtent",
         &[("l", "0"), ("t", "0"), ("r", "0"), ("b", "0")],
     );
     match frame.wrap {
-        Wrap::TopAndBottom => w.empty("wp:wrapTopAndBottom", &[]),
+        Wrap::Inline | Wrap::TopAndBottom => w.empty("wp:wrapTopAndBottom", &[]),
         Wrap::Square(text) => w.empty("wp:wrapSquare", &[("wrapText", text.as_str())]),
         Wrap::Behind | Wrap::Front => w.empty("wp:wrapNone", &[]),
     }

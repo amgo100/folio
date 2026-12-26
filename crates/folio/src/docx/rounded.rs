@@ -136,7 +136,7 @@ const LAP: Abs = Abs::pt(1.0);
 const THICKEST: Abs = Abs::pt(12.0);
 
 /// EMU of a length in points.
-fn emu(length: Abs) -> i64 {
+pub(super) fn emu(length: Abs) -> i64 {
     (length.to_pt() * EMU_PER_PT as f64).round() as i64
 }
 
@@ -155,7 +155,7 @@ pub(super) fn rounds(boxed: &BlockBox) -> bool {
 
 /// The one stroke of all four sides of a box, `Ok(None)` for none, or
 /// `Err` where its sides differ.
-fn outline(boxed: &BlockBox) -> Result<Option<&Stroke>, ()> {
+pub(super) fn outline(boxed: &BlockBox) -> Result<Option<&Stroke>, ()> {
     let sides = [
         boxed.border.top.as_ref(),
         boxed.border.left.as_ref(),
@@ -170,7 +170,7 @@ fn outline(boxed: &BlockBox) -> Result<Option<&Stroke>, ()> {
 
 /// A box's text-box look at its laid-out `size`, its text inset by its
 /// border and padding.
-fn look_of(boxed: &BlockBox, size: Size, line: Option<&Stroke>) -> BoxLook {
+pub(super) fn look_of(boxed: &BlockBox, size: Size, line: Option<&Stroke>) -> BoxLook {
     let inset = boxed.inset();
     BoxLook {
         fill: boxed.background.as_ref().map(crate::office_shapes::rgba),
@@ -230,7 +230,7 @@ fn twentieths(length: u32) -> Abs {
 
 /// Whether a block holds what Word sets in no text box: a heading, a
 /// footnote or a margin note.
-fn holds_unboxable(block: &TextBlock) -> bool {
+pub(super) fn holds_unboxable(block: &TextBlock) -> bool {
     block.children.iter().any(|child| match child {
         TextFlow::Block(child) => {
             let name = child.element.name.as_str();

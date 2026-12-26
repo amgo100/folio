@@ -1578,11 +1578,11 @@ fn strict_a11y_requires_alt_text() {
 }
 
 /// `[output] office` and `--office` (SPEC §11.5, D-2031-1): the
-/// easy-to-edit mode, which no writer has yet, is a warning of the build
-/// that asks for it, and its file is the one that matches the PDF.
+/// variant's own mode wins over the project's and the flag over both. An
+/// easy-to-edit PowerPoint file, which has no writer yet, is a warning.
 #[test]
 fn office_mode_is_chosen_by_manifest_and_flag() {
-    let warning = "easy-to-edit Word and PowerPoint files are not written yet";
+    let warning = "easy-to-edit PowerPoint files are not written yet";
     let manifest = format!(
         "{MANIFEST}\n[output]\noffice = \"editable\"\n\n[variants.paper]\ntargets = [\"docx\"]\n\n\
          [variants.slides]\ntargets = [\"pptx\"]\noffice = \"match-pdf\"\n"
@@ -1595,12 +1595,12 @@ fn office_mode_is_chosen_by_manifest_and_flag() {
     };
     // The paper takes the project's mode, the slides their own.
     let text = run(&["build"]);
-    assert_eq!(text.matches(warning).count(), 1, "{text}");
+    assert!(!text.contains(warning), "{text}");
     let file = dir.path().join("out/main-paper.docx");
     let editable = fs::read(&file).unwrap();
     // The flag replaces both.
     assert!(!run(&["build", "--office", "match-pdf"]).contains(warning));
-    assert_eq!(fs::read(&file).unwrap(), editable);
+    assert_ne!(fs::read(&file).unwrap(), editable);
     let slides = ["check", "--office", "editable", "--variant", "slides"];
     assert!(run(&slides).contains(warning));
     let output = folio(dir.path(), &["build", "--office", "pretty"]);

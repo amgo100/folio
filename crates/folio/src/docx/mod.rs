@@ -66,6 +66,7 @@ mod notes;
 mod numbering;
 mod overlay;
 mod page_backdrops;
+mod plain;
 mod rounded;
 mod run_in;
 mod sections;
@@ -85,6 +86,7 @@ use folio_core::db::{Build, Db};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::Element;
 use folio_core::pipeline::{selected_root, step_styled};
+use folio_core::project::OfficeMode;
 use folio_core::text::{TextBlock, TextFlow, collect_text};
 use folio_ooxml::docx::{Defaults, Docx, ParagraphFormat};
 use folio_ooxml::provenance::ProvenanceId;
@@ -112,8 +114,9 @@ pub(crate) struct Made {
 pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let styled = step_styled(db, build)?;
     let collected = collect_text(db, build).as_ref()?;
+    let editable = crate::pipeline::office_mode(db, build) == OfficeMode::Editable;
     // Run-in elements in paragraphs of their own again.
-    let (split, parts) = run_in::split(collected).unzip();
+    let (split, parts) = run_in::split(collected, editable).unzip();
     let collected = split.as_ref().unwrap_or(collected);
     let root = selected_root(db, build)?;
     let props = &*styled.properties;
@@ -177,8 +180,10 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             align: styles::paragraph_format(props, &styled.root.style)
                 .align
                 .filter(|a| *a != folio_ooxml::docx::Align::Start),
-            // Its lines as high as Folio sets the document's own text.
-            line: Some(styles::line_height(props, &styled.root.style, faces).at_least()),
+            // Its lines as high as Folio sets the document's own text; those
+            // of an easy-to-edit document are its styles'.
+            line: (!editable)
+                .then(|| styles::line_height(props, &styled.root.style, faces).at_least()),
             ..ParagraphFormat::default()
         },
     };
@@ -270,9 +275,11 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         shaped: folio_core::runtime::drawn(db, build),
         over: Vec::new(),
         fixed_lines: Vec::new(),
+        plain: editable.then(Default::default),
     };
     let master = folio_core::layout::PageMaster::of(&styled.master(None, false, false).page, props);
-    grid::master(&mut cx, master.grid.map(|g| g.step));
+    let step = master.grid.map(|g| g.step).filter(|_| !editable);
+    grid::master(&mut cx, step);
     sections::begin(&mut cx, &collected.root);
     cx.block(&collected.root);
     cx.report_break_costs(&collected.root);
@@ -281,8 +288,10 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // Between the passes over the whole body too.
     db.unwind_if_revision_cancelled();
     let made = sections::make(&mut cx, styled, template.as_ref());
-    let (mut body, exported, mut styles, table_styles) =
-        body::finish(&mut cx, template.as_ref().map(|t| &*t.dotx));
+    let (mut body, exported, mut styles, table_styles) = match editable {
+        true => plain::finish(&mut cx),
+        false => body::finish(&mut cx, template.as_ref().map(|t| &*t.dotx)),
+    };
     let (mirrored, even_and_odd) = (made.mirrored, made.even_and_odd);
     let sections = sections::finish(&mut cx, made, &mut body, &styles);
     let numbering = numbering::finish(&mut cx, &mut body, &mut styles, template.is_some());
@@ -313,12 +322,16 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         ..Docx::default()
     };
     notes::finish(&mut cx, &mut docx);
-    notes::level(&cx, &mut docx);
+    if !editable {
+        notes::level(&cx, &mut docx);
+    }
     std::mem::take(&mut cx.comments).finish(&mut docx);
     // Numbered displays in Word's form, once their fields are final.
     math::fold(&mut docx);
     // Paragraphs' own indents in framed styles, inset by the frame.
-    templates::inset_direct_indents(&mut docx, &cx.shifts);
+    if !editable {
+        templates::inset_direct_indents(&mut docx, &cx.shifts);
+    }
     docx.fonts = embed::office_fonts(db, build, &embed::furniture(&docx));
     Some(Made {
         docx,
@@ -754,6 +767,9 @@ struct Cx<'a> {
     over: Vec<overlay::Over<'a>>,
     /// The elements so written, whose lines do not wrap in Word.
     fixed_lines: Vec<(String, ProvenanceId)>,
+    /// What the walk of an easy-to-edit document keeps ([`plain`]); `None`
+    /// for one that matches the PDF.
+    plain: Option<Box<plain::State<'a>>>,
 }
 
 impl Cx<'_> {

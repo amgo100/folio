@@ -1097,6 +1097,11 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             (None, StyleKind::Paragraph) if style.id == normal => None,
             (None, StyleKind::Paragraph) => Some(normal.clone()),
         };
+        if let Some(next) = &mut style.next
+            && let Some(id) = placed.ids.get(next.as_str())
+        {
+            next.clone_from(id);
+        }
         if let Some(link) = &mut style.link {
             if let Some(id) = placed.ids.get(link.as_str()) {
                 link.clone_from(id);

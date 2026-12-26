@@ -620,6 +620,9 @@ pub struct ParagraphFormat {
     /// Whether Word's automatic hyphenation, where the document turns it
     /// on, hyphenates it: off is `w:suppressAutoHyphens`.
     pub hyphenate: Option<bool>,
+    /// Whether the space between it and a paragraph of the same style is
+    /// left out (`w:contextualSpacing`), as between the items of a list.
+    pub contextual: Option<bool>,
 }
 
 impl ParagraphFormat {
@@ -653,6 +656,7 @@ impl ParagraphFormat {
             (self.overhang.is_some(), "trailer-position"),
             (self.numbering.is_some(), "numbering"),
             (self.hyphenate.is_some(), "hyphenate"),
+            (self.contextual.is_some(), "space-after"),
         ];
         for (set, name) in flags {
             if set {
@@ -847,6 +851,9 @@ impl ParagraphFormat {
             }
             w.empty("w:ind", &attrs);
         }
+        if let Some(contextual) = self.contextual {
+            on_off(w, "w:contextualSpacing", contextual);
+        }
         if let Some(align) = self.align {
             let value = match align {
                 Align::Start => "left",
@@ -1004,6 +1011,9 @@ pub struct ParagraphStyle {
     /// back: a paragraph style and a character style that Word keeps in
     /// one look, as its own `Heading 1` and `Heading 1 Char`.
     pub link: Option<String>,
+    /// The id of the style of the paragraph after one of it (`w:next`),
+    /// which Enter gives; `None` for the usual one (`next_style`).
+    pub next: Option<String>,
     /// Its paragraph formatting; none for a character style.
     pub paragraph: ParagraphFormat,
     /// Its text formatting.
@@ -1019,6 +1029,7 @@ impl ParagraphStyle {
             kind: StyleKind::Paragraph,
             based_on: None,
             link: None,
+            next: None,
             paragraph: ParagraphFormat::default(),
             run: RunFormat::default(),
         }
@@ -1161,6 +1172,9 @@ pub(crate) fn next_style<'a>(
 ) -> &'a str {
     if style.kind != StyleKind::Paragraph {
         return "Normal";
+    }
+    if let Some(next) = &style.next {
+        return next;
     }
     let mut numbered = listed.contains(&style.id);
     let mut at = style;

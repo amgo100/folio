@@ -138,6 +138,11 @@ impl<'a> Tracker<'a> {
             block_of: Vec::new(),
         }
     }
+
+    /// The drafts that the sections noted so far start at.
+    pub(super) fn starts(&self) -> impl Iterator<Item = usize> {
+        self.changes.iter().map(|change| change.from)
+    }
 }
 
 /// From the draft at `from` on: the master (`None` for the document's
@@ -1267,6 +1272,23 @@ pub(super) fn finish(
         .chain([end])
         .collect();
     super::tables::settle_partings(body, &ends, styles);
+    let mut sections = sections;
+    // An easy-to-edit document's empty section, which balances the columns
+    // above it, holds an ordinary empty line.
+    if cx.plain.is_some() {
+        for at in (1..sections.len()).rev() {
+            let from = sections[at].from;
+            let next = sections.get(at + 1).map_or(body.len(), |next| next.from);
+            let after_columns = sections[at - 1].columns.is_some();
+            if from == next && after_columns && sections[at].start == SectionStart::Continuous {
+                body.insert(from, Block::Paragraph(super::plain::spacer()));
+                sections[at].balances = false;
+                for later in &mut sections[at + 1..] {
+                    later.from += 1;
+                }
+            }
+        }
+    }
     sections
 }
 

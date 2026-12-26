@@ -231,6 +231,18 @@ pub struct Row {
     pub cells: Vec<Cell>,
 }
 
+/// How wide a table is (`w:tblW`).
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+pub enum TableWidth {
+    /// As wide as its columns together.
+    #[default]
+    Columns,
+    /// As wide as its content needs, its columns' widths Word's to choose.
+    Auto,
+    /// As wide as the text around it.
+    Full,
+}
+
 /// A table.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Table {
@@ -239,6 +251,10 @@ pub struct Table {
     /// How far from the start of its column it stands, in twentieths of a
     /// point (`w:tblInd`).
     pub indent: u32,
+    /// How wide it is.
+    pub width: TableWidth,
+    /// Whether it stands in the middle of its column (`w:jc`).
+    pub centered: bool,
     /// The width of each column, in twentieths of a point.
     pub columns: Vec<u32>,
     /// Its rows, each covering every column.
@@ -268,6 +284,10 @@ pub struct TableStyle {
     /// The rule below the first row, where the table has a header row
     /// (`w:tblStylePr w:type="firstRow"`).
     pub header_rule: Option<Line>,
+    /// Whether the text of a header row is bold.
+    pub header_bold: bool,
+    /// The fill of a header row, if any.
+    pub header_fill: Option<Rgb>,
 }
 
 /// The borders of a table.
@@ -318,13 +338,25 @@ impl TableStyle {
             write_shading(w, Some(fill));
             w.end("w:tcPr");
         }
-        if let Some(rule) = &self.header_rule {
+        if self.header_rule.is_some() || self.header_bold || self.header_fill.is_some() {
             w.start("w:tblStylePr", &[("w:type", "firstRow")]);
-            w.start("w:tcPr", &[]);
-            w.start("w:tcBorders", &[]);
-            write_side(w, "w:bottom", Some(rule));
-            w.end("w:tcBorders");
-            w.end("w:tcPr");
+            if self.header_bold {
+                w.start("w:rPr", &[]);
+                w.empty("w:b", &[]);
+                w.end("w:rPr");
+            }
+            if self.header_rule.is_some() || self.header_fill.is_some() {
+                w.start("w:tcPr", &[]);
+                if let Some(rule) = &self.header_rule {
+                    w.start("w:tcBorders", &[]);
+                    write_side(w, "w:bottom", Some(rule));
+                    w.end("w:tcBorders");
+                }
+                if let Some(fill) = self.header_fill {
+                    write_shading(w, Some(fill));
+                }
+                w.end("w:tcPr");
+            }
             w.end("w:tblStylePr");
         }
         w.end("w:style");
@@ -363,7 +395,14 @@ impl Table {
         // The widths are preferred: Word widens a column whose words do
         // not fit, as they may not in a face it puts in place of a missing
         // one.
-        w.empty("w:tblW", &[("w:w", &total), ("w:type", "dxa")]);
+        match self.width {
+            TableWidth::Columns => w.empty("w:tblW", &[("w:w", &total), ("w:type", "dxa")]),
+            TableWidth::Auto => w.empty("w:tblW", &[("w:w", "0"), ("w:type", "auto")]),
+            TableWidth::Full => w.empty("w:tblW", &[("w:w", "5000"), ("w:type", "pct")]),
+        }
+        if self.centered {
+            w.empty("w:jc", &[("w:val", "center")]);
+        }
         if self.indent > 0 {
             let indent = self.indent.to_string();
             w.empty("w:tblInd", &[("w:w", &indent), ("w:type", "dxa")]);
@@ -413,7 +452,10 @@ impl Table {
                 w.start("w:tc", &[]);
                 w.start("w:tcPr", &[]);
                 let width = cell.width.to_string();
-                w.empty("w:tcW", &[("w:w", &width), ("w:type", "dxa")]);
+                match self.width {
+                    TableWidth::Auto => w.empty("w:tcW", &[("w:w", "0"), ("w:type", "auto")]),
+                    _ => w.empty("w:tcW", &[("w:w", &width), ("w:type", "dxa")]),
+                }
                 if cell.span > 1 {
                     let span = cell.span.to_string();
                     w.empty("w:gridSpan", &[("w:val", &span)]);
