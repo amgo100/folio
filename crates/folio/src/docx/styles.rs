@@ -598,7 +598,7 @@ pub(super) fn block_style(
 /// The built-in style an export name names: `Normal`, `Title`,
 /// `Heading 1` … `Heading 9`, `Footnote Text`, `TOC 1` … `TOC 9` and
 /// `Table of Figures`, by their English names in any case.
-fn builtin_named(name: &str) -> Option<BuiltinStyle> {
+pub(super) fn builtin_named(name: &str) -> Option<BuiltinStyle> {
     let builtins = [
         BuiltinStyle::Normal,
         BuiltinStyle::Title,

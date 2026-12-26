@@ -16,6 +16,7 @@ fn world(styles: &str, text: &str) -> World {
                     lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.notes]\ntargets = [\"docx\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "main.fsty",
@@ -379,6 +380,7 @@ fn lowered_by_half(line: &str) {
     );
     let manifest = world.manifest_text().to_owned() + "\n[components]\nmulticol = {}\n";
     world.set_manifest(&manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let xml = document(&world);
     let heights: Vec<f64> = (xml.split("<wp:extent ").skip(1))
         .map(|at| values(at, "cy=\"")[0] / 12_700.0)
@@ -414,6 +416,7 @@ fn a_picture_centred_in_a_column_is_indented_within_it() {
         );
         let manifest = world.manifest_text().to_owned() + "\n[components]\nmulticol = {}\n";
         world.set_manifest(&manifest).unwrap();
+        world.set_office_mode(folio::OfficeMode::MatchPdf);
         document(&world)
     };
     let placed = |xml: &str| {

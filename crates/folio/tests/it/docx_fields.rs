@@ -21,6 +21,7 @@ const STYLES: &str = "heading { numbering: \"1\"; }\n\
 
 fn world(text: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("styles/main.fsty", STYLES).unwrap();
     world.set_source("main.fol", text).unwrap();
     world
@@ -272,6 +273,7 @@ fn a_document_without_references_updates_no_fields() {
 
 fn world_with(styles: &str, text: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source("styles/main.fsty", &format!("{STYLES}{styles}"))
         .unwrap();

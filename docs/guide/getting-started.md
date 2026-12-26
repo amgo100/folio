@@ -226,18 +226,18 @@ presentation. [Presenting live](slides.md#presenting-live) has the rest.
 A variant can also be written as a Word file or a PowerPoint deck: add
 `"docx"` or `"pptx"` to its `targets` in `folio.toml`. There are two ways to
 write them, and `office` under `[output]` in `folio.toml` chooses one, as in
-`office = "editable"`:
+`office = "match-pdf"`:
 
-- `"editable"` writes a file to go on working on, the way a careful Word or
-  PowerPoint user would have made it. Headings and paragraphs have styles,
-  questions are a numbered list, a slide's text is in its layout's
-  placeholders, and equations are Office equations. Change a style or the
-  slide master and the whole file follows. Lines and pages may break
-  elsewhere than in the PDF, and some decoration is left out.
-- `"match-pdf"`, which you get when you write nothing, stays as close to the
-  PDF as Office allows. It looks right when opened, but takes text boxes,
-  fixed line heights and shapes behind the text, which get in the way when
-  you edit.
+- `"editable"`, which you get when you write nothing, is a file to go on
+  working on, the way a careful Word or PowerPoint user would have made it.
+  Headings and paragraphs have styles, questions are a numbered list, a
+  slide's text is in its layout's placeholders, and equations are Office
+  equations. Change a style or the slide master and the whole file follows.
+  Lines and pages may break elsewhere than in the PDF, and some decoration
+  is left out.
+- `"match-pdf"` stays as close to the PDF as Office allows. It looks right
+  when opened, but takes text boxes, fixed line heights and shapes behind
+  the text, which get in the way when you edit.
 
 `folio build --report export` lists what a file leaves out or shows
 differently. To print or to teach from, use the PDF and `folio present`.

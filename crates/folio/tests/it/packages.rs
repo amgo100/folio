@@ -107,6 +107,7 @@ fn world_in(lang: &str, extra: &str, files: &[(&str, &str)]) -> World {
     }
     let manifest = manifest(extra).replace("lang = \"en\"", &format!("lang = \"{lang}\""));
     let mut world = World::builder().build(&manifest, None).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     for (path, text) in all {
         if path.ends_with(".toml") {
             world.set_file(path, text.as_bytes().to_vec()).unwrap();
@@ -536,6 +537,7 @@ fn errors_in_a_package_name_the_package_and_the_file() {
     );
     // A directory without a manifest.
     let mut world = World::builder().build(&manifest(""), None).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("main.fol", "Text.\n").unwrap();
     world.set_source("styles/main.fsty", "").unwrap();
     assert_eq!(
@@ -577,6 +579,7 @@ fn a_package_with_a_component_s_namespace_is_not_hosted() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
                     [components]\nexam = {}\n\"@school/exam\" = { path = \"house\" }\n";
     let mut world = World::builder().build(manifest, None).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let package = PACKAGE
         .replace("@school/house", "@school/exam")
         .replace("style = \"house.fsty\"\n", "");
@@ -646,6 +649,7 @@ fn a_package_outside_the_project_is_read_by_the_loader() {
 
     let mut loader = folio::loader::Loader::new(&root).unwrap();
     let mut world = loader.world(World::builder()).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let mut warnings = Vec::new();
     loader.load(&mut world, &mut warnings).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
@@ -715,6 +719,7 @@ fn an_edit_in_a_package_outside_the_project_is_read() {
     write(&house, "house.fsty", SHEET);
     let mut loader = folio::loader::Loader::new(&root).unwrap();
     let mut world = loader.world(World::builder()).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let mut warnings = Vec::new();
     loader.load(&mut world, &mut warnings).unwrap();
 
@@ -823,6 +828,7 @@ fn the_loader_warns_of_paths_it_cannot_read() {
     write(&root, "styles/main.fsty", "");
     let mut loader = folio::loader::Loader::new(&root).unwrap();
     let mut world = loader.world(World::builder()).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let mut warnings = Vec::new();
     loader.load(&mut world, &mut warnings).unwrap();
     let messages: Vec<&str> = warnings.iter().map(|w| w.message.as_str()).collect();
@@ -844,6 +850,7 @@ fn the_loader_warns_of_paths_it_cannot_read() {
     write(&root, "@school/house/notes.fol", "Shadowed.\n");
     let mut loader = folio::loader::Loader::new(&root).unwrap();
     let mut world = loader.world(World::builder()).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let mut warnings = Vec::new();
     loader.load(&mut world, &mut warnings).unwrap();
     let messages: Vec<&str> = warnings.iter().map(|w| w.message.as_str()).collect();
@@ -880,6 +887,7 @@ fn a_package_outside_the_project_is_in_the_store() {
     write(&house, "house.fsty", SHEET);
     let mut loader = folio::loader::Loader::new(&root).unwrap();
     let mut world = loader.world(World::builder()).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     loader.load(&mut world, &mut Vec::new()).unwrap();
 
     let mut snapshot = MemoryStore::snapshot(&mut loader).unwrap();

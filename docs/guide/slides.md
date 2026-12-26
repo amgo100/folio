@@ -381,7 +381,8 @@ Stylesheets add steps too:
 
 `emphasis-effect` sets how `#alert` emphasises. `color(..)` and `bold`
 show in the PDF and in PowerPoint; `grow` and `pulse` are motion, which
-only PowerPoint plays:
+only PowerPoint plays, in a file that looks like the PDF
+(`office = "match-pdf"`):
 
 ```fsty
 alert {
@@ -405,14 +406,15 @@ reveals.
 
 PowerPoint files are written in one of two ways, which `office` in
 `folio.toml` chooses (see [Word and PowerPoint](getting-started.md#word-and-powerpoint)).
-With `office = "editable"` the deck is easy to edit: text, pictures and
+Unless it says otherwise, the deck is easy to edit: text, pictures and
 tables stand in the placeholders of a layout, display formulas are lines of
 the text, and boxes are single shapes. Plain text is the first level of the
 slide master's body text and bullets the second, so Tab turns a line into a
 bullet. Clicks bring content in, take it away, or change its colour or make
 it bold; anything else a step does starts a slide of its own. Text that does
 not fit shrinks to 80% at most before the slide is split. The rest of this
-section describes files that look like the PDF, `office = "match-pdf"`.
+section describes files that look like the PDF, which `office = "match-pdf"`
+asks for.
 
 Each step of a slide is a page of the PDF. In the PowerPoint deck, steps
 that only bring whole paragraphs, pictures and shapes into view, take
@@ -699,8 +701,9 @@ The state may stand on any part of a selector, or inside `:has(..)`, as in
 change paint only. PDF and Word show the score as it starts: the hint's space
 stays blank, and its text is not in the file. With
 `score { static-state: won; }` they show the score won and the hint with it. In
-PowerPoint each click on the score adds a point, and the one that wins it brings
-the hint in. A live build ignores `static-state`.
+PowerPoint the score stands still too, unless the file looks like the PDF
+(`office = "match-pdf"`): there each click on the score adds a point, and the
+one that wins it brings the hint in. A live build ignores `static-state`.
 
 When Folio builds the deck it tries the element out, with its timed events
 and some clicks, to find how each state looks and keep room for it. A
@@ -708,7 +711,8 @@ mistake in any state is an error then, not during the lesson. If something
 still goes wrong live, the element keeps its last picture and the presenter
 view says why.
 
-PDF and Word show the first state, or the one `static-state` names. PowerPoint plays an element whose timed
+PDF, Word and an easy-to-edit PowerPoint file show the first state, or the one
+`static-state` names. With `office = "match-pdf"`, PowerPoint plays an element whose timed
 events come to an end without a click or a key, started with its slide, on
 a step or by a click: its states change at their times, and a ring that
 empties clockwise from its top does so smoothly. Text that counts, such as a timer's figures,
@@ -787,7 +791,7 @@ animation starts on, then six frame pages follow that step's page,
 labelled `4b-f1` … `4b-f6` (`4-f1` … on a slide of one step); they are
 not steps, and later steps show the last frame. A handout shows the
 last frame only. In
-PowerPoint, where the animation starts on a step (`start: on-step(n)`) and
+PowerPoint with `office = "match-pdf"`, where the animation starts on a step (`start: on-step(n)`) and
 does more than move its shapes, the frames play one after another when
 that step comes, over its `duration`, as a flipbook, its first state
 held as long as each frame. A drawing of pictures keeps time in

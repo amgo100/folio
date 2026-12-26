@@ -34,6 +34,7 @@ const BADGE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="32" heigh
 
 fn world(main: &str, sheet: &str) -> World {
     let mut world = World::builder().build(MANIFEST, None).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_file("clock.svg", CLOCK.as_bytes()).unwrap();
     world.set_file("badge.svg", BADGE.as_bytes()).unwrap();
     world
@@ -218,6 +219,7 @@ targets = ["pptx"]
 fn office(main: &str, sheet: &str, variant: &str, target: Target) -> Vec<(String, Vec<u8>)> {
     use std::io::Read as _;
     let mut world = World::builder().build(OFFICE, None).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_file("clock.svg", CLOCK.as_bytes()).unwrap();
     world
         .set_source("styles/main.fsty", &format!("{PAGE}{sheet}"))

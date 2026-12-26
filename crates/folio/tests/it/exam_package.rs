@@ -18,6 +18,7 @@ pub(crate) fn world(lang: &str, main: &str, style: &str) -> World {
          [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n"
     );
     let mut world = World::builder().build(&manifest, None).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("main.fol", main).unwrap();
     world.set_source("main.fsty", style).unwrap();
     world
@@ -229,6 +230,7 @@ fn the_exam_s_furniture_prints_nothing_on_slides() {
         lang = \"en\"\nstyles = [\"main.fsty\"]\n\n[components]\nexam = {}\n\n\
         [variants.deck]\ntargets = [\"pdf\"]\n";
     let mut world = World::builder().build(manifest, None).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "main.fol",

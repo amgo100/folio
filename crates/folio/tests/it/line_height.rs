@@ -19,6 +19,7 @@ fn world(target: &str, style: &str, text: &str) -> World {
          [variants.notes]\ntargets = [\"{target}\"]\n"
     );
     let mut world = World::new(&manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source("styles/main.fsty", &format!("{STYLE}{style}"))
         .unwrap();

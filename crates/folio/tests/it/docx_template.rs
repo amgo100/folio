@@ -26,6 +26,7 @@ const TEXT: &str = "#doc(title: [Forces])\n\n= Newton's laws\n\nA resultant forc
 
 fn world(styles: &str, template: Option<Vec<u8>>) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("styles/main.fsty", styles).unwrap();
     world
         .set_source("styles/plain.fsty", "doc { docx-template: none; }\n")

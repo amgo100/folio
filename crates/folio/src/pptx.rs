@@ -15711,6 +15711,7 @@ mod tests {
                     .to_vec(),
             )
             .unwrap();
+        world.set_office_mode(folio_core::project::OfficeMode::MatchPdf);
         world
     }
 

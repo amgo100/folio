@@ -12,6 +12,7 @@ fn world(styles: &str, text: &str) -> World {
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.notes]\ntargets = [\"docx\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "styles/main.fsty",
@@ -417,6 +418,7 @@ fn strict_documents_format_their_text_through_styles() {
                     [variants.notes]\ntargets = [\"docx\"]\n\n\
                     [formatting]\nmode = \"strict\"\noverrides-sheet = \"styles/overrides.fsty\"\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "styles/main.fsty",

@@ -95,6 +95,7 @@ fn world(template: Option<Vec<u8>>) -> World {
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\", \"pdf\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("styles/main.fsty", STYLES).unwrap();
     world.set_source("main.fol", TEXT).unwrap();
     if let Some(bytes) = template {

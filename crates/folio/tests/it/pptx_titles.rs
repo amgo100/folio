@@ -26,6 +26,7 @@ fn deck(styles: &str, slides: &[(&str, &str)]) -> Parts {
                     lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let styles = format!("{STYLES}{styles}");
     world.set_source("main.fsty", &styles).unwrap();
     let text: String = slides

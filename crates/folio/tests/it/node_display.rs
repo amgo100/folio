@@ -42,6 +42,7 @@ fn world_using(more: &str, template: &str, rules: &str, content: &str) -> World 
                     shared-counters = [\"figure\"]\n";
     let manifest = format!("{manifest}{more}");
     let mut world = World::new(&manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source("main.fsty", &format!("{PAGE}{template}"))
         .unwrap();

@@ -1,2 +1,2 @@
-26dd820e5a3e252339f838d65bdbeeb3cf858634cc774abe94bf10a4f407f56d  hspace-notes.docx
+a7d8f5695c74f2d42d5725d7a693c90349ee4dd0ae6cd66f93864ed39bed0c1c  hspace-notes.docx
 595d71fc1ab14c980603942cb6ddae43027b679796d0e3afe5394ee54bcd63e8  hspace-notes.pdf

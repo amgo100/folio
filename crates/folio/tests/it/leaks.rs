@@ -23,6 +23,7 @@ const ANSWER: &str = "The speed is nineteen point six metres per second";
 
 fn world(main: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("paper.fsty", STYLE).unwrap();
     world.set_source("main.fol", main).unwrap();
     world
@@ -211,6 +212,7 @@ fn a_formula_shown_in_a_table_cell_is_no_leak() {
 fn strict(mode: folio::BuildMode) -> World {
     let manifest = format!("{MANIFEST}\n[formatting]\nmode = \"strict\"\n");
     let mut world = World::builder().mode(mode).build(&manifest, None).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("paper.fsty", STYLE).unwrap();
     world
         .set_source(
@@ -271,6 +273,7 @@ fn allowed_phrases_are_not_reported() {
     let with = |allow: &str| {
         let manifest = format!("{MANIFEST}\n[leaks]\nallow = [{allow}]\n");
         let mut world = World::new(&manifest).unwrap();
+        world.set_office_mode(folio::OfficeMode::MatchPdf);
         world.set_source("paper.fsty", STYLE).unwrap();
         world.set_source("main.fol", &main).unwrap();
         world
@@ -294,6 +297,7 @@ fn a_long_lived_world_checks_what_it_compiles_but_not_every_edit() {
         .long_lived(true)
         .build(&manifest, None)
         .unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("paper.fsty", STYLE).unwrap();
     world
         .set_source(
@@ -314,6 +318,7 @@ fn a_long_lived_world_checks_what_it_compiles_but_not_every_edit() {
 /// scheme shows them.
 fn formulas(style: &str, main: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "paper.fsty",
@@ -430,6 +435,7 @@ fn a_field_only_another_variant_gives_empties_nothing() {
 /// the exam shows with generated text (#570).
 fn generated(main: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("paper.fsty", "").unwrap();
     world.set_source("main.fol", main).unwrap();
     world
@@ -487,6 +493,7 @@ fn an_answer_restating_a_reference_to_a_part_is_no_leak() {
 fn a_script_number_a_placeholder_replaces_shows_none_of_its_digits() {
     for display in ["placeholder(\"[n]\")", "hidden"] {
         let mut world = World::new(MANIFEST).unwrap();
+        world.set_office_mode(folio::OfficeMode::MatchPdf);
         world
             .set_source(
                 "paper.fsty",
@@ -548,6 +555,7 @@ fn hidden_text_with_no_node_is_searched_beside_a_placeholder() {
     // stem's text is joined with `+`, which records none either; the mark
     // scheme's stem holds the answer the same way.
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "paper.fsty",
@@ -693,6 +701,7 @@ fn an_allowed_phrase_covers_a_match_that_starts_one_letter_early() {
     let with = |allow: &str| {
         let manifest = format!("{MANIFEST}\n[leaks]\nallow = [{allow}]\n");
         let mut world = World::new(&manifest).unwrap();
+        world.set_office_mode(folio::OfficeMode::MatchPdf);
         world.set_source("paper.fsty", "").unwrap();
         world.set_source("main.fol", main).unwrap();
         world
@@ -759,6 +768,7 @@ fn the_label_of_an_answer_shown_as_answer_space_is_not_written() {
     // label's name reaches no output, and a reference to it keeps its text
     // but links nowhere. The mark scheme shows it, with its destination.
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "paper.fsty",

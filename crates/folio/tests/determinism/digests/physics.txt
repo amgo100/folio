@@ -1,2 +1,2 @@
-ab7b0cbcab11b32de461339005810bd919e900809dc0775516decffac3d9d534  physics-notes.docx
+0d5a2222939bbdffd88bbee8f3d1402c06230152475db16b72731afce791b5c6  physics-notes.docx
 667892f4bd151145d5e370ce78e767a538cebab76ce33bfd68dff6dd04ab672c  physics-notes.pdf

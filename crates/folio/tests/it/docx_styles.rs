@@ -15,6 +15,7 @@ fn world(styles: &str, text: &str) -> World {
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.notes]\ntargets = [\"docx\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "styles/main.fsty",
@@ -578,6 +579,7 @@ fn a_scoped_rule_for_a_switch_is_direct_formatting() {
                         [switches]\naudience = [\"student\", \"teacher\"]\n\n\
                         [variants.notes]\ntargets = [\"docx\"]\naudience = \"teacher\"\n";
         let mut world = World::new(manifest).unwrap();
+        world.set_office_mode(folio::OfficeMode::MatchPdf);
         let text = format!(
             "One plain paragraph.\n\nAnother.\n\n\
              #section[#rule {scope} paragraph {{ align: end; indent: 9pt; }}\n\nMoved.]\n"
