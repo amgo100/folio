@@ -125,7 +125,7 @@ pub use folio_core::pipeline::steps::{
     ControlKind, Effect, Effects, SlideSteps, StepControl, StepSet, StepStyle, StepStyles,
 };
 pub use folio_core::project::{
-    Date, FormattingMode, Lockfile, Manifest, OutputPattern, ProjectError, ProjectPath,
+    Date, FormattingMode, Lockfile, Manifest, OfficeMode, OutputPattern, ProjectError, ProjectPath,
 };
 pub use folio_core::resolve::{
     Entry, Labelled, Marker, Number, Query, QueryResult, Reference, Resolution,

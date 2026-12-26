@@ -87,6 +87,7 @@ Builds the outputs and writes them where `[output] path` says (by default `out/`
 | `--ci` | Build as on a CI server: a font taken from the computer rather than pinned is an error, and every build is checked for leaks ([the leak check](variants.md#the-leak-check)) |
 | `--strict-a11y` | Require alt text: each image and drawing the build shows without `alt` is an error, in every target, and the build writes no file |
 | `--comments` | Write the remarks in the sources into each Word file as Word comments, with their replies; a remark on what a variant does not show is left out of that variant's file ([comments](#comments)) |
+| `--office <MODE>` | How Word and PowerPoint files are written, in place of `office` in `folio.toml` ([`[output]`](#output)): `editable` or `match-pdf` |
 | `--report export` | Also list the export report of each Word and PowerPoint file on standard output, or as the `export` field with `--diagnostics json` ([the export report](#the-export-report)) |
 
 - It prints `wrote <path>` for each file it writes. A build with errors writes nothing and says `did not write <path>`.
@@ -108,6 +109,7 @@ Runs every build up to the point of writing and reports the same diagnostics as 
 | `--report overrides` | Also list the local overrides, one per line on standard output, or as the `overrides` field with `--diagnostics json` ([listing overrides](stylesheets.md#listing-overrides)) |
 | `--report export` | Also list the export report of each Word and PowerPoint build, as `folio build --report export` does. Give `--report` twice to list both |
 | `--strict-a11y` | Require alt text, as `folio build --strict-a11y` does |
+| `--office <MODE>` | How Word and PowerPoint files are written, in place of `office` in `folio.toml` ([`[output]`](#output)): `editable` or `match-pdf` |
 
 `folio build` also leaves out the softer layout problems; only `folio check --layout` shows them.
 
@@ -443,6 +445,7 @@ Each key names a [switch](variants.md#switches), something that differs between 
 | --- | --- | --- |
 | `targets` | One or more of `"pdf"`, `"docx"`, `"pptx"`, `"live"`. At present PDF and PPTX write a file | Required |
 | `styles` | Stylesheets only this variant reads, after `project.styles` | None |
+| `office` | How this variant's Word and PowerPoint files are written, as `office` in [`[output]`](#output) | What `[output]` says |
 | A switch, such as `audience` | One of the values `[switches]` gives it: `audience = "teacher"` | The switch's first value |
 
 Without any variant, the document is built once, for PDF. See [the variants guide](variants.md).
@@ -472,6 +475,7 @@ Without any variant, the document is built once, for PDF. See [the variants guid
 | --- | --- | --- |
 | `path` | Where each output is written, with the placeholders `{stem}` (the entry file's name without `.fol`), `{variant}`, `{version}` and `{ext}` | `"out/{stem}-{variant}-{version}.{ext}"` |
 | `embed-fonts` | `true` puts the fonts the text uses into every DOCX and PPTX output, so that the file looks the same on a computer that does not have them. A font whose licence forbids embedding is an error that names it. Only TrueType fonts are embedded: whole, so that any letter can be typed later in Word or PowerPoint, which adds some 100 to 200 KB or more for each of regular, bold and italic that the text uses; Word and PowerPoint ignore fonts with CFF outlines (most `.otf` files), so those are not embedded, whatever their licence, with a warning, and recipients need them installed | `false`: the file only names its fonts, and `--report export` lists those the recipients need installed |
+| `office` | How Word and PowerPoint files are written. `"match-pdf"` keeps them as close to the PDF as Office allows. `"editable"` is for files to work on in Office, with its standard formatting; it is not ready yet, so such a file still matches the PDF, with a warning | `"match-pdf"` |
 | `pdf-standard` | The accessibility standard PDF outputs are written for. `"ua-1"` is PDF/UA-1, in PDF 1.7, which every reader opens; formulas carry a description in words. `"ua-2"` is PDF/UA-2, in PDF 2.0; formulas carry MathML, so a screen reader that knows it can read and explore them as maths. Either way the document needs a title, and one that falls short of the standard is written without claiming it, with a warning that says why | `"ua-1"` |
 
 A placeholder with nothing to fill it is left out with one separator next to it, so the default gives `out/main.pdf` for a project without variants or versions. Two outputs with the same path are an error.

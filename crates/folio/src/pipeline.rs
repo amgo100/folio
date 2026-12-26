@@ -36,7 +36,7 @@ use folio_core::lint::{ContentFinder, holds_style_values};
 use folio_core::pipeline::slides::Slides;
 use folio_core::pipeline::step_styled;
 use folio_core::pipeline::{resolution, selected_root};
-use folio_core::project::{PdfStandard, ProjectPath};
+use folio_core::project::{OfficeMode, PdfStandard, ProjectPath};
 use folio_core::resolve::Resolution;
 use folio_core::span_map::{source_ref, span};
 use folio_core::style::{NodeName, Piece, StyledNode};
@@ -113,6 +113,7 @@ pub(crate) fn check_target(db: &dyn Db, build: Build<'_>) -> bool {
             if step_styled(db, build).is_none() {
                 return false;
             }
+            office_mode(db, build);
             // What each component's element becomes, warning of fallbacks.
             folio_core::mapping::target_mappings(db, build);
             pptx_written(db, build).written.is_some()
@@ -121,10 +122,29 @@ pub(crate) fn check_target(db: &dyn Db, build: Build<'_>) -> bool {
             if step_styled(db, build).is_none() {
                 return false;
             }
+            office_mode(db, build);
             // What each component's element becomes, warning of fallbacks.
             folio_core::mapping::target_mappings(db, build);
             docx_written(db, build).is_some()
         }
+    }
+}
+
+/// Warns that a build asks for the easy-to-edit Office mode, which no
+/// writer has yet (#2031): its file still matches the PDF.
+fn office_mode(db: &dyn Db, build: Build<'_>) {
+    let variant = build.variant(db).as_ref();
+    let mode = build.project(db).manifest(db).office(variant);
+    if mode.v == OfficeMode::Editable {
+        diag::report(
+            db,
+            Diagnostic::warning(
+                mode.span,
+                "easy-to-edit Word and PowerPoint files are not written yet: this one matches \
+                 the PDF",
+            )
+            .with_code("office-mode"),
+        );
     }
 }
 

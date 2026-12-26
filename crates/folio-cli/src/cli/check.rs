@@ -26,7 +26,7 @@
 use std::process::ExitCode;
 
 use folio::diag::{Files, Location, locate};
-use folio::{BuildKey, Failed, LayoutDiagnostics, Override, OverrideForm, World};
+use folio::{BuildKey, Failed, LayoutDiagnostics, OfficeMode, Override, OverrideForm, World};
 use folio_syntax::DiagSpan;
 
 use super::ProjectArgs;
@@ -44,14 +44,15 @@ pub(crate) struct Reports {
 
 /// Runs `folio check`, with every layout diagnostic when `layout` is set,
 /// the leak check when `leaks` is, as a CI build when `ci` is, requiring
-/// alt text when `strict_a11y` is (`--strict-a11y`), and the lists
-/// `reports` asks for after the diagnostics.
+/// alt text when `strict_a11y` is (`--strict-a11y`), DOCX and PPTX builds in
+/// the mode `office` gives (`--office`), and the lists `reports` asks for after the diagnostics.
 pub(crate) fn check(
     args: &ProjectArgs,
     layout: bool,
     leaks: bool,
     ci: bool,
     strict_a11y: bool,
+    office: Option<OfficeMode>,
     reports: Reports,
 ) -> ExitCode {
     let layout = if layout {
@@ -81,6 +82,7 @@ pub(crate) fn check(
             strict: None,
             strict_a11y,
             comments: false,
+            office,
         },
         (reports.overrides || reports.export).then_some(then),
     )

@@ -17,7 +17,7 @@ use folio_core::db::{
 };
 use folio_core::eval::Limits;
 use folio_core::project::{
-    Date, FormattingMode, Lockfile, Manifest, ProjectError, ProjectPath, Spanned,
+    Date, FormattingMode, Lockfile, Manifest, OfficeMode, ProjectError, ProjectPath, Spanned,
 };
 use folio_fonts::{FontCache, FontFile, FontHash, FontSettings, SystemFont};
 use folio_syntax::{FileId, Lines, NodeId, NodeIds, Source, Span};
@@ -690,6 +690,29 @@ impl World {
             manifest.formatting.mode = Spanned::detached(mode);
         }
         manifest.formatting.report = report;
+        self.project
+            .set_manifest(&mut self.db)
+            .with_durability(Durability::MEDIUM)
+            .to(manifest);
+        if let Some(kept) = &self.kept {
+            kept.forget(&self.versioned_builds());
+        }
+    }
+
+    /// Forces how this world's builds write DOCX and PPTX outputs, as
+    /// `folio build --office` does (D-2031-1). It replaces the manifest's
+    /// `office`, the project's and every variant's, with no source
+    /// location, until the manifest is set again.
+    pub fn set_office_mode(&mut self, mode: OfficeMode) {
+        let now = self.manifest();
+        if now.output.office.v == mode && now.variants.iter().all(|v| v.office.is_none()) {
+            return;
+        }
+        let mut manifest = now.clone();
+        manifest.output.office = Spanned::detached(mode);
+        for variant in &mut manifest.variants {
+            variant.office = None;
+        }
         self.project
             .set_manifest(&mut self.db)
             .with_durability(Durability::MEDIUM)
