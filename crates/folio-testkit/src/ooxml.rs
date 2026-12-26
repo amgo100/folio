@@ -21,7 +21,7 @@
 use std::fmt::Write as _;
 use std::io::{Cursor, Read};
 
-use folio::{BuildMode, Target};
+use folio::{BuildMode, OfficeMode, Target};
 use folio_ooxml::ZipOptions;
 use folio_ooxml::content::{EMU_PER_PT, Picture, Run};
 use folio_ooxml::deck::{Deck, DeckSlide, Layout, Shape as DeckShape};
@@ -56,30 +56,36 @@ pub struct Package {
     pub bytes: Vec<u8>,
 }
 
-/// Every package the Office check covers: [`corpus_outputs`], then
-/// [`samples`], with notes on the corpus builds that wrote nothing.
+/// Every package the Office check covers but the easy-to-edit ones
+/// ([`corpus_outputs`] of [`OfficeMode::Editable`]): those of the corpus,
+/// then [`samples`], with notes on the corpus builds that wrote nothing.
 pub fn outputs() -> (Vec<Package>, Vec<String>) {
-    let (mut packages, notes) = corpus_outputs();
+    let (mut packages, notes) = corpus_outputs(OfficeMode::MatchPdf);
     packages.extend(samples());
     (packages, notes)
 }
 
 /// The DOCX and PPTX outputs of every corpus build, in every variant and
-/// version, in corpus order. A build whose target has no writer yet gives
+/// version, in corpus order, written in `mode` (SPEC §11.5); only DOCX for
+/// easy-to-edit files, which PPTX has none of yet. A build whose target has no writer yet gives
 /// no file: it is left out with a note, and is picked up without a change
 /// here once `folio::compile` writes it.
 ///
 /// # Panics
 ///
 /// When the corpus cannot be read or a build is cancelled.
-pub fn corpus_outputs() -> (Vec<Package>, Vec<String>) {
+pub fn corpus_outputs(mode: OfficeMode) -> (Vec<Package>, Vec<String>) {
     let mut packages = Vec::new();
     let mut notes = Vec::new();
     for project in corpus::projects() {
-        let world = project.world(BuildMode::Ci);
+        let mut world = project.world(BuildMode::Ci);
+        world.set_office_mode(mode);
         for build in world.versioned_builds() {
             let (variant, version, target) = (build.variant, build.version, build.target);
             if !matches!(target, Target::Docx | Target::Pptx) {
+                continue;
+            }
+            if mode == OfficeMode::Editable && target == Target::Pptx {
                 continue;
             }
             let name = format!(

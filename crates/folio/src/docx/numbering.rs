@@ -30,7 +30,7 @@ use std::ops::Range;
 use folio_component::{Abs, Location, Value};
 use folio_core::resolve::{NBSP, Target};
 use folio_core::style::Properties;
-use folio_core::text::{CollectedParagraph, TextBlock, TextFlow};
+use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::{
     AbstractList, Block, Field, Inline, Instance, Level, NumFormat, NumRef, Numbering,
     ParagraphFormat, ParagraphStyle, RunFormat, Suffix, paragraphs_mut,
@@ -233,6 +233,13 @@ impl Place {
         self.levels += level;
     }
 
+    /// Moves in by `gutter` twentieths of a point, the room of a number
+    /// beside the text.
+    pub(super) fn shift(&mut self, gutter: i32) {
+        self.left += super::styles::points(gutter.max(0) as u32);
+        self.edge.0 = self.left;
+    }
+
     /// Where the text in it starts, and how far before the end of the column
     /// it ends, in twentieths of a point.
     pub(super) fn text(&self) -> (i32, i32) {
@@ -251,6 +258,14 @@ impl Place {
     pub(super) fn framed(&self) -> Option<(i32, i32)> {
         let frame = self.frame?;
         Some((signed(frame.left), signed(frame.right)))
+    }
+
+    /// Where paragraphs that a frame or fill of their own stands around
+    /// start and end, in twentieths of a point, without what Word adds for
+    /// it.
+    pub(super) fn in_frame(&self) -> (i32, i32) {
+        let inset = self.frame.map(|frame| frame.inset).unwrap_or_default();
+        (signed(self.left - inset.0), signed(self.right - inset.1))
     }
 
     /// The place of the box of the innermost block, which a picture of it
@@ -866,6 +881,15 @@ fn counter_cell(
     if !in_template {
         return Start::default();
     }
+    // Another figure that happens to be the same, such as a point's marks,
+    // stands in a later cell.
+    let first = |cells: &[&TextBlock]| {
+        !matches!(cells[1].table, Some(TableRole::Cell(_)))
+            || matches!(cells[0].children.first(), Some(TextFlow::Block(b)) if std::ptr::eq(b, cells[1]))
+    };
+    if cx.plain.is_some() && !cx.enclosing.windows(2).all(first) {
+        return Start::default();
+    }
     let Some(block) = own_block(cx, location) else {
         return Start::default();
     };
@@ -994,7 +1018,13 @@ fn plan(
                 .iter()
                 .rev()
                 .filter(|b| b.location != location)
-                .find_map(|b| cx.numbers.items.get(&b.location))
+                .find_map(|b| Some((b, cx.numbers.items.get(&b.location)?)))
+                // In an easy-to-edit document a question's list is linked
+                // to its styles, and a list in it is one of its own.
+                .filter(|(b, _)| {
+                    cx.plain.is_none() || b.element.namespace == block.element.namespace
+                })
+                .map(|(_, item)| item)
                 .filter(|i| !i.unseen);
             if let Some(parent) = parent
                 && usize::from(parent.level) < MAX_LEVEL
@@ -1024,6 +1054,17 @@ fn plan(
         // As in Folio's lines, a space after the marker (D-1741-1).
         Kind::Item | Kind::Bullet => Suffix::Space,
     };
+    // In an easy-to-edit document the level places its number and text.
+    let indent = cx.plain.as_ref().and_then(|plain| plain.indent);
+    let suffix = match (cx.plain.is_some(), kind) {
+        (false, _) => suffix,
+        (true, Kind::Heading) if !hangs => Suffix::Space,
+        (true, _) if indent.is_some() => Suffix::Tab,
+        (true, _) => suffix,
+    };
+    // Each depth of the core's lists has its own place; a component's
+    // items stand where the first does.
+    let placed = cx.plain.is_none() || block.element.namespace.is_none();
     for (list, level, all) in candidates {
         let (text, formats) = match &pattern {
             None => (
@@ -1051,7 +1092,7 @@ fn plan(
             start: 1,
             style: None,
             suffix,
-            indent: None,
+            indent,
             run: label.run.clone(),
         };
         let state = &mut cx.numbers;
@@ -1075,19 +1116,27 @@ fn plan(
         let agrees =
             formats.iter().enumerate().all(|(offset, f)| {
                 list_def.formats[first + offset].is_none_or(|known| known == *f)
-            }) && list_def.levels[level]
+            }) && list_def.levels[level].as_ref().is_none_or(|known| {
+                let indent = if placed {
+                    definition.indent
+                } else {
+                    known.indent
+                };
+                *known
+                    == Level {
+                        indent,
+                        ..definition.clone()
+                    }
+            }) && list_def.counters[level]
                 .as_ref()
-                .is_none_or(|known| *known == definition)
-                && list_def.counters[level]
-                    .as_ref()
-                    .is_none_or(|c| *c == counter);
+                .is_none_or(|c| *c == counter);
         if !agrees {
             continue;
         }
         for (offset, f) in formats.iter().enumerate() {
             list_def.formats[first + offset] = Some(*f);
         }
-        list_def.levels[level] = Some(definition);
+        list_def.levels[level].get_or_insert(definition);
         list_def.counters[level] = Some(counter.clone());
         let item = Item {
             list,

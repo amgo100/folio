@@ -74,7 +74,8 @@ def build(out):
     env = dict(os.environ, FOLIO_OOXML_OUT=out)
     subprocess.run(
         ["cargo", "test", "-p", "folio-testkit", "--test", "it", "--locked",
-         "--quiet", "golden::ooxml", "--", "--nocapture"],
+         "--quiet", "--", "--nocapture", "golden::ooxml",
+         "office_editable::"],
         cwd=ROOT, env=env, check=True)
 
 

@@ -708,6 +708,10 @@ pub(super) fn take(
     if boxes.is_empty() {
         return;
     }
+    if cx.plain.is_some() {
+        beside_text(cx, made, boxes, neighbour);
+        return;
+    }
     // A paragraph that shares its location with others (several
     // paragraphs of one element) has no box of its own in layout.
     let mut shared: HashMap<Location, usize> = HashMap::new();
@@ -910,6 +914,79 @@ pub(super) fn take(
         if let Some(draft) = moved {
             relocate(made, note.provenance, draft);
         }
+    }
+}
+
+/// Writes the margin notes of an easy-to-edit document as text boxes in the
+/// margin, level with the line that anchors them. The notes of one
+/// paragraph, and those layout sets right below each other, share a box, so
+/// that none stands over another.
+fn beside_text(
+    cx: &mut Cx<'_>,
+    made: &mut [(Option<usize>, Vec<Block>)],
+    notes: Vec<Note>,
+    neighbour: impl Fn(&[(Option<usize>, Vec<Block>)], &Note, bool) -> Option<(usize, bool)>,
+) {
+    let mirrored = mirrored(cx);
+    let placed = {
+        let settled = super::body::settled(cx);
+        let wanted = notes.iter().map(|note| note.location).collect();
+        (folio_core::layout::pages(cx.db, settled).as_ref())
+            .map(|pages| super::drawing::places(pages, &wanted))
+            .unwrap_or_default()
+    };
+    // Whether layout sets a note right below another, pushed down by it.
+    let below = |note: &Note, other: &Note| {
+        let (Some(note), Some(other)) = (placed.get(&note.location), placed.get(&other.location))
+        else {
+            return false;
+        };
+        let gap = note.at.y - (other.at.y + other.size.height);
+        note.page == other.page && gap >= Abs::pt(-1.0) && gap < Abs::pt(24.0)
+    };
+    let mut boxes: Vec<(&Note, &Note, Vec<Block>)> = Vec::new();
+    for note in &notes {
+        let near = neighbour(made, note, false).filter(|_| note.beside);
+        if holds_table_drafts(made, &note.drafts) || (note.beside && near.is_none()) {
+            warn_after(cx, note.span);
+            fill(made, note.provenance, |_| false);
+            continue;
+        }
+        if let Some((draft, _)) = near {
+            insert(made, draft, Some(0), empty_box(note));
+        }
+        let blocks: Vec<Block> = (made.get_mut(note.drafts.clone()).into_iter().flatten())
+            .flat_map(|(_, blocks)| std::mem::take(blocks))
+            .collect();
+        let blocks = super::plain::in_note_frame(cx, note.location, blocks);
+        let shared = (boxes.iter_mut()).find(|(first, last, _)| {
+            below(note, last)
+                || note.paragraph.is_some()
+                    && note.paragraph.map(|p| p.0) == first.paragraph.map(|p| p.0)
+        });
+        match shared {
+            Some((_, last, content)) => {
+                *last = note;
+                content.extend(blocks);
+                fill(made, note.provenance, |_| false);
+            }
+            None => boxes.push((note, note, blocks)),
+        }
+    }
+    for (note, _, mut blocks) in boxes {
+        // Word ends a text box with a paragraph.
+        if matches!(blocks.last(), Some(Block::Table(_))) {
+            blocks.push(Block::Paragraph(super::plain::spacer()));
+        }
+        let (column, body) = note.column;
+        fill(made, note.provenance, |anchored| {
+            anchored.content = Floated::TextBox(blocks.clone());
+            anchored.width = emu(column.width).max(1);
+            anchored.height = emu(Abs::pt(12.0));
+            anchored.horizontal = horizontal(body, mirrored, column, None);
+            anchored.vertical = Position::Offset(Relative::Line, 0);
+            true
+        });
     }
 }
 
@@ -1783,7 +1860,10 @@ pub(super) fn finish(cx: &mut Cx<'_>, docx: &mut Docx) {
     let firsts: Vec<Option<(usize, bool)>> = (order.iter())
         .map(|&(old, _)| pending.get(old)?.first)
         .collect();
-    docx.footnote_separator = separator(cx, &firsts, docx);
+    // An easy-to-edit document keeps Word's own line above its notes.
+    if cx.plain.is_none() {
+        docx.footnote_separator = separator(cx, &firsts, docx);
+    }
     for section in &mut docx.sections {
         section.footnotes = numbering;
     }

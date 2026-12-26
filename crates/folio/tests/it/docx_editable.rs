@@ -1,0 +1,169 @@
+//! Easy-to-edit Word files (`office = "editable"`, SPEC §11.5, D-2031-1):
+//! Word's ordinary means in cases the corpus does not show. The corpus's
+//! documents are checked by `folio-testkit`'s `office_editable.rs`.
+
+use std::io::{Cursor, Read};
+
+use folio::{Name, Target, World};
+
+/// The document and styles parts of a document of `text`.
+fn compile(styles: &str, text: &str) -> (String, String) {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [output]\noffice = \"editable\"\n\n\
+                    [variants.notes]\ntargets = [\"docx\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    let styles = format!("doc {{ font: \"Source Serif 4\"; font-size: 11pt; }}\n{styles}");
+    world.set_source("styles/main.fsty", &styles).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    let variant = Name::new("notes").unwrap();
+    let compiled = folio::compile(&world, Target::Docx, Some(&variant)).unwrap();
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    let bytes = compiled.output.expect("a DOCX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut part = |name: &str| {
+        let mut text = String::new();
+        let mut file = archive.by_name(name).unwrap();
+        file.read_to_string(&mut text).unwrap();
+        text
+    };
+    (part("word/document.xml"), part("word/styles.xml"))
+}
+
+/// The style `id` in the styles part.
+fn style<'a>(styles: &'a str, id: &str) -> &'a str {
+    let at = (styles.find(&format!("w:styleId=\"{id}\""))).unwrap_or_else(|| panic!("no {id}"));
+    let rest = &styles[at..];
+    &rest[..rest.find("</w:style>").unwrap()]
+}
+
+/// The paragraph that holds `text`, from its start to that text.
+fn paragraph<'a>(document: &'a str, text: &str) -> &'a str {
+    let at = document.find(text).unwrap_or_else(|| panic!("no {text}"));
+    let start = document[..at].rfind("<w:p>").unwrap();
+    &document[start..at]
+}
+
+const ANSWER: &str = "figure.answer { display: space; rule-lines: 3; rule-spacing: 10mm; }\n";
+const EXPLAIN: &str = "Explain.\n\n#figure(class: \"answer\")[Because.]\n";
+
+/// Ruled answer space in a box is a table of one cell around its lines.
+#[test]
+fn boxed_answer_lines_keep_their_box() {
+    let (document, styles) = compile(
+        &format!("{ANSWER}figure.answer {{ border: 1pt solid #112233; padding: 6pt; }}\n"),
+        EXPLAIN,
+    );
+    let table = &document[document.find("<w:tbl>").expect(&document)..];
+    let table = &table[..table.find("</w:tbl>").unwrap()];
+    assert_eq!(table.matches("w:val=\"AnswerLine\"").count(), 3, "{table}");
+    assert!(styles.contains("112233"), "{styles}");
+}
+
+/// Answer lines that are not drawn are open space, not lines.
+#[test]
+fn answer_lines_without_a_stroke_are_open_space() {
+    let (document, _) = compile(
+        &format!("{ANSWER}figure.blank {{ rule-stroke: none; }}\n"),
+        "One.\n\n#figure(class: \"answer\")[A.]\n\nTwo.\n\n#figure(class: \"answer blank\")[B.]\n",
+    );
+    let (ruled, blank) = document.split_at(document.find("Two.").unwrap());
+    assert_eq!(ruled.matches("w:val=\"AnswerLine\"").count(), 3, "{ruled}");
+    assert!(!blank.contains("AnswerLine"), "{blank}");
+    assert!(blank.contains("w:val=\"AnswerSpace\""), "{blank}");
+}
+
+/// A numbered formula that starts a list item keeps its number, and a
+/// labelled one is what its references link to.
+#[test]
+fn a_formula_that_starts_an_item_keeps_its_label() {
+    let text = "+ $ v^2 = u^2 + 2 a s $ <no-time>\n+ Text.\n\nSee @no-time.\n";
+    let (document, _) = compile("math { numbering: \"(1)\"; }\n", text);
+    assert!(document.contains("w:name=\"no_time\""), "{document}");
+    assert!(document.contains("SEQ"), "{document}");
+}
+
+/// A style of the same frame as the one it is based on is indented by the
+/// frame too, and one without the frame stands where it did.
+#[test]
+fn framed_styles_stand_at_their_indents() {
+    let styles = "figure { border: 1pt solid #112233; padding: 5pt; }\n\
+                  figure.bare { border: none; padding: 0pt; }\n";
+    let text = "#figure[One.]\n\n#figure[Two.]\n\n#figure(class: \"bare\")[Bare.]\n";
+    let (document, styles) = compile(styles, text);
+    let of = |text: &str| {
+        let paragraph = paragraph(&document, text);
+        let at = paragraph.find("w:pStyle w:val=\"").expect(paragraph) + 16;
+        &paragraph[at..at + paragraph[at..].find('"').unwrap()]
+    };
+    let framed = style(&styles, of("One."));
+    assert!(framed.contains("w:left=\"120\""), "{framed}");
+    let bare = of("Bare.");
+    assert_ne!(bare, of("One."));
+    assert!(style(&styles, bare).contains("w:left=\"0\""), "{styles}");
+}
+
+const WRAP: &str = "figure { placement: wrap; width: 4cm; }\n";
+
+/// A page break before a block that a figure beside the text starts is the
+/// text's: Word breaks no page in a text box.
+#[test]
+fn a_page_break_is_not_lost_in_a_text_box() {
+    let (document, _) = compile(
+        &format!("{WRAP}section.new {{ break-before: page; }}\n"),
+        "= One\n\nText.\n\n#section(class: \"new\")[\n#figure[Beside.]\n\nAfter.\n]\n",
+    );
+    let boxed = &document[document.find("<w:txbxContent>").expect(&document)..];
+    let boxed = &boxed[..boxed.find("</w:txbxContent>").unwrap()];
+    assert!(!boxed.contains("pageBreakBefore"), "{boxed}");
+    assert!(document.contains("<w:pageBreakBefore"), "{document}");
+}
+
+/// A figure beside the text that ends the document stays in its body, not
+/// in the footer written after it.
+#[test]
+fn a_float_that_ends_the_document_stays_in_it() {
+    let (document, _) = compile(
+        &format!("{WRAP}page footer {{ content: page-number(); }}\n"),
+        "Text.\n\n#figure[Beside.]\n",
+    );
+    assert!(document.contains("Beside."), "{document}");
+}
+
+/// Figures numbered beside their text by their template's grid.
+const NUMBERED: &str = "figure { numbering: \"1\"; }\n\
+                        render figure { body: stack(grid(counter(), slot(), columns: 1cm 1fr)); }\n\
+                        figure > stack > grid { border-top: none; border-bottom: none; }\n\
+                        figure > stack > grid > cell { padding: 0pt; }\n";
+
+/// A template's grid that only sets a number beside the text is numbered
+/// text, and a table where it has a look of its own.
+#[test]
+fn a_number_beside_the_text_is_a_list() {
+    let text = "#figure[Explain.]\n\n#figure[Why?]\n";
+    let (document, _) = compile(NUMBERED, text);
+    assert!(!document.contains("<w:tbl>"), "{document}");
+    let filled = format!("{NUMBERED}figure > stack > grid {{ background: #ddeeff; }}\n");
+    let (document, _) = compile(&filled, text);
+    assert!(document.contains("<w:tbl>"), "{document}");
+}
+
+/// The rows of alike template tables are one table, but not over a section
+/// break.
+#[test]
+fn a_section_break_ends_a_table() {
+    let rows = "figure > stack > grid { border: 1pt solid; }\n";
+    let text = "#figure[One.]\n\n#figure[Two.]\n\n#figure(class: \"new\")[Three.]\n";
+    let (document, _) = compile(&format!("{NUMBERED}{rows}"), text);
+    assert_eq!(document.matches("<w:tbl>").count(), 1, "{document}");
+    let odd = "figure.new { break-before: odd-page; }\n";
+    let (document, _) = compile(&format!("{NUMBERED}{rows}{odd}"), text);
+    assert_eq!(document.matches("<w:tbl>").count(), 2, "{document}");
+    let first = document.find("<w:sectPr").unwrap();
+    assert!(document.find("Two.").unwrap() < first, "{document}");
+    assert!(first < document.find("Three.").unwrap(), "{document}");
+}

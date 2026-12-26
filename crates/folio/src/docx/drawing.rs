@@ -555,7 +555,9 @@ pub(super) fn line_mark(
     span: folio_syntax::Span,
 ) -> Option<folio_ooxml::docx::Inline> {
     use folio_ooxml::docx::drawing::{Anchored, Distance, Floated, Position, Relative, Wrap};
-    if cx.render.floats.open > 0 || cx.note_style || cx.render.beside(location)?.line == 0 {
+    let line = cx.render.beside(location)?.line;
+    // An easy-to-edit document anchors each where it is written.
+    if cx.render.floats.open > 0 || cx.note_style || (line == 0 && cx.plain.is_none()) {
         return None;
     }
     let provenance = cx.id(span, location);
@@ -1003,6 +1005,10 @@ pub(super) fn position(
     above: Abs,
     provenance: ProvenanceId,
 ) -> Option<i32> {
+    // On the line of its text, as Word sets any picture.
+    if cx.plain.is_some() {
+        return None;
+    }
     // Word may break its line elsewhere, so also where it is alone on one.
     let placed = placed(cx, location).filter(|p| !p.alone)?;
     let raise = (placed.raise + above).to_pt();
