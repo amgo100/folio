@@ -225,12 +225,8 @@ presentation. [Presenting live](slides.md#presenting-live) has the rest.
 
 A variant can also be written as a Word file or a PowerPoint deck: add
 `"docx"` or `"pptx"` to its `targets` in `folio.toml`. There are two ways to
-write them, and `office` chooses one:
-
-```toml
-[output]
-office = "editable"
-```
+write them, and `office` under `[output]` in `folio.toml` chooses one, as in
+`office = "editable"`:
 
 - `"editable"` writes a file to go on working on, the way a careful Word or
   PowerPoint user would have made it. Headings and paragraphs have styles,
