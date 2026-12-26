@@ -3782,7 +3782,8 @@ fn build_pages(
     let mut current = 0;
     let mut complete = true;
     let runs = Runs::new(cache.runs());
-    let mut ahead = Lookahead::new(cache, caches, &runs);
+    let bands = run::Bands::default();
+    let mut ahead = Lookahead::new(cache, caches, &runs, &bands);
     // Test hooks that change a page by its lines or its number lay it out
     // alone.
     let look_ahead = input.look_ahead && regions.reserve.is_none() && regions.stall.is_none();
@@ -3963,7 +3964,9 @@ fn build_pages(
         // page break drops the space above them (D-1957-1).
         let drops_start =
             deck.is_some() && *state == State::START && queue.is_empty() && floats.is_empty();
-        let request = page_start.frame.request(flow, caches, &page_start.part);
+        let request = page_start
+            .frame
+            .request(flow, caches, None, &page_start.part);
         let page = PageRequest {
             reserve: reserve.as_ref().map(|f| f as &dyn Fn(usize, usize) -> Abs),
             drops_start,

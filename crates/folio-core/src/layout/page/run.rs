@@ -1,6 +1,8 @@
 //! Breaking a page: the [`Run`] of leaves a page reads from where it
 //! starts in the flow, and [`break_page`], which finds where it ends.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fmt::Debug;
 use std::hash::Hash;
 use std::sync::Arc;
@@ -142,6 +144,67 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// For the region of an area of a slide, the page's baseline grid as it
     /// runs from the area's top (SPEC §7.3, §11.3).
     pub(in crate::layout) area_grid: Option<BaselineGrid>,
+    /// The bands read whole on the pages that a search over the pages ahead
+    /// breaks, for each to be read once ([`super::lookahead`]).
+    pub(in crate::layout) bands: Option<&'a Bands>,
+}
+
+/// The parts of grids' bands that a run of the page builder reads from their
+/// tops, by their leaf of the flow: the search over the pages ahead reads the
+/// same bands on many pages, and reading one sets the lines of all its cells.
+#[derive(Default)]
+pub(in crate::layout) struct Bands(RefCell<HashMap<usize, Vec<BandRead>>>);
+
+/// A band as [`Run::read_band`] read it from its top, with all it was read
+/// by.
+struct BandRead {
+    band: Arc<Band>,
+    repeat: bool,
+    region: Size,
+    full: Abs,
+    body: Abs,
+    limits: Limits,
+    outer_right: bool,
+    grid: Option<BaselineGrid>,
+    /// Its parts, the first with whatever boundary was before it.
+    parts: Vec<Placed>,
+}
+
+impl BandRead {
+    /// Band `band` on `page`, whose flow was built for a body `body` wide,
+    /// without its parts.
+    fn new(band: &Arc<Band>, repeat: bool, page: &PageRequest<'_>, body: Abs) -> Self {
+        Self {
+            band: band.clone(),
+            repeat,
+            region: page.region,
+            full: page.full,
+            body,
+            limits: page.limits,
+            outer_right: page.outer_right,
+            grid: page.grid.filter(|_| band.rows),
+            parts: Vec::new(),
+        }
+    }
+
+    /// Whether the two read the same.
+    fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.band, &other.band)
+            && self.repeat == other.repeat
+            && self.region == other.region
+            && self.full == other.full
+            && self.body == other.body
+            && self.limits == other.limits
+            && self.outer_right == other.outer_right
+            && self.grid == other.grid
+    }
+}
+
+impl Bands {
+    /// Forgets the bands before leaf `k`: no page reads them again.
+    pub(super) fn forget(&self, k: usize) {
+        self.0.borrow_mut().retain(|at, _| *at >= k);
+    }
 }
 
 /// What makes the flow of a region of a layout container taller, where the
@@ -1089,6 +1152,7 @@ impl<'a> Run<'a> {
             align: None,
             area_tops: EcoVec::new(),
             area_grid: None,
+            bands: None,
         }
     }
 
@@ -1126,6 +1190,43 @@ impl<'a> Run<'a> {
     /// `row-breakable: true`. A header band set again, `repeat`, is one
     /// part.
     fn read_band(
+        &mut self,
+        k: usize,
+        band: &Arc<Band>,
+        starts: Option<EcoVec<CellAt>>,
+        before: Boundary,
+        repeat: bool,
+    ) {
+        let bands = (self.page.bands).filter(|_| self.main && starts.is_none());
+        let Some(bands) = bands.filter(|_| band.areas.is_none()) else {
+            return self.make_band(k, band, starts, before, repeat);
+        };
+        let first = self.leaves.len();
+        let mut read = BandRead::new(band, repeat, self.page, self.body);
+        let same = |all: &Vec<BandRead>| {
+            let known = all.iter().find(|known| known.same(&read))?;
+            Some(known.parts.clone())
+        };
+        let known = bands.0.borrow().get(&k).and_then(same);
+        if let Some(parts) = known {
+            self.leaves.extend(parts);
+            for part in &mut self.leaves[first..] {
+                if let Some(piece) = &mut part.piece {
+                    piece.read = first;
+                }
+            }
+            if let Some(part) = self.leaves.get_mut(first) {
+                part.before = before;
+            }
+            return;
+        }
+        self.make_band(k, band, starts, before, repeat);
+        read.parts = self.leaves[first..].to_vec();
+        bands.0.borrow_mut().entry(k).or_default().push(read);
+    }
+
+    /// Reads a band for [`Self::read_band`].
+    fn make_band(
         &mut self,
         k: usize,
         band: &Arc<Band>,

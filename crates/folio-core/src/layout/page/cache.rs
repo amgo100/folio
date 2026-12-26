@@ -174,12 +174,12 @@ impl Stretch {
         let views = &self.read.views;
         let same = tail
             && if views.is_empty() {
-                read == own
+                read.iter().zip(own).all(|(a, b)| a.same(b))
             } else {
                 read.iter().zip(own).enumerate().all(|(k, (a, b))| {
                     match views.iter().find(|(i, _)| *i == k) {
                         Some(&(_, view)) => same_within(a, b, view),
-                        None => a == b,
+                        None => a.same(b),
                     }
                 })
             };
@@ -729,7 +729,7 @@ fn container_views(
 /// flow compared only where its layout read it.
 fn same_within(a: &Item, b: &Item, view: ContainerRead) -> bool {
     let (Leaf::Container(x), Leaf::Container(y)) = (&a.leaf, &b.leaf) else {
-        return a == b;
+        return a.same(b);
     };
     a.before == b.before
         && a.stack == b.stack

@@ -2046,6 +2046,30 @@ pub(super) struct Boundary {
     pub constraints: EcoVec<Constraint>,
 }
 
+impl Boundary {
+    /// Whether it equals `other`, quickly where they are of one block.
+    fn same(&self, other: &Self) -> bool {
+        let Self {
+            parts,
+            penalty,
+            spreads,
+            soft,
+            forced,
+            column,
+            parity,
+            constraints,
+        } = self;
+        *penalty == other.penalty
+            && *spreads == other.spreads
+            && *soft == other.soft
+            && *forced == other.forced
+            && *column == other.column
+            && *parity == other.parity
+            && shared(parts, &other.parts)
+            && shared(constraints, &other.constraints)
+    }
+}
+
 impl Hash for Boundary {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.parts.hash(state);
@@ -2240,7 +2264,41 @@ pub(super) struct Item {
     pub closed: bool,
 }
 
+/// Whether the two are equal: at once where they share their elements, as
+/// those of a block kept from an earlier flow do.
+fn shared<T: PartialEq>(a: &EcoVec<T>, b: &EcoVec<T>) -> bool {
+    std::ptr::eq(a.as_slice(), b.as_slice()) || a == b
+}
+
 impl Item {
+    /// Whether it equals `other`, quickly where they are of one block.
+    pub(super) fn same(&self, other: &Self) -> bool {
+        let Self {
+            before,
+            leaf,
+            stack,
+            inside,
+            floats,
+            wraps,
+            beside,
+            clears,
+            blank,
+            over,
+            closed,
+        } = self;
+        *clears == other.clears
+            && *blank == other.blank
+            && *over == other.over
+            && *closed == other.closed
+            && *leaf == other.leaf
+            && before.same(&other.before)
+            && shared(stack, &other.stack)
+            && inside.same(&other.inside)
+            && shared(floats, &other.floats)
+            && shared(wraps, &other.wraps)
+            && shared(beside, &other.beside)
+    }
+
     /// Has the `wrap` floats anchored before it stand beside it (SPEC
     /// §7.7): they are its own, not of the boundary before it.
     fn take_wraps(&mut self) {
@@ -2848,8 +2906,8 @@ impl Flow {
     }
 }
 
-/// The paragraphs and blocks of recent flows, so that one equal to a
-/// paragraph or block of an earlier flow is the same `Arc`. A flow is built
+/// The paragraphs, blocks and bands of recent flows, so that one equal to a
+/// paragraph, block or band of an earlier flow is the same `Arc`. A flow is built
 /// anew after every edit; with its unchanged parts shared, the page cache
 /// compares the leaves and boundaries a page read by pointer rather than
 /// by content. Kept with the page cache, by its clock.
@@ -2857,6 +2915,7 @@ impl Flow {
 pub(super) struct Shared {
     paragraphs: Interned<ParagraphInfo>,
     blocks: Interned<BlockBox>,
+    bands: Interned<Band>,
     /// What the build's flow made of each top-level block (#831), by a
     /// fingerprint of what it read.
     segments: Interned<Segment>,
@@ -2900,6 +2959,12 @@ impl Shared {
         intern(&self.paragraphs, hasher.finish(), info, now)
     }
 
+    /// A band of a grid, as the `Arc` of an equal one from a recent flow if
+    /// there is one.
+    fn band(&self, band: Band, now: u64) -> Arc<Band> {
+        intern(&self.bands, band.hash, band, now)
+    }
+
     /// A block's box, as the `Arc` of an equal one from a recent flow if
     /// there is one.
     pub(super) fn block(&self, block: Arc<BlockBox>, now: u64) -> Arc<BlockBox> {
@@ -2927,6 +2992,7 @@ impl Shared {
         }
         sweep(&self.paragraphs, now, age);
         sweep(&self.blocks, now, age);
+        sweep(&self.bands, now, age);
         sweep(&self.segments, now, age);
     }
 
@@ -6010,7 +6076,7 @@ impl Builder<'_> {
             let mut hasher = Fx::default();
             band.hash(&mut hasher);
             band.hash = hasher.finish();
-            let band = Arc::new(band);
+            let band = self.shared.band(band, self.now);
             if header {
                 headers.push(band.clone());
             }
@@ -6304,7 +6370,8 @@ impl Builder<'_> {
         let at = self.items.len();
         self.cells.push((at, origins.into_iter().collect()));
         self.marks.extend(marks.into_iter().map(|m| (at, m)));
-        self.leaf(Leaf::Band(Arc::new(band)), Origin::Empty);
+        let band = self.shared.band(band, self.now);
+        self.leaf(Leaf::Band(band), Origin::Empty);
     }
 
     /// Adds to `out` the blocks of `children` that container `index` sees,
