@@ -30,7 +30,8 @@
 //! costs [`WIDOW`]; a break directly after a block with `keep-with-next`,
 //! or inside one with `keep-together`, costs [`KEEP`]; inside a block with
 //! `breakable: false`, [`UNBREAKABLE`]; inside one with `keep-on-spread`,
-//! [`KEEP`] where the page is the last of its spread; before the line that
+//! [`KEEP`] where the page is the last of its spread; inside one with
+//! `break-cost`, that number, up to [`MOST_SOFT`] in all; before the line that
 //! closes a template's grid, [`KEEP`]. A block with `break-before: page`
 //! forces a break before it; `odd-page` and `even-page` also ask for a page
 //! of that parity, and `column` breaks nothing in a body of one column. Costs add up, and they are costs, not rules: the page
@@ -49,7 +50,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Abs, Color, Em, Fragment, FragmentItem, Location, Mark, Name, Paint, PictureLine, Point, Ratio,
-    Size, SourceRef, Stroke, Value,
+    Scalar, Size, SourceRef, Stroke, Value,
 };
 
 // `pub(super)` while `layout::math` still names the hasher through this module.
@@ -93,6 +94,10 @@ pub const WIDOW: f64 = 150.0;
 pub const KEEP: f64 = 10_000.0;
 /// The cost of a break inside a block with `breakable: false`.
 pub const UNBREAKABLE: f64 = 100_000.0;
+/// The most that the `break-cost` of the blocks a break falls in cost
+/// together, however many are nested (SPEC §7.1): five empty pages, so that
+/// with a page's emptiness, and a widow or two, they stay below [`KEEP`].
+const MOST_SOFT: f64 = 5_000.0;
 /// What a break costs between two blank leaves of hidden content that the
 /// content sets with no break between them (#634): more than any break the
 /// content has, so that it falls there only where nothing else fits.
@@ -578,8 +583,11 @@ fn emptied(areas: &SlideAreas, block: &TextBlock) -> bool {
         })
 }
 
-/// Whether a block of `style` draws no box and asks nothing of its breaks:
-/// what it holds would be set the same without it.
+/// Whether a block of `style` draws no box and keeps nothing together: what
+/// it holds would be set the same without it. A `break-cost` does not count,
+/// as a cost is no reason to place the block's content elsewhere: a container
+/// still looks through the block, and a slide's areas still take its blocks
+/// one by one (SPEC §7.1).
 pub(crate) fn draws_no_box(style: &ComputedStyle, props: &Properties, span: Span) -> bool {
     let boxed = BlockBox::of(style, props, span, Abs::zero(), Abs::zero());
     let sides = |s: &Sides<Abs>| {
@@ -2015,13 +2023,16 @@ pub(super) struct Boundary {
     /// What lies there, in order: the blocks that end, innermost first,
     /// then the blocks that start, outermost first.
     pub parts: EcoVec<Part>,
-    /// The cost of a break here.
+    /// What a break here costs for the constraints it goes against.
     pub penalty: f64,
     /// How many blocks with `keep-on-spread` a break here falls in: each
     /// costs [`KEEP`] more where the page ends its spread, and nothing
     /// elsewhere (SPEC §7.1). The blocks that cross a spread are reported
     /// once every page is laid out.
     pub spreads: u32,
+    /// The `break-cost` of the blocks a break here falls in, added up (SPEC
+    /// §7.1): [`Self::cost`] counts it, up to [`MOST_SOFT`].
+    pub soft: f64,
     /// Whether a break here is forced.
     pub forced: bool,
     /// Whether a block here asks for a column break (`break-before:
@@ -2040,6 +2051,7 @@ impl Hash for Boundary {
         self.parts.hash(state);
         self.penalty.to_bits().hash(state);
         self.spreads.hash(state);
+        self.soft.to_bits().hash(state);
         self.forced.hash(state);
         self.column.hash(state);
         self.parity.hash(state);
@@ -2047,7 +2059,8 @@ impl Hash for Boundary {
     }
 }
 
-// Penalties are finite sums of the constants above, never NaN.
+// Penalties are finite sums of the constants above, and `soft` one of checked
+// property values, never NaN.
 impl Eq for Boundary {}
 
 /// How tall a run of parts is: kept, or at a page break.
@@ -2139,8 +2152,14 @@ impl Boundary {
         self.walk(Walk::Through, |_, _| {})
     }
 
+    /// What a break here costs: for the constraints it goes against, and for
+    /// the blocks it falls in that have a `break-cost`.
+    pub(super) fn cost(&self) -> f64 {
+        self.penalty + self.soft.min(MOST_SOFT)
+    }
+
     /// What a break here costs a page that is the last of its spread more
-    /// than [`Self::penalty`] (`keep-on-spread`, SPEC §7.1).
+    /// than [`Self::cost`] (`keep-on-spread`, SPEC §7.1).
     pub(super) fn spread_penalty(&self) -> f64 {
         KEEP * f64::from(self.spreads)
     }
@@ -2315,6 +2334,7 @@ impl Item {
         }
         out.penalty += self.inside.penalty;
         out.spreads += self.inside.spreads;
+        out.soft += self.inside.soft;
         out.constraints
             .extend(self.inside.constraints.iter().copied());
         out
@@ -3382,6 +3402,8 @@ pub(super) struct Blank {
     penalty: f64,
     /// What it costs more where a spread ends ([`Boundary::spreads`]).
     spreads: u32,
+    /// What it costs for the blocks it falls in ([`Boundary::soft`]).
+    soft: f64,
     /// Whether a page break before it is forced.
     forced: bool,
     /// Whether a column break before it is asked for ([`Boundary::column`]).
@@ -3474,13 +3496,14 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
         // of the blocks that end there, kept at the foot of a page that a
         // break there ends, those of the blocks that start, kept at the top
         // of the next, and the rest, dropped (#634).
-        let (gap, solid, top, penalty, spreads, forced, column, parity) = match i {
+        let (gap, solid, top, penalty, spreads, soft, forced, column, parity) = match i {
             0 => (
                 Abs::zero(),
                 Abs::zero(),
                 Abs::zero(),
                 0.0,
                 0,
+                0.0,
                 false,
                 false,
                 None,
@@ -3491,7 +3514,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                 let top = b.walk(Walk::Top, |_, _| {});
                 let gap = (b.gap() - bottom - top).max(Abs::zero());
                 (
-                    gap, bottom, top, b.penalty, b.spreads, b.forced, b.column, b.parity,
+                    gap, bottom, top, b.penalty, b.spreads, b.soft, b.forced, b.column, b.parity,
                 )
             }
         };
@@ -3507,6 +3530,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         solid,
                         penalty,
                         spreads,
+                        soft,
                         forced,
                         column,
                         parity,
@@ -3540,6 +3564,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             solid,
                             penalty,
                             spreads,
+                            soft,
                             forced,
                             column,
                             parity,
@@ -3559,6 +3584,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             solid: Abs::zero(),
                             penalty: between.penalty,
                             spreads: between.spreads,
+                            soft: between.soft,
                             forced: false,
                             column: false,
                             parity: None,
@@ -3585,6 +3611,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         solid,
                         penalty,
                         spreads,
+                        soft,
                         forced,
                         column,
                         parity,
@@ -3606,6 +3633,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     solid,
                     penalty,
                     spreads,
+                    soft,
                     forced: forced && top == Abs::zero(),
                     column: column && top == Abs::zero(),
                     parity: if top == Abs::zero() { parity } else { None },
@@ -3627,6 +3655,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     solid,
                     penalty,
                     spreads,
+                    soft,
                     forced,
                     column,
                     parity,
@@ -3653,6 +3682,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
             solid: Abs::zero(),
             penalty: 0.0,
             spreads: 0,
+            soft: 0.0,
             forced: false,
             column: false,
             parity: None,
@@ -3815,6 +3845,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
                 before.parts.push(Part::Lead(blank.gap));
                 before.penalty = blank.penalty;
                 before.spreads = blank.spreads;
+                before.soft = blank.soft;
                 before.forced = blank.forced;
                 before.column = blank.column;
                 before.parity = blank.parity;
@@ -3889,6 +3920,7 @@ fn slices(height: Abs, above: Abs, spacing: Abs, body: Abs) -> Blanks {
                 solid: Abs::zero(),
                 penalty,
                 spreads: 0,
+                soft: 0.0,
                 forced: false,
                 column: false,
                 parity: None,
@@ -5150,19 +5182,7 @@ impl Builder<'_> {
 
     fn own_block(&mut self, block: &TextBlock, boxed: Arc<BlockBox>) {
         (self.check)();
-        // The block's backdrop, which its template drew (SPEC §5.3): a
-        // field of the text block, so every key that holds the block sees
-        // it.
-        let boxed = match &block.backdrop {
-            Some(backdrop) if boxed.backdrop.as_ref() != Some(backdrop) => {
-                let drawn = Arc::new(BlockBox {
-                    backdrop: Some(backdrop.clone()),
-                    ..(*boxed).clone()
-                });
-                self.shared.block(drawn, self.now)
-            }
-            _ => boxed,
-        };
+        let boxed = self.with_backdrop(block, boxed);
         let holder = self.holder.take();
         // A block in the margin leaves the flow where it is written. The
         // blocks of a note are the note's own.
@@ -5440,51 +5460,7 @@ impl Builder<'_> {
             self.end_beside();
         }
         if self.items.len() == before {
-            let size = self.sizes.block.and_then(|f| f(block));
-            let cell = space.as_ref().and_then(|b| b.cell);
-            let leaf = match size {
-                Some(size) => Leaf::Box(Arc::new(BlockObject {
-                    size,
-                    location: block.location,
-                    content: None,
-                    baselines: None,
-                    display: None,
-                    in_row: (None, None),
-                    first: None,
-                    rule: None,
-                    notes: space.as_ref().map(|b| b.notes.clone()).unwrap_or_default(),
-                    spare: None,
-                })),
-                // A space draws no formula: it shares its location with the
-                // display measured for it (#564).
-                None => match space
-                    .is_none()
-                    .then(|| self.display(block, &boxed))
-                    .flatten()
-                {
-                    Some(object) => Leaf::Box(Arc::new(object)),
-                    // A block with nothing to set and a `min-height` is a
-                    // box of that height, which a page break does not
-                    // divide (SPEC §6.3).
-                    None if min_height > Abs::zero() => Leaf::Box(Arc::new(BlockObject {
-                        // A hidden cell's own `min-height` is filled below.
-                        size: Size::new(
-                            boxed.content().1,
-                            cell.map_or(min_height, |(own, _)| own.min(min_height)),
-                        ),
-                        location: block.location,
-                        content: Some(EcoVec::new()),
-                        baselines: None,
-                        display: None,
-                        in_row: (None, None),
-                        first: cell.and_then(|(_, first)| first),
-                        rule: None,
-                        notes: space.as_ref().map(|b| b.notes.clone()).unwrap_or_default(),
-                        spare: None,
-                    })),
-                    None => Leaf::Empty,
-                },
-            };
+            let leaf = self.childless(block, &boxed, space.as_ref(), min_height);
             self.leaf(leaf, Origin::Empty);
         }
         if min_height > Abs::zero() {
@@ -5524,6 +5500,82 @@ impl Builder<'_> {
         self.sized -= usize::from(sized);
         self.clears.pop();
         self.pending.push(Event::Close(boxed));
+    }
+
+    /// `boxed`, the box of `block`, with the backdrop its template drew
+    /// (SPEC §5.3): a field of the text block, so every key that holds the
+    /// block sees it.
+    ///
+    /// Like [`Self::childless`], apart from [`Self::own_block`] so that the
+    /// boxes it makes take no stack at each level of nested blocks.
+    fn with_backdrop(&mut self, block: &TextBlock, boxed: Arc<BlockBox>) -> Arc<BlockBox> {
+        match &block.backdrop {
+            Some(backdrop) if boxed.backdrop.as_ref() != Some(backdrop) => {
+                let drawn = Arc::new(BlockBox {
+                    backdrop: Some(backdrop.clone()),
+                    ..(*boxed).clone()
+                });
+                self.shared.block(drawn, self.now)
+            }
+            _ => boxed,
+        }
+    }
+
+    /// The leaf of `block`, whose box is `boxed` and at least `min_height`
+    /// tall, where nothing it holds made one: `space` is its space, where it
+    /// is one.
+    fn childless(
+        &mut self,
+        block: &TextBlock,
+        boxed: &BlockBox,
+        space: Option<&Blanks>,
+        min_height: Abs,
+    ) -> Leaf {
+        let size = self.sizes.block.and_then(|f| f(block));
+        let cell = space.and_then(|b| b.cell);
+        match size {
+            Some(size) => Leaf::Box(Arc::new(BlockObject {
+                size,
+                location: block.location,
+                content: None,
+                baselines: None,
+                display: None,
+                in_row: (None, None),
+                first: None,
+                rule: None,
+                notes: space.map(|b| b.notes.clone()).unwrap_or_default(),
+                spare: None,
+            })),
+            // A space draws no formula: it shares its location with the
+            // display measured for it (#564).
+            None => match space
+                .is_none()
+                .then(|| self.display(block, boxed))
+                .flatten()
+            {
+                Some(object) => Leaf::Box(Arc::new(object)),
+                // A block with nothing to set and a `min-height` is a
+                // box of that height, which a page break does not
+                // divide (SPEC §6.3).
+                None if min_height > Abs::zero() => Leaf::Box(Arc::new(BlockObject {
+                    // A hidden cell's own `min-height` is filled below.
+                    size: Size::new(
+                        boxed.content().1,
+                        cell.map_or(min_height, |(own, _)| own.min(min_height)),
+                    ),
+                    location: block.location,
+                    content: Some(EcoVec::new()),
+                    baselines: None,
+                    display: None,
+                    in_row: (None, None),
+                    first: cell.and_then(|(_, first)| first),
+                    rule: None,
+                    notes: space.map(|b| b.notes.clone()).unwrap_or_default(),
+                    spare: None,
+                })),
+                None => Leaf::Empty,
+            },
+        }
     }
 
     /// `boxed` as it is in a block over the lines of a space: what it holds
@@ -7051,6 +7103,7 @@ impl Builder<'_> {
             Bare::Keeps => {
                 root.keep_together = false;
                 root.keep_on_spread = false;
+                root.break_cost = Scalar::new(0.0);
                 root.breakable = true;
             }
         }
@@ -7116,6 +7169,7 @@ impl Builder<'_> {
                 let before = &mut self.items.last_mut().expect("a leaf was added").before;
                 before.penalty += blank.penalty;
                 before.spreads += blank.spreads;
+                before.soft += blank.soft;
                 continue;
             }
             let before = &mut self.items.last_mut().expect("a leaf was added").before;
@@ -7125,6 +7179,7 @@ impl Builder<'_> {
             before.parts.push(Part::Lead(blank.gap));
             before.penalty += blank.penalty;
             before.spreads += blank.spreads;
+            before.soft += blank.soft;
             before.forced |= blank.forced;
             before.column |= blank.column;
             before.parity = before.parity.or(blank.parity);
@@ -8195,6 +8250,7 @@ fn breaking(b: &BlockBox, out: &mut Boundary) {
     if b.keep_on_spread {
         out.spreads += 1;
     }
+    out.soft += b.break_cost.get();
 }
 
 /// A paragraph set on its own lines, apart from any flow: a label of a
@@ -8684,6 +8740,7 @@ fn plain_box(span: Span, x: Abs, width: Abs) -> BlockBox {
         keep_with_next: false,
         keep_together: false,
         keep_on_spread: false,
+        break_cost: Scalar::new(0.0),
         breakable: true,
         break_before: BreakBefore::Auto,
         min_height: Abs::zero(),

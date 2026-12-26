@@ -5405,6 +5405,7 @@ mod tests {
             keep_with_next: false,
             keep_together: false,
             keep_on_spread: false,
+            break_cost: folio_component::Scalar::new(0.0),
             breakable: true,
             break_before: crate::layout::BreakBefore::Auto,
             min_height: Abs::zero(),
