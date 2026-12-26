@@ -151,6 +151,14 @@ button[aria-pressed="true"] {
   width: 100%;
   height: 100%;
 }
+/* The canvas the effects of a move play on, over the slide's. */
+.slide canvas.effects {
+  position: absolute;
+  inset: 0;
+}
+.slide canvas.effects[hidden] {
+  display: none;
+}
 #notes {
   flex: 1;
   overflow-y: auto;

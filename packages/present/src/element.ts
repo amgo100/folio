@@ -5,10 +5,12 @@
 // keys: the host owns the keyboard (SPEC §12.4). For browsers and bundlers;
 // the rest of the package (`index.ts`) runs in Node too.
 
-import { contentHash, decode, type DisplayList, type FigureLoader, type GlyphRequest, type Painted } from "@folio/viewer";
+import {
+  contentHash, decode, type DisplayList, EffectPlayer, type EffectReport, type FigureLoader, type GlyphRequest, type Painted,
+} from "@folio/viewer";
 import { defineFolioPage, type FolioPageElement, PAINTED_EVENT } from "@folio/viewer/element";
 
-import type { AudienceMessage, PresenterMessage, Screen, StepLists } from "./protocol.ts";
+import type { AudienceMessage, Place, PresenterMessage, Screen, StepLists } from "./protocol.ts";
 import type { PresentWindow } from "./window.ts";
 
 type Message = AudienceMessage | PresenterMessage;
@@ -19,10 +21,15 @@ export interface SlideSource {
   figures?: FigureLoader;
 }
 
+/** The event a `<folio-slide>` fires as the effects of a move play, its detail an `EffectReport`. */
+export const EFFECT_EVENT = "folio-effect";
+
 const STYLE = `
 :host { display: block; position: relative; }
 folio-page { display: block; width: 100%; }
 folio-page.empty { visibility: hidden; }
+.effects { position: absolute; left: 0; top: 0; width: 100%; height: auto; pointer-events: none; }
+.effects[hidden] { display: none; }
 .blank { position: absolute; inset: 0; background: #000; display: none; }
 .blank.on { display: block; }
 .laser { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
@@ -39,11 +46,17 @@ folio-page.empty { visibility: hidden; }
  * with `laser`, it moves the presenter's pointer instead. A current view
  * reports its paint times to the session's frame budget unless
  * `no-frames` is set.
+ *
+ * It plays the effects of a move forward, a step's or a slide's transition,
+ * as `folio present` does (SPEC §11.4, #2119), once the page has what the
+ * new place shows; every other move, and the place a window joins at, it
+ * shows at once.
  */
 export class FolioSlideElement extends HTMLElement {
   static readonly observedAttributes = ["show"];
 
   readonly #page: FolioPageElement;
+  readonly #effects: EffectPlayer;
   readonly #blank: HTMLDivElement;
   readonly #laser: HTMLDivElement;
   #window: PresentWindow | null = null;
@@ -53,6 +66,10 @@ export class FolioSlideElement extends HTMLElement {
   // The page of each that is on screen, or is next (`Place.part`).
   #part = 0;
   #nextPart = 0;
+  // The place the window last showed, null until its first state.
+  #place: Place | null = null;
+  // The move whose effects start when the page shows its place.
+  #move: (() => boolean) | null = null;
   #painted: Uint8Array | null = null;
   #paintedKey: string | null = null;
   #shown: { from: object; part: number; list: DisplayList } | null = null;
@@ -71,13 +88,22 @@ export class FolioSlideElement extends HTMLElement {
     style.textContent = STYLE;
     this.#page = document.createElement("folio-page") as FolioPageElement;
     this.#page.setAttribute("part", "page");
+    const effects = document.createElement("canvas");
+    effects.className = "effects";
+    effects.setAttribute("part", "effects");
+    effects.setAttribute("aria-hidden", "true");
+    this.#effects = new EffectPlayer(effects, {
+      resources: () => this.#page.resources,
+      scale: (list) => this.#page.scaleOf(list),
+      report: (detail) => this.dispatchEvent(new CustomEvent<EffectReport>(EFFECT_EVENT, { detail })),
+    });
     this.#blank = document.createElement("div");
     this.#blank.className = "blank";
     this.#blank.setAttribute("part", "blank");
     this.#laser = document.createElement("div");
     this.#laser.className = "laser";
     this.#laser.setAttribute("part", "laser");
-    root.append(style, this.#page, this.#blank, this.#laser);
+    root.append(style, this.#page, effects, this.#blank, this.#laser);
     this.#page.addEventListener(PAINTED_EVENT, (event) => this.#onPainted((event as CustomEvent<Painted>).detail));
     for (const kind of ["down", "move", "up", "click"] as const) {
       this.#page.addEventListener(kind === "click" ? "click" : `pointer${kind}`, (event) =>
@@ -107,6 +133,8 @@ export class FolioSlideElement extends HTMLElement {
     this.#nextStep = window?.nextStep ?? null;
     this.#painted = null;
     this.#paintedKey = null;
+    this.#place = null;
+    this.#showAtOnce();
     if (!window) return;
     this.#unsubscribe = window.subscribe((message) => this.#receive(message as Message));
     const state = window.state;
@@ -129,18 +157,22 @@ export class FolioSlideElement extends HTMLElement {
   }
 
   attributeChangedCallback(): void {
+    this.#showAtOnce();
     this.#update();
   }
 
   disconnectedCallback(): void {
     this.#pressed = false;
+    this.#showAtOnce();
   }
 
   #receive(message: Message): void {
     if (message.type !== "state" || message.seq < this.#seq) return;
     this.#seq = message.seq;
+    const before = { place: this.#place, step: this.#step, list: this.#shown?.list ?? null };
     if (message.step) this.#step = message.step;
     if ("nextStep" in message && message.nextStep !== undefined) this.#nextStep = message.nextStep;
+    this.#place = message.state.place;
     this.#part = message.state.place.part ?? 0;
     this.#nextPart = "next" in message.state ? message.state.next?.part ?? 0 : 0;
     // A painted slide comes with every state, copied: it is the one shown
@@ -153,6 +185,43 @@ export class FolioSlideElement extends HTMLElement {
     }
     this.#screen = message.screen ?? { blank: false, laser: null };
     this.#update();
+    if (!message.step) return;
+    // What played before goes on until the page shows the new place, which
+    // may wait for its glyphs.
+    this.#move = message.forward ? this.#playOf(before.place, before.step, before.list) : null;
+    if (!this.#move) this.#showAtOnce();
+  }
+
+  /** Ends the effects, and leaves out those of the last move. */
+  #showAtOnce(): void {
+    this.#move = null;
+    this.#effects.stop();
+  }
+
+  /**
+   * How to play the move to the place shown from the one before it, given
+   * its step and the list it showed; null where it has no effects.
+   */
+  #playOf(from: Place | null, fromStep: StepLists | null, fromList: DisplayList | null): (() => boolean) | null {
+    const effects = this.#window?.effects;
+    const to = this.#place;
+    const toStep = this.#step;
+    if (this.show === "next" || !effects || !from || !to || !fromStep || !toStep) return null;
+    if (from.slide !== to.slide) {
+      if (!fromList) return null;
+      return () => !!this.#shown && this.#effects.playTransition(effects, fromList, this.#shown.list);
+    }
+    if (from.step === to.step) return null;
+    // What a step changes is told by the same page on the step before, both
+    // as the core laid them out, whose items the effects name, and not as
+    // painted for their dynamic elements.
+    const part = to.part ?? 0;
+    return () => {
+      const list = pageOf(toStep, part);
+      if (!list) return false;
+      const old = pageOf(fromStep, part) ?? { ...list, items: [] };
+      return this.#effects.playStep(effects, part, { step: from.step, list: old }, { step: to.step, list });
+    };
   }
 
   #update(): void {
@@ -193,6 +262,13 @@ export class FolioSlideElement extends HTMLElement {
   }
 
   #onPainted(painted: Painted): void {
+    if (painted.current && this.#shown) {
+      this.#effects.showing(this.#shown.list);
+      const play = this.#move;
+      this.#move = null;
+      if (play && !play()) this.#effects.stop();
+    }
+    this.#effects.refresh();
     const window = this.#window;
     if (!window || this.show === "next" || this.hasAttribute("no-frames")) return;
     // Each list shown is reported once, against the state that brought it.
@@ -221,6 +297,13 @@ export class FolioSlideElement extends HTMLElement {
     }
     window.pointer(kind, event.clientX, event.clientY, viewport);
   }
+}
+
+/** A page of a step as the core laid it out. */
+function pageOf(step: StepLists, part: number): DisplayList | null {
+  const bytes = step.lists[part];
+  const message = bytes ? decode(bytes) : null;
+  return message?.kind === "list" ? message.list : null;
 }
 
 /** Defines `<folio-slide>` (or `name`) once. */

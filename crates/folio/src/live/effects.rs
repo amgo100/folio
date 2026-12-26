@@ -1,16 +1,19 @@
-//! The effects of a slide's step changes and its transition, as the slide
-//! message carries them to the views (SPEC §10.2, §11.4, #1302): each
-//! control with its kind, steps and effects, the slide's transition, and
-//! which controls hold what each item of each layout's display lists
-//! draws. The views play them (`viewer/effects.js`).
+//! The effects of a slide's step changes and its transition, as a view
+//! plays them (SPEC §10.2, §11.4, #1302): each control with its kind, steps
+//! and effects, the slide's transition, and which controls hold what each
+//! item of each layout's display lists draws. `folio present`'s server and
+//! `folio-node`'s `PresentSession` send them to their windows as JSON, and
+//! `EffectPlayer` of `@folio/viewer` plays them in both (#2119).
 
-use folio::live::{Holders, LiveSlide};
-use folio::{Effect, Effects};
 use serde::Serialize;
 
-/// A slide's effects, ready to send.
+use super::{Holders, LiveSlide};
+use crate::{Effect, Effects};
+
+/// A slide's effects, ready to send to a view: they say which controls hold
+/// each item, and nothing of what the items show.
 #[derive(Debug, Clone, Default, Serialize)]
-pub(super) struct SlideEffects {
+pub struct SlideEffects {
     /// How the slide is entered: its `transition`.
     transition: Option<Named>,
     /// Its controls, in document order.
@@ -18,6 +21,8 @@ pub(super) struct SlideEffects {
     /// The chains of controls that `holders` names: indices in
     /// `controls`, nearest first.
     chains: Vec<Vec<u32>>,
+    /// For each step, from the first, the index of its layout in `holders`.
+    layouts: Vec<usize>,
     /// For each layout, each page and each item of its display list: the
     /// index of its chain, or, for a glyph run whose glyphs are held
     /// differently, the index of each glyph's. A page whose list is empty
@@ -58,7 +63,7 @@ enum Held {
 
 impl SlideEffects {
     /// The effects of a slide laid out for the live target.
-    pub(super) fn of(slide: &LiveSlide) -> Self {
+    pub fn of(slide: &LiveSlide) -> Self {
         let controls = slide
             .slide
             .controls
@@ -75,6 +80,7 @@ impl SlideEffects {
             transition: named(slide.slide.transition.as_ref(), &Effects::default()),
             controls,
             chains: slide.chains.clone(),
+            layouts: slide.steps.clone(),
             holders: slide
                 .layouts
                 .iter()
@@ -129,7 +135,7 @@ mod tests {
     #[test]
     fn an_effect_takes_its_element_s_duration_where_it_gives_none() {
         let fade = Effect::of(&folio_component::Value::Keyword(
-            folio::Name::new("fade").unwrap(),
+            folio_component::Name::new("fade").unwrap(),
         ))
         .unwrap();
         let effects = Effects {

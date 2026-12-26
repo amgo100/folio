@@ -9,22 +9,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
-import { createRequire, stripTypeScriptTypes } from "node:module";
-import { join, normalize } from "node:path";
-
-const require = createRequire(import.meta.url);
-let chromium = null;
-try {
-  const playwright = require("playwright");
-  if (require("node:fs").existsSync(playwright.chromium.executablePath())) chromium = playwright.chromium;
-} catch {
-  // No Playwright: skipped.
-}
-
-const here = import.meta.dirname;
-const roots = { present: join(here, "../src"), viewer: join(here, "../../viewer/dist") };
+import { chromium, imports, serve } from "./browser.mjs";
 
 // A display list of a 100 × 50 point slide with a red rectangle over its
 // left half, or its right half, as `folio_render::wire` writes it.
@@ -59,8 +44,7 @@ function slideList(x0 = 0) {
 }
 
 const page = `<!doctype html>
-<script type="importmap">{"imports": {
-  "@folio/viewer": "/viewer/index.js", "@folio/viewer/element": "/viewer/element.js"}}</script>
+${imports}
 <style>body { margin: 0 } folio-slide { width: 400px } #b { width: 200px; margin-top: 20px }</style>
 <folio-slide id="a" interactive></folio-slide>
 <folio-slide id="b" interactive></folio-slide>
@@ -113,35 +97,8 @@ const page = `<!doctype html>
   window.test = { log, windows, controller };
 </script>`;
 
-function serve() {
-  const server = createServer((req, res) => {
-    const url = new URL(req.url, "http://127.0.0.1");
-    if (url.pathname === "/") {
-      res.writeHead(200, { "content-type": "text/html" });
-      return res.end(page);
-    }
-    const [, root, ...rest] = url.pathname.split("/");
-    const base = roots[root];
-    const file = base && normalize(join(base, ...rest));
-    if (!file || !file.startsWith(base)) {
-      res.writeHead(404);
-      return res.end();
-    }
-    try {
-      let text = readFileSync(file, "utf8");
-      if (file.endsWith(".ts")) text = stripTypeScriptTypes(text);
-      res.writeHead(200, { "content-type": "text/javascript" });
-      res.end(text);
-    } catch {
-      res.writeHead(404);
-      res.end();
-    }
-  });
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
-}
-
 test("two <folio-slide> windows stay in step", { skip: !chromium && "Playwright's Chromium is not installed" }, async () => {
-  const server = await serve();
+  const server = await serve(page);
   const browser = await chromium.launch();
   try {
     const tab = await browser.newPage();

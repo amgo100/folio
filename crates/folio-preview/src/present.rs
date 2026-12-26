@@ -37,7 +37,7 @@
 //!
 //! Both views play the effects of each step change and each slide's
 //! transition (SPEC §10.2, §11.4, #1302) from what the slide message says
-//! of them (`effects.js`): when a window moves forward one step, what
+//! of them (`effects.js`, on `EffectPlayer` of `@folio/viewer`): when a window moves forward one step, what
 //! comes into view plays its `entrance`, what leaves its `exit` and an
 //! `#alert` that starts its `emphasis-effect`; when it moves forward to
 //! the next slide, that slide's `transition` plays.
@@ -72,7 +72,7 @@
 //!   a step (SPEC §11.4, D-2044-1), and its effects, `{"transition": f |
 //!   null, "controls": [{"kind": k, "steps": [[a, b | null], ..],
 //!   "entrance": f | null, "exit": f | null, "emphasis": f | null}, ..],
-//!   "chains": [[c, ..], ..], "holders": [[[h, ..], ..], ..]}`: the
+//!   "chains": [[c, ..], ..], "layouts": [l, ..], "holders": [[[h, ..], ..], ..]}`: the
 //!   slide's `transition`; its step controls in document order, each with
 //!   its kind (`pause`, `paused`, `only`, `uncover`, `steps`, `alert` or
 //!   `reveal`), its steps as ranges, a range open where its end is `null`,
@@ -81,13 +81,14 @@
 //!   (keywords and strings as text, and its duration, or the element's
 //!   `duration`, in milliseconds); chains of controls, each the indices
 //!   of the controls that hold an element, nearest first, the first
-//!   empty; and for each layout, each page and each item of its display
-//!   list, the index of the chain that holds what it draws, or a list of
-//!   one for each glyph of a run whose glyphs are held differently (a
-//!   page's list is empty where the slide has no controls); then one binary message per page of each layout, the
-//!   slide, the layout and the page as four bytes each, little-endian,
-//!   followed by a whole display list in `folio-render`'s wire format
-//!   ([`folio_render::wire::encode`], every image's bytes in it);
+//!   empty; the layout of each step, as in `steps`; and for each layout,
+//!   each page and each item of its display list, the index of the chain
+//!   that holds what it draws, or a list of one for each glyph of a run
+//!   whose glyphs are held differently (a page's list is empty where the
+//!   slide has no controls); then one binary message per page of each
+//!   layout, the slide, the layout and the page as four bytes each,
+//!   little-endian, followed by a whole display list in `folio-render`'s
+//!   wire format ([`folio_render::wire::encode`], every image's bytes in it);
 //! - `{"type": "state", "slide": s, "step": k, "part": p, "blank": b,
 //!   "pointer": [x, y] | null, "ack": n, "error": e | null}` whenever the
 //!   place shown changes, and once after the first slides: the slide (from
@@ -242,7 +243,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use folio::diag::{Files, TextFiles};
-use folio::live::{LiveSlide, Outline, Position, Presentation};
+use folio::live::{LiveSlide, Outline, Position, Presentation, SlideEffects};
 use folio::loader::{LoadError, Loader};
 use folio::{BuildMode, Date, Diagnostic, FontCache, FormattingMode, Name, Target, World};
 use folio_render::DisplayList;
@@ -262,7 +263,6 @@ use crate::http;
 use crate::server::{self, RENDER};
 
 mod animate;
-mod effects;
 mod runtime;
 
 /// What the layout thread is sent to end.
@@ -519,7 +519,7 @@ struct Encoded {
     /// The slide, with the layout of each step and its places.
     live: Arc<LiveSlide>,
     /// The effects of its step changes and its transition (#1302).
-    effects: effects::SlideEffects,
+    effects: SlideEffects,
     /// The display lists of each layout's pages.
     lists: Vec<Vec<Arc<DisplayList>>>,
     /// The display lists of the pages that hold more than they show, with
@@ -876,7 +876,7 @@ fn encode_laid(
                 Arc::new(Encoded {
                     slide: i,
                     live: slide.clone(),
-                    effects: effects::SlideEffects::of(slide),
+                    effects: SlideEffects::of(slide),
                     lists,
                     whole,
                     messages,
@@ -1173,7 +1173,7 @@ struct SlideMessage<'a> {
     steps: &'a [usize],
     pages: Vec<usize>,
     places: &'a [(u32, usize)],
-    effects: &'a effects::SlideEffects,
+    effects: &'a SlideEffects,
 }
 
 /// The slides' titles and speaker notes and the deck's sections, for a

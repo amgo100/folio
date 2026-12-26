@@ -15,13 +15,8 @@
 const token = new URLSearchParams(location.search).get("token") || "";
 const q = (id) => document.getElementById(id);
 
-// What this script and those after it (`effects.js`, `viewer.js`) take
-// from @folio/viewer. SHOW_AFTER is how long a page keeps showing its last
-// frame without holes while its new frame waits for glyphs or images.
-const {
-  FRAME_THICKNESS, MAX_CANVAS_PIXELS, SHOW_AFTER, clipRounded, decode, drawOriented,
-  drawPath: drawPathWith, css,
-} = FolioViewer;
+// What this script and those after it take from @folio/viewer.
+const { decode } = FolioViewer;
 
 // ---------------------------------------------------------------------
 // Images.
@@ -46,13 +41,6 @@ const imageCache = new FolioViewer.ImageCache(() => repaintImages(), (key, forma
     const figures = format === 4 ? `figures=${figureGeneration}&` : "";
     img.src = `/figure/${key}.svg?${figures}token=${encodeURIComponent(token)}`;
   }));
-
-// The image of a list item to draw (for `effects.js`), or undefined while
-// it is not ready (the page is drawn again when it is); null when it
-// cannot be shown.
-function imageOf(item) {
-  return imageCache.get(item);
-}
 
 // Drops the SVG figures the viewer has, so that the pages that show them
 // are drawn with them fetched again, if `repaint`.
@@ -160,17 +148,6 @@ function draw(page) {
   if (shown.early) earlyHoles++;
   page.drawn = shown.exact ? zoom * dpr : 0;
   return shown.exact;
-}
-
-// Draws a run's glyphs (for `effects.js`); counts in `state` those not
-// drawn (`missing`) and those drawn from another quarter-pixel offset
-// (`approximate`).
-function drawGlyphs(ctx, run, scale, state) {
-  FolioViewer.drawGlyphs(ctx, run, scale, state, glyphs);
-}
-
-function drawPath(ctx, shape, scale) {
-  drawPathWith(ctx, shape, scale);
 }
 
 // Draws a page again from nothing: its glyphs may be of other fonts now,

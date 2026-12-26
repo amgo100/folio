@@ -22,7 +22,9 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, Weak};
 
-use folio::live::{Animations, Dynamics, LiveSlide, Outline, Position, Presentation, Regions};
+use folio::live::{
+    Animations, Dynamics, LiveSlide, Outline, Position, Presentation, Regions, SlideEffects,
+};
 use folio::{
     Abs, BuildKey, Diagnostic, Failed, FileKind, FileRead, FontFile, FontOrigin, Name, Point,
     Target, World, WorldBuilder,
@@ -906,6 +908,13 @@ impl Deck {
                 .map(|l| folio_render::wire::encode(l))
                 .collect(),
         })
+    }
+
+    /// The effects of a slide's step changes and its transition, which a
+    /// host's windows play (SPEC §11.4, #2119): they name the items of the
+    /// slide's display lists as [`Self::step`] gives them.
+    pub fn effects(&mut self, slide: usize) -> HostResult<SlideEffects> {
+        Ok(SlideEffects::of(&*self.laid(slide)?))
     }
 
     /// A PNG of a page of a step, counted from 0, `width` pixels wide (at

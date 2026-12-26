@@ -1,0 +1,8 @@
+transition:wipe transition:fade entrance:fade entrance:fade entrance:fade transition:fade
+emphasis-to:bold transition:fade entrance:wipe transition:fade entrance:wipe entrance:wipe
+transition:fade emphasis-to:color transition:fade emphasis:pulse transition:fade entrance:wipe
+exit:fade transition:wipe entrance:zoom entrance:zoom entrance:zoom transition:fade
+transition:fade entrance:wipe transition:fly-in entrance:wipe transition:wipe transition:fade
+entrance:fade entrance:fade transition:fade transition:wipe transition:fade entrance:zoom
+entrance:zoom entrance:zoom transition:fade entrance:fly-in entrance:fly-in entrance:fly-in
+transition:wipe

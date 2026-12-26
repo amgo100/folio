@@ -21,7 +21,7 @@
 //! slide's [`Slide`], with its controls and transition, and says which
 //! controls hold what each item of its display lists draws
 //! ([`StepLayout::holders`]), so that a view can play the effects of each
-//! step change (SPEC §10.2, #1302).
+//! step change (SPEC §10.2, #1302), which it is sent as [`SlideEffects`].
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -34,6 +34,7 @@ use crate::{Failed, Page, Slide, Slides, World, stage};
 
 mod animate;
 mod dynamic;
+mod effects;
 mod package;
 mod places;
 mod region;
@@ -41,6 +42,7 @@ pub(crate) mod sent;
 
 pub use self::animate::{Animated, Animations};
 pub use self::dynamic::{Dynamic, Dynamics};
+pub use self::effects::SlideEffects;
 pub use self::region::{LiveRegion, RegionRenderer, Regions, Rendering, compose};
 
 /// One distinct layout of a slide: the pages it takes at a step, usually

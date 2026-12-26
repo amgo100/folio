@@ -33,6 +33,11 @@
 // later one within two, which leaves room for a loaded machine: a frame
 // takes a few milliseconds.
 //
+//     node present.cjs deck-effects <the audience view's URL> <the presenter view's URL> <effects>
+//
+// steps forward through any deck to its end and checks which effects both
+// views play, not how long their frames take.
+//
 //     node present.cjs sync <the audience view's URL>
 //
 // opens two audience views on the controls deck of `preview.rs` and drags
@@ -236,6 +241,38 @@ async function effects() {
       }
     }
     problems.push(...late);
+    if (problems.length) throw new Error(problems.join('\n'));
+  } finally {
+    await browser.close();
+  }
+}
+
+// A whole deck, stepped forward to its end: both views must play <effects>.
+async function deckEffects() {
+  const [, audienceUrl, presenterUrl, list] = process.argv.slice(2);
+  const browser = await chromium.launch();
+  const problems = [];
+  try {
+    const a = await open(browser, audienceUrl, problems);
+    const p = await open(browser, presenterUrl, problems, 'folioPresenter');
+    for (const page of [a, p]) await playedIn(page);
+    let at = await p.until((x) => x.slide === 0 && x.step === 1, 'the first step in the presenter view');
+    await a.until((x) => x.slide === 0 && x.step === 1 && !x.holes, 'the first step');
+    while (at.next) {
+      const next = at.next;
+      a.reports.length = 0;
+      p.reports.length = 0;
+      await a.keyboard.press('ArrowRight');
+      await a.until((x) => same(x, next) && !x.holes, JSON.stringify(next));
+      at = await p.until((x) => same(x, next), `${JSON.stringify(next)} in the presenter view`);
+      await Promise.all([settle(a), settle(p)]);
+    }
+    for (const [page, what] of [[a, 'the audience view'], [p, 'the presenter view']]) {
+      const names = played(page, what, []).join(',');
+      console.log(`${what}: ${names}`);
+      if (names !== list) problems.push(`${what} played ${names}, not ${list}`);
+      for (const r of page.played) if (r.phase === 'error') problems.push(`${what}: an effect failed: ${r.error}`);
+    }
     if (problems.length) throw new Error(problems.join('\n'));
   } finally {
     await browser.close();
@@ -488,6 +525,7 @@ async function main() {
   if (process.argv[2] === 'sync') return sync();
   if (process.argv[2] === 'pages') return longSlides();
   if (process.argv[2] === 'effects') return effects();
+  if (process.argv[2] === 'deck-effects') return deckEffects();
   const [url, count] = process.argv.slice(2);
   if (!url || !count) throw new Error('usage: node present.cjs <URL> <steps>');
   const browser = await chromium.launch();

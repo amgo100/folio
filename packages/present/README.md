@@ -24,7 +24,12 @@ own audience and presenter windows and owns the keyboard and the clock.
 - `<folio-slide>` (`./element`, for browsers and bundlers) shows a
   window's place, or a presenter's next one (`show="next"`), drawn by
   @folio/viewer's `<folio-page>`, with the blank screen and the pointer
-  over it; with `interactive` its pointer input goes to the slide's
+  over it. When the deck moves to the next place it plays the step's
+  effects or the slide's transition, as `folio present` does (SPEC §11.4):
+  the controller sends a slide's `effects` once, and `forward` with such a
+  move. A window that joins, a jump and a step back show the place at once.
+  A `folio-effect` event (`EFFECT_EVENT`) reports each play's start, frames
+  and end. With `interactive` its pointer input goes to the slide's
   elements, with `laser` it moves the pointer. It reports its paint times
   and handles no keys. `./react` wraps it for React (`createFolioSlide`,
   which takes React as an argument).
@@ -34,4 +39,5 @@ Plain TypeScript with erasable syntax only, so Node runs it directly.
 its tests with a stand-in core (`test/element.test.mjs` in Chromium through
 Playwright, skipped without it), `npm run check` in the workspace root runs
 both in `scripts/check.sh`, and `cargo test -p folio-node --test it
-present::` runs them and `test/addon.mjs` on the real addon.
+present::` runs them, `test/addon.mjs` and `test/effects.mjs`, which plays
+the acceptance lesson's effects in two windows, on the real addon.
