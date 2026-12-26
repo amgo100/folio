@@ -15,7 +15,7 @@ page 1 419.53 × 595.28, 29 line(s)
                 box (0.00, 0.00) 22.68 × 297.70 main.fol:5:2 baselines 13.61..13.61
                   text (0.00, 13.61) SourceSerif4-Bold 10.00 w 5.42 1 glyph(s) "1"
                 box (22.68, 0.00) 311.81 × 297.70 main.fol:5:2 baselines 13.61..285.75
-                  box (0.00, 0.00) 311.81 × 20.21 main.fol:6:3 baselines 13.61..13.61
+                  box (0.00, 0.00) 311.81 × 20.21 main.fol:6:3 baselines 13.61..13.61 keep penalty 10000
                     text (0.00, 13.61) SourceSerif4-Regular 10.00 w 72.01 16 glyph(s) "A stone of mass "
                     box (72.01, 6.67) 29.86 × 9.00 main.fol:6:20
                       text (0.00, 6.94) NewCMMath-Regular 10.00 w 17.78 4 glyph(s) "0.20"
@@ -259,7 +259,7 @@ page 2 419.53 × 595.28, 24 line(s)
                 box (0.00, 0.00) 22.68 × 129.94 main.fol:36:2 baselines 13.61..13.61
                   text (0.00, 13.61) SourceSerif4-Bold 10.00 w 5.42 1 glyph(s) "2"
                 box (22.68, 0.00) 311.81 × 129.94 main.fol:36:2 baselines 13.61..117.99
-                  box (0.00, 0.00) 311.81 × 20.21 main.fol:37:3 baselines 13.61..13.61
+                  box (0.00, 0.00) 311.81 × 20.21 main.fol:37:3 baselines 13.61..13.61 keep penalty 10000
                     text (0.00, 13.61) SourceSerif4-Regular 10.00 w 281.00 63 glyph(s) "Discuss how energy is stored and transferred as a ball bounces."
                   box (0.00, 25.21) 311.81 × 104.73 main.fol:38:4 baselines 28.96..92.78
                     box (0.00, 0.00) 311.81 × 104.73 main.fol:38:4 baselines 28.96..92.78

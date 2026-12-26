@@ -32,7 +32,7 @@
 //! `breakable: false`, [`UNBREAKABLE`]; inside one with `keep-on-spread`,
 //! [`KEEP`] where the page is the last of its spread; inside one with
 //! `break-cost`, that number, up to [`MOST_SOFT`] in all; before the line that
-//! closes a template's grid, [`KEEP`]. A block with `break-before: page`
+//! closes a template's grid, [`CLOSING`]. A block with `break-before: page`
 //! forces a break before it; `odd-page` and `even-page` also ask for a page
 //! of that parity, and `column` breaks nothing in a body of one column. Costs add up, and they are costs, not rules: the page
 //! builder takes the cheapest break and reports the constraints it had to
@@ -92,6 +92,12 @@ pub const WIDOW: f64 = 150.0;
 /// the next, or breaks one with `keep-together`: more than any page fill
 /// costs.
 pub const KEEP: f64 = 10_000.0;
+/// The cost of a break that leaves a page starting with a line that closes
+/// a template's grid, or with a trailer: over [`KEEP`] by more than an empty
+/// page and a widow cost, so that where one of the two has to give, a
+/// question's total stays with its last part and the text above the part is
+/// what is cut off (D-1939-1).
+pub(super) const CLOSING: f64 = KEEP + 1_500.0;
 /// The cost of a break inside a block with `breakable: false`.
 pub const UNBREAKABLE: f64 = 100_000.0;
 /// The most that the `break-cost` of the blocks a break falls in cost
@@ -5740,13 +5746,13 @@ impl Builder<'_> {
         {
             item.closed = true;
         }
-        line.before.penalty += KEEP;
+        line.before.penalty += CLOSING;
         line.before.constraints.push(Constraint::ClosingLine(span));
     }
 
     /// Keeps the line that closes a template, leaf `start`, with the last
     /// line of the grid before it (SPEC §5.3, D-1939-1): a break between
-    /// them costs [`KEEP`], and the page builder breaks the grid's last
+    /// them costs [`CLOSING`], and the page builder breaks the grid's last
     /// band where a line of it goes with the closing line.
     fn close_grid(&mut self, start: usize, span: Span) {
         let Some((above, [line, ..])) = self.items.split_at_mut_checked(start) else {
@@ -5757,7 +5763,7 @@ impl Builder<'_> {
         };
         if matches!(band.leaf, Leaf::Band(_)) {
             band.closed = true;
-            line.before.penalty += KEEP;
+            line.before.penalty += CLOSING;
             line.before.constraints.push(Constraint::ClosingLine(span));
         }
     }

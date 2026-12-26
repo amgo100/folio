@@ -17,7 +17,7 @@ use crate::pipeline::slides::PlacedArea;
 use super::super::container::{ContainerLeaf, ContainerRead};
 use super::super::flow::{AlignPoint, FloatPlace, Level, WrapRules, WrapSide};
 use super::super::flow::{
-    Band, BlockObject, Boundary, Caches, Constraint, Float, Flow, Item, KEEP, Leaf, Note,
+    Band, BlockObject, Boundary, CLOSING, Caches, Constraint, Float, Flow, Item, KEEP, Leaf, Note,
     ParagraphInfo, Part, UNBREAKABLE, Walk, content_top, leaf_height,
 };
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement, SKIP};
@@ -1468,7 +1468,7 @@ impl<'a> Run<'a> {
             // line of the band (D-1939-1).
             tear = Tear::of(&runs, &heights, &kept, cut, fresh);
             if item.closed && (tear.parts || tear.empty) {
-                next.penalty += KEEP;
+                next.penalty += CLOSING;
                 next.constraints.push(Constraint::ClosingLine(band.span));
             }
             next.penalty += item.inside.penalty;

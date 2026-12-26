@@ -224,6 +224,8 @@ export class EditorSession {
    * of the next, after a hyphen), until an edit or a layout.
    */
   private hint: number | null = null;
+  /** How often a host put the caret somewhere else ({@link select}). */
+  selects = 0;
   /** Where the selection starts; the caret alone when equal to `focus`. */
   anchor: Position | null = null;
   /** The place across the page that vertical moves keep, in points. */
@@ -1086,6 +1088,7 @@ export class EditorSession {
     return this.run(async () => {
       await this.endComposition();
       await this.ensureOpen(path);
+      if (this.focus?.path !== path || this.focus.offset !== focus) this.selects += 1;
       this.anchor = { path, offset: anchor };
       this.focus = { path, offset: focus };
       this.goalX = null;

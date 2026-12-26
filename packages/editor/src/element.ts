@@ -81,7 +81,7 @@ export class FolioEditorElement extends HTMLElement {
   private handlesVersion = 0;
   private readonly shown = new Map<number, { host: Overlay | null; version: number; overlay: Overlay | null }>();
   // The caret as last drawn: its place in the text and on its page.
-  private drawn: { place: CaretPlace; page: number; top: number; height: number } | null = null;
+  private drawn: { place: CaretPlace; selects: number; page: number; top: number; height: number } | null = null;
   // Whether a full layout came in since the pages were last drawn.
   private laidOut = false;
   // A block's grip is held: the pointer drags the block, not a selection.
@@ -488,7 +488,7 @@ export class FolioEditorElement extends HTMLElement {
     const [caret, place] = [view.caret, session.mark()];
     const height = caret ? view.lists[caret.page]!.height : 0;
     this.drawn = caret && place
-      ? { place, page: caret.page, top: caret.y / height, height: caret.height / height }
+      ? { place, selects: session.selects, page: caret.page, top: caret.y / height, height: caret.height / height }
       : null;
     this.showVisible();
   }
@@ -527,7 +527,10 @@ export class FolioEditorElement extends HTMLElement {
       return caret && height ? this.lineOf(caret.page, caret.y / height, caret.height / height) : null;
     };
     if (!seen(before)) return;
-    const held = this.laidOut ? line(session.markBox(this.drawn.place)) : null;
+    // A host that put the caret elsewhere since scrolls by the new pages: the
+    // line it left is not held against that.
+    const left = this.drawn.selects !== session.selects;
+    const held = this.laidOut && !left ? line(session.markBox(this.drawn.place)) : null;
     // Where the pages do not show the caret's place, its stop is no place to
     // go to.
     const caret = session.mark()?.offset === session.focus?.offset ? line(view.caret) : null;

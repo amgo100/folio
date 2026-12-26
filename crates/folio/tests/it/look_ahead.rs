@@ -447,3 +447,48 @@ fn office_files_keep_their_breaks() {
     };
     assert_eq!(write(""), write(FORWARD));
 }
+
+/// Where a question's text, its part and its total do not fit on a page
+/// together, the text is cut off and not the total, however short the text
+/// is (D-1939-1, D-2103-2).
+#[test]
+fn a_total_does_not_stand_alone_for_the_text_above_the_part() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"main.fsty\"]\n[components]\nexam = {}\n";
+    let mut world = World::new(manifest).unwrap();
+    // The text ends on the page of the part where all of it fits.
+    world
+        .set_source(
+            "main.fsty",
+            &format!(
+                "{PAGE}answer {{ rule-spacing: 5mm; }}\n\
+                 part > stack > grid {{ row-breakable: false; }}\n"
+            ),
+        )
+        .unwrap();
+    let mut cut = 0;
+    for n in 20..=40 {
+        world
+            .set_source(
+                "main.fol",
+                &format!(
+                    "#question[A ball is kicked.\n\nIt lands.\n\n\
+                     #part(marks: 2)[Say why. #answer(lines: {n})[Its weight.]]]\n"
+                ),
+            )
+            .unwrap();
+        // The numbers count too: the text has three lines, the part two and
+        // the total one.
+        let lines = count(&pages(&world));
+        match lines.as_slice() {
+            [6] => assert_eq!(cut, 0, "{n} lines"),
+            [3, 3] => cut += 1,
+            // The part is as tall as a page by itself.
+            _ => {
+                assert!(cut > 0, "{n} lines: {lines:?}");
+                return;
+            }
+        }
+    }
+    panic!("no part as tall as a page");
+}
