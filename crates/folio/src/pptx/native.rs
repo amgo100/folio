@@ -1610,6 +1610,7 @@ mod tests {
             alert(inner, "pulse", vec![]),
         ];
         let controls = Controls {
+            copies: true,
             controls: &controls,
             parents: &parents,
             text: Some(BLACK),
@@ -1711,6 +1712,7 @@ mod tests {
             ),
         ];
         let controls = Controls {
+            copies: true,
             controls: &controls,
             parents: &parents,
             text: Some(BLACK),
@@ -1741,6 +1743,7 @@ mod tests {
             )
         }];
         let controls = Controls {
+            copies: true,
             controls: &leaving,
             parents: &parents,
             text: Some(BLACK),

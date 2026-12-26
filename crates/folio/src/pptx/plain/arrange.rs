@@ -308,7 +308,9 @@ impl Stacker<'_> {
                         .into_iter()
                         .for_each(|u| u.push(Part::Whole(node)));
                 }
-                Node::Text(_, Captions::Above) if nodes.get(at + 1).is_some_and(|n| object(n)) => {
+                Node::Text(_, Captions::Above | Captions::Below)
+                    if nodes.get(at + 1).is_some_and(|n| object(n)) =>
+                {
                     units.push(vec![Part::Whole(node)]);
                     above = true;
                 }
@@ -710,7 +712,7 @@ pub(super) fn shape(object: &Object, frame: Frame) -> Shape {
         Object::Callout(callout) => {
             let Callout {
                 name, look, body, ..
-            } = &**callout;
+            } = callout;
             return Shape::Callout {
                 frame,
                 name: name.clone(),

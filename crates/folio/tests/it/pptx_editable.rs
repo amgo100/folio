@@ -116,7 +116,7 @@ fn text_beside_a_tall_table_is_split() {
 fn color<'s>(slide: &'s str, text: &str) -> Option<&'s str> {
     let run = slide.split("<a:r>").find(|r| r.contains(text)).expect(text);
     let run = run.split("</a:r>").next()?;
-    Some(run.split("srgbClr val=\"").nth(1)?.split('"').next()?)
+    run.split("srgbClr val=\"").nth(1)?.split('"').next()
 }
 
 /// Steps that no click shows are slides, however the clicks before them are
@@ -307,7 +307,7 @@ fn a_caption_above_stays_with_its_table() {
         format!("#figure[#grid(column-tracks: (1fr, 1fr))[\n{table}]][About {name}.]\n\n")
     };
     let (one, two) = (figure("alpha"), figure("beta"));
-    let styles = "render figure { header: slot(caption); body: slot(body); }\n";
+    let styles = "render figure { header: \"Table\" slot(caption); body: slot(body); }\n";
     let slides = slides(styles, &format!("#slide[\n= Title\n\n{one}{two}]\n"));
     assert!(slides.len() > 1);
     for name in ["alpha", "beta"] {

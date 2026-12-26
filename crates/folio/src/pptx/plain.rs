@@ -87,7 +87,7 @@ type Key = (Location, usize);
 #[derive(Clone)]
 enum Object {
     Shape(Shape, Align),
-    Callout(Box<Callout>),
+    Callout(Callout),
 }
 
 /// A region of a slide: a stretch of it whose items are stacked.
@@ -859,7 +859,7 @@ impl<'a> Maker<'_, 'a, '_> {
                 Item::Callout(callout) => {
                     let key = out.key(callout.at);
                     nodes.push(Node::Object(key));
-                    out.objects.insert(key, Object::Callout(callout));
+                    out.objects.insert(key, Object::Callout(*callout));
                 }
                 Item::Free(free, align) => {
                     let at = free.location;
@@ -1654,8 +1654,8 @@ impl<'a> Cx<'a> {
             let mut column = 0;
             while column < count {
                 let here = cells.iter().zip(&places);
-                let here = here.filter(|(_, p)| p.row == row && p.column == column);
-                let Some((cell, place)) = here.last() else {
+                let mut here = here.filter(|(_, p)| p.row == row && p.column == column);
+                let Some((cell, place)) = here.next_back() else {
                     // Nothing, or a cell from a row above.
                     if let Some(own) = alone[column] {
                         columns.push((vec![own], Vec::new()));
