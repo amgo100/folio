@@ -764,12 +764,24 @@
         <w:t xml:space="preserve">Equation </w:t>
       </w:r>
       <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
         <w:instrText xml:space="preserve"> REF eq_fall \h \* MERGEFORMAT </w:instrText>
       </w:r>
       <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
         <w:fldChar w:fldCharType="separate"/>
       </w:r>
       <w:r>
@@ -780,6 +792,10 @@
         <w:t xml:space="preserve">1</w:t>
       </w:r>
       <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
@@ -797,12 +813,24 @@
         <w:t xml:space="preserve">Equation </w:t>
       </w:r>
       <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
         <w:instrText xml:space="preserve"> REF eq_time \h \* MERGEFORMAT </w:instrText>
       </w:r>
       <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
         <w:fldChar w:fldCharType="separate"/>
       </w:r>
       <w:r>
@@ -813,6 +841,10 @@
         <w:t xml:space="preserve">2</w:t>
       </w:r>
       <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>

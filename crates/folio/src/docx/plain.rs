@@ -60,6 +60,10 @@ pub(super) struct State<'a> {
     base: usize,
     /// In a table's cell, whether it is one of a header row.
     cell: Option<bool>,
+    /// Whether the paragraphs written now are of the one row of a table that
+    /// frames them, which Word would move to the next page whole for one
+    /// kept with the next.
+    boxed_row: bool,
     /// The border and fill of the paragraphs written now.
     frame: Option<Frame>,
     /// Whether the next paragraph or table starts a page.
@@ -252,6 +256,28 @@ fn laid(cx: &Cx<'_>, location: Location) -> Option<folio_component::Size> {
     )
 }
 
+/// What share of a page of its text layout gives the box at `location`, all
+/// its slices together; `None` where the build has no such box.
+fn page_share(cx: &Cx<'_>, location: Location) -> Option<f64> {
+    let pages = folio_core::layout::pages(cx.db, super::body::settled(cx)).as_ref()?;
+    let mut share = None;
+    for (n, page) in pages.pages.iter().enumerate() {
+        if let Some(height) = drawing::height_on(pages, n, location) {
+            let body = page.master.body.size.height.to_pt().max(1.0);
+            *share.get_or_insert(0.0) += height.to_pt() / body;
+        }
+    }
+    share
+}
+
+/// The greatest share of a page that a text box may take, which Word never
+/// breaks across pages: its own lines may take more room than Folio's, and
+/// the box grows as it is edited.
+const MOST_BOXED: f64 = 0.6;
+/// The greatest share of a page of a framing table's one row that is kept
+/// whole.
+const MOST_WHOLE: f64 = 0.4;
+
 /// Lists in the export report a property of `block` that has no form here.
 fn omit(cx: &mut Cx<'_>, block: &TextBlock, property: &str) {
     let at = cx.id(block.span, block.location);
@@ -343,6 +369,7 @@ fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         && let Ok(line) = line
         && !rounded::holds_unboxable(block)
         && !holds(cx, block, &|cx, flow| anchors_note(cx, flow))
+        && page_share(cx, block.location).is_none_or(|share| share <= MOST_BOXED)
     {
         let size =
             laid(cx, block.location).unwrap_or(folio_component::Size::new(width, Abs::pt(1000.0)));
@@ -355,8 +382,11 @@ fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     }
     if body && (space || holds(cx, block, &|cx, flow| more_than_text(cx, flow))) {
         let indent = u32::try_from(start).unwrap_or(0);
-        let grid = table::Grid::callout(callout_name(cx, block), &boxed, twips(width), indent);
+        let mut grid = table::Grid::callout(callout_name(cx, block), &boxed, twips(width), indent);
+        grid.whole = page_share(cx, block.location).is_some_and(|share| share <= MOST_WHOLE);
+        let outer = std::mem::replace(&mut state(cx).boxed_row, true);
         contained(cx, block, Kind::Table(grid), width, &content);
+        state(cx).boxed_row = outer;
         return;
     }
     if cx.notes.boxing()
@@ -624,6 +654,17 @@ fn note(
     items: Vec<Item>,
 ) {
     let run = styles::run_format(cx.props, &cx.collected.root.style, &cx.refs);
+    note_in(cx, (source, run), format, mask, items);
+}
+
+/// Adds a paragraph in a style of the character formatting `run`.
+fn note_in(
+    cx: &mut Cx<'_>,
+    (source, run): (StyleSource, folio_ooxml::docx::RunFormat),
+    format: ParagraphFormat,
+    mask: styles::Mask,
+    items: Vec<Item>,
+) {
     let style = state(cx).uses.note(Use {
         source,
         run,
@@ -656,9 +697,16 @@ fn content<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     // comments: Word makes them again.
     if own {
         let suspended = std::mem::replace(&mut cx.comments.suspended, true);
+        let start = cx.drafts.len();
         let contents = super::fields::contents(cx, block);
         cx.comments.suspended = suspended;
         if contents {
+            if std::mem::take(&mut state(cx).page_break) {
+                match cx.drafts.get_mut(start) {
+                    Some(draft) => draft.format.page_break_before = Some(true),
+                    None => state(cx).page_break = true,
+                }
+            }
             return;
         }
     }

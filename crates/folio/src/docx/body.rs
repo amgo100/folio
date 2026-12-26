@@ -1673,12 +1673,12 @@ impl<'a> Cx<'a> {
     /// The style of a paragraph that shows the whole box of the block
     /// written now, whose own padding is in the picture.
     pub(super) fn box_style(&mut self, style: &ComputedStyle) -> String {
-        if self.plain.is_some() {
-            return super::plain::style(self, style, &[]);
-        }
         let place = self.place;
         self.place = place.around();
-        let style = self.paragraph_style(style);
+        let style = match self.plain.is_some() {
+            true => super::plain::style(self, style, &[]),
+            false => self.paragraph_style(style),
+        };
         self.place = place;
         style
     }

@@ -217,11 +217,13 @@ fn paragraphs(
                 let height = boxes.space(location, part.as_ref());
                 count = match height > Abs::zero() {
                     true => lines_in(cx, height),
-                    false => 0,
+                    // The page it starts is still started.
+                    false => usize::from(paragraph.format.page_break_before == Some(true)),
                 };
             }
         }
     }
+    format_fields(&mut paragraph.content);
     let mut rest = paragraph.clone();
     rest.content.clear();
     rest.format.page_break_before = None;
@@ -408,6 +410,23 @@ pub(in crate::docx) fn spacer() -> Paragraph {
     }
 }
 
+/// Gives each field the formatting of its result, which Word gives the text
+/// it puts there when it updates the field.
+fn format_fields(content: &mut [Inline]) {
+    for at in 1..content.len() {
+        let (before, rest) = content.split_at_mut(at);
+        let Some((Inline::Run(run), after)) = rest.split_first_mut() else {
+            continue;
+        };
+        if let Some(Inline::Mark(Mark::FieldBegin { format, .. })) = before.last_mut() {
+            format.clone_from(&run.format);
+            if let Some(Inline::Mark(Mark::FieldEnd { format })) = after.first_mut() {
+                format.clone_from(&run.format);
+            }
+        }
+    }
+}
+
 /// The paragraph the float `provenance` is written in, and where its mark
 /// stands there.
 fn written_in<'b>(
@@ -461,11 +480,15 @@ fn host(waiting: &mut Vec<Inline>) -> Block {
 
 /// A text box in the line, `size` wide and at first high.
 fn drawing(
-    blocks: Vec<Block>,
+    mut blocks: Vec<Block>,
     size: (Abs, Abs),
     name: String,
     provenance: ProvenanceId,
 ) -> Anchored {
+    if !matches!(blocks.last(), Some(Block::Paragraph(_))) {
+        // Word's text boxes end with a paragraph.
+        blocks.push(Block::Paragraph(spacer()));
+    }
     Anchored {
         content: Floated::TextBox(blocks),
         width: emu(size.0).max(1),

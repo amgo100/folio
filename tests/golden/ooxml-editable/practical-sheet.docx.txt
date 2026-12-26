@@ -49,6 +49,9 @@
         <w:gridCol w:w="6576"/>
       </w:tblGrid>
       <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6576"/>
@@ -259,6 +262,9 @@
         <w:gridCol w:w="6576"/>
       </w:tblGrid>
       <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6576"/>

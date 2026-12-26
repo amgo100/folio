@@ -3140,6 +3140,12 @@
             <w:tcBorders>
               <w:bottom w:color="808080" w:space="0" w:sz="3" w:val="single"/>
             </w:tcBorders>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="40"/>
+              <w:left w:type="dxa" w:w="80"/>
+              <w:bottom w:type="dxa" w:w="40"/>
+              <w:right w:type="dxa" w:w="80"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -3156,6 +3162,12 @@
             <w:tcBorders>
               <w:bottom w:color="808080" w:space="0" w:sz="3" w:val="single"/>
             </w:tcBorders>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="40"/>
+              <w:left w:type="dxa" w:w="80"/>
+              <w:bottom w:type="dxa" w:w="40"/>
+              <w:right w:type="dxa" w:w="80"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
