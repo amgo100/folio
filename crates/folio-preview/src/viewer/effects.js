@@ -46,6 +46,11 @@ function probe() {
 
 // The place last shown.
 let lastShown = null;
+// The list last on screen, which the page keeps while a new one waits for
+// its glyphs and images (`render.js`).
+let onPage = null;
+// Starts the effects of the last move, once the page shows its place.
+let startMove = null;
 
 const plainShow = show;
 const plainPainted = onPainted;
@@ -57,35 +62,54 @@ show = function showWithEffects() {
   const list = shownPage.list;
   plainShow();
   lastShown = layoutAt(place) ? place : null;
-  if (lastShown) effectPlayer.showing(shownPage.list);
-  if (before && samePlace(before, place)) {
-    // The same place drawn again (a resize, a status): the effects go on.
-    effectPlayer.refresh();
-  } else if (!lastShown || !before || !playMove(before, place, list)) {
-    effectPlayer.stop();
+  if (!before || !lastShown || !samePlace(before, place)) {
+    startMove = before && lastShown ? moveEffects(before, place, list) : null;
+    // What played before goes on until the page shows the new place.
+    if (!startMove) effectPlayer.stop();
   }
+  // The same place drawn again (a resize, a status): the effects go on.
+  followPage();
 };
 
-// Plays the effects of the move from `before`, whose list was `list`, to
-// `place`, which the view has just drawn; whether any play.
-function playMove(before, place, list) {
+// The page was drawn: once it shows its list, the effects of the last move
+// start, and those that play are drawn over it as it is.
+function followPage() {
+  if (lastShown && shownPage.current) {
+    onPage = shownPage.list;
+    effectPlayer.showing(onPage);
+    const start = startMove;
+    startMove = null;
+    if (start && !start()) effectPlayer.stop();
+  }
+  effectPlayer.refresh();
+}
+
+// How to play the effects of the move from `before`, whose list was
+// `list`, to `place`; null where it plays none.
+function moveEffects(before, place, list) {
   const { effects } = slides.get(place.slide) || {};
-  if (!effects || !samePlace(forward(before), place)) return false;
-  if (before.slide !== place.slide) return !!list && effectPlayer.playTransition(effects, list, shownPage.list);
-  if (before.step === place.step) return false;
+  if (!effects || !samePlace(forward(before), place)) return null;
+  if (before.slide !== place.slide) {
+    // From what is on screen, which is a slide before that one's where the
+    // moves outran the glyphs.
+    const from = onPage;
+    return from && (() => effectPlayer.playTransition(effects, from, shownPage.list));
+  }
+  if (before.step === place.step) return null;
   // What a step changes is told by the same page on the step before, as the
   // server laid it out (`layoutAt`), whose items the slide's holders name;
   // it is drawn as painted for its dynamic elements (`runtime.js`).
   const to = layoutAt(place);
   const from = pagesAt(before)[place.part] || { ...to, items: [] };
   const shown = before.part === place.part ? list : null;
-  return effectPlayer.playStep(effects, place.part,
+  return () => effectPlayer.playStep(effects, place.part,
     { step: before.step, list: from, shown }, { step: place.step, list: to, shown: shownPage.list });
 }
 
 // eslint-disable-next-line no-global-assign
 onPainted = function onPaintedWithEffects() {
-  // Glyphs or images arrived, which the effects' pictures may lack.
-  effectPlayer.refresh();
+  // Glyphs or images arrived, which the page or the effects' pictures may
+  // have waited for.
+  followPage();
   plainPainted();
 };

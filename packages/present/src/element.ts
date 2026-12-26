@@ -190,6 +190,10 @@ export class FolioSlideElement extends HTMLElement {
     this.#screen = message.screen ?? { blank: false, laser: null };
     this.#update();
     if (!message.step) return;
+    const [from, to] = [before.place, message.state.place];
+    // The same place of a deck opened again after an edit: what plays, or
+    // what `grow` holds, goes on over the page as it is now.
+    if (from && from.slide === to.slide && from.step === to.step && (from.part ?? 0) === (to.part ?? 0)) return;
     // What played before goes on until the page shows the new place, which
     // may wait for its glyphs.
     this.#move = message.forward ? this.#playOf(before.place, before.step, before.shown) : null;

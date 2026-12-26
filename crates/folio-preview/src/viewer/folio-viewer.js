@@ -1647,7 +1647,7 @@ class EffectPlayer {
             const group = { ...effect, role: "transition" };
             return {
                 size: to, groups: [group], before: from.items.map((item) => ({ item, group: null })),
-                layout: to, pieces: to.items.map((item) => [{ item, group }]),
+                layout: to, pieces: [],
             };
         });
     }
@@ -1677,7 +1677,13 @@ class EffectPlayer {
         if (this.live === list)
             return;
         this.live = list;
-        if (this.playing)
+        const size = this.playing?.plan.size;
+        if (!size)
+            return;
+        // A deck laid out anew on slides of another size.
+        if (size.width !== list.width || size.height !== list.height)
+            this.stop();
+        else
             this.rebuildSoon();
     }
     begin(kind, plan) {
@@ -2172,7 +2178,12 @@ function itemsOf(plan, live, held) {
     const add = ({ item, group }) => ((group && moved.get(group)) ?? base).push(item);
     if (!held)
         plan.before.forEach(add);
-    onLive(plan.pieces, plan.layout, live).forEach(add);
+    const [first] = plan.groups;
+    // A transition moves the whole new slide, whatever its elements add to it.
+    if (first?.role === "transition")
+        moved.set(first, [...(live ?? plan.layout).items]);
+    else
+        onLive(plan.pieces, plan.layout, live).forEach(add);
     return { base, moved };
 }
 /**
@@ -2184,8 +2195,11 @@ function itemsOf(plan, live, held) {
 function onLive(pieces, layout, live) {
     if (!live || live === layout)
         return pieces.flat();
+    // Boxes draw nothing, and are alike: they place no item.
+    const drawn = layout.items.flatMap((item, i) => (item.kind === "box" ? [] : [i]));
+    pieces = drawn.map((i) => pieces[i]);
     const places = new Map();
-    layout.items.forEach((item, i) => {
+    drawn.map((i) => layout.items[i]).forEach((item, i) => {
         const key = signature(item);
         const list = places.get(key);
         if (list)
@@ -2211,6 +2225,8 @@ function onLive(pieces, layout, live) {
         next = end;
     };
     for (const item of live.items) {
+        if (item.kind === "box")
+            continue;
         const at = places.get(signature(item))?.find((i) => i >= next);
         if (at === undefined) {
             fresh.push(item);

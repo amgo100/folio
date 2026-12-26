@@ -112,6 +112,28 @@ test("effects play over the page as it is shown", { skip }, () => opened(async (
     player.stop();
     return { first, second, covers };
   });
+  // What a dynamic element adds after a new slide's last item comes in with
+  // the slide, not over the old one; a box, which draws nothing, stands for
+  // no other, so that what enters after a live region that has one more is
+  // still what enters.
+  const added = await tab.evaluate(async () => {
+    const { player, effects, reports } = window.player({
+      kind: "uncover", entrance: { name: "fade", args: [], ms: 60 },
+      look: (canvas) => window.colours(canvas, 15, 35, 85),
+    }, 4);
+    effects.transition = { name: "fade", args: [], ms: 60 };
+    const [red, blue, green] = [[10, 255, 0, 0], [30, 0, 0, 255], [80, 0, 255, 0]];
+    player.playTransition(effects, window.pageOf(), window.pageOf(red, blue));
+    player.stop();
+    const box = { kind: "box", rect: { x: 0, y: 0, width: 1, height: 1 } };
+    const list = (...items) => ({ ...window.pageOf(), items });
+    const [r, b, g] = window.pageOf(red, blue, green).items;
+    player.playStep(effects, 0, { step: 1, list: list(box, r, box), shown: list(box, box, b, box) },
+      { step: 2, list: list(box, r, box, g), shown: list(box, box, b, box, g) });
+    player.stop();
+    return reports.filter((report) => report.phase === "start").map((report) => report.seen);
+  });
+  assert.deepEqual(added, [["111", "111", "111"], ["111", "001", "111"]]);
   assert.equal(grow.covers, true);
   assert.deepEqual(grow.first, ["111", "100", "100", "111", "111"]);
   assert.deepEqual(grow.second, ["111", "111", "111", "100", "100"]);
@@ -153,11 +175,23 @@ test("moves that outrun the paints, or draw nothing new, play", { skip }, () => 
     // A step whose painted page is the one on screen.
     state(2, 2, "green", { forward: true, painted: bytes("green") });
     await new Promise((done) => setTimeout(done, 300));
-    return { joined, transition, step: reports };
+    const step = reports.splice(0);
+    // The deck opened again after an edit, on the same place: `grow` holds.
+    effects.controls[0].emphasis.name = "grow";
+    state(2, 1, "green", { forward: false });
+    state(2, 2, "green", { effects, forward: true });
+    await new Promise((done) => setTimeout(done, 300));
+    state(2, 2, "blue", { effects, forward: false });
+    await window.frames(3);
+    const held = [!overlay.hidden, ...window.colours(overlay, 25)];
+    state(2, 1, "blue", { forward: false });
+    return { joined, transition, step, held, back: overlay.hidden };
   }, lists);
   assert.equal(result.joined, 0);
   assert.deepEqual(result.transition.map((r) => r.phase), ["start", "middle", "end"]);
   assert.deepEqual(result.transition[0], { phase: "start", effects: ["transition:fade"], seen: ["100"] });
   assert.deepEqual(result.step.map((r) => r.phase), ["start", "middle", "end"]);
   assert.deepEqual(result.step[0].effects, ["emphasis:pulse"]);
+  assert.deepEqual(result.held, [true, "001"]);
+  assert.equal(result.back, true);
 }));

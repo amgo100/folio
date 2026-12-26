@@ -121,7 +121,7 @@ interface Plan {
   groups: Group[];
   /** What the place before leaves on the page. */
   before: Piece[];
-  /** The new place: the list the core laid out, and the pieces of each of its items. */
+  /** The new place: the list the core laid out, and on a step the pieces of each of its items. */
   layout: DisplayList;
   pieces: Piece[][];
 }
@@ -195,7 +195,7 @@ export class EffectPlayer {
       const group: Group = { ...effect, role: "transition" };
       return {
         size: to, groups: [group], before: from.items.map((item) => ({ item, group: null })),
-        layout: to, pieces: to.items.map((item) => [{ item, group }]),
+        layout: to, pieces: [],
       };
     });
   }
@@ -225,7 +225,11 @@ export class EffectPlayer {
   showing(list: DisplayList): void {
     if (this.live === list) return;
     this.live = list;
-    if (this.playing) this.rebuildSoon();
+    const size = this.playing?.plan.size;
+    if (!size) return;
+    // A deck laid out anew on slides of another size.
+    if (size.width !== list.width || size.height !== list.height) this.stop();
+    else this.rebuildSoon();
   }
 
   private begin(kind: Playing["kind"], plan: () => Plan | null): boolean {
@@ -708,7 +712,10 @@ function itemsOf(plan: Plan, live: DisplayList | null, held: boolean): { base: I
   for (const group of plan.groups) if (!held || group.name === "grow") moved.set(group, []);
   const add = ({ item, group }: Piece) => ((group && moved.get(group)) ?? base).push(item);
   if (!held) plan.before.forEach(add);
-  onLive(plan.pieces, plan.layout, live).forEach(add);
+  const [first] = plan.groups;
+  // A transition moves the whole new slide, whatever its elements add to it.
+  if (first?.role === "transition") moved.set(first, [...(live ?? plan.layout).items]);
+  else onLive(plan.pieces, plan.layout, live).forEach(add);
   return { base, moved };
 }
 
@@ -720,8 +727,11 @@ function itemsOf(plan: Plan, live: DisplayList | null, held: boolean): { base: I
  */
 function onLive(pieces: Piece[][], layout: DisplayList, live: DisplayList | null): Piece[] {
   if (!live || live === layout) return pieces.flat();
+  // Boxes draw nothing, and are alike: they place no item.
+  const drawn = layout.items.flatMap((item, i) => (item.kind === "box" ? [] : [i]));
+  pieces = drawn.map((i) => pieces[i]);
   const places = new Map<string, number[]>();
-  layout.items.forEach((item, i) => {
+  drawn.map((i) => layout.items[i]).forEach((item, i) => {
     const key = signature(item);
     const list = places.get(key);
     if (list) list.push(i);
@@ -744,6 +754,7 @@ function onLive(pieces: Piece[][], layout: DisplayList, live: DisplayList | null
     next = end;
   };
   for (const item of live.items) {
+    if (item.kind === "box") continue;
     const at = places.get(signature(item))?.find((i) => i >= next);
     if (at === undefined) {
       fresh.push(item);
