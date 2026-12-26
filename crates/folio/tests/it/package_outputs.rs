@@ -82,7 +82,11 @@ fn marking(compiled: &Compiled) -> serde_json::Value {
 
 #[test]
 fn the_marking_file_holds_the_regions_of_the_paper() {
-    let world = world_with(None, &[]);
+    // The second question breaks across the pages where a break inside it
+    // costs nothing.
+    let sheet = std::fs::read_to_string(dir().join("styles/paper.fsty")).unwrap()
+        + "\nquestion, part { break-cost: 0; }\n";
+    let world = world_with(None, &[("styles/paper.fsty", &sheet)]);
     let paper = compile(&world, "paper");
     assert_eq!(errors(&paper), Vec::<String>::new());
     let json = marking(&paper);
@@ -126,7 +130,7 @@ fn the_marking_file_holds_the_regions_of_the_paper() {
     assert_eq!(regions[0]["label"], "q:ball");
     assert_eq!(regions[1]["number"], "(a)");
     assert_eq!(regions[1]["marks"], 2);
-    // The second question breaks across the pages: a slice on each.
+    // A slice of the second question is on each page.
     assert_eq!(regions[5]["slice"], serde_json::json!([1, 2]));
     assert_eq!(regions[7]["slice"], serde_json::json!([2, 2]));
     assert_eq!(regions[5]["id"], regions[7]["id"]);
@@ -213,7 +217,7 @@ fn a_text_output_is_written_as_it_is() {
     let [file] = &paper.packages[..] else {
         panic!("{:?}", paper.packages);
     };
-    assert_eq!(&file.bytes[..], b"7,3");
+    assert_eq!(&file.bytes[..], b"5,3");
 }
 
 #[test]

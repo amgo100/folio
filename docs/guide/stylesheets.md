@@ -259,6 +259,18 @@ page {
 - `counter-reset: footnote;` in `page` numbers footnotes from 1 on every page. Without it they are numbered through the document.
 - `margin-column: outer, width 32mm, gap 5mm;` sets a column for margin notes (`#sidenote[...]`) in the outer margin, 5mm from the text; make `margin-outer` wide enough to hold it. Each note stands level with the line it is anchored on, below the note before it. A note that would pass the foot of the column moves to the top of the next page's column, with a marker such as *→ p. 4* beside its anchor line, unless the notes above it can move up far enough: as far as the column's top, or `note-max-raise` above their anchors where a rule sets it. A margin note needs a margin column: on a page without one, or with one narrower than `note-min-width`, it is an error.
 - To start an element on a new page, give it `break-before: page` (or `odd-page`, `even-page`) in a rule.
+- To keep a block whole where that wastes little paper, give it a `break-cost`. `.box { break-cost: 90; }` moves a box that does not fit to the next page, unless that would leave more than about a third of the page empty: then the box breaks. The number says how much of the page you would rather leave empty than break the block:
+
+  | `break-cost` | The block moves if it leaves empty at most |
+  | --- | --- |
+  | `0` | nothing: it breaks wherever the page ends |
+  | `10` | a tenth of the page |
+  | `40` | a fifth |
+  | `90` | about a third |
+  | `250` | half |
+  | `1000` | the whole page: it breaks only if it is taller than a page |
+
+  Costs of blocks inside each other add up, so a page ends between two parts of a question rather than inside one. `keep-together: true;` is stronger than any cost, and is reported by `folio check --layout` when it cannot be kept; a cost never is. Word breaks its own pages and does not know the cost.
 - In a document with `sides: two;`, `keep-on-spread: true;` keeps an element on two facing pages, such as a question and the graph it reads: rather than start part-way down a right-hand page and run overleaf, it starts the next left-hand page. It never adds a blank page, so one that starts at the top of a right-hand page may still cross. One that crosses is a warning (`crosses-spread`) with its page numbers; `break-before: even-page` starts it at the top of a spread.
 
 Some pages can be set up apart from the rest:

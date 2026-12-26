@@ -275,6 +275,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     grid::master(&mut cx, master.grid.map(|g| g.step));
     sections::begin(&mut cx, &collected.root);
     cx.block(&collected.root);
+    cx.report_break_costs(&collected.root);
     fields::finish(&mut cx);
 
     // Between the passes over the whole body too.
@@ -785,6 +786,43 @@ impl Cx<'_> {
             element: "image".into(),
             at: Some(at),
         });
+    }
+
+    /// Reports the `break-cost` of the blocks in `root` (SPEC §7.1), at the
+    /// first of each element that has one: Word breaks pages itself, and has
+    /// no cost to give a break.
+    fn report_break_costs(&mut self, root: &TextBlock) {
+        let id = self.props.builtin("break-cost");
+        let mut found: Vec<(String, &TextBlock)> = Vec::new();
+        let mut open = vec![root];
+        while let Some(block) = open.pop() {
+            let costs = match block.style.value(self.props, id) {
+                Some(Value::Int(n)) => *n != 0,
+                Some(Value::Number(n)) => n.get() != 0.0,
+                _ => false,
+            };
+            if costs {
+                let element = match &block.part {
+                    Some(part) => format!("{} > {part}", block.element),
+                    None => block.element.to_string(),
+                };
+                if !found.iter().any(|(e, _)| *e == element) {
+                    found.push((element, block));
+                }
+            }
+            open.extend(block.children.iter().rev().filter_map(|flow| match flow {
+                TextFlow::Block(block) => Some(block),
+                TextFlow::Paragraph(_) => None,
+            }));
+        }
+        for (element, block) in found {
+            let at = self.id(block.span, block.location);
+            self.omitted.push(folio_ooxml::docx::Omitted {
+                property: "break-cost".into(),
+                element,
+                at: Some(at),
+            });
+        }
     }
 
     /// Warns once a build, at `span`.

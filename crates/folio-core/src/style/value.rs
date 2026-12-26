@@ -28,6 +28,7 @@ use super::rules::Origin;
 use crate::db::{Db, Project};
 use crate::diag;
 use crate::eval::{self, Arg, Args, EvalError, Func, ops};
+use crate::layout::FILL;
 use crate::layout::MAX_ANSWER_SCALE;
 use crate::project::ProjectPath;
 
@@ -752,6 +753,14 @@ fn out_of_range(
                 ),
                 _ => None,
             },
+            _ => None,
+        },
+        // SPEC §7.1: a part of what an empty page costs.
+        "break-cost" => match number(computed) {
+            Some(n) if !(0.0..=FILL).contains(&n) => Some(eco_format!(
+                "`break-cost` is at least 0, for nothing, and at most {FILL}, what an empty \
+                 page costs, not {n}"
+            )),
             _ => None,
         },
         "rule-lines" => match computed {

@@ -18,6 +18,7 @@ mod answer_space;
 mod base_style;
 mod baseline_grid;
 mod border_color;
+mod break_cost;
 mod bundled;
 mod caret;
 mod caret_bodies;
