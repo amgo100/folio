@@ -60,10 +60,8 @@ pub(super) struct State<'a> {
     base: usize,
     /// In a table's cell, whether it is one of a header row.
     cell: Option<bool>,
-    /// Whether the paragraphs written now are of the one row of a table that
-    /// frames them, which Word would move to the next page whole for one
-    /// kept with the next.
-    boxed_row: bool,
+    /// The table that frames the paragraphs written now.
+    framing: Option<Framing>,
     /// The border and fill of the paragraphs written now.
     frame: Option<Frame>,
     /// Whether the next paragraph or table starts a page.
@@ -187,6 +185,15 @@ pub(super) fn block<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     numbering::enter(cx, block);
     inner(cx, block);
     numbering::leave(cx, block);
+    if (block.part.as_ref()).is_some_and(|p| p.as_str() == folio_core::style::HEADER_PART) {
+        let end = cx.drafts.len();
+        if let Some(framing) = &mut state(cx).framing
+            && framing.at == block.location
+            && framing.titled
+        {
+            framing.title.get_or_insert(end);
+        }
+    }
     cx.place = place;
     // The body's walk ends with its root, before any furniture's.
     if cx.enclosing.len() == 1 {
@@ -254,6 +261,19 @@ fn laid(cx: &Cx<'_>, location: Location) -> Option<folio_component::Size> {
             .get(&location)?
             .size,
     )
+}
+
+/// A table that frames a block: a row that Word would move to the next page
+/// whole for one paragraph kept with the next. The title of a long one has a
+/// row of its own, kept with the text below it.
+#[derive(Debug, Clone, Copy)]
+struct Framing {
+    /// The block.
+    at: Location,
+    /// Whether its title has a row of its own.
+    titled: bool,
+    /// The number of drafts at the title's end.
+    title: Option<usize>,
 }
 
 /// What share of a page of its text layout gives the box at `location`, all
@@ -384,9 +404,20 @@ fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         let indent = u32::try_from(start).unwrap_or(0);
         let mut grid = table::Grid::callout(callout_name(cx, block), &boxed, twips(width), indent);
         grid.whole = page_share(cx, block.location).is_some_and(|share| share <= MOST_WHOLE);
-        let outer = std::mem::replace(&mut state(cx).boxed_row, true);
+        // Word ends no row with a table without an empty line below it.
+        let title = (block.children.iter()).find_map(|child| match child {
+            TextFlow::Block(b) if text::is_part(b, folio_core::style::HEADER_PART) => Some(b),
+            _ => None,
+        });
+        let plain = title.is_some_and(|b| !holds(cx, b, &may_be_table));
+        let framing = Framing {
+            at: block.location,
+            titled: plain && !grid.whole,
+            title: None,
+        };
+        let outer = state(cx).framing.replace(framing);
         contained(cx, block, Kind::Table(grid), width, &content);
-        state(cx).boxed_row = outer;
+        state(cx).framing = outer;
         return;
     }
     if cx.notes.boxing()
@@ -490,7 +521,7 @@ pub(super) fn in_note_frame(cx: &mut Cx<'_>, note: Location, blocks: Vec<Block>)
         return blocks;
     };
     let (_, mut grid, style) = frames.swap_remove(at);
-    grid.one_cell(0..0);
+    grid.one_cell(0..0, None);
     let mut blocks = Some(blocks);
     let table = grid.table(style, |_| blocks.take().unwrap_or_default());
     vec![Block::Table(table)]
@@ -512,6 +543,19 @@ fn holds(cx: &Cx<'_>, block: &TextBlock, found: &dyn Fn(&Cx<'_>, &TextFlow) -> b
 fn anchors_note(cx: &Cx<'_>, flow: &TextFlow) -> bool {
     matches!(flow, TextFlow::Paragraph(index)
         if !cx.collected.paragraphs[*index].notes.is_empty())
+}
+
+/// Whether a block may be written as a table: a grid, or a box.
+fn may_be_table(cx: &Cx<'_>, flow: &TextFlow) -> bool {
+    let TextFlow::Block(block) = flow else {
+        return false;
+    };
+    let boxed = block_box(cx.props, block);
+    block.table.is_some()
+        || boxed.rules.is_some()
+        || boxed.background.is_some()
+        || boxed.border != Default::default()
+        || block.backdrop.is_some()
 }
 
 /// Whether a block in a frame is more than a paragraph of text, which a
@@ -573,7 +617,8 @@ fn contained<'a>(
     close(cx, index);
     if table {
         let end = cx.drafts.len();
-        table::one_cell(cx, index, start..end);
+        let title = state(cx).framing.and_then(|framing| framing.title);
+        table::one_cell(cx, index, start..end, title);
     }
 }
 

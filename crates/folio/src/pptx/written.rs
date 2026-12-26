@@ -124,6 +124,7 @@ impl Written<'_> {
                     self.drawing(drawing);
                 }
             }
+            Shape::Callout { panel, .. } => self.body(&panel.body, own),
             Shape::Drawing { drawing, .. } => self.drawing(drawing),
             Shape::Picture { .. } | Shape::Lone { .. } => {}
         }

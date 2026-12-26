@@ -1578,11 +1578,9 @@ fn strict_a11y_requires_alt_text() {
 }
 
 /// `[output] office` and `--office` (SPEC §11.5, D-2031-1): the
-/// variant's own mode wins over the project's and the flag over both. An
-/// easy-to-edit PowerPoint file, which has no writer yet, is a warning.
+/// variant's own mode wins over the project's and the flag over both.
 #[test]
 fn office_mode_is_chosen_by_manifest_and_flag() {
-    let warning = "easy-to-edit PowerPoint files are not written yet";
     let manifest = format!(
         "{MANIFEST}\n[output]\noffice = \"editable\"\n\n[variants.paper]\ntargets = [\"docx\"]\n\n\
          [variants.slides]\ntargets = [\"pptx\"]\noffice = \"match-pdf\"\n"
@@ -1591,18 +1589,18 @@ fn office_mode_is_chosen_by_manifest_and_flag() {
     let run = |args: &[&str]| {
         let output = folio(dir.path(), args);
         assert!(output.status.success(), "{}", stderr(&output));
-        stderr(&output)
+        ["out/main-paper.docx", "out/main-slides.pptx"]
+            .map(|f| fs::read(dir.path().join(f)).unwrap())
     };
     // The paper takes the project's mode, the slides their own.
-    let text = run(&["build"]);
-    assert!(!text.contains(warning), "{text}");
-    let file = dir.path().join("out/main-paper.docx");
-    let editable = fs::read(&file).unwrap();
+    let [paper, slides] = run(&["build"]);
     // The flag replaces both.
-    assert!(!run(&["build", "--office", "match-pdf"]).contains(warning));
-    assert_ne!(fs::read(&file).unwrap(), editable);
-    let slides = ["check", "--office", "editable", "--variant", "slides"];
-    assert!(run(&slides).contains(warning));
+    let [matching, same] = run(&["build", "--office", "match-pdf"]);
+    assert_ne!(matching, paper);
+    assert_eq!(same, slides);
+    let [same, editable] = run(&["build", "--office", "editable"]);
+    assert_eq!(same, paper);
+    assert_ne!(editable, slides);
     let output = folio(dir.path(), &["build", "--office", "pretty"]);
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
 }

@@ -1,0 +1,319 @@
+//! Easy-to-edit PowerPoint files (`office = "editable"`, SPEC §11.5,
+//! D-2031-1): PowerPoint's ordinary means in cases the corpus does not show.
+//! The corpus's decks are checked by `folio-testkit`'s `office_editable.rs`.
+
+use std::io::{Cursor, Read};
+
+use folio::{Name, Target, World};
+
+/// The slides of a deck of `text`.
+fn slides(styles: &str, text: &str) -> Vec<String> {
+    let styles = format!(
+        "slide {{ slide-layout: \"Text\"; }}\n\
+         slide-master \"Plain\" {{ slide-size: 720pt 405pt; }}\n\
+         slide-layout \"Text\" {{\n  title: area(5%, 5%, 90%, 14%);\n  \
+         body: area(5%, 22%, 90%, 70%);\n}}\n{styles}"
+    );
+    numbered(&styles, text, "ppt/slides/slide")
+}
+
+/// The parts `name` and a number of a deck of `text`, in their order.
+fn numbered(styles: &str, text: &str, name: &str) -> Vec<String> {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [output]\noffice = \"editable\"\n\n\
+                    [variants.slides]\ntargets = [\"pptx\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    let styles = format!(
+        "doc {{ font: \"Source Serif 4\"; font-size: 18pt; }}\n\
+         heading {{ slide-role: title; }}\n{styles}"
+    );
+    world.set_source("styles/main.fsty", &styles).unwrap();
+    let declared = "#element callout() { kind: block; body: blocks }\n\n";
+    let text = format!("{declared}{text}");
+    world.set_source("main.fol", &text).unwrap();
+    let variant = Name::new("slides").unwrap();
+    let compiled = folio::compile(&world, Target::Pptx, Some(&variant)).unwrap();
+    let errors = compiled.diagnostics.iter();
+    let errors: Vec<_> = errors
+        .filter(|d| d.severity == folio::Severity::Error)
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    let bytes = compiled.output.expect("a PPTX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut out = Vec::new();
+    while let Ok(mut file) = archive.by_name(&format!("{name}{}.xml", out.len() + 1)) {
+        let mut part = String::new();
+        file.read_to_string(&mut part).unwrap();
+        out.push(part);
+    }
+    out
+}
+
+/// The one slide of a deck of `body`.
+fn slide(styles: &str, body: &str) -> String {
+    let mut own = slides(styles, &format!("#slide[\n= Title\n\n{body}\n]\n"));
+    assert_eq!(own.len(), 1);
+    own.remove(0)
+}
+
+/// The shapes of a slide that are placeholders or text boxes.
+fn shapes(slide: &str) -> usize {
+    // Office Math has a fallback of the same shape.
+    let fallbacks = slide.matches("<mc:Fallback>").count();
+    slide.matches("<p:sp>").count() - fallbacks
+}
+
+/// A display formula is a paragraph of the text around it.
+#[test]
+fn display_formulas_are_paragraphs() {
+    let slide = slide("", "It falls:\n\n$ s = 1/2 g t^2 $\n\nfrom rest.");
+    assert_eq!(shapes(&slide), 2, "{slide}");
+    assert!(slide.contains("<m:oMath"));
+}
+
+/// A box is one shape with its text, not a shape behind a text box.
+#[test]
+fn a_box_is_one_shape_with_its_text() {
+    let styles = "callout { background: #ddeeff; border-radius: 6pt; padding: 8pt; }\n";
+    let slide = slide(styles, "Before.\n\n#callout[In the box.]\n\nAfter.");
+    let boxed = slide.split("<p:sp>").find(|s| s.contains("In the box."));
+    let boxed = boxed.expect("the box is there");
+    assert!(boxed.contains("prst=\"roundRect\""), "{boxed}");
+    assert!(boxed.contains("DDEEFF"), "{boxed}");
+    // The title, the box and the text on either side of it.
+    assert_eq!(shapes(&slide), 4, "{slide}");
+}
+
+/// What a template sets side by side is a line of text, not a table.
+#[test]
+fn a_templates_row_is_a_line() {
+    let styles = "render callout { body: grid(\"Rule:\", slot(), columns: auto 1fr); }\n";
+    let slide = slide(styles, "#callout[Energy is conserved.]");
+    assert!(!slide.contains("<a:tbl>"), "{slide}");
+    let line = slide.split("<a:p>").find(|p| p.contains("Rule:"));
+    assert!(line.expect("the line").contains("Energy is conserved."));
+}
+
+/// Text beside a table too tall for it goes on to a slide of its own rather
+/// than being too small to read.
+#[test]
+fn text_beside_a_tall_table_is_split() {
+    let rows = "| one | two |\n".repeat(11);
+    let text = "Resolve the forces along the slope and across it.\n\n".repeat(3);
+    let text = format!("#slide[\n= Title\n\n#grid(column-tracks: (1fr, 1fr))[\n{rows}]\n\n{text}]");
+    let slides = slides("", &text);
+    assert!(slides.len() > 1);
+    for slide in slides {
+        for scale in slide.split("fontScale=\"").skip(1) {
+            let scale: u32 = scale.split('"').next().unwrap().parse().unwrap();
+            assert!(scale >= 50_000, "{slide}");
+        }
+    }
+}
+
+/// The colour of the run that holds `text`, or `None` for its placeholder's.
+fn color<'s>(slide: &'s str, text: &str) -> Option<&'s str> {
+    let run = slide.split("<a:r>").find(|r| r.contains(text)).expect(text);
+    let run = run.split("</a:r>").next()?;
+    run.split("srgbClr val=\"").nth(1)?.split('"').next()
+}
+
+/// Steps that no click shows are slides, however the clicks before them are
+/// counted.
+#[test]
+fn a_step_after_one_that_goes_is_a_slide() {
+    let text = "#slide[\n= Title\n\n#only(\"1\")[First.]\n\n#only(\"2-\")[Second.]\n\n\
+                #only(\"3-\")[Third.]\n]\n";
+    let slides = slides("", text);
+    assert_eq!(slides.len(), 2);
+    assert!(slides[0].contains("First.") && !slides[0].contains("Second."));
+    assert!(slides[1].contains("Second.") && slides[1].contains("Third."));
+}
+
+/// A picture in its layout's placeholder is not in the body too.
+#[test]
+fn a_placed_picture_is_written_once() {
+    let styles = "slide-layout \"Beside\" {\n  title: area(5%, 5%, 90%, 14%);\n  \
+                  body: area(5%, 22%, 45%, 70%);\n  picture: area(55%, 22%, 40%, 70%);\n}\n\
+                  slide { slide-layout: \"Beside\"; }\nfigure { slide-role: picture; }\n";
+    let figure = "#figure[#draw(unit: 1cm, alt: \"A line\")[#path((0, 0), (2, 1))]][Caption.]";
+    let slide = slide(styles, &format!("{figure}\n\nWords."));
+    assert_eq!(slide.matches("Caption.").count(), 1, "{slide}");
+    assert_eq!(slide.matches("<p:pic>").count(), 1);
+}
+
+/// A header's dark fill is not the whole box's, and its light text stays
+/// readable without it; in a dark box, light text stays light.
+#[test]
+fn text_is_read_where_its_fill_is_left_out() {
+    let styles = "callout header { background: #203040; color: #ffffff; }\n\
+                  render callout { header: \"Head\"; body: slot(); }\n";
+    let header = slide(styles, "#callout[Body text.]");
+    assert_eq!(color(&header, "Head"), Some("203040"), "{header}");
+    assert!(!header.contains("<p:spPr><a:solidFill><a:srgbClr val=\"203040\""));
+
+    let styles = "callout { background: #102030; color: #ffffff; }\n\
+                  callout > callout { background: #203040; }\n";
+    let nested = slide(styles, "#callout[\nOuter.\n\n#callout[Inner.]\n]");
+    assert_eq!(color(&nested, "Inner."), color(&nested, "Outer."));
+}
+
+/// Notes are text at the slide's foot, and long ones leave the slide its
+/// body.
+#[test]
+fn notes_stand_at_the_foot() {
+    let beside = slide("", "Words.#sidenote[Beside.]");
+    let notes = beside.split("<p:sp>").find(|s| s.contains("Beside."));
+    assert!(notes.expect("the note").contains("name=\"Notes\""));
+    assert!(!beside.contains("<p:grpSp>"), "{beside}");
+
+    let long = format!(
+        "Words.#footnote[{}]",
+        "A long note about its source. ".repeat(50)
+    );
+    let long = slide("", &long);
+    let body = long.split("<p:sp>").find(|s| s.contains("Words."));
+    assert!(!body.expect("the body").contains("fontScale"), "{long}");
+}
+
+/// Columns side by side keep their places below a cell that spans rows.
+#[test]
+fn cells_stay_in_their_columns() {
+    let picture = "#draw(unit: 1cm, alt: \"A line\")[#path((0, 0), (2, 1))]";
+    let text = format!(
+        "#grid(column-tracks: (1fr, 1fr))[\n#cell(rowspan: 2)[Tall.]\n#cell[{picture}]\n\
+         #cell[Below.]\n]"
+    );
+    let slide = slide("", &text);
+    let layout = |text: &str| {
+        let shape = slide.split("<p:sp>").find(|s| s.contains(text));
+        shape.expect("the cell").split("<p:ph").nth(1).unwrap()[..30].to_owned()
+    };
+    // Each in a placeholder of its own, the second not the body's.
+    assert_ne!(layout("Tall."), layout("Below."));
+}
+
+/// Speaker notes of a deck that shows nothing are not lost.
+#[test]
+fn speaker_notes_alone_have_a_slide() {
+    assert_eq!(slides("", "#slide[\n#speaker[Only spoken.]\n]\n").len(), 1);
+}
+
+/// An emphasis PowerPoint's simple effects leave out is bold text.
+#[test]
+fn growing_text_turns_bold() {
+    let styles = "alert { emphasis-effect: grow; }\n";
+    let slide = slide(styles, "First.\n\n#alert(on: \"2\")[Big words here.]");
+    assert!(slide.contains("<p:timing>"), "{slide}");
+    assert!(slide.contains("style.fontWeight"), "{slide}");
+}
+
+/// A figure's caption is on the slide its picture is on.
+#[test]
+fn a_caption_stays_with_its_picture() {
+    let words = "Resolve the forces along the slope and across it.\n\n".repeat(9);
+    let picture = "#draw(unit: 1cm, alt: \"A line\")[#path((0, 0), (2, 7.8))]";
+    let text = format!("#slide[\n= Title\n\n{words}#figure[{picture}][Caption words.]\n]\n");
+    let slides = slides("slide { slide-overflow: split; }\n", &text);
+    assert!(slides.len() > 1);
+    let with: Vec<_> = slides.iter().filter(|s| s.contains("<p:pic>")).collect();
+    assert!(with.len() == 1 && with[0].contains("Caption words."));
+}
+
+/// A figure's picture fills its layout's place, whatever stands above it.
+#[test]
+fn a_picture_below_a_header_fills_its_place() {
+    let styles = "slide-layout \"Beside\" {\n  title: area(5%, 5%, 90%, 14%);\n  \
+                  body: area(5%, 22%, 45%, 70%);\n  picture: area(55%, 22%, 40%, 70%);\n}\n\
+                  slide { slide-layout: \"Beside\"; }\nfigure { slide-role: picture; }\n\
+                  render figure { header: \"Figure\"; body: slot(); }\n";
+    let figure = "#figure[#draw(unit: 1cm, alt: \"A line\")[#path((0, 0), (1, 1))]]";
+    let slide = slide(styles, &format!("{figure}\n\nWords."));
+    let picture = slide.split("<p:pic>").nth(1).expect("a picture");
+    let wide = picture.split("<a:ext cx=\"").nth(1).unwrap();
+    let wide: i64 = wide.split('"').next().unwrap().parse().unwrap();
+    // Seven centimetres at least, of its own one.
+    assert!(wide > 7 * 360_000, "{picture}");
+}
+
+/// The texts of a full slide's body shrink alike.
+#[test]
+fn a_full_bodys_texts_shrink_alike() {
+    let styles = "callout { background: #ddeeff; padding: 8pt; }\n";
+    let words = "Resolve the forces along the slope and across it.\n\n".repeat(8);
+    let slide = slide(styles, &format!("{words}#callout[In the box.]\n\nFinal."));
+    let scale = |text: &str| {
+        let shape = slide.split("<p:sp>").find(|s| s.contains(text));
+        let scale = shape.expect(text).split("fontScale=\"").nth(1)?;
+        Some(scale.split('"').next()?.to_owned())
+    };
+    assert!(scale("Resolve").is_some(), "{slide}");
+    assert_eq!(scale("Resolve"), scale("Final."));
+}
+
+/// The titles of slides on another master stand where that master has them.
+#[test]
+fn a_masters_titles_stand_above_its_text() {
+    let styles = "slide-master \"Wide\" { slide-size: 720pt 405pt; margin-top: 10pt; margin-inner: 10pt; margin-outer: 10pt; margin-bottom: 10pt; }\n\
+                  slide-master \"Plain\" { slide-size: 720pt 405pt; margin-top: 80pt; margin-inner: 80pt; margin-outer: 80pt; margin-bottom: 80pt; }\n\
+                  slide.wide { slide-master: \"Wide\"; }\n";
+    let text = "#slide[\n= One\n\nFirst.\n]\n\n#slide(class: \"wide\")[\n= Two\n\nSecond.\n]\n";
+    let layouts = numbered(styles, text, "ppt/slideLayouts/slideLayout");
+    let starts: Vec<Vec<&str>> = (layouts.iter())
+        .map(|layout| {
+            let shapes = layout.split("<p:sp>").skip(1);
+            let shapes = shapes.filter(|s| !s.contains("sldNum") && !s.contains("\"ftr\""));
+            shapes
+                .filter_map(|s| s.split("<a:off x=\"").nth(1)?.split('"').next())
+                .collect()
+        })
+        .collect();
+    // Less PowerPoint's insets.
+    for wide in ["924560", "35560"] {
+        assert!(starts.iter().any(|s| s == &[wide, wide]), "{starts:?}");
+    }
+}
+
+/// A layout made for an arrangement has the backdrop of the declared one.
+#[test]
+fn a_made_layout_keeps_its_backdrop() {
+    // The line above the body stands elsewhere in each layout.
+    let styles = "slide-master \"Plain\" {\n  slide-size: 720pt 405pt;\n  \
+                  backdrop: path((0%, 0%), (100%, 0%), of: body);\n}\n\
+                  slide-layout \"Text\" {\n  title: area(5%, 5%, 90%, 14%);\n  \
+                  body: area(5%, 22%, 90%, 70%);\n}\n\
+                  slide-layout \"Bare\" {\n  body: area(5%, 40%, 90%, 50%);\n}\n\
+                  slide { slide-layout: \"Text\"; }\n";
+    let text = "#slide[\n= One\n\nWords.\n\n\
+                #draw(unit: 1cm, alt: \"A line\")[#path((0, 0), (2, 1))]\n]\n";
+    let slides = numbered(styles, text, "ppt/slides/slide");
+    let layouts = numbered(styles, text, "ppt/slideLayouts/slideLayout");
+    let lines = |part: &str| {
+        let shapes = part.split("<p:sp>").skip(1);
+        shapes.filter(|s| !s.contains("<p:ph")).count()
+    };
+    assert_eq!(layouts.len(), 3);
+    assert!(layouts.iter().all(|l| lines(l) == 1), "{layouts:?}");
+    assert_eq!(lines(&slides[0]), 0, "{}", slides[0]);
+}
+
+/// A caption above its table goes with it, not with the one before.
+#[test]
+fn a_caption_above_stays_with_its_table() {
+    let rows = |name: &str| format!("| {name} | two |\n").repeat(7);
+    let figure = |name: &str| {
+        let table = rows(name);
+        format!("#figure[#grid(column-tracks: (1fr, 1fr))[\n{table}]][About {name}.]\n\n")
+    };
+    let (one, two) = (figure("alpha"), figure("beta"));
+    let styles = "render figure { header: \"Table\" slot(caption); body: slot(body); }\n";
+    let slides = slides(styles, &format!("#slide[\n= Title\n\n{one}{two}]\n"));
+    assert!(slides.len() > 1);
+    for name in ["alpha", "beta"] {
+        let slide = slides
+            .iter()
+            .find(|s| s.contains(&format!("About {name}.")));
+        assert!(slide.expect(name).contains(&format!(">{name}<")), "{name}");
+    }
+}

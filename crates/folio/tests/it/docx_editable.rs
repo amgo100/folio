@@ -185,7 +185,7 @@ fn a_long_rounded_box_breaks_across_pages() {
 }
 
 /// A box of one cell stays whole where it is short, and Word may break a
-/// long one, which nothing in it moves to the next page whole.
+/// long one, whose title is a row of its own, kept with the text.
 #[test]
 fn a_long_box_starts_below_the_text() {
     let styles = "figure { border: 1pt solid #112233; padding: 5pt; }\n\
@@ -199,11 +199,20 @@ fn a_long_box_starts_below_the_text() {
     assert!(short.contains("<w:cantSplit/>"));
     let (long, styles) = written(40);
     assert!(long.contains("<w:tbl>"));
-    assert!(!long.contains("<w:cantSplit/>"));
-    let title = paragraph(&long, "Reasoning");
-    let id = &title[title.find("w:pStyle w:val=\"").expect(title) + 16..];
-    let title = style(&styles, &id[..id.find('"').unwrap()]);
-    assert!(!title.contains("keepNext"), "{title}");
+    // Word keeps a row with the next where its paragraphs are kept so, and
+    // the text's row breaks between its lines.
+    let rows: Vec<_> = long.split("<w:tr>").skip(1).collect();
+    assert_eq!(rows.len(), 2, "{long}");
+    assert!(rows[0].contains("Reasoning") && rows[0].contains("<w:cantSplit/>"));
+    assert!(!rows[1].contains("<w:cantSplit/>"));
+    let kept = |text: &str| {
+        let written = paragraph(&long, text);
+        let id = &written[written.find("w:pStyle w:val=\"").expect(written) + 16..];
+        written.contains("<w:keepNext/>")
+            || style(&styles, &id[..id.find('"').unwrap()]).contains("<w:keepNext/>")
+    };
+    assert!(kept("Reasoning"));
+    assert!(!kept("Resolve"));
 }
 
 /// A box broken across the columns of one page counts all of its slices.
@@ -227,4 +236,19 @@ fn a_contents_list_starts_its_page() {
     let styles = "outline { break-before: page; }\n";
     let document = compile(styles, "First.\n\n#outline(heading)\n\n= One\n\nText.\n").0;
     assert!(document.contains("<w:pageBreakBefore/>"), "{document}");
+}
+
+/// A long box whose title is a grid is one cell, for Word ends no row with a
+/// table without an empty line below it.
+#[test]
+fn a_long_boxs_grid_title_stays_with_its_text() {
+    let styles = "figure { border: 1pt solid #112233; padding: 5pt; }\n\
+                  render figure {\n  header: grid(\"HeadA\", \"HeadB\", columns: 3cm 1fr);\n  \
+                  body: slot();\n}\n";
+    let text = format!("#figure[\n{}]\n", PARAGRAPH.repeat(40));
+    let document = compile(styles, &text).0;
+    let after = document.split("HeadB").nth(1).expect(&document);
+    let after = &after[..after.find("Resolve").unwrap()];
+    // The end of the title's row, not of the box's.
+    assert_eq!(after.matches("</w:tr>").count(), 1, "{after}");
 }

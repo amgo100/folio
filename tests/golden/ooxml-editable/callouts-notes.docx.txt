@@ -297,18 +297,41 @@
         <w:gridCol w:w="6690"/>
       </w:tblGrid>
       <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="180"/>
+              <w:left w:type="dxa" w:w="160"/>
+              <w:bottom w:type="dxa" w:w="0"/>
+              <w:right w:type="dxa" w:w="160"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
               <w:pStyle w:val="CalloutTitle"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Worked reasoning</w:t>
             </w:r>
           </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="6690"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="160"/>
+              <w:bottom w:type="dxa" w:w="120"/>
+              <w:right w:type="dxa" w:w="160"/>
+            </w:tcMar>
+          </w:tcPr>
           <w:p>
             <w:r>
               <w:t xml:space="preserve">Step </w:t>

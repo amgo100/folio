@@ -8,7 +8,7 @@ use folio_component::{Abs, Value};
 use folio_core::layout::{BlockBox, Place, parse_tracks};
 use folio_core::text::{TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::tables::{
-    Cell, CellBorders, CellFormat, Row, RowMerge, Table, TableBorders, TableWidth,
+    Cell, CellBorders, CellFormat, Margins, Row, RowMerge, Table, TableBorders, TableWidth,
 };
 use folio_ooxml::docx::{Block, ParagraphFormat};
 use folio_ooxml::report::DirectReason;
@@ -112,18 +112,39 @@ impl Grid {
     }
 
     /// Gives a framing table its one cell.
-    pub(super) fn one_cell(&mut self, content: Range<usize>) {
-        self.rows = vec![GridRow {
+    pub(super) fn one_cell(&mut self, content: Range<usize>, title: Option<usize>) {
+        let width = self.columns[0];
+        let row = |content, format, cant_split| GridRow {
             header: false,
-            cant_split: self.whole,
+            cant_split,
             cells: vec![GridCell {
                 span: 1,
                 merge: RowMerge::None,
-                width: self.columns[0],
-                format: CellFormat::default(),
+                width,
+                format,
                 content,
             }],
-        }];
+        };
+        let title = title.filter(|end| content.start < *end && *end < content.end);
+        self.rows = match title {
+            None => vec![row(content, CellFormat::default(), self.whole)],
+            Some(end) => {
+                // The two are one box, with no padding between them.
+                let (mut above, mut below) = (CellFormat::default(), CellFormat::default());
+                above.margins = Some(Margins {
+                    bottom: 0,
+                    ..self.look.margins
+                });
+                below.margins = Some(Margins {
+                    top: 0,
+                    ..self.look.margins
+                });
+                vec![
+                    row(content.start..end, above, true),
+                    row(end..content.end, below, false),
+                ]
+            }
+        };
     }
 
     /// The Word table, in the style `style`, with the blocks `write` gives
@@ -162,9 +183,9 @@ impl Grid {
 }
 
 /// Gives a framing table its one cell.
-pub(super) fn one_cell(cx: &mut Cx<'_>, index: usize, content: Range<usize>) {
+pub(super) fn one_cell(cx: &mut Cx<'_>, index: usize, content: Range<usize>, title: Option<usize>) {
     if let Kind::Table(grid) = &mut state(cx).containers[index].kind {
-        grid.one_cell(content);
+        grid.one_cell(content, title);
     }
 }
 
