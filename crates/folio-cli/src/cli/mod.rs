@@ -26,7 +26,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use folio::{Date, Target};
+use folio::{Date, OfficeMode, Target};
 
 /// The exit code of a build or check that found errors.
 const FAILURE: u8 = 1;
@@ -154,6 +154,12 @@ pub(crate) struct BuildArgs {
     #[arg(long)]
     pub(crate) comments: bool,
 
+    /// How to write DOCX and PPTX outputs: `editable` with Office's
+    /// standard formatting, or `match-pdf` as close to the PDF as Office
+    /// allows; it replaces `office` of folio.toml
+    #[arg(long, value_name = "MODE", value_parser = parse_office)]
+    pub(crate) office: Option<OfficeMode>,
+
     /// Also list the export report of each DOCX and PPTX build: properties
     /// Office cannot take, direct formatting, the fonts recipients need
     /// and where each style landed, on standard output, or with
@@ -214,6 +220,12 @@ pub(crate) struct CheckArgs {
     /// Require alt text: an image or drawing without `alt` is an error
     #[arg(long)]
     pub(crate) strict_a11y: bool,
+
+    /// How to write DOCX and PPTX outputs: `editable` with Office's
+    /// standard formatting, or `match-pdf` as close to the PDF as Office
+    /// allows; it replaces `office` of folio.toml
+    #[arg(long, value_name = "MODE", value_parser = parse_office)]
+    pub(crate) office: Option<OfficeMode>,
 }
 
 /// The arguments of `folio fmt`.
@@ -292,6 +304,11 @@ fn parse_target(text: &str) -> Result<Target, String> {
     })
 }
 
+/// An Office mode, as folio.toml writes it.
+fn parse_office(text: &str) -> Result<OfficeMode, String> {
+    OfficeMode::from_name(text).ok_or_else(|| "expected `editable` or `match-pdf`".into())
+}
+
 /// A date as TOML writes it.
 fn parse_date(text: &str) -> Result<Date, String> {
     Date::parse(text).ok_or_else(|| "expected a date such as 2026-11-24".into())
@@ -313,6 +330,7 @@ pub(crate) fn run() -> ExitCode {
             args.ci,
             args.strict_a11y,
             args.comments,
+            args.office,
             args.report.is_some(),
         ),
         Command::Check(args) => check::check(
@@ -321,6 +339,7 @@ pub(crate) fn run() -> ExitCode {
             args.leaks,
             args.ci,
             args.strict_a11y,
+            args.office,
             check::Reports {
                 overrides: args.report.iter().any(|r| r == "overrides"),
                 export: args.report.iter().any(|r| r == "export"),

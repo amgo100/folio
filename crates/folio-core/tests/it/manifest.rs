@@ -998,6 +998,25 @@ fn reads_the_pdf_standard() {
     assert!(errors.contains("unknown PDF standard `ua-3`"), "{errors}");
 }
 
+/// `[output] office` chooses how DOCX and PPTX outputs are written (SPEC
+/// §11.5, D-2031-1): to match the PDF unless given, and as a variant says
+/// where it does.
+#[test]
+fn reads_the_office_mode() {
+    use folio_core::project::OfficeMode;
+    assert_eq!(parse(PROJECT).office(None).v, OfficeMode::MatchPdf);
+    let m = parse(&format!(
+        "{PROJECT}\n[output]\noffice = \"editable\"\n\n[variants.exam]\ntargets = [\"docx\"]\n\n\
+         [variants.slides]\ntargets = [\"pptx\"]\noffice = \"match-pdf\"\n"
+    ));
+    let of = |name: &str| m.office(Some(&m.variant(name).unwrap().name.v)).v;
+    assert_eq!(of("exam"), OfficeMode::Editable);
+    assert_eq!(of("slides"), OfficeMode::MatchPdf);
+    let text = format!("{PROJECT}\n[output]\noffice = \"pretty\"\n");
+    let errors = errors(&text);
+    assert!(errors.contains("unknown Office mode `pretty`"), "{errors}");
+}
+
 /// `[output] embed-fonts` embeds fonts in DOCX and PPTX outputs (SPEC §2.5,
 /// §4.1, D-113-1): off when not given, a boolean when given, and read
 /// beside `path` or without it.

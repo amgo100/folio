@@ -21,8 +21,8 @@ use ecow::EcoVec;
 use folio::diag::{self, Files, Resolved, TextFiles};
 use folio::{
     BuildKey, BuildMode, Cancelled, Compiled, Diagnostic, FileKind, FileRead, FontCache,
-    FormattingMode, LayoutDiagnostics, Manifest, Name, ProjectPath, World, check_leaks_builds,
-    check_versioned_builds, checks_leaks_by_default, compile_versioned_builds,
+    FormattingMode, LayoutDiagnostics, Manifest, Name, OfficeMode, ProjectPath, World,
+    check_leaks_builds, check_versioned_builds, checks_leaks_by_default, compile_versioned_builds,
 };
 use folio_syntax::DiagSpan;
 use serde::Serialize;
@@ -55,7 +55,9 @@ pub(crate) enum Strict {
 /// ([`BuildMode::Ci`], `--ci`). With `strict_a11y` every image and
 /// drawing needs alt text (`--strict-a11y`, SPEC §9.4, §11.1). With
 /// `comments` the DOCX builds write the remarks in the sources as Word
-/// comments (`--comments`, SPEC §12.5). With `export` it lists the export
+/// comments (`--comments`, SPEC §12.5). With `office` they and the PPTX
+/// builds are written in that mode, whatever folio.toml says (`--office`,
+/// SPEC §11.5). With `export` it lists the export
 /// report of each DOCX and PPTX build after the builds (`--report
 /// export`, SPEC §11.2).
 pub(crate) fn build(
@@ -64,6 +66,7 @@ pub(crate) fn build(
     ci: bool,
     strict_a11y: bool,
     comments: bool,
+    office: Option<OfficeMode>,
     export: bool,
 ) -> ExitCode {
     let mut report = Report::new(args);
@@ -73,6 +76,7 @@ pub(crate) fn build(
         strict,
         strict_a11y,
         comments,
+        office,
     };
     let status = run(
         args,
@@ -142,6 +146,9 @@ pub(super) struct Checks {
     pub(super) strict_a11y: bool,
     /// Write the remarks in the sources into DOCX builds (`--comments`).
     pub(super) comments: bool,
+    /// How DOCX and PPTX outputs are written, in place of what folio.toml
+    /// says (`--office`).
+    pub(super) office: Option<OfficeMode>,
 }
 
 /// Builds or checks, reporting what it finds to `report`.
@@ -159,6 +166,7 @@ fn run(
         strict,
         strict_a11y,
         comments,
+        office,
     } = checks;
     let mut fail = |message: String| {
         report.diagnostics(&TextFiles::new(), &[error(message)]);
@@ -224,6 +232,9 @@ fn run(
     // The remarks in the sources, as Word comments in each DOCX build
     // (SPEC §12.5).
     world.set_export_comments(comments);
+    if let Some(office) = office {
+        world.set_office_mode(office);
+    }
     match strict {
         Some(Strict::Enforce) => world.set_formatting_mode(FormattingMode::Strict, false),
         Some(Strict::Report) => {

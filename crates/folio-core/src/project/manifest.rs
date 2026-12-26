@@ -243,6 +243,9 @@ pub struct Variant {
     /// the PDF, each named by the package's namespace and the output's
     /// name: `scan.marking` (D-1645-1).
     pub outputs: Vec<Spanned<QualifiedName>>,
+    /// `office`: how its DOCX and PPTX outputs are written, in place of
+    /// `[output] office` ([`Manifest::office`]).
+    pub office: Option<Spanned<OfficeMode>>,
     /// The switches it gives a value, each with that value: `audience =
     /// "teacher"`. [`Manifest::switch_value`] adds the defaults.
     pub switches: Vec<(Name, Spanned<Name>)>,
@@ -331,6 +334,50 @@ pub struct Output {
     /// `pdf-standard`: the accessibility standard PDF outputs are written
     /// for (SPEC §11.1, D-162-1). PDF/UA-1 when not given.
     pub pdf_standard: Spanned<PdfStandard>,
+    /// `office`: how DOCX and PPTX outputs are written (SPEC §11.5,
+    /// D-2031-1), where a variant does not say ([`Manifest::office`]). To
+    /// match the PDF when not given.
+    pub office: Spanned<OfficeMode>,
+}
+
+/// How DOCX and PPTX outputs are written (SPEC §11.5, D-2031-1).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub enum OfficeMode {
+    /// With Office's standard formatting, to be edited in Word and
+    /// PowerPoint.
+    Editable,
+    /// As close to the PDF as Office allows.
+    #[default]
+    MatchPdf,
+}
+
+impl OfficeMode {
+    /// The key of `[output]` and `[variants.<name>]` that chooses it.
+    pub const KEY: &str = "office";
+
+    /// The mode of a name, as `folio.toml` and `--office` write it.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "editable" => Some(Self::Editable),
+            "match-pdf" => Some(Self::MatchPdf),
+            _ => None,
+        }
+    }
+
+    /// Its name, as `folio.toml` writes it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Editable => "editable",
+            Self::MatchPdf => "match-pdf",
+        }
+    }
+
+    fn parse(text: &str) -> Result<Self, Invalid> {
+        Self::from_name(text).ok_or_else(|| {
+            Invalid::new(eco_format!("unknown Office mode `{text}`"))
+                .with_hint("the modes are `editable` and `match-pdf`")
+        })
+    }
 }
 
 /// The accessibility standard of PDF outputs (SPEC §11.1).
@@ -363,6 +410,7 @@ impl Default for Output {
             path: Spanned::detached(OutputPattern::default()),
             embed_fonts: Spanned::detached(false),
             pdf_standard: Spanned::detached(PdfStandard::default()),
+            office: Spanned::detached(OfficeMode::default()),
         }
     }
 }
@@ -706,6 +754,14 @@ impl Manifest {
             .collect()
     }
 
+    /// How the DOCX and PPTX outputs of a variant are written: as it says,
+    /// or else as `[output]` does (D-2031-1).
+    pub fn office(&self, variant: Option<&Name>) -> Spanned<OfficeMode> {
+        variant
+            .and_then(|v| self.variant(v.as_str())?.office)
+            .unwrap_or(self.output.office)
+    }
+
     /// The numbering group a variant belongs to, if any.
     pub fn numbering_group(&self, variant: &str) -> Option<&NumberingGroup> {
         self.numbering_groups
@@ -966,7 +1022,7 @@ fn parse_version_req(text: &str) -> Result<semver::VersionReq, Invalid> {
 }
 
 /// The keys of `[variants.<name>]` that are not switches.
-const VARIANT_KEYS: &[&str] = &["targets", "styles", "outputs"];
+const VARIANT_KEYS: &[&str] = &["targets", "styles", "outputs", OfficeMode::KEY];
 
 /// Whether a switch cannot have a name: a variant's own keys, which
 /// `[variants.<name>]` reads, and the fields that `#in-variant` has beside
@@ -1061,6 +1117,9 @@ fn read_variants(cx: &mut Cx, table: &Table<'_>, switches: &[Switch]) -> Vec<Var
             .get("outputs")
             .map(|v| v.parse_list(cx, parse_qualified_name))
             .unwrap_or_default();
+        let office = entry
+            .get(OfficeMode::KEY)
+            .and_then(|v| v.parse(cx, OfficeMode::parse));
         let mut given = Vec::new();
         for switch in switches {
             let name = &switch.name.v;
@@ -1098,6 +1157,7 @@ fn read_variants(cx: &mut Cx, table: &Table<'_>, switches: &[Switch]) -> Vec<Var
             targets,
             styles,
             outputs,
+            office,
             switches: given,
         });
     }
@@ -1263,7 +1323,10 @@ fn read_output(
     entry: Option<&ProjectPath>,
     components: &Components,
 ) -> Output {
-    table.check_keys(cx, &["embed-fonts", "path", PdfStandard::KEY]);
+    table.check_keys(
+        cx,
+        &["embed-fonts", OfficeMode::KEY, "path", PdfStandard::KEY],
+    );
     let embed_fonts = table
         .get("embed-fonts")
         .and_then(|v| v.bool(cx).map(|b| cx.spanned(b, v.span.clone())))
@@ -1272,9 +1335,14 @@ fn read_output(
         .get(PdfStandard::KEY)
         .and_then(|v| v.parse(cx, PdfStandard::parse))
         .unwrap_or_else(|| Spanned::detached(PdfStandard::default()));
+    let office = table
+        .get(OfficeMode::KEY)
+        .and_then(|v| v.parse(cx, OfficeMode::parse))
+        .unwrap_or_else(|| Spanned::detached(OfficeMode::default()));
     let fallback = || Output {
         embed_fonts,
         pdf_standard,
+        office,
         ..Output::default()
     };
     let Some(path) = table
@@ -1347,6 +1415,7 @@ fn read_output(
         path,
         embed_fonts,
         pdf_standard,
+        office,
     }
 }
 
