@@ -18,6 +18,7 @@ fn world(styles: &str, text: &str) -> World {
                     [components]\nmulticol = {}\n\n\
                     [variants.notes]\ntargets = [\"docx\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "styles/main.fsty",

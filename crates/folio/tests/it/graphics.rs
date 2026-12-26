@@ -8,6 +8,7 @@ fn world(style: &str, text: &str) -> World {
     let manifest = "[components]\nunits = {}\nplot = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "styles/main.fsty",
@@ -1897,6 +1898,7 @@ fn graph_paper_is_an_answer_space_the_answer_is_drawn_on() {
                     lang = \"en\"\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n\
                     [variants.key]\ntargets = [\"pdf\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "main.fol",
@@ -2294,6 +2296,7 @@ fn disc_numbers_follow_the_numbering_group() {
                     [numbering-groups.sheet]\nvariants = [\"worksheet\", \"answers\"]\n\
                     shared-counters = [\"step\"]\n";
     let mut w = World::new(manifest).unwrap();
+    w.set_office_mode(folio::OfficeMode::MatchPdf);
     w.set_source(
         "styles/main.fsty",
         "render step { body: row(shape(circle((0, 0), 0.6), label: counter()) \

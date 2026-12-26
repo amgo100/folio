@@ -22,6 +22,7 @@ fn variant() -> Name {
 /// A deck with the example package, whose slides are `text`.
 fn world(text: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let package = PACKAGE.as_bytes().to_vec();
     world
         .set_file("school/folio-package.toml", package)
@@ -383,6 +384,7 @@ fn an_emphasised_element_stands_still_as_one_group() {
 fn a_quantity_s_power_stays_raised() {
     let manifest = MANIFEST.replace("[components]\n", "[components]\nunits = {}\n");
     let mut world = World::new(&manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     for (path, text) in [
         ("school/lib.fol", LIB),
         ("school/theme.fsty", THEME),

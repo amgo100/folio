@@ -15,6 +15,7 @@ const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncom
 
 fn world(styles: &str, text: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "styles/main.fsty",
@@ -157,6 +158,7 @@ fn a_grid_in_columns_is_as_wide_as_its_column() {
     world
         .set_manifest(&format!("{MANIFEST}\n[components]\nmulticol = {{}}\n"))
         .unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let (document, _, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
     let found: Vec<u32> = (tables(&document).into_iter())
@@ -181,6 +183,7 @@ fn a_grid_beside_columns_keeps_to_its_place() {
         world
             .set_manifest(&format!("{MANIFEST}\n[components]\nmulticol = {{}}\n"))
             .unwrap();
+        world.set_office_mode(folio::OfficeMode::MatchPdf);
         let (document, _, _) = compile(&world);
         assert_eq!(document.matches("w:orient").count(), 0, "{document}");
         (tables(&document).into_iter().map(columns)).collect::<Vec<_>>()
@@ -444,6 +447,7 @@ fn a_table_in_a_list_or_a_column_fills_it_and_keeps_its_track() {
     world
         .set_manifest(&format!("{MANIFEST}\n[components]\nmulticol = {{}}\n"))
         .unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let (document, _, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
     let tables = tables(&document);

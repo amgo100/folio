@@ -16,6 +16,7 @@ fn world(styles: &str, text: &str) -> World {
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.notes]\ntargets = [\"pdf\", \"docx\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("styles/main.fsty", styles).unwrap();
     world.set_source("main.fol", text).unwrap();
     world
@@ -28,6 +29,7 @@ fn project(name: &str) -> World {
         .join(name);
     let mut loader = Loader::new(&dir).unwrap();
     let mut world = loader.world(World::builder()).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let mut warnings = Vec::new();
     loader.load(&mut world, &mut warnings).unwrap();
     world.load_fonts(&dir, None).unwrap();
@@ -256,6 +258,7 @@ fn the_paragraph_after_a_set_of_columns_is_listed() {
              [variants.notes]\ntargets = [\"docx\"]\n",
         )
         .unwrap();
+        world.set_office_mode(folio::OfficeMode::MatchPdf);
         let styles = "doc { font: \"Source Serif 4\"; }\n.two { columns: 2; }\n\
                       .wide { break-before: page(wide); }\npage.wide { page-size: A5; }\n";
         world.set_source("styles/main.fsty", styles).unwrap();

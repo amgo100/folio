@@ -1,2 +1,2 @@
-e357ea298df5a6d2c4b87c58dfb94b92c3cba661511ccaba767609c42ca38e7b  alignpoints-notes.docx
+184211bc43ef8dd5c3968ddf3e0957bc5724b4f02353a29f89eea1f760a88e60  alignpoints-notes.docx
 1246e480244f142ee345f1aa8de50ed896570a72b7aa9594af4b05305f50d91b  alignpoints-notes.pdf

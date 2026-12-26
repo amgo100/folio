@@ -26,6 +26,7 @@ fn growing(start: &str, before: &str, after: &str) -> String {
 
 fn world(style: &str, text: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("styles/main.fsty", style).unwrap();
     world.set_source("main.fol", text).unwrap();
     world
@@ -251,6 +252,7 @@ fn every_frame_passes_the_leak_check() {
         "class: \"line\")\n      #in-variant(\"key\")[#label((1, 1))[confidential]]\n",
     );
     let mut w = World::new(&manifest).unwrap();
+    w.set_office_mode(folio::OfficeMode::MatchPdf);
     w.set_source("styles/main.fsty", FRAMES).unwrap();
     w.set_source("main.fol", &text).unwrap();
     let slides = Name::new("slides").unwrap();

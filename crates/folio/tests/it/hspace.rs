@@ -25,6 +25,7 @@ const PAGE: &str = "page { page-size: (300pt, 400pt); margin-inner: 50pt; margin
 
 fn world(main: &str, sheet: &str) -> World {
     let mut world = World::builder().build(MANIFEST, None).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source("main.fsty", &format!("{PAGE}{sheet}"))
         .unwrap();
@@ -510,6 +511,7 @@ fn typing_beside_it_sets_the_full_compiles_page() {
             None,
         )
         .unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("main.fsty", PAGE).unwrap();
     world
         .set_source("main.fol", "First.\n\nMass one#h(40pt)two speed.\n")
@@ -565,6 +567,7 @@ impl folio::layout::Clock for Stopped {
 fn strict_mode_allows_it() {
     let manifest = format!("{MANIFEST}\n[formatting]\nmode = \"strict\"\n");
     let mut world = World::builder().build(&manifest, None).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("main.fsty", PAGE).unwrap();
     world.set_source("main.fol", "A #h(18pt) B").unwrap();
     assert!(messages(&world).is_empty(), "{:?}", messages(&world));

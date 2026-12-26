@@ -10,3 +10,7 @@ styles = ["styles/wordnotes.fsty"]
 # in the margin, or each as the other by a class.
 [variants.handout]
 targets = ["docx"]
+
+# As close to the PDF as Office allows (SPEC §11.5).
+[output]
+office = "match-pdf"

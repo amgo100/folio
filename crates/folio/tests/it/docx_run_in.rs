@@ -15,6 +15,7 @@ fn world(styles: &str, text: &str) -> World {
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.notes]\ntargets = [\"docx\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let sheet = format!("doc {{ font: \"Source Serif 4\"; font-size: 10pt; }}\n{styles}");
     world.set_source("styles/main.fsty", &sheet).unwrap();
     let text =

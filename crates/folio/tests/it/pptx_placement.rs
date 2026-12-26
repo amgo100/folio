@@ -24,6 +24,7 @@ fn world(styles: &str, text: &str) -> World {
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.a]\ntargets = [\"pptx\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source("styles/main.fsty", &format!("{STYLES}{styles}"))
         .unwrap();
@@ -451,6 +452,7 @@ fn a_list_alone_in_columns_keeps_the_gutter_of_its_markers() {
     let slide = |columns: &str, text: &str| {
         let mut world = world(&format!("{styles}{columns}"), "");
         world.set_manifest(manifest).unwrap();
+        world.set_office_mode(folio::OfficeMode::MatchPdf);
         let text = format!("{pill}{ELEMENTS}#slide[\n{text}\n]\n");
         world.set_source("main.fol", &text).unwrap();
         let slide = slides(&world).remove(0);
@@ -1645,6 +1647,7 @@ fn columns_narrower_than_their_area_are_divided_as_layout_divides_them() {
              [components]\nmulticol = {}\n\n[variants.a]\ntargets = [\"pptx\"]\n",
         )
         .unwrap();
+        world.set_office_mode(folio::OfficeMode::MatchPdf);
         world
             .set_source("styles/main.fsty", &format!("{STYLES}{styles}"))
             .unwrap();
@@ -1680,6 +1683,7 @@ fn text_starts_at_the_margins_of_a_deck_without_layouts() {
     };
     for footer in ["", "footer { content: slide-number(); }"] {
         let mut world = World::new(manifest).unwrap();
+        world.set_office_mode(folio::OfficeMode::MatchPdf);
         let styles = format!(
             "slide-master \"Wide\" {{ slide-size: 400pt 300pt; margin-inner: 60pt; margin-outer: 40pt; }}\n\
              slide-master \"M\" {{ slide-size: 400pt 300pt; {footer} }}\n\
