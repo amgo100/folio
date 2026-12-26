@@ -1237,9 +1237,7 @@ impl<'a> Maker<'_, 'a, '_> {
                         for paragraph in &mut body.paragraphs {
                             of_master(paragraph);
                             as_display(paragraph);
-                            for math in &mut paragraph.math {
-                                as_master(math, &self.master().body);
-                            }
+                            as_master(paragraph, &self.master().body);
                             paragraph.align = paragraph.align.filter(|own| Some(*own) != aligned);
                         }
                     }
@@ -1312,13 +1310,17 @@ fn of_master(paragraph: &mut Paragraph) {
     }
 }
 
-/// Leaves the size and colour of a formula in a placeholder to the master
-/// where they are its text's, so that a change there reaches the formula too.
-fn as_master(math: &mut InlineMath, text: &TextStyle) {
-    if math.math.enlarge.is_none() {
-        math.style.size = math.style.size.filter(|own| Some(*own) != text.size);
+/// Leaves the size and colour of a paragraph's formulas, and of their
+/// numbers, to the master where they are its text's, so that a change there
+/// reaches them too. A formula in the line that is set larger than its text
+/// says its size.
+fn as_master(paragraph: &mut Paragraph, text: &TextStyle) {
+    let runs = paragraph.runs.iter_mut().map(|run| (&mut run.style, true));
+    let math = (paragraph.math.iter_mut()).map(|m| (&mut m.style, m.math.enlarge.is_none()));
+    for (style, sized) in runs.chain(math) {
+        style.size = style.size.filter(|own| !sized || Some(*own) != text.size);
+        style.color = style.color.filter(|own| Some(*own) != text.color);
     }
-    math.style.color = math.style.color.filter(|own| Some(*own) != text.color);
 }
 
 /// Makes a centred line that holds one formula and nothing else a display
@@ -1331,6 +1333,7 @@ fn as_display(paragraph: &mut Paragraph) {
         paragraph.runs.clear();
         math.at = 0;
         math.math.display = true;
+        math.math.enlarge = None;
         math.math.paragraph = true;
     }
 }

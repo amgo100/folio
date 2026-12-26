@@ -425,3 +425,18 @@ fn formulas_follow_the_master() {
         "{slide}"
     );
 }
+
+/// The number of a display formula looks as the formula does.
+#[test]
+fn a_formulas_number_follows_the_master() {
+    let slide = slide(
+        "math { numbering: \"(1)\"; }\n",
+        "It falls:\n\n$ s = 1/2 g t^2 $ <fall>",
+    );
+    let number = slide.split("<a:r>").find(|r| r.contains("(1)"));
+    let number = number.expect(&slide).split("</a:r>").next().unwrap();
+    assert!(
+        !number.contains(" sz=") && !number.contains("solidFill"),
+        "{number}"
+    );
+}
