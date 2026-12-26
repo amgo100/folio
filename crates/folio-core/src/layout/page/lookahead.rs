@@ -36,11 +36,12 @@ use std::hash::Hasher;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ecow::EcoVec;
 use folio_component::{Abs, Size};
 
 use super::super::flow::{Caches, Flow};
 use super::super::master::{BaselineGrid, Extend, PageMaster};
-use super::cache::{Extent, PageCache, RunPage, Window};
+use super::cache::{Extent, FlowRead, PageCache, RunPage, Window};
 use super::floats::Limits;
 use super::run::{self, End, PageRequest, Toll};
 use super::{LayoutPart, PageOut, State};
@@ -349,7 +350,59 @@ pub(super) struct Lookahead<'a> {
     /// The forward path from the page asked for last.
     chain: VecDeque<Step>,
     /// What each page tried gave, by its index and where it starts.
-    tries: HashMap<usize, HashMap<u64, Vec<(usize, LayoutPart, Rc<Tries>)>>>,
+    tries: HashMap<usize, HashMap<u64, Vec<Tried>>>,
+}
+
+/// What a page gave, with the flow and the state it started from.
+type Tried = (usize, LayoutPart, Rc<Tries>);
+
+/// Page `i` after page `n`, which starts at `start`, as it would start at the
+/// same leaf: its setup, and that leaf in the flow of its master.
+fn setup(n: usize, start: &Start, i: usize, prepare: &mut Prepare<'_>) -> Start {
+    if i == 0 {
+        return start.clone();
+    }
+    let state = State {
+        item: start.part.state.item,
+        ..State::START
+    };
+    let part = LayoutPart {
+        state,
+        queue: EcoVec::new(),
+        floats: EcoVec::new(),
+    };
+    prepare(n + i, start.at, part)
+}
+
+/// What the pages of a window read of each flow they stand in.
+struct Reads {
+    flows: Vec<FlowRead>,
+    /// Whether a page stands in a flow that no page of the window starts in
+    /// at the window's leaf: then what they read is not known by the leaf.
+    lost: bool,
+}
+
+impl Reads {
+    /// Page `i` of the window, which starts at `from`, read `read`; `setup`
+    /// gives it as it would start at the window's leaf.
+    fn add(&mut self, i: usize, from: &Start, read: &Extent, setup: impl FnOnce() -> Start) {
+        let known = self.flows.iter().position(|(_, own, _)| own.at == from.at);
+        let known = known.or_else(|| {
+            let start = setup();
+            (start.at == from.at).then(|| {
+                self.flows.push((i, start, Extent::default()));
+                self.flows.len() - 1
+            })
+        });
+        let Some((_, start, extent)) = known.map(|k| &mut self.flows[k]) else {
+            self.lost = true;
+            return;
+        };
+        match from.part.state.item.checked_sub(start.part.state.item) {
+            Some(by) => extent.add(by, read),
+            None => self.lost = true,
+        }
+    }
 }
 
 impl<'a> Lookahead<'a> {
@@ -376,17 +429,15 @@ impl<'a> Lookahead<'a> {
         let (cache, caches) = (self.cache, self.caches);
         self.tries.retain(|at, _| *at >= n);
         let front = self.chain.front().map(|step| &step.start);
-        if front.is_some_and(|front| front.at != start.at || front.part != start.part) {
+        if front.is_some_and(|front| {
+            front.at != start.at || front.part != start.part || front.frame != start.frame
+        }) {
             self.chain.clear();
         }
         let request = start.frame.request(&start.flow, caches, &start.part);
-        // The setup of the page `i` after this one, its flow's master being
-        // this one's: a window goes over no change of masters.
-        let mut frame = |i: usize| match i {
-            0 => start.frame.clone(),
-            _ => prepare(n + i, start.at, start.part.clone()).frame,
-        };
-        let mut window = cache.window(&request, &start.part, follow, false, &mut frame);
+        let mut window = cache.window(&request, &start.part, follow, false, &mut |i| {
+            setup(n, start, i, prepare)
+        });
         if window.is_none() {
             self.extend(n, start, follow, prepare);
             let soft: f64 = self
@@ -395,11 +446,9 @@ impl<'a> Lookahead<'a> {
                 .map(|s| s.page.out.toll.soft(s.closes))
                 .sum();
             if soft > GAIN {
-                let mut frame = |i: usize| match i {
-                    0 => start.frame.clone(),
-                    _ => prepare(n + i, start.at, start.part.clone()).frame,
-                };
-                let found = cache.window(&request, &start.part, None, true, &mut frame);
+                let found = cache.window(&request, &start.part, None, true, &mut |i| {
+                    setup(n, start, i, prepare)
+                });
                 window = Some(found.unwrap_or_else(|| self.search(n, start, prepare)));
             }
         }
@@ -412,7 +461,21 @@ impl<'a> Lookahead<'a> {
                 cache.page(&PageRequest { end, ..request }, follow)
             }
         };
+        // A page the search broke ends as it found.
+        debug_assert!(self.found(n, start, end).is_none_or(|(toll, next)| {
+            toll == page.out.toll && next == after(&start.part, &page.out)
+        }));
         RunPage { window, ..page }
+    }
+
+    /// What the search found of page `n`, which starts at `start`, where it
+    /// takes `end`: what it costs and what it leaves.
+    fn found(&self, n: usize, start: &Start, end: Option<usize>) -> Option<(Toll, LayoutPart)> {
+        let known = self.tries.get(&n)?.get(&digest(0, &start.part))?;
+        let (.., tries) =
+            (known.iter()).find(|(at, part, _)| *at == start.at && *part == start.part)?;
+        let way = tries.ways.iter().find(|way| way.end == end)?;
+        Some((way.toll, way.next.clone()))
     }
 
     /// Lays out the forward path from page `n` on, as far as the window
@@ -451,20 +514,21 @@ impl<'a> Lookahead<'a> {
     /// Finds the cheapest path from page `n`, which starts at `start`, and
     /// keeps where it ends the page in the page cache.
     fn search(&mut self, n: usize, start: &Start, prepare: &mut Prepare<'_>) -> Arc<Window> {
+        self.cache.searched();
         let (mut most, mut total) = (0.0, 0.0);
-        let mut read = Extent::default();
+        let mut reads = Reads {
+            flows: vec![(0, start.clone(), Extent::default())],
+            lost: false,
+        };
         let mut sided = false;
         let mut frames = Vec::new();
-        let mut mixed = false;
-        let origin = start.part.state.item;
-        for step in &self.chain {
+        for (i, step) in self.chain.iter().enumerate() {
             let out = &step.page.out;
             most += out.toll.hard();
             total += out.toll.soft(step.closes) + PAGE;
             sided |= out.sided;
-            mixed |= step.start.at != start.at;
             frames.push(step.start.frame.clone());
-            read.add(step.start.part.state.item.saturating_sub(origin), &out.read);
+            reads.add(i, &step.start, &out.read, || setup(n, start, i, prepare));
         }
         // The fewest pages a path may take, as no path is expected to end two
         // pages before the forward one.
@@ -505,12 +569,13 @@ impl<'a> Lookahead<'a> {
                 _ => prepare(n + depth, at, part),
             });
             let tries = self.tries(n + depth, &from);
-            mixed |= from.at != start.at;
             sided |= tries.sided;
             if frames.len() <= depth {
                 frames.push(from.frame.clone());
             }
-            read.add(from.part.state.item.saturating_sub(origin), &tries.read);
+            reads.add(depth, &from, &tries.read, || {
+                setup(n, start, depth, prepare)
+            });
             for way in &tries.ways {
                 let total = path.total + way.toll.soft(way.closes) + PAGE;
                 let hard = path.hard + way.toll.hard();
@@ -550,11 +615,10 @@ impl<'a> Lookahead<'a> {
             }
         }
         let end = found.flatten();
-        let window = Window::new(&start.part, frames, sided, &start.flow, read, end);
+        let lost = reads.lost;
+        let window = Window::new(&start.part, frames, sided, reads.flows, end);
         let window = Arc::new(window);
-        // Where its pages stand in flows built for bodies of several sizes,
-        // what they read is not kept.
-        if !mixed {
+        if !lost {
             let request = start.frame.request(&start.flow, self.caches, &start.part);
             self.cache.keep(&request, window.clone());
         }
@@ -592,7 +656,7 @@ fn tries(page: &PageRequest<'_>, part: &LayoutPart) -> Tries {
     let taken = forward.found.end;
     // A `wrap` float stands beside a paragraph as a whole, whose lines may be
     // on both sides of an end: each end is then a page of its own.
-    let wraps = forward.floats.wraps();
+    let wraps = forward.wraps;
     let mut read = Extent::of(&forward.run, forward.read(), forward.at_break(), start);
     let mut sided = wraps || !forward.run.bleeds.is_empty();
     let mut ways = Vec::new();
@@ -664,10 +728,13 @@ pub(super) fn after(part: &LayoutPart, out: &PageOut) -> LayoutPart {
 
 /// Whether a path ends with a page that leaves `next`: at a forced break of
 /// the flow, which `stops` says it is at, or once the flow has ended and
-/// nothing waits.
+/// nothing waits. A page of floats that waited past a forced break ends at it
+/// too: what follows may be a blank page, or a page of another master.
 fn closes(flow: &Flow, stops: bool, next: &LayoutPart) -> bool {
-    if next.state.item < flow.items.len() {
-        stops
+    let state = &next.state;
+    if state.item < flow.items.len() {
+        let starts = state.line == 0 && state.band.is_empty() && state.container.is_none();
+        stops || starts && flow.boundary(state.item).forced
     } else {
         next.queue.is_empty() && next.floats.is_empty()
     }

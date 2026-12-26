@@ -263,6 +263,122 @@ fn an_edit_gives_the_pages_of_a_fresh_world() {
     }
 }
 
+/// The mixed sections with figures beside their text, one among them level
+/// with a line further down its paragraph.
+fn wrapped(n: usize) -> String {
+    let figure = |i: usize| match i % 3 {
+        0 => format!(" Here#figure(class: \"beside\")[Beside {i}.][Caption {i}] and on"),
+        1 => format!(" Here#figure(class: \"line\")[Level {i}.][Caption {i}] and on"),
+        _ => String::new(),
+    };
+    let mut out = mixed(n);
+    for i in 0..n {
+        out = out.replace(
+            &format!("= Heading {i}\n\n"),
+            &format!(
+                "= Heading {i}\n\n{}{} {}\n\n",
+                prose(i, 70),
+                figure(i),
+                prose(i + 2, 60)
+            ),
+        );
+    }
+    out
+}
+
+const WRAPPED: &str = "figure.beside { placement: wrap; side: outer; }\n\
+                       figure.line { placement: wrap; side: outer; \
+                       wrap-align: anchor-line; }\nsection { break-cost: 40; }\n";
+
+#[test]
+fn figures_beside_text_come_where_the_search_put_them() {
+    // The search breaks a page once for all its ends, but for such floats,
+    // which move with the end: what it found of the end it takes is checked
+    // against the page as laid out (a debug assertion).
+    for style in [
+        String::from(WRAPPED),
+        format!("{WRAPPED}page {{ sides: two; margin-inner: 25mm; }}\n"),
+    ] {
+        let first = wrapped(16);
+        let mut world = world(&style, &first);
+        assert_ne!(
+            count(&pages(&world)),
+            lines_of(&format!("{style}{FORWARD}"), &first)
+        );
+        for words in [10, 25, 40] {
+            let text = first.replace(
+                "= Heading 7\n\n",
+                &format!("= Heading 7\n\n{} ", prose(2, words)),
+            );
+            edit(&mut world, &text);
+            let fresh = pages(&self::world(&style, &text));
+            assert_eq!(pages(&world).hashes, fresh.hashes);
+        }
+    }
+}
+
+#[test]
+fn a_figure_beside_text_past_the_cheapest_end_counts() {
+    // The first page alone ends before the block, whose figure is level with
+    // a line of its paragraph; the search has it end inside the block, where
+    // the figure moves up as the page ends before that line.
+    let page = capacity();
+    let style =
+        format!("{WRAPPED}loose {{ break-cost: 60; }}\nfigure.line {{ min-height: 20mm; }}\n");
+    let text = format!(
+        "{}#loose[{} Here#figure(class: \"line\")[Level.][Caption] and {}.]\n\n{}{}{}",
+        lines("Before", page - 5),
+        prose(1, 20),
+        prose(2, 80),
+        lines("Between", page - 10),
+        whole(14),
+        lines("After", page)
+    );
+    let found = pages(&world(&style, &text));
+    assert_eq!(found.hashes, pages(&world(&style, &text)).hashes);
+}
+
+#[test]
+fn a_blank_page_does_not_turn_the_pages_after_it() {
+    // A page of floats waits where a heading starts a right-hand page, with
+    // a blank page before it: the figure beside the heading's text stands on
+    // the outer side of the page it is on, as each page alone has it.
+    let style = "page { sides: two; }\nheading.right { break-before: odd-page; }\n\
+                 figure.alone { placement: page; }\n\
+                 figure.beside { placement: wrap; side: outer; }\n";
+    let page = capacity();
+    for n in [page / 2, page + page / 2] {
+        let text = format!(
+            "{}#figure(class: \"alone\")[Alone.][Caption]\n\n\
+             #heading(class: \"right\")[Right]\n\n\
+             #figure(class: \"beside\")[Beside.][Caption] {}.\n\n{}",
+            lines("Before", n),
+            prose(1, 150),
+            lines("After", 2 * page)
+        );
+        let ahead = pages(&world(style, &text));
+        let forward = pages(&world(&format!("{style}{FORWARD}"), &text));
+        assert_eq!(ahead.hashes, forward.hashes, "{n} lines before");
+    }
+}
+
+#[test]
+fn ends_are_kept_where_left_and_right_pages_differ_in_size() {
+    let style = "page { sides: two; }\npage:right { margin-outer: 30mm; margin-top: 25mm; }\n";
+    let text = mixed(40);
+    let mut world = world(style, &text);
+    let start = pages(&world);
+    let first = world.page_stats().searches;
+    assert!(first > 4, "{first} searches");
+    // An edit at the end searches again for the pages that see it alone.
+    let text = text + &prose(5, 40) + ".\n";
+    edit(&mut world, &text);
+    let after = pages(&world);
+    assert_eq!(after.hashes[..4], start.hashes[..4]);
+    let again = world.page_stats().searches - first;
+    assert!(again <= 4, "{again} searches after an edit, {first} before");
+}
+
 #[test]
 fn an_edit_moves_only_the_pages_whose_window_it_is_in() {
     let page = capacity();

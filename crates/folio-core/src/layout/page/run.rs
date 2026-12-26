@@ -3813,6 +3813,9 @@ pub(super) struct Attempt<'a> {
     /// A float beside its paragraph level with a line after the page's end
     /// ([`FloatSet::past`]).
     pub(super) past: Option<Location>,
+    /// Whether a `wrap` float came to stand on the page or waited for it, in
+    /// what was read of it: also one anchored after the page's end.
+    pub(super) wraps: bool,
 }
 
 impl Attempt<'_> {
@@ -3929,6 +3932,7 @@ pub(super) fn attempt<'a>(
     // waited as long as it may, or the flow has ended while floats wait.
     let float_page = floats.forced() || (!body && floats.waiting());
     let mut float_overflow = None;
+    let mut wraps = floats.wraps();
     let found = if float_page {
         // A page of floats sets the notes of its floats, not those of the
         // floats placed at its top and foot when it starts.
@@ -3965,6 +3969,7 @@ pub(super) fn attempt<'a>(
         };
         if only.is_none() {
             let found = break_page(&mut run, &mut notes, &mut floats, height, first, ends);
+            wraps |= floats.wraps();
             // The notes anchored after the break are the next page's;
             // without them, the set is what the break's placement was
             // made for, as the notes of a band may have been put before
@@ -4003,6 +4008,7 @@ pub(super) fn attempt<'a>(
         float_page,
         float_overflow,
         past,
+        wraps,
     }
 }
 

@@ -72,6 +72,9 @@ export const REFLOW_PAUSE = 300;
 /** What changed, for listeners. */
 export type ChangeKind = "layout" | "selection" | "text" | "idle" | "composition" | "carets";
 
+/** A place in the text of a file as it was after `seq` edits (`EditorSession.mark`). */
+export interface CaretPlace extends Position { seq: number }
+
 /**
  * A change of the session: its kind, and the editing event for `text`.
  * `idle` comes when the last call to the core waiting has finished, and
@@ -861,6 +864,20 @@ export class EditorSession {
     this.typing = null;
     if (extend) await this.reach();
     this.emit({ kind: "selection" });
+  }
+
+  /** The caret's place in the text now, to find where the pages show it after edits and layouts (`markBox`). */
+  mark(): CaretPlace | null {
+    return this.focus && { ...this.focus, seq: this.edits.length + this.editsDropped };
+  }
+
+  /** Where the pages shown have a place kept earlier: text typed at it since comes after it. */
+  markBox({ path, offset, seq }: CaretPlace): CaretBox | null {
+    const at = this.through(path, offset, seq, Infinity, "before");
+    // The caret's own stop may be the second at its offset, a line's start.
+    if (path === this.focus?.path && at === this.focus.offset) return this.view().caret;
+    const stop = this.stopBefore(path, at);
+    return stop === null ? null : this.map.caret(stop);
   }
 
   /** The stop whose offset the edits since the pages shown moved to `offset` of `path`, or else the nearest before it. */

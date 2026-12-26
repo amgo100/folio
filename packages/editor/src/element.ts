@@ -25,10 +25,11 @@
 
 import type { DisplayList, Overlay } from "@folio/viewer";
 import { defineFolioPage, type FolioPageElement } from "@folio/viewer/element";
+import type { CaretBox } from "./caret.ts";
 import type { Chosen, EditEvent, EditorCore } from "./core.ts";
 import { BlockHandles } from "./handles.ts";
 import { EditorInput } from "./input.ts";
-import { EditorSession, type View } from "./session.ts";
+import { EditorSession, type CaretPlace, type View } from "./session.ts";
 
 /** The event fired after each change of the text; its detail is the editing event. */
 export const EDIT_EVENT = "folio-edit";
@@ -80,7 +81,9 @@ export class FolioEditorElement extends HTMLElement {
   private handlesVersion = 0;
   private readonly shown = new Map<number, { host: Overlay | null; version: number; overlay: Overlay | null }>();
   // The caret as last drawn: its place in the text and on its page.
-  private drawn: { path: string; offset: number; page: number; top: number; height: number } | null = null;
+  private drawn: { place: CaretPlace; page: number; top: number; height: number } | null = null;
+  // Whether a full layout came in since the pages were last drawn.
+  private laidOut = false;
   // A block's grip is held: the pointer drags the block, not a selection.
   private movingBlock = false;
   // The point the pointer hovers, asked about once a frame.
@@ -212,6 +215,7 @@ export class FolioEditorElement extends HTMLElement {
       this.schedule();
     };
     this.unsubscribe = session.subscribe((change) => {
+      if (change.kind === "layout") this.laidOut = true;
       // New pages put the handles out of place.
       if (change.kind === "layout" || change.kind === "text") {
         if (this.movingBlock) this.movingBlock = false;
@@ -479,42 +483,56 @@ export class FolioEditorElement extends HTMLElement {
     for (const a of view.selection) box(a.page, "selection", a.x, a.y, a.width, a.height);
     for (const a of view.composition) box(a.page, "composition", a.x, a.y, a.width, a.height);
     if (view.caret) box(view.caret.page, "caret", view.caret.x, view.caret.y, 0, view.caret.height);
-    if (before) this.holdLine(before, session);
-    const [caret, focus] = [view.caret, session.focus];
+    if (before) this.holdLine(before, session, view);
+    this.laidOut = false;
+    const [caret, place] = [view.caret, session.mark()];
     const height = caret ? view.lists[caret.page]!.height : 0;
-    this.drawn = caret && focus
-      ? { ...focus, page: caret.page, top: caret.y / height, height: caret.height / height }
+    this.drawn = caret && place
+      ? { place, page: caret.page, top: caret.y / height, height: caret.height / height }
       : null;
     this.showVisible();
   }
 
   /** Where the caret's line last drawn stands in the window, while the editor has the keyboard. */
-  private drawnLine(): { top: number; bottom: number } | null {
-    const wrap = this.drawn && this.pages[this.drawn.page]?.wrap;
-    if (!this.drawn || !wrap || (this.getRootNode() as Document | ShadowRoot).activeElement !== this) return null;
-    const box = wrap.getBoundingClientRect();
-    const top = box.top + this.drawn.top * box.height;
-    return { top, bottom: top + this.drawn.height * box.height };
+  private drawnLine(): Line | null {
+    const drawn = this.drawn;
+    if (!drawn || (this.getRootNode() as Document | ShadowRoot).activeElement !== this) return null;
+    return this.lineOf(drawn.page, drawn.top, drawn.height);
+  }
+
+  /** Where a line stands in the window, by its top and height as shares of its page's height. */
+  private lineOf(page: number, top: number, height: number): Line | null {
+    const box = this.pages[page]?.wrap.getBoundingClientRect();
+    if (!box || !(box.height > 0)) return null;
+    return { top: box.top + top * box.height, bottom: box.top + (top + height) * box.height };
   }
 
   /**
-   * Scrolls so that new pages leave the caret's line where it stood in the
-   * window (SPEC §12.4, D-2103-1): the full layout after a pause in typing
-   * may end the pages before the caret elsewhere, and move its line to
-   * another page. An edit that moves the caret itself, as Enter does,
-   * scrolls only where the caret would go out of view.
+   * Scrolls so that new pages leave the line the caret was on where it stood
+   * in the window (SPEC §12.4, D-2103-1): the full layout after a pause in
+   * typing may end the pages before the caret elsewhere, and move its line
+   * to another page. Between layouts a line moves only by what is typed, as
+   * Enter does, and the pages scroll only where the caret would go out of
+   * view.
    */
-  private holdLine(before: { top: number; bottom: number }, session: EditorSession): void {
-    const after = this.caretRect();
+  private holdLine(before: Line, session: EditorSession, view: View): void {
     const scroller = scrollerOf(this);
-    if (!after || !scroller) return;
-    const view = scroller.getBoundingClientRect();
-    const seen = (line: { top: number; bottom: number }) => line.bottom > view.top && line.top < view.bottom;
+    if (!scroller || !this.drawn) return;
+    const box = scroller === document.scrollingElement
+      ? { top: 0, bottom: window.innerHeight }
+      : scroller.getBoundingClientRect();
+    const seen = (line: Line) => line.bottom > box.top && line.top < box.bottom;
+    const line = (caret: CaretBox | null) => {
+      const height = caret ? view.lists[caret.page]?.height : undefined;
+      return caret && height ? this.lineOf(caret.page, caret.y / height, caret.height / height) : null;
+    };
     if (!seen(before)) return;
-    const still = session.focus?.path === this.drawn?.path && session.focus?.offset === this.drawn?.offset;
-    const by = after.top - before.top;
+    const held = this.laidOut ? line(session.markBox(this.drawn.place)) : null;
+    const caret = line(view.caret);
+    let by = held ? held.top - before.top : 0;
+    if (caret && !seen({ top: caret.top - by, bottom: caret.bottom - by })) by = caret.top - before.top;
     // Less than a pixel is how the layouts round, no move.
-    if (Math.abs(by) >= 1 && (still || !seen(after))) scroller.scrollTop += by;
+    if (Math.abs(by) >= 1) scroller.scrollTop += by;
   }
 
   /** Page `page`'s overlay: the host's, with the handles' marks over it; the same object while neither changes. */
@@ -548,9 +566,14 @@ export class FolioEditorElement extends HTMLElement {
   }
 }
 
+/** A line's top and bottom edge in the window. */
+interface Line { top: number; bottom: number }
+
 /** The element whose scrolling moves `element` in the window: itself, or the nearest around it that scrolls. */
 function scrollerOf(element: Element): Element | null {
   for (let at: Element | null = element; at; at = at.parentElement ?? ((at.getRootNode() as ShadowRoot).host ?? null)) {
+    // The scrolling of `body` and of the document's element is the window's.
+    if (at === document.body || at === document.documentElement) break;
     if (at.scrollHeight > at.clientHeight && /auto|scroll/u.test(getComputedStyle(at).overflowY)) return at;
   }
   return document.scrollingElement;

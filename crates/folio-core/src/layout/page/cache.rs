@@ -14,7 +14,7 @@ use super::super::flow::{Beside, Boundary, Float, Flow, FlowStats, Item, Leaf, P
 use super::super::footnote::Carried;
 use super::super::master::BaselineGrid;
 use super::floats::{Limits, Waiting};
-use super::lookahead::Frame;
+use super::lookahead::{Frame, Start};
 use super::run::{PageRequest, Run, SlideAlign, layout_page};
 use super::{Aligned, LayoutPart, MAX_AGE, PageOut, State};
 use crate::hash::Fx;
@@ -41,7 +41,7 @@ pub struct PageCache {
     runs: Mutex<Vec<Arc<[RunPage]>>>,
     /// What the search over the pages ahead chose for pages, found as pages
     /// are, each with the clock when it was last asked for.
-    windows: Mutex<HashMap<PageKey, Vec<(Arc<Window>, u64)>>>,
+    windows: Mutex<HashMap<PageKey, Vec<KeptWindow>>>,
     /// The paragraphs and blocks of recent flows, shared so that the same
     /// one in the next flow is the same `Arc`.
     pub(super) shared: Shared,
@@ -51,7 +51,11 @@ pub struct PageCache {
     swept: AtomicU64,
     hits: AtomicU64,
     misses: AtomicU64,
+    searches: AtomicU64,
 }
+
+/// A window, with the clock when it was last asked for.
+type KeptWindow = (Arc<Window>, u64);
 
 /// What a page is found by: its body's size, its region's width, whether it is
 /// the first page, and a fingerprint of the leaf and line it starts at.
@@ -200,46 +204,56 @@ pub(super) struct Window {
     /// Whether one of them may depend on the side its page is on
     /// ([`PageOut::sided`]).
     sided: bool,
-    stretch: Stretch,
+    /// What they read of the flow, and of the flows of masters whose bodies
+    /// have other sizes, each with a page of the window that is on such a
+    /// master, 0 for the first page's own flow.
+    stretches: Vec<(usize, Stretch)>,
     /// Where the page ends ([`PageRequest::end`]).
     pub(super) end: Option<usize>,
 }
+
+/// What the pages of a window read of one flow: a page of the window that
+/// starts in it at the leaf where the window does, by its index, and the
+/// extent from that leaf on.
+pub(super) type FlowRead = (usize, Start, Extent);
 
 impl Window {
     pub(super) fn new(
         part: &LayoutPart,
         frames: Vec<Frame>,
         sided: bool,
-        flow: &Flow,
-        read: Extent,
+        reads: Vec<FlowRead>,
         end: Option<usize>,
     ) -> Self {
-        let start = part.state.item;
         let mut part = part.clone();
         part.state.item = 0;
+        let stretches = (reads.into_iter())
+            .map(|(page, start, read)| {
+                let stretch = Stretch::of(&start.flow, start.part.state.item, read);
+                (page, stretch)
+            })
+            .collect();
         Self {
             part,
             frames,
             sided,
-            stretch: Stretch::of(flow, start, read),
+            stretches,
             end,
         }
     }
 
-    /// Whether the page that starts at `part` of `flow` has this window,
-    /// `frame` giving the setup of each page from it on.
-    fn matches(
-        &self,
-        part: &LayoutPart,
-        flow: &Flow,
-        frame: &mut dyn FnMut(usize) -> Frame,
-    ) -> bool {
-        let item = part.state.item;
+    /// Whether the page that starts at `part` has this window, `setup` giving
+    /// each page from it on, by its index, as it would start at the same leaf.
+    fn matches(&self, part: &LayoutPart, setup: &mut dyn FnMut(usize) -> Start) -> bool {
         same_state(&self.part.state, &part.state)
             && self.part.queue == part.queue
             && self.part.floats == part.floats
-            && (self.frames.iter().enumerate()).all(|(i, own)| own.same(&frame(i), self.sided))
-            && self.stretch.matches(flow, item)
+            && (self.frames.iter().enumerate())
+                .all(|(i, own)| own.same(&setup(i).frame, self.sided))
+            && (self.stretches.iter()).all(|(i, stretch)| {
+                let start = setup(*i);
+                stretch.matches(&start.flow, start.part.state.item)
+            })
     }
 }
 
@@ -319,6 +333,8 @@ pub struct PageStats {
     pub hits: u64,
     /// Pages that were broken and assembled.
     pub misses: u64,
+    /// Searches over the pages ahead for where a page ends (SPEC §7.1).
+    pub searches: u64,
 }
 
 impl PageCache {
@@ -450,13 +466,13 @@ impl PageCache {
         part: &LayoutPart,
         follow: Option<&RunPage>,
         any: bool,
-        frame: &mut dyn FnMut(usize) -> Frame,
+        setup: &mut dyn FnMut(usize) -> Start,
     ) -> Option<Arc<Window>> {
         let now = page.caches.now;
         let mut windows = lock(&self.windows);
         if any {
             let (window, used) = (windows.get_mut(&key_of(page))?.iter_mut())
-                .find(|(window, _)| window.matches(part, page.flow, frame))?;
+                .find(|(window, _)| window.matches(part, setup))?;
             *used = (*used).max(now);
             return Some(window.clone());
         }
@@ -466,7 +482,7 @@ impl PageCache {
         if key.0 != page.region
             || key.1 != page.width
             || key.2 != (page.state == State::START)
-            || !wanted.matches(part, page.flow, frame)
+            || !wanted.matches(part, setup)
         {
             return None;
         }
@@ -474,6 +490,11 @@ impl PageCache {
             (windows.get_mut(key)?.iter_mut()).find(|(window, _)| Arc::ptr_eq(window, wanted))?;
         *used = (*used).max(now);
         Some(window.clone())
+    }
+
+    /// Counts a search over the pages ahead.
+    pub(super) fn searched(&self) {
+        self.searches.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Keeps the window of the page asked for.
@@ -550,6 +571,7 @@ impl PageCache {
         PageStats {
             hits: self.hits.load(Ordering::Relaxed),
             misses: self.misses.load(Ordering::Relaxed),
+            searches: self.searches.load(Ordering::Relaxed),
         }
     }
 

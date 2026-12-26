@@ -943,7 +943,15 @@ fn pages_are_cached_by_the_state_coming_into_them() {
     let cache = PageCache::new();
     let plain = paginate(&world, Regions::default(), &cache);
     let n = plain.pages.len() as u64;
-    assert_eq!(cache.stats(), PageStats { hits: 0, misses: n });
+    let stats = cache.stats();
+    assert_eq!(
+        stats,
+        PageStats {
+            hits: 0,
+            misses: n,
+            searches: 0
+        }
+    );
 
     // A reserve on the second page changes where the third starts. What
     // lines reserve is part of a page's key, so with a hook every page is
