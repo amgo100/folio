@@ -25,6 +25,7 @@ fn world(target: &str, text: &str) -> World {
          [numbering-groups.both]\nvariants = [\"a\", \"b\"]\n"
     );
     let mut world = World::new(&manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("styles/main.fsty", SHEET).unwrap();
     world
         .set_source("main.fol", &format!("{ELEMENTS}{text}"))

@@ -18,6 +18,7 @@ fn project(name: &str) -> World {
         .join(name);
     let mut loader = Loader::new(&dir).unwrap();
     let mut world = loader.world(World::builder()).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let mut warnings = Vec::new();
     loader.load(&mut world, &mut warnings).unwrap();
     world.load_fonts(&dir, None).unwrap();
@@ -1132,6 +1133,7 @@ fn one_part(styles: &str, body: &str) -> (String, String) {
                     compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\
                     [components]\nexam = {}\n";
     let mut world = World::builder().build(manifest, None).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let source = format!("#question[Stem.\n\n  #part[{body}]\n]\n");
     world.set_source("main.fol", &source).unwrap();
     world.set_source("main.fsty", styles).unwrap();

@@ -57,6 +57,7 @@ fn world(styles: &str, text: &str) -> World {
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
                     [components]\nunits = {}\ninputs = {}\nmulticol = {}\n\"@school/clock\" = { path = \"clock\" }\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     super::clock::add(&mut world);
     world
         .set_source(
@@ -618,6 +619,7 @@ fn components_give_their_own_output() {
         .components(registry)
         .build(manifest, None)
         .unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("styles/main.fsty", MASTER).unwrap();
     world
         .set_source(
@@ -1316,6 +1318,7 @@ fn exam_deck_of(variant: &str, text: &str) -> (Vec<(String, String)>, Vec<String
          [variants.{variant}]\ntargets = [\"pptx\"]\n\n[components]\nunits = {{}}\nexam = {{}}\n"
     );
     let mut world = World::new(&manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("styles/main.fsty", MASTER).unwrap();
     world.set_source("main.fol", text).unwrap();
     let variant = Name::new(variant).unwrap();
@@ -1510,6 +1513,7 @@ fn master_warnings_are_for_pdf_slides_only() {
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pdf\", \"pptx\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let master = MASTER.replace(
         "background: #f4f1ea;",
         "background: #f4f1ea;\n  footer { content: \"Physics\"; }",

@@ -137,12 +137,20 @@ fn named<'a>(cx: &mut Cx<'a>, facts: &Facts<'_>) -> Named<'a> {
         let item = facts.number == Some(block.location);
         let counted = item || state(cx).numbered.contains(&block.location);
         if is(block, "list-item") || is(block, "enum-item") {
-            let name = match (item, is(block, "list-item")) {
-                (false, _) => "List Continue",
-                (true, true) => "List Bullet",
-                (true, false) => "List Number",
+            // Its own export name, or its list's.
+            let list = at.checked_sub(1).map(|above| blocks[above]);
+            let list = list.filter(|b| is(b, "list") || is(b, "enum"));
+            let own = [Some(block), list].into_iter().flatten();
+            let own = (own.filter(|b| b.part.is_none()))
+                .find_map(|b| styles::export_name(cx.props, &b.style));
+            let name = match (own, item, is(block, "list-item")) {
+                (Some(name), true, _) => name.to_string(),
+                (Some(name), false, _) => format!("{name} Continue"),
+                (None, false, _) => "List Continue".to_owned(),
+                (None, true, true) => "List Bullet".to_owned(),
+                (None, true, false) => "List Number".to_owned(),
             };
-            let named = of(name, Some(block));
+            let named = of(&name, Some(block));
             return Named {
                 list: Some(item),
                 ..named

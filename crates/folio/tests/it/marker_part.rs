@@ -27,6 +27,7 @@ fn world(main: &str, sheet: &str) -> World {
         .bundled_packages(folio::bundled::PACKAGES.iter().copied())
         .build(MANIFEST, None)
         .unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("main.fol", main).unwrap();
     world
         .set_source("styles/main.fsty", &format!("{PAGE}{sheet}"))

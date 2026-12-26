@@ -17,6 +17,7 @@ const TEXT: &str = "#doc(title: [Forces])\n\n= Newton's laws\n\nOne.\n\n\
 
 fn world() -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "styles/main.fsty",
@@ -190,6 +191,7 @@ fn lesson_coverage_with(
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/lesson");
     let mut loader = folio::loader::Loader::new(&dir).unwrap();
     let mut w = loader.world(World::builder()).unwrap();
+    w.set_office_mode(folio::OfficeMode::MatchPdf);
     let mut warnings = Vec::new();
     loader.load(&mut w, &mut warnings).unwrap();
     if !rules.is_empty() {

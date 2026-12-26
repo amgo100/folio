@@ -27,6 +27,7 @@ fn corpus() -> World {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/templates");
     let read = |path: &str| std::fs::read_to_string(dir.join(path)).unwrap();
     let mut world = World::new(&read("folio.toml")).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("main.fol", &read("main.fol")).unwrap();
     world
         .set_source("styles/templates.fsty", &read("styles/templates.fsty"))
@@ -40,6 +41,7 @@ fn world(styles: &str, text: &str) -> World {
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.notes]\ntargets = [\"docx\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "styles/main.fsty",
@@ -446,6 +448,7 @@ fn widgets(text: &str) -> World {
         .components(registry)
         .build(manifest, None)
         .unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("main.fol", text).unwrap();
     world
 }

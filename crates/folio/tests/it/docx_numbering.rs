@@ -25,6 +25,7 @@ const STYLES: &str = "heading { numbering: \"1.\"; }\n\
 
 fn world(styles: &str, text: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source("styles/main.fsty", &format!("{STYLES}{styles}"))
         .unwrap();

@@ -999,19 +999,19 @@ fn reads_the_pdf_standard() {
 }
 
 /// `[output] office` chooses how DOCX and PPTX outputs are written (SPEC
-/// §11.5, D-2031-1): to match the PDF unless given, and as a variant says
+/// §11.5, D-2031-1): to be edited unless given, and as a variant says
 /// where it does.
 #[test]
 fn reads_the_office_mode() {
     use folio_core::project::OfficeMode;
-    assert_eq!(parse(PROJECT).office(None).v, OfficeMode::MatchPdf);
+    assert_eq!(parse(PROJECT).office(None).v, OfficeMode::Editable);
     let m = parse(&format!(
-        "{PROJECT}\n[output]\noffice = \"editable\"\n\n[variants.exam]\ntargets = [\"docx\"]\n\n\
-         [variants.slides]\ntargets = [\"pptx\"]\noffice = \"match-pdf\"\n"
+        "{PROJECT}\n[output]\noffice = \"match-pdf\"\n\n[variants.exam]\ntargets = [\"docx\"]\n\n\
+         [variants.slides]\ntargets = [\"pptx\"]\noffice = \"editable\"\n"
     ));
     let of = |name: &str| m.office(Some(&m.variant(name).unwrap().name.v)).v;
-    assert_eq!(of("exam"), OfficeMode::Editable);
-    assert_eq!(of("slides"), OfficeMode::MatchPdf);
+    assert_eq!(of("exam"), OfficeMode::MatchPdf);
+    assert_eq!(of("slides"), OfficeMode::Editable);
     let text = format!("{PROJECT}\n[output]\noffice = \"pretty\"\n");
     let errors = errors(&text);
     assert!(errors.contains("unknown Office mode `pretty`"), "{errors}");

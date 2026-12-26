@@ -68,14 +68,12 @@ A formula taller than a line takes as many lines as it needs, with the rules
 behind it. `grid-snap-align: centre` on it centres it in them, and an answer
 too long for its space adds lines.
 
-In Word, each line of the answer is a paragraph of its own with its ruled line
-under it, and the empty lines follow, so the key has the paper's line count.
-The words do not wrap again if you edit them in Word: change the source and
-build again instead. `folio build --report export` lists these answers.
-
-In PowerPoint, the ruled lines are one shape behind the text, where the PDF has
-them. They stay where they are if you edit the text in PowerPoint: change the
-source and build again to move them.
+Word and PowerPoint files that look like the PDF (`office = "match-pdf"`) do
+the same with fixed lines. In Word, each line of the answer is a paragraph of
+its own with its ruled line under it, and the empty lines follow, so the key
+has the paper's line count. In PowerPoint, the ruled lines are one shape behind
+the text. Neither follows an edit made there: change the source and build
+again. `folio build --report export` lists these answers.
 
 These values also work on one piece of an element's render template: a cell,
 a row, a box or the header. An answer line set as a grid can hide its value and

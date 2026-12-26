@@ -23,6 +23,7 @@ const PACKAGE: &str = "[package]\nname = \"@school/theme\"\nversion = \"0.1.0\"\
 
 fn world(styles: &str, text: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let styles = format!("{STYLES}{styles}");
     world.set_source("main.fsty", &styles).unwrap();
     let main = format!("{DECLS}#slide[\n{text}\n]\n");
@@ -162,6 +163,7 @@ fn a_packages_boxes_stand_behind_their_text() {
     let manifest =
         format!("{MANIFEST}\n[components]\n\"@school/theme\" = {{ path = \"theme\" }}\n");
     let mut world = World::new(&manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let package = PACKAGE.as_bytes().to_vec();
     world.set_file("theme/folio-package.toml", package).unwrap();
     world.set_source("theme/lib.fol", DECLS).unwrap();

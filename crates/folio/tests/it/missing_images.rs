@@ -32,6 +32,7 @@ const RED: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="
 
 fn world(main: &str, sheet: &str) -> World {
     let mut world = World::builder().build(MANIFEST, None).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source("main.fsty", &format!("{PAGE}{sheet}"))
         .unwrap();
@@ -545,6 +546,7 @@ fn a_deck_embeds_the_face_of_the_box() {
     let faces = |image: &str| {
         let manifest = format!("{MANIFEST}\n[output]\nembed-fonts = true\n");
         let mut world = World::builder().build(&manifest, None).unwrap();
+        world.set_office_mode(folio::OfficeMode::MatchPdf);
         let sheet = PAGE.replace("Source Serif 4", "STIX Two Text");
         world.set_source("main.fsty", &sheet).unwrap();
         let main = format!("#slide[\n*abc*\n\n{image}\n]\n");

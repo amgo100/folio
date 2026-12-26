@@ -252,3 +252,21 @@ fn a_long_boxs_grid_title_stays_with_its_text() {
     // The end of the title's row, not of the box's.
     assert_eq!(after.matches("</w:tr>").count(), 1, "{after}");
 }
+
+/// A list with an export name has a style of that name, not Word's own.
+#[test]
+fn a_lists_export_name_names_its_style() {
+    let (document, styles) = compile(
+        "list { export-name: \"Teacher note\"; }\n",
+        "- Mind the units.\n\n+ Count.\n",
+    );
+    let named = |text: &str| {
+        let own = paragraph(&document, text);
+        let id = own.split("<w:pStyle w:val=\"").nth(1).expect(own);
+        let id = id.split('"').next().unwrap();
+        let name = style(&styles, id).split("<w:name w:val=\"").nth(1);
+        name.unwrap().split('"').next().unwrap().to_owned()
+    };
+    assert_eq!(named("Mind the units."), "Teacher note");
+    assert_eq!(named("Count."), "List Number");
+}

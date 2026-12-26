@@ -12,6 +12,7 @@ fn world(styles: &str, text: &str) -> World {
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.notes]\ntargets = [\"docx\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "styles/main.fsty",
@@ -443,6 +444,7 @@ fn corpus(name: &str) -> World {
         .join(name);
     let mut loader = folio::loader::Loader::new(&dir).unwrap();
     let mut world = loader.world(World::builder()).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let mut warnings = Vec::new();
     loader.load(&mut world, &mut warnings).unwrap();
     world.load_fonts(&dir, None).unwrap();

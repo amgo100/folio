@@ -402,6 +402,7 @@ fn builds_the_chosen_variants_into_the_manifest_path() {
 fn office_project() -> tempfile::TempDir {
     let manifest = format!(
         "{MANIFEST}styles = [\"styles/main.fsty\"]\n\n\
+         [output]\noffice = \"match-pdf\"\n\n\
          [variants.notes]\ntargets = [\"pdf\", \"docx\", \"pptx\"]\n"
     );
     project(&[

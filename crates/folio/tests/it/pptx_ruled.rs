@@ -27,6 +27,7 @@ fn world(styles: &str, text: &str) -> World {
                     lang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.a]\ntargets = [\"pptx\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source("main.fsty", &format!("{STYLES}{styles}"))
         .unwrap();

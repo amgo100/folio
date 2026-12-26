@@ -27,6 +27,7 @@ const PROJECTILE: &str = "#let g = 9.81\n\
 
 fn world(text: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     super::clock::add(&mut world);
     world.set_source("styles/main.fsty", "").unwrap();
     world.set_source("main.fol", text).unwrap();

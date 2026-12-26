@@ -24,6 +24,7 @@ fn corpus(embed: bool) -> World {
         manifest = manifest.replace("embed-fonts = true", "embed-fonts = false");
     }
     let mut world = World::new(&manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     for path in ["main.fol", "styles/handout.fsty", "styles/slides.fsty"] {
         world.set_source(path, &read(path)).unwrap();
     }
@@ -330,6 +331,7 @@ fn restricted_world(embed: bool) -> World {
          [output]\nembed-fonts = {embed}\n"
     );
     let mut world = World::new(&manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source("main.fsty", "doc { font: \"XTIX Two Text\"; }\n")
         .unwrap();
@@ -420,6 +422,7 @@ fn docx_embeds_the_fonts_of_headers_and_footers() {
                     lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.handout]\ntargets = [\"docx\"]\n\n[output]\nembed-fonts = true\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "main.fsty",
@@ -544,6 +547,7 @@ fn answers_world(css: &str) -> World {
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
                     [output]\nembed-fonts = true\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "main.fsty",
@@ -655,6 +659,7 @@ fn pptx_embeds_the_faces_of_live_samples() {
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
                     [output]\nembed-fonts = true\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source("main.fsty", "doc { font: \"STIX Two Text\"; }\n")
         .unwrap();
@@ -723,6 +728,7 @@ fn pptx_embeds_the_fonts_its_steps_set() {
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
                     [output]\nembed-fonts = true\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "main.fsty",
@@ -775,6 +781,7 @@ fn pptx_embeds_the_face_of_the_footer() {
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
                     [output]\nembed-fonts = true\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "main.fsty",
@@ -862,6 +869,7 @@ fn stix_deck(css: &str, source: &str) -> (Vec<u8>, Vec<String>) {
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
                     [output]\nembed-fonts = true\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "main.fsty",

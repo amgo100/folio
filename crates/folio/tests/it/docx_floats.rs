@@ -33,6 +33,7 @@ fn svg(height: u32) -> Vec<u8> {
 
 fn world(styles: &str, text: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "styles/main.fsty",
@@ -389,6 +390,7 @@ fn with_chart(name: &str, call: &str) -> String {
         .components(registry)
         .build(&manifest, None)
         .unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let styles = format!("{PAGE}charts.{name} {{ placement: wrap; wrap-align: anchor-line; }}\n");
     world.set_source("styles/main.fsty", &styles).unwrap();
     let text = format!("{FILLER} {FILLER} Here#charts.{name}{call} and on. {FILLER}\n");
@@ -408,6 +410,7 @@ fn a_box_cut_at_a_page_break_is_pictured_whole() {
         .components(registry)
         .build(&manifest, None)
         .unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "styles/main.fsty",
