@@ -290,8 +290,9 @@ pub(super) fn notes<'a>(
 /// The text of a build with each run-in element in a paragraph of its own
 /// again, in its block, and the paragraph it runs in to without it, from
 /// its separator on; with what [`State::laid`] reads. `None` where no
-/// element runs in.
-pub(super) fn split(collected: &Collected) -> Option<(Collected, Parts)> {
+/// element runs in. Where `editable`, the elements stand on lines of their own
+/// and what separated them from the text is left out.
+pub(super) fn split(collected: &Collected, editable: bool) -> Option<(Collected, Parts)> {
     if collected.paragraphs.iter().all(|p| p.run_ins.is_empty()) {
         return None;
     }
@@ -313,12 +314,15 @@ pub(super) fn split(collected: &Collected) -> Option<(Collected, Parts)> {
                 at
             };
             // The separator between two elements is neither's.
-            let between = (i > 0 && from < run_in.range.start)
+            let between = (i > 0 && from < run_in.range.start && !editable)
                 .then(|| add(from..run_in.range.start, Location::DETACHED, separator));
             let start = if i == 0 { 0 } else { run_in.range.start };
             let head = add(start..run_in.separator, run_in.location, 0);
             heads.insert(run_in.location, (between, head));
-            from = run_in.separator;
+            from = match editable {
+                true => run_in.range.end,
+                false => run_in.separator,
+            };
             separator = run_in.range.end.saturating_sub(from);
         }
         if from > 0 {

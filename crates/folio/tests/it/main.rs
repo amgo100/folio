@@ -45,6 +45,7 @@ mod display_rows;
 mod docx;
 mod docx_cells;
 mod docx_columns;
+mod docx_editable;
 mod docx_exam;
 mod docx_fields;
 mod docx_floats;
