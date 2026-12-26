@@ -12,11 +12,11 @@ part part { numbering: "(i)"; }
 question { running-mark: true; }
 
 // A page ends between two questions rather than inside one, and between two
-// parts rather than inside one, while that leaves no more than about a
-// quarter of it emptier (SPEC §7.1, D-2102-1). A break inside a part falls
+// parts rather than inside one, while that leaves no more than about two
+// fifths of it empty (SPEC §7.1, D-2102-1). A break inside a part falls
 // inside its question too, and costs both.
-question { break-cost: 80; }
-part { break-cost: 40; }
+question { break-cost: 160; }
+part { break-cost: 80; }
 
 // A question's and a part's number stand beside their text, in the grid
 // their template makes inside a stack (a table in the question is a grid
