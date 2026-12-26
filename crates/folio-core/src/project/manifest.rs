@@ -345,9 +345,9 @@ pub struct Output {
 pub enum OfficeMode {
     /// With Office's standard formatting, to be edited in Word and
     /// PowerPoint.
+    #[default]
     Editable,
     /// As close to the PDF as Office allows.
-    #[default]
     MatchPdf,
 }
 
