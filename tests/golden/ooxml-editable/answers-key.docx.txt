@@ -873,7 +873,7 @@
   <w:style w:styleId="AnswerSpace" w:type="paragraph">
     <w:name w:val="Answer Space"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="AnswerSpace"/>
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
@@ -889,7 +889,7 @@
   <w:style w:styleId="AnswerSpace2" w:type="paragraph">
     <w:name w:val="Answer Space 2"/>
     <w:basedOn w:val="AnswerSpace"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="AnswerSpace2"/>
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
@@ -904,7 +904,7 @@
   <w:style w:styleId="AnswerLine" w:type="paragraph">
     <w:name w:val="Answer Line"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="AnswerLine"/>
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
@@ -942,7 +942,7 @@
   <w:style w:styleId="FigureText" w:type="paragraph">
     <w:name w:val="Figure Text"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="FigureText"/>
     <w:qFormat/>
     <w:rPr>
       <w:color w:val="A4402F"/>

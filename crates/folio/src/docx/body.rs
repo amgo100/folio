@@ -3283,7 +3283,14 @@ pub(super) fn frame_of(
     props: &folio_core::style::Properties,
     block: &TextBlock,
 ) -> (Option<ParagraphBorders>, Option<Option<Rgb>>, u32) {
-    let boxed = frame_box(props, block);
+    frame_in(frame_box(props, block))
+}
+
+/// The borders, shading and added height of the paragraphs that `boxed`
+/// frames ([`frame_box`]).
+pub(super) fn frame_in(
+    boxed: folio_core::layout::BlockBox,
+) -> (Option<ParagraphBorders>, Option<Option<Rgb>>, u32) {
     let fill = boxed.background.as_ref().map(|paint| {
         let folio_component::Paint::Solid(color) = paint;
         Rgb(color.r, color.g, color.b)
@@ -3349,7 +3356,15 @@ pub(super) fn frame_box(
     props: &folio_core::style::Properties,
     block: &TextBlock,
 ) -> folio_core::layout::BlockBox {
-    let mut boxed = block_box(props, block);
+    framing_box(props, block, block_box(props, block))
+}
+
+/// `boxed`, a block's box, as the frame of its paragraphs ([`frame_box`]).
+pub(super) fn framing_box(
+    props: &folio_core::style::Properties,
+    block: &TextBlock,
+    mut boxed: folio_core::layout::BlockBox,
+) -> folio_core::layout::BlockBox {
     if let Some(gutter) = folio_core::layout::hanging(&block.style, props) {
         boxed.padding.left -= gutter;
     }

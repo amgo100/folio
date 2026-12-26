@@ -124,80 +124,10 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="FieldBox"/>
+        <w:pStyle w:val="Field"/>
       </w:pPr>
       <w:r>
-        <mc:AlternateContent>
-          <mc:Choice Requires="wps">
-            <w:drawing>
-              <wp:inline distB="0" distL="0" distR="0" distT="0">
-                <wp:extent cx="4248000" cy="304800"/>
-                <wp:docPr descr="" id="2" name="field"/>
-                <wp:cNvGraphicFramePr/>
-                <a:graphic>
-                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
-                    <wps:wsp>
-                      <wps:cNvSpPr txBox="1"/>
-                      <wps:spPr>
-                        <a:xfrm>
-                          <a:off x="0" y="0"/>
-                          <a:ext cx="4248000" cy="304800"/>
-                        </a:xfrm>
-                        <a:custGeom>
-                          <a:avLst/>
-                          <a:gdLst/>
-                          <a:ahLst/>
-                          <a:cxnLst/>
-                          <a:rect b="b" l="l" r="r" t="t"/>
-                          <a:pathLst>
-                            <a:path h="304800" w="4248000">
-                              <a:moveTo>
-                                <a:pt x="76200" y="0"/>
-                              </a:moveTo>
-                              <a:lnTo>
-                                <a:pt x="4248000" y="0"/>
-                              </a:lnTo>
-                              <a:lnTo>
-                                <a:pt x="4248000" y="304800"/>
-                              </a:lnTo>
-                              <a:lnTo>
-                                <a:pt x="76200" y="304800"/>
-                              </a:lnTo>
-                              <a:arcTo hR="76200" stAng="5400000" swAng="5400000" wR="76200"/>
-                              <a:lnTo>
-                                <a:pt x="0" y="76200"/>
-                              </a:lnTo>
-                              <a:arcTo hR="76200" stAng="10800000" swAng="5400000" wR="76200"/>
-                              <a:close/>
-                            </a:path>
-                          </a:pathLst>
-                        </a:custGeom>
-                        <a:solidFill>
-                          <a:srgbClr val="F4F4F4"/>
-                        </a:solidFill>
-                        <a:ln>
-                          <a:noFill/>
-                        </a:ln>
-                      </wps:spPr>
-                      <wps:txbx>
-                        <w:txbxContent>
-                          <w:p>
-                            <w:r>
-                              <w:t xml:space="preserve">A border on the left alone, its corners rounded where it meets the top and the bottom.</w:t>
-                            </w:r>
-                          </w:p>
-                        </w:txbxContent>
-                      </wps:txbx>
-                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="108000" lIns="169400" rIns="144000" rot="0" tIns="108000" vert="horz" wrap="square">
-                        <a:spAutoFit/>
-                      </wps:bodyPr>
-                    </wps:wsp>
-                  </a:graphicData>
-                </a:graphic>
-              </wp:inline>
-            </w:drawing>
-          </mc:Choice>
-        </mc:AlternateContent>
+        <w:t xml:space="preserve">A border on the left alone, its corners rounded where it meets the top and the bottom.</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -210,7 +140,7 @@
             <w:drawing>
               <wp:inline distB="0" distL="0" distR="0" distT="0">
                 <wp:extent cx="4248000" cy="304800"/>
-                <wp:docPr descr="" id="3" name="field"/>
+                <wp:docPr descr="" id="2" name="field"/>
                 <wp:cNvGraphicFramePr/>
                 <a:graphic>
                   <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
@@ -293,7 +223,7 @@
             <w:drawing>
               <wp:inline distB="0" distL="0" distR="0" distT="0">
                 <wp:extent cx="4248000" cy="304800"/>
-                <wp:docPr descr="" id="4" name="field"/>
+                <wp:docPr descr="" id="3" name="field"/>
                 <wp:cNvGraphicFramePr/>
                 <a:graphic>
                   <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
@@ -375,7 +305,7 @@
             <w:drawing>
               <wp:inline distB="0" distL="0" distR="0" distT="0">
                 <wp:extent cx="4248000" cy="304800"/>
-                <wp:docPr descr="" id="5" name="example"/>
+                <wp:docPr descr="" id="4" name="example"/>
                 <wp:cNvGraphicFramePr/>
                 <a:graphic>
                   <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
@@ -675,7 +605,7 @@
             <w:drawing>
               <wp:inline distB="0" distL="0" distR="0" distT="0">
                 <wp:extent cx="4248000" cy="304800"/>
-                <wp:docPr descr="" id="6" name="field"/>
+                <wp:docPr descr="" id="5" name="field"/>
                 <wp:cNvGraphicFramePr/>
                 <a:graphic>
                   <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
@@ -856,10 +786,27 @@
       <w:spacing w:after="120" w:before="120"/>
     </w:pPr>
   </w:style>
+  <w:style w:styleId="Field" w:type="paragraph">
+    <w:name w:val="Field"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Field"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:color="F4F4F4" w:space="8" w:sz="2" w:val="single"/>
+        <w:left w:color="1F5FA8" w:space="11" w:sz="16" w:val="single"/>
+        <w:bottom w:color="F4F4F4" w:space="8" w:sz="2" w:val="single"/>
+        <w:right w:color="F4F4F4" w:space="11" w:sz="2" w:val="single"/>
+      </w:pBdr>
+      <w:shd w:color="auto" w:fill="F4F4F4" w:val="clear"/>
+      <w:spacing w:after="120" w:before="120"/>
+      <w:ind w:left="260" w:right="225"/>
+    </w:pPr>
+  </w:style>
   <w:style w:styleId="FieldText" w:type="paragraph">
     <w:name w:val="Field Text"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="FieldText"/>
     <w:qFormat/>
     <w:rPr>
       <w:color w:val="FFFFFF"/>
@@ -880,6 +827,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:keepNext/>
       <w:pBdr>
         <w:top w:color="1F5FA8" w:space="3" w:sz="2" w:val="single"/>
         <w:left w:color="1F5FA8" w:space="8" w:sz="2" w:val="single"/>
@@ -897,7 +845,7 @@
   <w:style w:styleId="TableHeading" w:type="paragraph">
     <w:name w:val="Table Heading"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TableHeading"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>
@@ -907,7 +855,7 @@
   <w:style w:styleId="TableText" w:type="paragraph">
     <w:name w:val="Table Text"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TableText"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>

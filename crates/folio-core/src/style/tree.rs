@@ -3649,19 +3649,7 @@ impl<'a> Restyle for Walker<'a> {
 
     fn term(&mut self, element: &QualifiedName, style: &ComputedStyle) -> Option<EcoString> {
         let project = self.build.project(self.db);
-        let key = crate::model::schema(self.db, project, element)?
-            .ref_key
-            .clone()?;
-        let lang = self.language(style);
-        let word = match &element.namespace {
-            None => crate::locale::word(&lang, key.as_str())?,
-            Some(_) => {
-                let host = crate::db::component_host(self.db, project).as_ref()?;
-                let component = host.element(element).ok()?.component;
-                crate::locale::component_word(component, &lang, key.as_str())?
-            }
-        };
-        Some(word.text.into())
+        crate::model::term(self.db, project, element, &self.language(style))
     }
 
     fn word(

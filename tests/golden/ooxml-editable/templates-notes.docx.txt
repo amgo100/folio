@@ -869,7 +869,7 @@
   <w:style w:styleId="TableText" w:type="paragraph">
     <w:name w:val="Table Text"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TableText"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>
@@ -878,7 +878,7 @@
   <w:style w:styleId="TableText2" w:type="paragraph">
     <w:name w:val="Table Text 2"/>
     <w:basedOn w:val="TableText"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TableText2"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:line="372" w:lineRule="auto"/>
@@ -906,7 +906,7 @@
   <w:style w:styleId="Example" w:type="paragraph">
     <w:name w:val="Example"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="Example"/>
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>

@@ -3308,7 +3308,7 @@
   <w:style w:styleId="FootnoteText" w:type="paragraph">
     <w:name w:val="footnote text"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="FootnoteText"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:before="0" w:line="348" w:lineRule="auto"/>
@@ -3321,7 +3321,7 @@
   <w:style w:styleId="TableHeading" w:type="paragraph">
     <w:name w:val="Table Heading"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TableHeading"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>
@@ -3331,7 +3331,7 @@
   <w:style w:styleId="TableHeading2" w:type="paragraph">
     <w:name w:val="Table Heading 2"/>
     <w:basedOn w:val="TableHeading"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TableHeading2"/>
     <w:qFormat/>
     <w:rPr>
       <w:b/>
@@ -3341,7 +3341,7 @@
   <w:style w:styleId="TableHeading3" w:type="paragraph">
     <w:name w:val="Table Heading 3"/>
     <w:basedOn w:val="TableHeading"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TableHeading3"/>
     <w:qFormat/>
     <w:pPr>
       <w:jc w:val="left"/>
@@ -3350,7 +3350,7 @@
   <w:style w:styleId="TableText" w:type="paragraph">
     <w:name w:val="Table Text"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TableText"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>
@@ -3360,7 +3360,7 @@
   <w:style w:styleId="TableText2" w:type="paragraph">
     <w:name w:val="Table Text 2"/>
     <w:basedOn w:val="TableText"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TableText2"/>
     <w:qFormat/>
     <w:pPr>
       <w:jc w:val="left"/>
@@ -3369,7 +3369,7 @@
   <w:style w:styleId="TableText3" w:type="paragraph">
     <w:name w:val="Table Text 3"/>
     <w:basedOn w:val="TableText"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TableText3"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="100"/>
@@ -3379,7 +3379,7 @@
   <w:style w:styleId="TableText4" w:type="paragraph">
     <w:name w:val="Table Text 4"/>
     <w:basedOn w:val="TableText"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TableText4"/>
     <w:qFormat/>
     <w:pPr>
       <w:jc w:val="both"/>

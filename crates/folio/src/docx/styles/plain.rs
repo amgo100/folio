@@ -203,6 +203,21 @@ fn another_kind(a: &(RunFormat, ParagraphFormat), b: &(RunFormat, ParagraphForma
         || a.1.border_bottom != b.1.border_bottom
 }
 
+/// Whether Enter after a paragraph of `source` gives another, as in the
+/// middle of a list or of a box's text, and not the text below a heading.
+fn repeats(source: &StyleSource) -> bool {
+    match source {
+        StyleSource::Builtin(builtin) => !matches!(
+            builtin,
+            BuiltinStyle::Heading(_) | BuiltinStyle::Title | BuiltinStyle::Normal
+        ),
+        StyleSource::Named(name) => {
+            !([" Title", " Box"].iter().any(|end| name.ends_with(end))
+                || matches!(name.as_str(), "Equation" | "Figure" | "Line"))
+        }
+    }
+}
+
 /// How many paragraphs of a source that stand otherwise than its others
 /// share a style of their own; fewer say so themselves.
 const OFTEN: usize = 3;
@@ -390,7 +405,11 @@ impl Styles {
                 let mut style = ParagraphStyle::new(&id, &name);
                 style.run = run_diff(&main.0, &normal.0);
                 style.paragraph = beyond(&main.1, &normal.1);
-                style.next = next.get(source).and_then(|n| mains.get(n)).cloned();
+                style.next = Some(match next.get(source).and_then(|n| mains.get(n)) {
+                    Some(next) => next.clone(),
+                    None if repeats(source) => id.clone(),
+                    None => "Normal".into(),
+                });
                 styles.push(style);
             }
             let base_name = match source {
@@ -420,6 +439,11 @@ impl Styles {
                 let own = *source != normal_source && !unruled;
                 let base = if own { &main } else { &normal };
                 style.based_on = own.then(|| mains[source].clone());
+                style.next = Some(match next.get(source).and_then(|n| mains.get(n)) {
+                    Some(next) => next.clone(),
+                    None if repeats(source) => id.clone(),
+                    None => "Normal".into(),
+                });
                 style.run = run_diff(&look.0, &base.0);
                 style.paragraph = beyond(&look.1, &base.1);
                 styles.push(style);

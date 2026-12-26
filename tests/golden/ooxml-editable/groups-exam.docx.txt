@@ -930,7 +930,7 @@
   <w:style w:styleId="TOC1" w:type="paragraph">
     <w:name w:val="toc 1"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TOC1"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>
@@ -939,7 +939,7 @@
   <w:style w:styleId="TableofFigures" w:type="paragraph">
     <w:name w:val="table of figures"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="TableofFigures"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>

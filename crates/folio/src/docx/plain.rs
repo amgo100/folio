@@ -15,19 +15,19 @@ mod finish;
 mod table;
 mod text;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use folio_component::{Abs, Location, Mapping, Value};
+use folio_component::{Abs, Color, Location, Mapping, Paint, Stroke, Value};
 use folio_core::layout::BlockBox;
-use folio_core::style::ComputedStyle;
+use folio_core::style::{BoxGeometry, ComputedStyle};
 use folio_core::text::{SpaceKind, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::drawing::BoxLook;
 use folio_ooxml::docx::{Block, Inline, ParagraphBorders, ParagraphFormat, Rule, Run};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::theme::Rgb;
 
-use super::body::{Draft, Item, block_box, frame_of, stroke_border};
+use super::body::{Draft, Item, block_box, frame_in, framing_box, stroke_border};
 use super::drawing::{self, FloatKind};
 use super::styles::plain::{Use, Uses};
 use super::styles::{self, CellEdges, StyleSource, points, twips};
@@ -69,6 +69,11 @@ pub(super) struct State<'a> {
     note_frames: Vec<(Location, table::Grid, String)>,
     /// The elements whose number a paragraph has.
     numbered: HashSet<Location>,
+    /// The drafts that are items of a Word list, by the element they number.
+    items: HashMap<Location, usize>,
+    /// The totals that name their question's number by a field: the total's
+    /// draft, the question's and the field's instruction.
+    totals: Vec<(usize, usize, String)>,
 }
 
 /// A border and fill that paragraphs carry themselves.
@@ -297,12 +302,8 @@ fn instead<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
 /// that grows with its text, one that holds more than text as a table of
 /// one cell, any other as the border and fill of its paragraphs.
 fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
-    if block.backdrop.is_some() {
-        omit(cx, block, "backdrop");
-    }
     let cell = matches!(block.table, Some(TableRole::Cell(_)));
-    let (borders, shading, _) = frame_of(cx.props, block);
-    let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
+    let boxed = drawn_box(cx, block);
     // The document's own box is the page's.
     let root = cx.enclosing.len() == 1;
     let drawn = boxed.background.is_some() || boxed.border != Default::default();
@@ -310,6 +311,9 @@ fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let pictured =
         boxed.squares.is_some() && (cx.spaces).contains_key(&(block.location, block.part.clone()));
     if cell || root || pictured || !(drawn || block.backdrop.is_some()) {
+        if super::backdrop::edges(cx, block).is_some() {
+            omit(cx, block, "backdrop");
+        }
         content(cx, block);
         return;
     }
@@ -333,12 +337,13 @@ fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         boxed.rules.is_some() || (cx.spaces).contains_key(&(block.location, block.part.clone()));
     let (start, end) = cx.place.framed().unwrap_or_default();
     let width = cx.width - points((start + end).max(0) as u32);
+    let line = rounded::outline(&boxed);
     if rounds
         && body
+        && let Ok(line) = line
         && !rounded::holds_unboxable(block)
         && !holds(cx, block, &|cx, flow| anchors_note(cx, flow))
     {
-        let line = rounded::outline(&boxed).unwrap_or_default();
         let size =
             laid(cx, block.location).unwrap_or(folio_component::Size::new(width, Abs::pt(1000.0)));
         let look = rounded::look_of(&boxed, size, line);
@@ -365,6 +370,7 @@ fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         content(cx, block);
         return;
     }
+    let (borders, shading, _) = frame_in(framing_box(cx.props, block, boxed));
     let frame = Frame {
         borders,
         shading,
@@ -373,6 +379,78 @@ fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let outer = state(cx).frame.replace(frame);
     content(cx, block);
     state(cx).frame = outer;
+}
+
+/// The box of a block with what its backdrop draws of an ordinary frame: bars
+/// along its sides as borders, and one shape around it all, whatever its
+/// corners, as its border and fill. What else a backdrop draws is left out.
+fn drawn_box(cx: &mut Cx<'_>, block: &TextBlock) -> BlockBox {
+    let mut boxed = BlockBox::for_office(&block.style, cx.props, block.span);
+    let Some(backdrop) = &block.backdrop else {
+        return boxed;
+    };
+    let line = |color: Color, thickness| Stroke::solid(Paint::Solid(color), thickness);
+    if let Some(sides) = super::backdrop::edges(cx, block) {
+        let [top, left, bottom, right] = sides.map(|side| {
+            side.map(|(thickness, Rgb(r, g, b))| line(Color { r, g, b, a: 255 }, thickness))
+        });
+        // The bar stands in the padding, as a border does not.
+        for (stroke, padding) in [
+            (&top, &mut boxed.padding.top),
+            (&left, &mut boxed.padding.left),
+            (&bottom, &mut boxed.padding.bottom),
+            (&right, &mut boxed.padding.right),
+        ] {
+            if let Some(stroke) = stroke {
+                *padding = (*padding - stroke.thickness).max(Abs::zero());
+            }
+        }
+        let border = &mut boxed.border;
+        (border.top, border.left) = (top, left);
+        (border.bottom, border.right) = (bottom, right);
+        return boxed;
+    }
+    omit(cx, block, "backdrop");
+    let around = (backdrop.items.iter()).find(|item| surrounds(&item.geometry));
+    if let Some(look) = around.map(|item| &item.look) {
+        if boxed.background.is_none() {
+            boxed.background = look.fill.filter(|c| c.a > 0).map(Paint::Solid);
+        }
+        if let Some((color, thickness)) = look.stroke
+            && boxed.border == Default::default()
+        {
+            let side = || Some(line(color, thickness));
+            let border = &mut boxed.border;
+            (border.top, border.left) = (side(), side());
+            (border.bottom, border.right) = (side(), side());
+        }
+    }
+    boxed
+}
+
+/// Whether a backdrop's shape goes around the whole box: its bounds are the
+/// box's sides, but for less than a line of text.
+fn surrounds(geometry: &BoxGeometry<Abs>) -> bool {
+    let points: Vec<_> = match geometry {
+        BoxGeometry::Rect(from, to) => vec![from, to],
+        BoxGeometry::RoundedRect(from, to, _) => vec![from, to],
+        BoxGeometry::Polygon(points) => points.iter().collect(),
+        BoxGeometry::Path {
+            points,
+            closed: true,
+            ..
+        } => points.iter().collect(),
+        _ => return false,
+    };
+    let reaches = |end: f64, x: bool| {
+        points.iter().any(|point| {
+            let at = if x { &point.0 } else { &point.1 };
+            at.ratio.get() == end && at.length.to_pt().abs() < 12.0
+        })
+    };
+    [true, false]
+        .into_iter()
+        .all(|x| reaches(0.0, x) && reaches(1.0, x))
 }
 
 /// What a margin note holds, in the table that frames it if one does.
@@ -427,6 +505,7 @@ fn more_than_text(cx: &Cx<'_>, flow: &TextFlow) -> bool {
         || boxed.padding.left > Abs::zero()
         || boxed.background.is_some()
         || boxed.border != Default::default()
+        || block.backdrop.is_some()
 }
 
 /// Writes a block as the content of a table's one cell or a text box, its

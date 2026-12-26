@@ -9,7 +9,9 @@ use folio_component::{Abs, Fragment, Location};
 use folio_ooxml::docx::drawing::{
     Anchored, Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
 };
-use folio_ooxml::docx::{Block, Inline, Paragraph, ParagraphFormat, ParagraphStyle, TableStyle};
+use folio_ooxml::docx::{
+    Block, Inline, Mark, Paragraph, ParagraphFormat, ParagraphStyle, TableStyle,
+};
 use folio_ooxml::provenance::ProvenanceId;
 
 use super::super::body::{
@@ -36,6 +38,29 @@ pub(in crate::docx) fn finish(
     let uses = std::mem::take(&mut state(cx).uses);
     let containers = std::mem::take(&mut state(cx).containers);
     let plain = cx.styles.make_plain(uses, &mut drafts, &mut cx.defaults);
+    // A total whose field would find another paragraph's number keeps its
+    // number as text.
+    let ids: Vec<String> = (drafts.iter())
+        .map(|draft| plain.paragraph(&draft.style).id)
+        .collect();
+    for (total, question, number) in std::mem::take(&mut state(cx).totals) {
+        let id = &ids[question];
+        let style = plain.made.styles.iter().find(|s| s.id == *id);
+        let named = style.is_some_and(|s| number.contains(&format!("\"{}\"", s.name)));
+        if named && ids[question + 1..total].iter().all(|i| i != id) {
+            continue;
+        }
+        let items = &mut drafts[total].items;
+        let begin = items.iter().position(|item| {
+            matches!(item, Item::Inline(Inline::Mark(Mark::FieldBegin { instruction, .. }))
+                if *instruction == number)
+        });
+        // Its number is one run.
+        if let Some(begin) = begin {
+            items.remove(begin + 2);
+            items.remove(begin);
+        }
+    }
     let boxes = Boxes::of(cx, &drafts, HashSet::new(), false);
     let marks: Vec<Option<usize>> = (drafts.iter())
         .map(|draft| match draft.items.as_slice() {

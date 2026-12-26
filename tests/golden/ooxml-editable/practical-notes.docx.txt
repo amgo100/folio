@@ -472,7 +472,7 @@
   <w:style w:styleId="MarginNote" w:type="paragraph">
     <w:name w:val="Margin Note"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="MarginNote"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="86" w:before="86" w:line="372" w:lineRule="auto"/>
@@ -486,7 +486,7 @@
   <w:style w:styleId="MarginNote2" w:type="paragraph">
     <w:name w:val="Margin Note 2"/>
     <w:basedOn w:val="MarginNote"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="MarginNote2"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>

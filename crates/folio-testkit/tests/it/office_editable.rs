@@ -23,6 +23,7 @@ const GOLDEN: &[&str] = &[
     "gaps-",
     "groups-",
     "insets-",
+    "margins-",
     "multicol-",
     "practical-",
     "rounded-",
