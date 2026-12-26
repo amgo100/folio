@@ -66,10 +66,9 @@ pub fn outputs() -> (Vec<Package>, Vec<String>) {
 }
 
 /// The DOCX and PPTX outputs of every corpus build, in every variant and
-/// version, in corpus order, written in `mode` (SPEC §11.5); only DOCX for
-/// easy-to-edit files, which PPTX has none of yet. A build whose target has no writer yet gives
-/// no file: it is left out with a note, and is picked up without a change
-/// here once `folio::compile` writes it.
+/// version, in corpus order, written in `mode` (SPEC §11.5). A build whose
+/// target has no writer yet gives no file: it is left out with a note, and is
+/// picked up without a change here once `folio::compile` writes it.
 ///
 /// # Panics
 ///
@@ -83,9 +82,6 @@ pub fn corpus_outputs(mode: OfficeMode) -> (Vec<Package>, Vec<String>) {
         for build in world.versioned_builds() {
             let (variant, version, target) = (build.variant, build.version, build.target);
             if !matches!(target, Target::Docx | Target::Pptx) {
-                continue;
-            }
-            if mode == OfficeMode::Editable && target == Target::Pptx {
                 continue;
             }
             let name = format!(

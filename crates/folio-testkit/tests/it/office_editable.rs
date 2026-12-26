@@ -1,7 +1,9 @@
 //! Easy-to-edit Office files (`office = "editable"`, SPEC §11.5, D-2031-1):
-//! every DOCX output of the corpus written so that Word's ordinary means
-//! change it. No line, place or height is one Folio measured, each element
-//! has few styles, and the normalised text of some of the files is kept in
+//! every DOCX and PPTX output of the corpus written so that Word's and
+//! PowerPoint's ordinary means change it. No line, place or height is one
+//! Folio measured, each element of a document has few styles, each text of a
+//! slide its layout's placeholder, and the normalised text of some of the
+//! files is kept in
 //! `tests/golden/ooxml-editable`. With `FOLIO_OOXML_OUT` set, the packages
 //! are written there too, their names starting with `editable-`, as those
 //! that match the PDF are (`golden::ooxml`).
@@ -32,6 +34,20 @@ const GOLDEN: &[&str] = &[
     "tables-",
     "templates-",
     "wrapbeside-",
+];
+
+/// The same for slides: a mark scheme, notes, areas, pictures, steps,
+/// boxes and tables.
+const GOLDEN_SLIDES: &[&str] = &[
+    "acceptance-",
+    "answerlines-",
+    "areas-",
+    "beside-",
+    "callouts-",
+    "deck-",
+    "panes-",
+    "slides-",
+    "speaker-",
 ];
 
 /// The most styles an element's paragraphs have.
@@ -131,8 +147,38 @@ fn faults(package: &Package) -> Vec<String> {
     faults
 }
 
+/// What of a deck someone who edits it would stumble over.
+fn slide_faults(package: &Package) -> Vec<String> {
+    let mut faults = Vec::new();
+    let zip = zip::ZipArchive::new(Cursor::new(&package.bytes)).unwrap();
+    let names = zip.file_names().map(|name| name.unwrap().into_owned());
+    let mut slides: Vec<String> = names
+        .filter(|name| name.starts_with("ppt/slides/slide"))
+        .collect();
+    slides.sort_unstable();
+    for name in &slides {
+        let slide = part(package, name);
+        for shape in each(&slide, "<p:sp>", "</p:sp>") {
+            if !shape.contains("<p:ph") {
+                continue;
+            }
+            if shape.contains("<p:spPr><a:xfrm") {
+                faults.push(format!("{name}: a placeholder moved on its slide"));
+            }
+            if each(shape, "<a:lnSpc>", "</a:lnSpc>").any(|line| line.contains("<a:spcPts")) {
+                faults.push(format!("{name}: a line of an exact height"));
+            }
+            let body = each(shape, "<a:bodyPr", ">").next().unwrap_or_default();
+            if body.contains("anchor=") || body.contains("Ins=") {
+                faults.push(format!("{name}: a placeholder set its own way: {body}"));
+            }
+        }
+    }
+    faults
+}
+
 #[test]
-fn documents_are_easy_to_edit() {
+fn files_are_easy_to_edit() {
     let dir = golden::dir().join("ooxml-editable");
     let (packages, _) = ooxml::corpus_outputs(OfficeMode::Editable);
     assert!(!packages.is_empty());
@@ -146,10 +192,15 @@ fn documents_are_easy_to_edit() {
         }
     }
     for package in &packages {
-        for fault in faults(package) {
+        let slides = package.name.ends_with(".pptx");
+        let (faults, kept) = match slides {
+            true => (slide_faults(package), GOLDEN_SLIDES),
+            false => (faults(package), GOLDEN),
+        };
+        for fault in faults {
             failures.push(format!("{}: {fault}", package.name));
         }
-        if !GOLDEN.iter().any(|name| package.name.starts_with(name)) {
+        if !kept.iter().any(|name| package.name.starts_with(name)) {
             continue;
         }
         let path = dir.join(format!("{}.txt", package.name));

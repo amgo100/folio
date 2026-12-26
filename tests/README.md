@@ -18,7 +18,7 @@ and how to update expected output. Every check runs from the scripts in
 | `crates/folio-syntax/tests/corpus/` | The parser's own corpus of `.fol` and `.fsty` files (round trips and incremental reparsing). |
 | `fuzz/` | The `cargo fuzz` targets (nightly Rust), a workspace of its own; `fuzz/regressions/<target>/` keeps inputs that once failed. |
 | `tests/golden/ooxml/` | OOXML golden files: `<name>.<docx or pptx>.txt`, the normalised text of each Office output of the corpus and of `folio-ooxml`'s minimal packages (below, Office checks). |
-| `tests/golden/ooxml-editable/` | The same for some of the corpus's DOCX outputs written easy to edit (`office = "editable"`). |
+| `tests/golden/ooxml-editable/` | The same for some of the corpus's DOCX and PPTX outputs written easy to edit (`office = "editable"`). |
 | `tests/pdf/`, `tests/office/` | The prototypes that verified the PDF and Office assumptions of SPEC §16.2, with their own READMEs; `tests/office` also holds the Office check (`check.py`, the Open XML SDK validator in `validator/`, the Windows probe `probe-outputs.ps1`). |
 
 ## Integration tests: one executable per crate
@@ -286,10 +286,10 @@ Office (SPEC §14.2, decision D-88-1), so the Office checks run in three places:
   written as references; any other part is its size and SHA-256 digest. A
   diff reads as "this run lost its bold" or "this image changed".
   `scripts/bless.sh` rewrites them with the layout files. `cargo test -p
-  folio-testkit --test it office_editable::` writes the corpus's DOCX outputs
-  easy to edit (`office = "editable"`, SPEC §11.5), checks that nothing in them
-  is placed or sized by Folio's layout and that no element has more than a few
-  styles, and compares some of them with `tests/golden/ooxml-editable/`.
+  folio-testkit --test it office_editable::` writes the corpus's DOCX and
+  PPTX outputs easy to edit (`office = "editable"`, SPEC §11.5), checks that
+  nothing in them is placed or sized by Folio's layout, that no element has
+  more than a few styles and that slides leave their placeholders alone, and compares some of them with `tests/golden/ooxml-editable/`.
 - **`python tests/office/check.py`**, after changes to `folio-ooxml` or to
   what the writers write: it writes the same packages (through the tests
   above, with `FOLIO_OOXML_OUT`) and checks that each reads as a package,

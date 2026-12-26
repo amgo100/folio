@@ -369,6 +369,9 @@ fn check_deck(
                 folio_ooxml::deck::Shape::Group { panels, .. } => {
                     bodies.extend(panels.iter().map(|p| (&p.body, false)));
                 }
+                folio_ooxml::deck::Shape::Callout { panel, .. } => {
+                    bodies.push((&panel.body, false));
+                }
                 // A table's cells, whose formulas are Office Math as a text
                 // box's are (#1068); their runs are pieces already.
                 folio_ooxml::deck::Shape::Table { table, .. } => {

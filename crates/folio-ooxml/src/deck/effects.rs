@@ -240,7 +240,9 @@ impl Built {
     /// How a shape of a slide is written.
     pub(crate) fn of(shape: &super::Shape) -> Self {
         match shape {
-            super::Shape::Text { .. } | super::Shape::Math { .. } => Self::Text,
+            super::Shape::Text { .. }
+            | super::Shape::Math { .. }
+            | super::Shape::Callout { .. } => Self::Text,
             // A group of DrawingML shapes is built as a picture: PowerPoint
             // plays effects on a whole group as on one, with a `bldP` as
             // `tests/office/pptx/group-effects.pptx` writes it (#1402).

@@ -185,7 +185,7 @@ fn a_long_rounded_box_breaks_across_pages() {
 }
 
 /// A box of one cell stays whole where it is short, and Word may break a
-/// long one, which nothing in it moves to the next page whole.
+/// long one, whose title is a row of its own, kept with the text.
 #[test]
 fn a_long_box_starts_below_the_text() {
     let styles = "figure { border: 1pt solid #112233; padding: 5pt; }\n\
@@ -199,11 +199,20 @@ fn a_long_box_starts_below_the_text() {
     assert!(short.contains("<w:cantSplit/>"));
     let (long, styles) = written(40);
     assert!(long.contains("<w:tbl>"));
-    assert!(!long.contains("<w:cantSplit/>"));
-    let title = paragraph(&long, "Reasoning");
-    let id = &title[title.find("w:pStyle w:val=\"").expect(title) + 16..];
-    let title = style(&styles, &id[..id.find('"').unwrap()]);
-    assert!(!title.contains("keepNext"), "{title}");
+    // Word keeps a row with the next where its paragraphs are kept so, and
+    // the text's row breaks between its lines.
+    let rows: Vec<_> = long.split("<w:tr>").skip(1).collect();
+    assert_eq!(rows.len(), 2, "{long}");
+    assert!(rows[0].contains("Reasoning") && rows[0].contains("<w:cantSplit/>"));
+    assert!(!rows[1].contains("<w:cantSplit/>"));
+    let kept = |text: &str| {
+        let written = paragraph(&long, text);
+        let id = &written[written.find("w:pStyle w:val=\"").expect(written) + 16..];
+        written.contains("<w:keepNext/>")
+            || style(&styles, &id[..id.find('"').unwrap()]).contains("<w:keepNext/>")
+    };
+    assert!(kept("Reasoning"));
+    assert!(!kept("Resolve"));
 }
 
 /// A box broken across the columns of one page counts all of its slices.

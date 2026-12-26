@@ -137,6 +137,10 @@ pub(super) struct Controls<'a> {
     /// The elements that the states of the slide's dynamic elements restyle
     /// at its moments (SPEC §10.5), whose text's one colour is an emphasis.
     pub restyled: &'a [Location],
+    /// Whether a shape a step changes may have a copy that fades in over
+    /// it: not in an easy-to-edit file (SPEC §11.5), where it is another
+    /// slide.
+    pub copies: bool,
 }
 
 /// The moments of a slide, whose slides follow those of its steps
@@ -247,7 +251,8 @@ pub(super) fn join(made: Vec<Made>, moments: &Moments<'_>, controls: &Controls<'
     let writes = |action: &Action<Key, Emph>| {
         let key = key_of(action);
         let flipping = matches!(key, Key::Shape(Some(at), _) if controls.flipbooks.contains(at));
-        !flipping && writes(action)
+        let copies = controls.copies || !matches!(action, Action::Swap(_));
+        !flipping && copies && writes(action)
     };
     // A clock's moment cannot start another slide, so a box behind its text
     // has a copy there too.
@@ -1028,6 +1033,7 @@ pub(super) fn frame_of(shape: &Shape) -> Frame {
         | Shape::Table { frame, .. }
         | Shape::Drawing { frame, .. }
         | Shape::Lone { frame, .. }
+        | Shape::Callout { frame, .. }
         | Shape::Group { frame, .. } => *frame,
     }
 }
@@ -1042,6 +1048,10 @@ pub(super) fn set_frame(shape: &mut Shape, at: Frame) {
         | Shape::Drawing { frame, .. }
         | Shape::Lone { frame, .. }
         | Shape::Group { frame, .. } => *frame = at,
+        Shape::Callout { frame, panel, .. } => {
+            *frame = at;
+            panel.frame = at;
+        }
     }
 }
 

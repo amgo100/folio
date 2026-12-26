@@ -325,6 +325,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         shaped: folio_core::runtime::drawn(db, build),
         hidden_at_start: folio_core::runtime::hidden_at_start(db, build),
         dynamics: HashMap::new(),
+        plain: None,
     };
     index_blocks(&collected.root, &mut cx.blocks);
 
@@ -477,7 +478,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     if let Some(Color::Rgb(rgb)) = slide_background {
         cx.under = rgb;
     }
-    let mut master = Master {
+    let master = Master {
         name: master_decl
             .map(|m| m.name.to_string())
             .unwrap_or_else(|| "Folio".to_owned()),
@@ -638,6 +639,57 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     });
     for width in cx.widths.values_mut() {
         *width = *width * scale.0;
+    }
+    if crate::pipeline::office_mode(db, build) == folio_core::project::OfficeMode::Editable {
+        cx.parents = folio_core::mapping::parents_of(root);
+        let declared = layouts.clone();
+        let made = plain::slides(
+            &mut cx,
+            plain::Of {
+                styled,
+                sheet,
+                slides: &slides,
+                frames: &frames,
+                layout_index: &layout_index,
+                declared: &declared,
+                others: &others,
+                master: &master,
+                fonts: &fonts,
+                notes_font: notes_font.as_deref(),
+                note_elements: &note_elements,
+                step_styles: step_styles.as_ref(),
+                template: template.as_ref().map(|(_, read)| &**read),
+                size,
+                scale,
+            },
+            layouts,
+        );
+        let rest = Rest {
+            styled,
+            root,
+            sheet,
+            slides,
+            deck_slides: made.slides,
+            groups: made.groups,
+            plannings: made.plannings,
+            dynamics: Default::default(),
+            unplayed: Unplayed::default(),
+            played: None,
+            layouts: made.layouts,
+            frames: Vec::new(),
+            master,
+            others,
+            title_aligns,
+            master_decl,
+            template,
+            size,
+            scale,
+            theme,
+            mapped,
+            fonts,
+            notes_font,
+        };
+        return Some(finish(cx, rest));
     }
     // The last slide that held nothing but notes, for a slide of their own
     // where no slide takes them.
@@ -3034,6 +3086,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 text,
                 flipbooks: &flipbooks,
                 restyled: &restyled_here,
+                copies: true,
             };
             let causes: Vec<_> = source.moments.iter().map(|m| m.cause).collect();
             let moments = native::Moments {
@@ -3168,7 +3221,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     // A slide of each sample of its live regions after its steps (SPEC
     // §10.6).
     let unsampled: Vec<usize> = groups.iter().map(|(_, range, _)| range.len()).collect();
-    let mut deck_slides = samples::insert(
+    let deck_slides = samples::insert(
         db,
         build,
         &slides,
@@ -3188,6 +3241,103 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     {
         recorded.samples = range.len().saturating_sub(*before) as u32;
     }
+    let rest = Rest {
+        styled,
+        root,
+        sheet,
+        slides,
+        deck_slides,
+        plannings,
+        dynamics,
+        unplayed,
+        played,
+        frames,
+        master,
+        others,
+        title_aligns,
+        master_decl,
+        template,
+        size,
+        scale,
+        theme,
+        mapped,
+        fonts,
+        notes_font,
+        layouts,
+        groups,
+    };
+    Some(finish(cx, rest))
+}
+
+/// What makes a deck of slides that are made ([`finish`]).
+struct Rest<'a> {
+    styled: &'a Styled,
+    root: &'a Element,
+    sheet: &'a folio_core::pipeline::slides::SlideSheet,
+    /// The build's slides, and the deck's.
+    slides: Slides,
+    deck_slides: Vec<DeckSlide>,
+    /// As [`Made::groups`], [`Made::plannings`] and the others.
+    groups: Vec<(usize, std::ops::Range<usize>, usize)>,
+    plannings: Vec<coverage::Recorded>,
+    dynamics: clock::Stills,
+    unplayed: Unplayed,
+    played: Option<Played>,
+    /// The layouts, or without any the frames of each master's title and
+    /// body.
+    layouts: Vec<Layout>,
+    frames: Vec<[Frame; 2]>,
+    /// The deck's master and the others, with how each aligns its titles.
+    master: Master,
+    others: Vec<(EcoString, Master)>,
+    title_aligns: Vec<folio_ooxml::deck::Align>,
+    master_decl: Option<&'a SlideMaster>,
+    template: Option<(
+        &'a folio_core::pipeline::slides::PptxTemplate,
+        std::sync::Arc<folio_ooxml::template::Template>,
+    )>,
+    size: (i64, i64),
+    scale: (f64, f64),
+    theme: Theme,
+    /// The colour slots the stylesheets map.
+    mapped: Vec<(ColorSlot, Rgb)>,
+    fonts: ThemeFonts,
+    notes_font: Option<String>,
+}
+
+/// The deck of slides that are made: their transitions, what most of them
+/// share on their masters, their furniture and backdrops, its footer,
+/// sections and fonts.
+fn finish(mut cx: Cx<'_>, rest: Rest<'_>) -> Made {
+    let Rest {
+        styled,
+        root,
+        sheet,
+        slides,
+        mut deck_slides,
+        groups,
+        plannings,
+        dynamics,
+        unplayed,
+        played,
+        layouts,
+        frames,
+        mut master,
+        mut others,
+        title_aligns,
+        master_decl,
+        template,
+        size,
+        scale,
+        theme,
+        mapped,
+        fonts,
+        notes_font,
+    } = rest;
+    let (db, build, props) = (cx.db, cx.build, cx.props);
+    let on_template = template.is_some();
+    // An easy-to-edit deck sets nothing by where layout has its lines.
+    let measured = cx.plain.is_none();
     // Each slide's transition, on the first of the slides it makes, as
     // PDF has it on its first page only (SPEC §10.2, §11.3).
     for (group, range, _) in &groups {
@@ -3202,7 +3352,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             first.transition = transition;
         }
     }
-    if !on_template {
+    if !on_template && cx.plain.is_none() {
         for slide in &mut deck_slides {
             top_against_layout(slide, &layouts);
         }
@@ -3226,7 +3376,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                         kinds.push(placeholder.kind.clone());
                     }
                 }
-                for kind in kinds {
+                for kind in kinds.into_iter().filter(|_| measured) {
                     let own = own.and_then(|[title, body]| match kind {
                         PlaceholderKind::Title => Some(*title),
                         PlaceholderKind::Body => Some(*body),
@@ -3413,7 +3563,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     // Colours of the slots the stylesheets map are the slots themselves,
     // so that a theme change in PowerPoint restyles them (SPEC §11.2).
     scheme_colors(&mut made.deck, &mapped);
-    Some(made)
+    made
 }
 
 /// The colour slots `@export theme` maps, with their colours.
@@ -3515,6 +3665,13 @@ fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
                     }
                     for line in lines {
                         outline_scheme(&mut line.outline.color);
+                    }
+                }
+                Shape::Callout { panel, .. } => {
+                    body(&mut panel.body);
+                    scheme(&mut panel.fill);
+                    if let Some(outline) = &mut panel.outline {
+                        outline_scheme(&mut outline.color);
                     }
                 }
                 Shape::Math { body: text, .. } => body(text),
@@ -6851,6 +7008,7 @@ fn split(
             title_frame,
             areas,
             pictures,
+            fills: _,
             shapes,
             behind,
             notes,
@@ -8092,6 +8250,9 @@ struct Cx<'a> {
     /// What those that play by time hide of themselves as they start.
     hidden_at_start: HashSet<Location>,
     dynamics: clock::Dynamics,
+    /// What the walk of an easy-to-edit deck keeps (SPEC §11.5); `None` for
+    /// one that matches the PDF.
+    plain: Option<Box<plain::State>>,
 }
 
 /// What a step shows of an element or a piece of text (SPEC §10.1).
@@ -8140,6 +8301,8 @@ struct StepView {
     /// The parts of elements they restyle, by element and place below it,
     /// with their style on it.
     parts: HashMap<(Location, EcoString), ComputedStyle>,
+    /// The pauses after which nothing is there at all, not even space.
+    cut: Vec<Location>,
     /// Its number, from 1.
     number: u32,
     /// Whether it is a moment after the slide's steps ([`Slide::moments`]).
@@ -8176,6 +8339,13 @@ fn part_styles(node: &folio_core::style::StyledNode, above: &str, out: &mut Part
     }
 }
 
+/// The place in a paragraph of the first of `pauses` in it.
+fn after_pauses(paragraph: &CollectedParagraph, pauses: &[Location]) -> Option<usize> {
+    let own = paragraph.pauses.iter();
+    let own = own.filter(|(_, pause)| pauses.contains(pause));
+    own.map(|(at, _)| *at).min()
+}
+
 impl StepView {
     fn new(
         slide: &Slide,
@@ -8209,6 +8379,7 @@ impl StepView {
                     parts.map(|(at, path, style)| ((at, path), style)).collect()
                 })
                 .unwrap_or_default(),
+            cut: Vec::new(),
             number: step,
             moment: step > slide.last_step(),
         }
@@ -10121,13 +10292,13 @@ impl<'a> Cx<'a> {
     /// what follows a pause it has not reached (SPEC §10.1): the place the
     /// text stage recorded for the first such pause in the paragraph.
     fn paused_from(&self, paragraph: &CollectedParagraph) -> Option<usize> {
-        let step = self.step.as_ref()?;
-        paragraph
-            .pauses
-            .iter()
-            .filter(|(_, pause)| step.pauses.contains(pause))
-            .map(|(at, _)| *at)
-            .min()
+        after_pauses(paragraph, &self.step.as_ref()?.pauses)
+    }
+
+    /// Where what follows a pause is not there, not even its space
+    /// ([`StepView::cut`]).
+    fn cut_from(&self, paragraph: &CollectedParagraph) -> Option<usize> {
+        after_pauses(paragraph, &self.step.as_ref()?.cut)
     }
 
     /// The speaker notes of note elements, a paragraph each, as plain
@@ -10448,7 +10619,9 @@ impl<'a> Cx<'a> {
         self.enclosing.push(block.location);
         self.enclosing_blocks.push(block);
         self.enclosing_names.push(block.element.to_string());
+        self.plain_enters(block);
         self.block_inner(block, base, fonts, depth, body, free, lists);
+        self.plain_leaves(block, body, free);
         self.enclosing_names.pop();
         self.enclosing_blocks.pop();
         self.enclosing.pop();
@@ -10471,13 +10644,21 @@ impl<'a> Cx<'a> {
     ) {
         // A part's own grid: a slide sets the text of an element's parts
         // together, and no shape stands behind one alone.
-        if block.part.is_some() && block.backdrop.is_some() && self.hiding == 0 {
+        if block.part.is_some()
+            && block.backdrop.is_some()
+            && self.hiding == 0
+            && self.plain.is_none()
+        {
             self.backdrop_left_out(block);
         }
         // The template part that is the slide's title.
         if self
             .title_part
             .is_some_and(|title| std::ptr::eq(title, block))
+        {
+            return;
+        }
+        if self.plain.is_some() && self.plain_block(block, base, fonts, (depth, lists), body, free)
         {
             return;
         }
@@ -10568,7 +10749,9 @@ impl<'a> Cx<'a> {
             && block.part.is_none()
             && block.margin
             && self.owners.is_some()
-            && !self.in_cell;
+            && !self.in_cell
+            // An easy-to-edit slide has it as text at its foot.
+            && self.plain.is_none();
         if in_margin {
             self.beside.insert(block.location);
         }
@@ -10730,6 +10913,7 @@ impl<'a> Cx<'a> {
         // An element shown with a template of a header and a body: grouped
         // shapes (SPEC §5.3).
         if block.part.is_none()
+            && self.plain.is_none()
             // Only on the slide: in a table cell, which holds text only,
             // and inside another group, its text.
             && self.owners.is_some()
@@ -10756,12 +10940,12 @@ impl<'a> Cx<'a> {
         // text box that holds its text (SPEC §11.3).
         // So is the box it draws itself.
         let under = self.under;
-        let on_slide = block.part.is_none() && self.owners.is_some();
+        let on_slide = block.part.is_none() && self.owners.is_some() && self.plain.is_none();
         // And the ruled lines of its answer space (SPEC §6.3), its parts'
         // with them.
         let ruled = match block.part {
-            None => self.ruled(block),
-            Some(_) => Vec::new(),
+            None if self.plain.is_none() => self.ruled(block),
+            _ => Vec::new(),
         };
         let draws_lines = on_slide && !ruled.is_empty();
         let held = match on_slide {
@@ -10814,6 +10998,7 @@ impl<'a> Cx<'a> {
             && self.owners.is_none()
             && self.hiding == 0
             && block.backdrop.is_some()
+            && self.plain.is_none()
         {
             // In a table's cell, inside a grouped element or in the
             // title, where its text is the cell's, the group's or the
@@ -10822,7 +11007,9 @@ impl<'a> Cx<'a> {
         } else {
             self.box_left_out(block);
         }
-        self.room_waits(block);
+        if self.plain.is_none() {
+            self.room_waits(block);
+        }
         // A grouped element draws the lines of what it holds behind its
         // text.
         if block.part.is_none()
@@ -10930,6 +11117,8 @@ impl<'a> Cx<'a> {
                         let least = if outside { Abs::zero() } else { h.gutter };
                         (emu(start.max(least)), emu(h.gutter))
                     });
+                    // PowerPoint's own list indents, in an easy-to-edit file.
+                    let hang = hang.filter(|_| self.plain.is_none() || bullet == Bullet::None);
                     if hang.is_some() {
                         let inset = self.list_inset(block.location);
                         self.list_insets.entry(block.location).or_insert(inset);
@@ -10992,13 +11181,24 @@ impl<'a> Cx<'a> {
         // A display formula of the block: a picture of its box.
         if block.part.is_none()
             && let Some(math) = self.formulas.display(block.location)
-            && self.hiding == 0
+            && (self.hiding == 0 || self.plain.is_some())
         {
             let provenance = self.id(math.span, math.location);
             let style = self.step_style(block.location, &block.style);
             let style = fonts.refer(&run_style(self.props, style));
-            let body = folio_ooxml::omml::fits(&math.formula)
+            let text = folio_ooxml::omml::fits(&math.formula)
                 .then(|| self.display_math(math, &style, provenance));
+            let body = match text {
+                Some(text) if self.plain.is_some() => {
+                    self.plain_math(text, math, body);
+                    return;
+                }
+                body => body,
+            };
+            if self.hiding > 0 {
+                self.away.push(math.location);
+                return;
+            }
             if body.is_none() {
                 self.warn_once(
                     "math-too-large-display",
@@ -11602,15 +11802,22 @@ impl<'a> Cx<'a> {
         let collected = self.collected;
         let paused = self.paused_from(paragraph);
         for anchor in &paragraph.notes {
-            let Some(note) = collected.notes.get(anchor.note).filter(|n| n.margin) else {
+            // PowerPoint has no footnotes: an easy-to-edit slide has them at
+            // its foot (SPEC §11.5), where another leaves them out.
+            let foot = self.plain.is_some();
+            let note = collected.notes.get(anchor.note);
+            let Some(note) = note.filter(|n| n.margin || foot) else {
                 continue;
             };
-            if self.owners.is_some() && !self.in_cell {
+            if foot || (self.owners.is_some() && !self.in_cell) {
                 // One after a pause waits for its step, as the text there
                 // does.
                 let waits = paused.is_some_and(|from| anchor.range.start >= from);
                 self.hiding += u32::from(waits);
-                self.block(note, base, fonts, 0, body, free, true);
+                match foot {
+                    true => self.plain_note(note, base, fonts),
+                    false => self.block(note, base, fonts, 0, body, free, true),
+                }
                 self.hiding -= u32::from(waits);
             } else {
                 self.warn_once(
@@ -12471,6 +12678,7 @@ impl<'a> Cx<'a> {
     /// Adds a paragraph to a text body, noting, in the slide's body, the
     /// block whose box measures it.
     fn push(&mut self, body: &mut TextBody, paragraph: Paragraph, owner: Location) {
+        let paragraph = self.plain_paragraph(paragraph, body.paragraphs.is_empty());
         body.paragraphs.push(Paragraph {
             align: paragraph.align.or_else(|| self.aligned()),
             ..paragraph
@@ -12746,6 +12954,7 @@ impl<'a> Cx<'a> {
         // Where the text the step's unreached pauses hide starts, as the
         // text stage recorded the pauses' places (SPEC §10.1).
         let paused_from = self.paused_from(paragraph);
+        let cut_from = self.cut_from(paragraph);
         // Raised and lowered text takes its paragraph's size, which
         // PowerPoint's superscript and subscript set smaller themselves,
         // as a unit's power is written (#1073).
@@ -12784,6 +12993,9 @@ impl<'a> Cx<'a> {
                         if paused_from.is_some_and(|at| object.at >= at) && shown != Shown::Absent {
                             shown = Shown::Hidden;
                         }
+                        if cut_from.is_some_and(|at| object.at >= at) {
+                            shown = Shown::Absent;
+                        }
                         // A picture among words keeps its width in the line
                         // on the steps that hide it too (D-1642-3).
                         let in_text = object
@@ -12791,7 +13003,14 @@ impl<'a> Cx<'a> {
                             .as_ref()
                             .filter(|_| object.spacer.is_none())
                             .filter(|_| !self.roomless.contains(&object.location))
-                            .and_then(|image| self.in_text_width(text, object.location, image));
+                            .and_then(|image| self.in_text_width(text, object.location, image))
+                            // One too large for a line stands apart in an
+                            // easy-to-edit file.
+                            .filter(|_| self.plain.is_none() || self.plain_small(object));
+                        if self.plain.is_some() && (object.spacer.is_some() || in_text.is_some()) {
+                            self.plain_leaves_picture(object, shown);
+                            continue;
+                        }
                         if shown == Shown::Absent
                             || (object.math.is_none()
                                 && in_text.is_none()
@@ -13082,11 +13301,10 @@ impl<'a> Cx<'a> {
                     }
                     // And where the pauses hide from, which no source need
                     // start at.
-                    if let Some(at) = paused_from
-                        && at > start
-                        && at < range.end
-                    {
-                        cuts.push(at);
+                    for at in paused_from.into_iter().chain(cut_from) {
+                        if at > start && at < range.end {
+                            cuts.push(at);
+                        }
                     }
                     // And where highlighted boxes start and end, and the
                     // last character before a box's side.
@@ -13150,7 +13368,7 @@ impl<'a> Cx<'a> {
                             .filter(|l| *l != Location::DETACHED)
                             .unwrap_or(paragraph.location);
                         let mut shown = self.shown(location);
-                        if shown == Shown::Absent {
+                        if shown == Shown::Absent || cut_from.is_some_and(|at| from >= at) {
                             continue;
                         }
                         if paused_from.is_some_and(|at| from >= at) {
@@ -13368,7 +13586,8 @@ impl<'a> Cx<'a> {
             ]
             .into_iter()
             .flatten()
-            .next();
+            .next()
+            .filter(|_| self.plain.is_none());
             let fill = laid.background.as_ref();
             let provenance = self.id(inline.span, inline.location);
             let first = !hidden
@@ -15287,6 +15506,7 @@ mod furniture;
 mod grid;
 mod motion;
 mod native;
+mod plain;
 mod refit;
 mod ruled;
 mod tall;

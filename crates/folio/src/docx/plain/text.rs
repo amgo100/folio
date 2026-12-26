@@ -359,8 +359,14 @@ fn used(
         || named.source == StyleSource::Named("caption".into()) && caption(cx, true) == Some(true)
         // A box's title stands with its text.
         || (cx.enclosing.last()).is_some_and(|b| is_part(b, folio_core::style::HEADER_PART));
-    // Word would keep the whole row with what follows its table.
-    let row = cx.plain.as_ref().is_some_and(|p| p.boxed_row);
+    // Word would keep the whole row with what follows its table, but a
+    // title's own row with the row below it.
+    let row = (cx.plain.as_ref().and_then(|p| p.framing)).is_some_and(|framing| {
+        let title = (cx.enclosing.last()).is_some_and(|b| {
+            b.location == framing.at && is_part(b, folio_core::style::HEADER_PART)
+        });
+        framing.whole || !title
+    });
     let keep = keep && !row;
     format.keep_next = keep.then_some(true);
     if format.line.is_none() && format.line_exact.is_none() {

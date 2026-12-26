@@ -643,3 +643,20 @@ fn a_row_is_level_on_a_template_that_centres_its_text() {
         assert!(apart.abs() <= 1, "{align}: {text}\n{beside}");
     }
 }
+
+/// Easy-to-edit slides fill a template's placeholders where they are.
+#[test]
+fn easy_to_edit_slides_fill_a_templates_placeholders() {
+    let mut world = on_template(&["Clock", "Aside"]);
+    world.set_office_mode(folio::OfficeMode::Editable);
+    let made = slides(&world);
+    for (text, idx) in [("5 min", 10), ("Beside", 11), ("Text", 1)] {
+        let shape = shape(&made[0], text);
+        assert!(shape.contains(&format!("idx=\"{idx}\"")), "{shape}");
+        assert!(shape.contains("<p:spPr/>"), "{shape}");
+    }
+    let mut world = on_template(&["Clock"]);
+    world.set_office_mode(folio::OfficeMode::Editable);
+    assert!(shape(&slides(&world)[0], "Beside").contains("txBox=\"1\""));
+    assert_eq!(report(&world), [("project.aside".to_owned(), 1)]);
+}

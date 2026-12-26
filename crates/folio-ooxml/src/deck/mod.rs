@@ -220,6 +220,8 @@ pub enum PlaceholderKind {
     Body,
     /// A picture.
     Picture,
+    /// A table.
+    Table,
     /// Another area of the layout, by its name, which holds text as the
     /// body does.
     Other(String),
@@ -728,6 +730,16 @@ pub enum Shape {
         /// The shape. Heads and tails on its line are left out.
         shape: Box<crate::shapes::Shape>,
     },
+    /// One shape with its fill, outline and text, as tall as its text: an
+    /// element's box as PowerPoint draws one itself (SPEC §11.5).
+    Callout {
+        /// Where, its panel's frame.
+        frame: Frame,
+        /// What it is, which names it in PowerPoint's selection pane.
+        name: String,
+        /// The shape.
+        panel: Box<Panel>,
+    },
     /// Shapes grouped as one, as an element shown with a template of a
     /// header and a body exports (SPEC §5.3): its panels back to front,
     /// then the lines of their borders.
@@ -878,6 +890,11 @@ pub struct DeckSlide {
     pub pictures: Vec<(DeckPicture, Frame)>,
     /// Its other shapes, back to front, above the placeholders.
     pub shapes: Vec<Shape>,
+    /// Those of [`Self::shapes`] that fill a placeholder of its layout, by
+    /// their place there: a picture or a table, and which placeholder of
+    /// its kind, counted from 0 (SPEC §11.5). [`Self::pictures`] fills the
+    /// first picture placeholders, so a slide has one or the other.
+    pub fills: Vec<(usize, u32)>,
     /// Shapes behind its placeholders, back to front: the backdrops of
     /// elements whose text is in a placeholder (SPEC §5.3, §11.3).
     pub behind: Vec<Shape>,
@@ -961,6 +978,7 @@ impl DeckSlide {
             areas: Vec::new(),
             pictures: Vec::new(),
             shapes: Vec::new(),
+            fills: Vec::new(),
             behind: Vec::new(),
             notes: None,
             animation: effects::Animation::default(),
@@ -1019,6 +1037,7 @@ impl DeckSlide {
                         drawing.provenances_mut(f);
                     }
                 }
+                Shape::Callout { panel, .. } => body(&mut panel.body, f),
                 Shape::Drawing { drawing, .. } => drawing.provenances_mut(f),
                 Shape::Lone { shape, .. } => shape.provenances_mut(f),
                 Shape::Math {
@@ -1514,6 +1533,11 @@ fn write_panel_props(w: &mut XmlWriter, panel: &Panel) {
         panel.radii,
         0,
     );
+    write_panel_paint(w, panel);
+}
+
+/// A panel's fill and outline.
+fn write_panel_paint(w: &mut XmlWriter, panel: &Panel) {
     match panel.fill {
         Some(color) => write_fill(w, color),
         None => w.empty("a:noFill", &[]),
@@ -2830,11 +2854,10 @@ impl Deck {
         w.raw(GROUP);
         // After the ids of the placeholders and footers below.
         self.write_backdrops(&mut w, backdrops, layout.placeholders.len() as u32 + 4, log);
-        let mut others = 0;
-        let mut pictures = 0;
+        let mut counts = PlaceholderCounts::default();
         for (i, placeholder) in layout.placeholders.iter().enumerate() {
             let id = i as u32 + 2;
-            let (ph, name) = placeholder_attrs(&placeholder.kind, &mut others, &mut pictures);
+            let (ph, name) = placeholder_attrs(&placeholder.kind, &mut counts);
             let attrs: Vec<(&str, &str)> = ph.iter().map(|(k, v)| (*k, v.as_str())).collect();
             let title = match placeholder.kind {
                 PlaceholderKind::Title => master.layout_title(index),
@@ -3138,7 +3161,7 @@ impl Deck {
                 Some(i) => {
                     let idx = ph(&PlaceholderKind::Picture, i as usize)
                         .and_then(|a| a.into_iter().find(|(k, _)| *k == "idx").map(|(_, v)| v))
-                        .unwrap_or_else(|| (OTHER_IDX + 100 + i).to_string());
+                        .unwrap_or_else(|| picture_idx(i).to_string());
                     let frame = fit(picture, *frame);
                     self.write_picture(&mut w, shape_id, frame, picture, Some(&idx), cx)?;
                 }
@@ -3153,7 +3176,22 @@ impl Deck {
                 effects::Built::of(shape),
             ));
             let ids: Vec<u32> = (0..shape_ids(shape)).map(|_| next_id()).collect();
-            self.write_shape(&mut w, shape_id, &ids, shape, cx)?;
+            let fills = slide.fills.iter().find(|(at, _)| *at == n);
+            match (shape, fills) {
+                (Shape::Picture { frame, picture }, Some(&(_, nth))) => {
+                    let idx = ph(&PlaceholderKind::Picture, nth as usize)
+                        .and_then(|a| a.into_iter().find(|(k, _)| *k == "idx").map(|(_, v)| v))
+                        .unwrap_or_else(|| picture_idx(nth).to_string());
+                    self.write_picture(&mut w, shape_id, *frame, picture, Some(&idx), cx)?;
+                }
+                (Shape::Table { frame, table }, Some(&(_, nth))) => {
+                    self.alternate(&mut w, table.has_math(), &mut |w, fallback| {
+                        let idx = Some(table_idx(nth));
+                        self.write_table(w, shape_id, *frame, table, idx, cx, fallback)
+                    });
+                }
+                _ => self.write_shape(&mut w, shape_id, &ids, shape, cx)?,
+            }
         }
         // The footer's text and the slide's number, each in its
         // placeholder where the footer shows it (#1067).
@@ -3477,7 +3515,7 @@ impl Deck {
             // (#1068).
             Shape::Table { frame, table } => {
                 self.alternate(w, table.has_math(), &mut |w, fallback| {
-                    self.write_table(w, id, *frame, table, cx, fallback)
+                    self.write_table(w, id, *frame, table, None, cx, fallback)
                 });
             }
             Shape::Group {
@@ -3498,6 +3536,11 @@ impl Deck {
                         ruled: ruled.as_ref().map(|(at, drawing)| (*at, &**drawing)),
                     };
                     self.write_group(w, id, ids, *frame, name, group, cx, fallback);
+                });
+            }
+            Shape::Callout { name, panel, .. } => {
+                self.alternate(w, panel.body.has_math(), &mut |w, fallback| {
+                    self.write_callout(w, id, name, panel, cx, fallback)
                 });
             }
             Shape::Drawing { frame, drawing } => {
@@ -3610,6 +3653,61 @@ impl Deck {
         w.end("a:bodyPr");
         w.empty("a:lstStyle", &[]);
         write_paragraphs(w, body, &self.language, &mut cx.log, true, fallback);
+        w.end("p:txBody");
+        w.end("p:sp");
+    }
+
+    /// A box as one shape, which grows with its text: a rectangle, or a
+    /// rounded one, whose text PowerPoint insets by its corners too.
+    fn write_callout(
+        &self,
+        w: &mut XmlWriter,
+        id: u32,
+        name: &str,
+        panel: &Panel,
+        cx: &mut SlideCx<'_>,
+        fallback: bool,
+    ) {
+        w.start("p:sp", &[]);
+        w.start("p:nvSpPr", &[]);
+        w.empty("p:cNvPr", &[("id", &id.to_string()), ("name", name)]);
+        w.empty("p:cNvSpPr", &[]);
+        w.empty("p:nvPr", &[]);
+        w.end("p:nvSpPr");
+        w.start("p:spPr", &[]);
+        let radius = panel.radii[0];
+        let side = panel.frame.width.min(panel.frame.height).max(1);
+        if radius > 0 && panel.radii.iter().all(|r| *r == radius) {
+            // PowerPoint's own rounded rectangle, whose corner a handle
+            // changes.
+            write_xfrm(w, "a:xfrm", panel.frame);
+            w.start("a:prstGeom", &[("prst", "roundRect")]);
+            w.start("a:avLst", &[]);
+            let share = (radius.saturating_mul(100_000) / side).min(50_000);
+            let share = format!("val {share}");
+            w.empty("a:gd", &[("name", "adj"), ("fmla", &share)]);
+            w.end("a:avLst");
+            w.end("a:prstGeom");
+            write_panel_paint(w, panel);
+        } else {
+            write_panel_props(w, panel);
+        }
+        w.end("p:spPr");
+        w.start("p:txBody", &[]);
+        let [l, t, r, b] = panel.insets.map(|i| i.max(0).to_string());
+        let attrs = [
+            ("wrap", "square"),
+            ("lIns", l.as_str()),
+            ("tIns", &t),
+            ("rIns", &r),
+            ("bIns", &b),
+            ("rtlCol", "0"),
+        ];
+        w.start("a:bodyPr", &attrs);
+        w.empty("a:spAutoFit", &[]);
+        w.end("a:bodyPr");
+        w.empty("a:lstStyle", &[]);
+        write_paragraphs(w, &panel.body, &self.language, &mut cx.log, true, fallback);
         w.end("p:txBody");
         w.end("p:sp");
     }
@@ -3867,12 +3965,16 @@ impl Deck {
         Ok(())
     }
 
+    /// A table, in the layout's table placeholder of the index
+    /// `placeholder`, if any.
+    #[allow(clippy::too_many_arguments)]
     fn write_table(
         &self,
         w: &mut XmlWriter,
         id: u32,
         frame: Frame,
         table: &Table,
+        placeholder: Option<u32>,
         cx: &mut SlideCx<'_>,
         fallback: bool,
     ) {
@@ -3888,7 +3990,14 @@ impl Deck {
         w.start("p:cNvGraphicFramePr", &[]);
         w.empty("a:graphicFrameLocks", &[("noGrp", "1")]);
         w.end("p:cNvGraphicFramePr");
-        w.empty("p:nvPr", &[]);
+        match placeholder {
+            Some(idx) => {
+                w.start("p:nvPr", &[]);
+                w.empty("p:ph", &[("type", "tbl"), ("idx", &idx.to_string())]);
+                w.end("p:nvPr");
+            }
+            None => w.empty("p:nvPr", &[]),
+        }
         w.end("p:nvGraphicFramePr");
         write_xfrm(w, "p:xfrm", frame);
         w.start("a:graphic", &[]);
@@ -4056,11 +4165,28 @@ pub fn fit(picture: &DeckPicture, area: Frame) -> Frame {
     }
 }
 
+/// How many placeholders of each kind a layout has had so far.
+#[derive(Debug, Default)]
+struct PlaceholderCounts {
+    others: u32,
+    pictures: u32,
+    tables: u32,
+}
+
+/// The index of a layout's `n`th picture placeholder.
+fn picture_idx(n: u32) -> u32 {
+    OTHER_IDX + 100 + n
+}
+
+/// The index of a layout's `n`th table placeholder.
+fn table_idx(n: u32) -> u32 {
+    OTHER_IDX + 200 + n
+}
+
 /// The `p:ph` attributes and shape name of a layout's placeholder.
 fn placeholder_attrs(
     kind: &PlaceholderKind,
-    others: &mut u32,
-    pictures: &mut u32,
+    counts: &mut PlaceholderCounts,
 ) -> (Vec<(&'static str, String)>, String) {
     match kind {
         PlaceholderKind::Title => (vec![("type", "title".to_owned())], "Title 1".to_owned()),
@@ -4069,16 +4195,24 @@ fn placeholder_attrs(
             "Content Placeholder 2".to_owned(),
         ),
         PlaceholderKind::Picture => {
-            let idx = OTHER_IDX + 100 + *pictures;
-            *pictures += 1;
+            let idx = picture_idx(counts.pictures);
+            counts.pictures += 1;
             (
                 vec![("type", "pic".to_owned()), ("idx", idx.to_string())],
                 format!("Picture Placeholder {idx}"),
             )
         }
+        PlaceholderKind::Table => {
+            let idx = table_idx(counts.tables);
+            counts.tables += 1;
+            (
+                vec![("type", "tbl".to_owned()), ("idx", idx.to_string())],
+                format!("Table Placeholder {idx}"),
+            )
+        }
         PlaceholderKind::Other(name) => {
-            let idx = OTHER_IDX + *others;
-            *others += 1;
+            let idx = OTHER_IDX + counts.others;
+            counts.others += 1;
             (
                 vec![("type", "body".to_owned()), ("idx", idx.to_string())],
                 format!("{name} {idx}"),
@@ -4126,7 +4260,7 @@ fn template_ph(
             .min_by_key(|p| p.idx)
             .map(attrs),
         PlaceholderKind::Picture => template.pictures(layout).get(nth).copied().map(attrs),
-        PlaceholderKind::Other(_) => None,
+        PlaceholderKind::Table | PlaceholderKind::Other(_) => None,
     }
 }
 
