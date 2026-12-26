@@ -30,7 +30,7 @@ use super::super::paragraph::{LineSlot, ParagraphLayout};
 use super::assemble::assemble;
 use super::cache::Extent;
 use super::container::{Laid, lay_alone, lay_container, whole};
-use super::floats::{Area, DEFER, Exclusion, FloatSet, Limits, LineAt, Waiting};
+use super::floats::{Area, DEFER, Exclusion, FloatRead, FloatSet, Limits, LineAt, Waiting};
 use super::lookahead::PAGE;
 use super::margin::{NoteLines, note_display, note_flow};
 use super::{
@@ -144,16 +144,23 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// For the region of an area of a slide, the page's baseline grid as it
     /// runs from the area's top (SPEC §7.3, §11.3).
     pub(in crate::layout) area_grid: Option<BaselineGrid>,
-    /// The bands read whole on the pages that a search over the pages ahead
-    /// breaks, for each to be read once ([`super::lookahead`]).
-    pub(in crate::layout) bands: Option<&'a Bands>,
+    /// The bands read and the floats laid out on the pages that a search over
+    /// the pages ahead breaks, for each to be made once
+    /// ([`super::lookahead`]).
+    pub(in crate::layout) known: Option<&'a Known>,
 }
 
-/// The parts of grids' bands that a run of the page builder reads from their
-/// tops, by their leaf of the flow: the search over the pages ahead reads the
-/// same bands on many pages, and reading one sets the lines of all its cells.
+/// What a run of the page builder made of bands and floats, which the search
+/// over the pages ahead meets on many pages: reading a band sets the lines of
+/// all its cells, and a float is laid out whole.
 #[derive(Default)]
-pub(in crate::layout) struct Bands(RefCell<HashMap<usize, Vec<BandRead>>>);
+pub(in crate::layout) struct Known {
+    /// The parts of grids' bands read from their tops, by their leaf of the
+    /// flow.
+    bands: RefCell<HashMap<usize, Vec<BandRead>>>,
+    /// The floats laid out, by where they are kept.
+    pub(super) floats: RefCell<HashMap<*const Float, Vec<FloatRead>>>,
+}
 
 /// A band as [`Run::read_band`] read it from its top, with all it was read
 /// by.
@@ -200,10 +207,10 @@ impl BandRead {
     }
 }
 
-impl Bands {
+impl Known {
     /// Forgets the bands before leaf `k`: no page reads them again.
     pub(super) fn forget(&self, k: usize) {
-        self.0.borrow_mut().retain(|at, _| *at >= k);
+        self.bands.borrow_mut().retain(|at, _| *at >= k);
     }
 }
 
@@ -1152,7 +1159,7 @@ impl<'a> Run<'a> {
             align: None,
             area_tops: EcoVec::new(),
             area_grid: None,
-            bands: None,
+            known: None,
         }
     }
 
@@ -1197,18 +1204,18 @@ impl<'a> Run<'a> {
         before: Boundary,
         repeat: bool,
     ) {
-        let bands = (self.page.bands).filter(|_| self.main && starts.is_none());
-        let Some(bands) = bands.filter(|_| band.areas.is_none()) else {
+        let known = (self.page.known).filter(|_| self.main && starts.is_none());
+        let Some(known) = known.filter(|_| band.areas.is_none()) else {
             return self.make_band(k, band, starts, before, repeat);
         };
         let first = self.leaves.len();
         let mut read = BandRead::new(band, repeat, self.page, self.body);
         let same = |all: &Vec<BandRead>| {
-            let known = all.iter().find(|known| known.same(&read))?;
-            Some(known.parts.clone())
+            let made = all.iter().find(|made| made.same(&read))?;
+            Some(made.parts.clone())
         };
-        let known = bands.0.borrow().get(&k).and_then(same);
-        if let Some(parts) = known {
+        let made = known.bands.borrow().get(&k).and_then(same);
+        if let Some(parts) = made {
             self.leaves.extend(parts);
             for part in &mut self.leaves[first..] {
                 if let Some(piece) = &mut part.piece {
@@ -1222,7 +1229,7 @@ impl<'a> Run<'a> {
         }
         self.make_band(k, band, starts, before, repeat);
         read.parts = self.leaves[first..].to_vec();
-        bands.0.borrow_mut().entry(k).or_default().push(read);
+        known.bands.borrow_mut().entry(k).or_default().push(read);
     }
 
     /// Reads a band for [`Self::read_band`].

@@ -43,7 +43,7 @@ use super::super::flow::{Caches, Flow};
 use super::super::master::{BaselineGrid, Extend, PageMaster};
 use super::cache::{Extent, FlowRead, PageCache, RunPage, Window};
 use super::floats::Limits;
-use super::run::{self, Bands, End, PageRequest, Toll};
+use super::run::{self, End, Known, PageRequest, Toll};
 use super::{LayoutPart, PageOut, State};
 use crate::hash::Fx;
 
@@ -87,7 +87,7 @@ impl Frame {
         &self,
         flow: &'a Flow,
         caches: Caches<'a>,
-        bands: Option<&'a Bands>,
+        known: Option<&'a Known>,
         part: &'a LayoutPart,
     ) -> PageRequest<'a> {
         PageRequest {
@@ -124,7 +124,7 @@ impl Frame {
             align: None,
             area_grid: None,
             area_tops: Default::default(),
-            bands,
+            known,
         }
     }
 
@@ -157,8 +157,8 @@ pub(super) struct Start {
 
 impl Start {
     /// The page, for the search over the pages ahead.
-    fn request<'s>(&'s self, caches: Caches<'s>, bands: &'s Bands) -> PageRequest<'s> {
-        (self.frame).request(&self.flow, caches, Some(bands), &self.part)
+    fn request<'s>(&'s self, caches: Caches<'s>, known: &'s Known) -> PageRequest<'s> {
+        (self.frame).request(&self.flow, caches, Some(known), &self.part)
     }
 }
 
@@ -356,8 +356,8 @@ pub(super) struct Lookahead<'a> {
     cache: &'a PageCache,
     caches: Caches<'a>,
     runs: &'a Runs,
-    /// The bands read whole on the pages tried.
-    bands: &'a Bands,
+    /// The bands read and the floats laid out on the pages tried.
+    known: &'a Known,
     /// The forward path from the page asked for last.
     chain: VecDeque<Step>,
     /// What each page tried gave, by its index and where it starts.
@@ -421,13 +421,13 @@ impl<'a> Lookahead<'a> {
         cache: &'a PageCache,
         caches: Caches<'a>,
         runs: &'a Runs,
-        bands: &'a Bands,
+        known: &'a Known,
     ) -> Self {
         Self {
             cache,
             caches,
             runs,
-            bands,
+            known,
             chain: VecDeque::new(),
             tries: HashMap::new(),
         }
@@ -443,8 +443,8 @@ impl<'a> Lookahead<'a> {
         follow: Option<&RunPage>,
         prepare: &mut Prepare<'_>,
     ) -> RunPage {
-        let (cache, caches, bands) = (self.cache, self.caches, self.bands);
-        bands.forget(start.part.state.item);
+        let (cache, caches, known) = (self.cache, self.caches, self.known);
+        known.forget(start.part.state.item);
         self.tries.retain(|at, _| *at >= n);
         let front = self.chain.front().map(|step| &step.start);
         if front.is_some_and(|front| {
@@ -452,7 +452,7 @@ impl<'a> Lookahead<'a> {
         }) {
             self.chain.clear();
         }
-        let request = start.request(caches, bands);
+        let request = start.request(caches, known);
         let mut window = cache.window(&request, &start.part, follow, false, &mut |i| {
             setup(n, start, i, prepare)
         });
@@ -515,7 +515,7 @@ impl<'a> Lookahead<'a> {
                     (start, self.runs.after(&step.page.out))
                 }
             };
-            let request = start.request(self.caches, self.bands);
+            let request = start.request(self.caches, self.known);
             let page = self.cache.page(&request, follow);
             let next = after(&start.part, &page.out);
             // A page that leaves everything as it was is followed by no
@@ -637,7 +637,7 @@ impl<'a> Lookahead<'a> {
         let window = Window::new(&start.part, frames, sided, reads.flows, end);
         let window = Arc::new(window);
         if !lost {
-            let request = start.request(self.caches, self.bands);
+            let request = start.request(self.caches, self.known);
             self.cache.keep(&request, window.clone());
         }
         window
@@ -653,7 +653,7 @@ impl<'a> Lookahead<'a> {
         {
             return tries.clone();
         }
-        let request = start.request(self.caches, self.bands);
+        let request = start.request(self.caches, self.known);
         let tries = Rc::new(tries(&request, &start.part));
         // The forward end is that of the forward path's page.
         debug_assert!((self.chain.iter()).all(|step| step.start.part != start.part

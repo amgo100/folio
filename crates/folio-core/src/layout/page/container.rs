@@ -838,7 +838,7 @@ impl Cx<'_> {
             sought: None,
             places_notes: self.in_regions,
             in_container: true,
-            bands: None,
+            known: None,
             in_note: self.leaf.in_note,
             outer_right: true,
             ends_spread: false,

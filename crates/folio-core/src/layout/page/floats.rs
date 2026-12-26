@@ -1079,18 +1079,74 @@ fn floats_at<'a, 'r>(run: &'r Run<'a>, k: usize) -> Option<(&'a EcoVec<Arc<Float
     (!floats.is_empty()).then(|| (floats, run.boundary(k)))
 }
 
+/// A float laid out for a page, with all it was laid out by.
+pub(in crate::layout) struct FloatRead {
+    /// Kept, so that nothing else takes its place in memory.
+    float: Arc<Float>,
+    top: bool,
+    /// The width of its own region ([`measure_at`]), if it has one.
+    own: Option<Abs>,
+    width: Abs,
+    full: Abs,
+    limits: Limits,
+    outer_right: bool,
+    laid: Laid,
+}
+
+/// `float` as `lay` lays it out on `page`, at the top of a page (`top`) or in
+/// a region `own` wide: once for all the pages that a search over the pages
+/// ahead breaks.
+fn once(
+    page: &PageRequest<'_>,
+    float: &Arc<Float>,
+    top: bool,
+    own: Option<Abs>,
+    lay: impl FnOnce() -> Laid,
+) -> Laid {
+    let Some(known) = page.known else {
+        return lay();
+    };
+    let key = Arc::as_ptr(float);
+    let same = |read: &&FloatRead| {
+        Arc::ptr_eq(&read.float, float)
+            && read.top == top
+            && read.own == own
+            && read.width == page.width
+            && read.full == page.full
+            && read.limits == page.limits
+            && read.outer_right == page.outer_right
+    };
+    let made =
+        (known.floats.borrow().get(&key)).and_then(|all| Some(all.iter().find(same)?.laid.clone()));
+    made.unwrap_or_else(|| {
+        let laid = lay();
+        let read = FloatRead {
+            float: float.clone(),
+            top,
+            own,
+            width: page.width,
+            full: page.full,
+            limits: page.limits,
+            outer_right: page.outer_right,
+            laid: laid.clone(),
+        };
+        known.floats.borrow_mut().entry(key).or_default().push(read);
+        laid
+    })
+}
+
 /// `float` laid out whole at the width of `page`: as it stands at the top
 /// of a page (`top`), without the leading above its first line, or below
 /// other content.
-pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: bool) -> Laid {
+pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Arc<Float>, top: bool) -> Laid {
+    let first = float.flow.items.first();
+    let top = top && first.is_some_and(|i| i.before != float.head);
+    once(page, float, top, None, || lay_float(page, float, top))
+}
+
+fn lay_float(page: &PageRequest<'_>, float: &Float, top: bool) -> Laid {
     let headed;
-    let flow = if top
-        && float
-            .flow
-            .items
-            .first()
-            .is_some_and(|i| i.before != float.head)
-    {
+    let flow = if top {
         let mut flow = float.flow.clone();
         flow.items[0].before = float.head.clone();
         headed = flow;
@@ -1120,7 +1176,7 @@ pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: boo
         sought: None,
         places_notes: true,
         in_container: false,
-        bands: None,
+        known: None,
         in_note: false,
         outer_right: page.outer_right,
         ends_spread: false,
@@ -1148,10 +1204,20 @@ pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: boo
 
 /// `float` laid out whole in a region `width` wide, or the page's where
 /// `width` is zero: a `wrap` float beside the text (SPEC §7.7).
-pub(in crate::layout) fn measure_at(page: &PageRequest<'_>, float: &Float, width: Abs) -> Laid {
+pub(in crate::layout) fn measure_at(
+    page: &PageRequest<'_>,
+    float: &Arc<Float>,
+    width: Abs,
+) -> Laid {
     if width == Abs::zero() {
         return measure(page, float, false);
     }
+    once(page, float, false, Some(width), || {
+        lay_at(page, float, width)
+    })
+}
+
+fn lay_at(page: &PageRequest<'_>, float: &Float, width: Abs) -> Laid {
     let request = PageRequest {
         flow: float.held.as_deref().unwrap_or(&float.flow),
         caches: page.caches,
@@ -1180,7 +1246,7 @@ pub(in crate::layout) fn measure_at(page: &PageRequest<'_>, float: &Float, width
         },
         places_notes: true,
         in_container: false,
-        bands: None,
+        known: None,
         in_note: false,
         outer_right: page.outer_right,
         ends_spread: false,

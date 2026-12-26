@@ -523,7 +523,7 @@ pub(super) fn lay(
         },
         places_notes: true,
         in_container: false,
-        bands: None,
+        known: None,
         in_note: false,
         outer_right: true,
         ends_spread: false,

@@ -3782,8 +3782,8 @@ fn build_pages(
     let mut current = 0;
     let mut complete = true;
     let runs = Runs::new(cache.runs());
-    let bands = run::Bands::default();
-    let mut ahead = Lookahead::new(cache, caches, &runs, &bands);
+    let known = run::Known::default();
+    let mut ahead = Lookahead::new(cache, caches, &runs, &known);
     // Test hooks that change a page by its lines or its number lay it out
     // alone.
     let look_ahead = input.look_ahead && regions.reserve.is_none() && regions.stall.is_none();
