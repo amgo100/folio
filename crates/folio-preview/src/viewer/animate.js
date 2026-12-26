@@ -14,7 +14,8 @@
 //
 // It reads what `present.js` declares (`shownPage`, `at`, `socket`) and what
 // `render.js` declares (`decode`, `draw`), and, where they are loaded,
-// `runtimeListAt` (`runtime.js`) and `effectPlayer` (`effects.js`).
+// `runtimeListAt` (`runtime.js`), and `effectPlayer` and `followPage`
+// (`effects.js`).
 "use strict";
 
 // The layout index of a frame's binary message.
@@ -215,8 +216,9 @@ function animationTick(now) {
   shownPage.list = list;
   shownPage.drawn = 0;
   const exact = draw(shownPage);
-  // What an effect holds at its end is drawn over the animation.
-  if (typeof effectPlayer !== "undefined") effectPlayer.showing(list);
+  // What an effect holds at its end is drawn over the animation, and the
+  // next slide's transition starts from this frame.
+  if (typeof followPage === "function") followPage();
   if (typeof window.folioAnimated === "function") {
     window.folioAnimated({
       slide: at.slide,
