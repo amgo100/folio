@@ -189,7 +189,7 @@ pub(super) fn block<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         let end = cx.drafts.len();
         if let Some(framing) = &mut state(cx).framing
             && framing.at == block.location
-            && !framing.whole
+            && framing.titled
         {
             framing.title.get_or_insert(end);
         }
@@ -270,9 +270,9 @@ fn laid(cx: &Cx<'_>, location: Location) -> Option<folio_component::Size> {
 struct Framing {
     /// The block.
     at: Location,
-    /// Whether it stays on one page.
-    whole: bool,
-    /// The number of drafts at its title's end.
+    /// Whether its title has a row of its own.
+    titled: bool,
+    /// The number of drafts at the title's end.
     title: Option<usize>,
 }
 
@@ -404,9 +404,15 @@ fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         let indent = u32::try_from(start).unwrap_or(0);
         let mut grid = table::Grid::callout(callout_name(cx, block), &boxed, twips(width), indent);
         grid.whole = page_share(cx, block.location).is_some_and(|share| share <= MOST_WHOLE);
+        // A row can't end with a table, as a title of more than text would.
+        let title = (block.children.iter()).find_map(|child| match child {
+            TextFlow::Block(b) if text::is_part(b, folio_core::style::HEADER_PART) => Some(b),
+            _ => None,
+        });
+        let plain = title.is_some_and(|b| !holds(cx, b, &|cx, flow| more_than_text(cx, flow)));
         let framing = Framing {
             at: block.location,
-            whole: grid.whole,
+            titled: plain && !grid.whole,
             title: None,
         };
         let outer = state(cx).framing.replace(framing);

@@ -276,7 +276,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1000"/>
+          <a:spcPts val="840"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -294,7 +294,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1000"/>
+          <a:spcPts val="840"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -312,7 +312,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1000"/>
+          <a:spcPts val="840"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -330,7 +330,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1000"/>
+          <a:spcPts val="840"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -348,7 +348,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1000"/>
+          <a:spcPts val="840"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -366,7 +366,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1000"/>
+          <a:spcPts val="840"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -384,7 +384,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1000"/>
+          <a:spcPts val="840"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -402,7 +402,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1000"/>
+          <a:spcPts val="840"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -420,7 +420,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1000"/>
+          <a:spcPts val="840"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -909,9 +909,6 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
-                  <a:spcBef>
-                    <a:spcPts val="840"/>
-                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
@@ -953,9 +950,6 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
-                  <a:spcBef>
-                    <a:spcPts val="840"/>
-                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
@@ -1043,9 +1037,6 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
-                  <a:spcBef>
-                    <a:spcPts val="840"/>
-                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -1080,9 +1071,6 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
-                  <a:spcBef>
-                    <a:spcPts val="840"/>
-                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -1134,7 +1122,7 @@
             <p:spPr/>
             <p:txBody>
               <a:bodyPr>
-                <a:normAutofit/>
+                <a:normAutofit fontScale="90000" lnSpcReduction="10000"/>
               </a:bodyPr>
               <a:lstStyle/>
               <a:p>
@@ -1241,7 +1229,7 @@
             <p:spPr/>
             <p:txBody>
               <a:bodyPr>
-                <a:normAutofit/>
+                <a:normAutofit fontScale="90000" lnSpcReduction="10000"/>
               </a:bodyPr>
               <a:lstStyle/>
               <a:p>

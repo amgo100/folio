@@ -237,3 +237,18 @@ fn a_contents_list_starts_its_page() {
     let document = compile(styles, "First.\n\n#outline(heading)\n\n= One\n\nText.\n").0;
     assert!(document.contains("<w:pageBreakBefore/>"), "{document}");
 }
+
+/// A long box whose title is a grid is one cell, for Word ends no row with a
+/// table without an empty line below it.
+#[test]
+fn a_long_boxs_grid_title_stays_with_its_text() {
+    let styles = "figure { border: 1pt solid #112233; padding: 5pt; }\n\
+                  render figure {\n  header: grid(\"HeadA\", \"HeadB\", columns: 3cm 1fr);\n  \
+                  body: slot();\n}\n";
+    let text = format!("#figure[\n{}]\n", PARAGRAPH.repeat(40));
+    let document = compile(styles, &text).0;
+    let after = document.split("HeadB").nth(1).expect(&document);
+    let after = &after[..after.find("Resolve").unwrap()];
+    // The end of the title's row, not of the box's.
+    assert_eq!(after.matches("</w:tr>").count(), 1, "{after}");
+}

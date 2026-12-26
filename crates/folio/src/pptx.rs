@@ -676,6 +676,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             unplayed: Unplayed::default(),
             played: None,
             layouts: made.layouts,
+            bases: made.bases,
             frames: Vec::new(),
             master,
             others,
@@ -3264,6 +3265,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         fonts,
         notes_font,
         layouts,
+        bases: Vec::new(),
         groups,
     };
     Some(finish(cx, rest))
@@ -3286,6 +3288,8 @@ struct Rest<'a> {
     /// The layouts, or without any the frames of each master's title and
     /// body.
     layouts: Vec<Layout>,
+    /// Which of the layouts each comes from; empty where all are declared.
+    bases: Vec<usize>,
     frames: Vec<[Frame; 2]>,
     /// The deck's master and the others, with how each aligns its titles.
     master: Master,
@@ -3321,6 +3325,7 @@ fn finish(mut cx: Cx<'_>, rest: Rest<'_>) -> Made {
         unplayed,
         played,
         layouts,
+        bases,
         frames,
         mut master,
         mut others,
@@ -3454,7 +3459,7 @@ fn finish(mut cx: Cx<'_>, rest: Rest<'_>) -> Made {
         &mut cx,
         sheet,
         &masters,
-        &layouts,
+        (&layouts, &bases),
         scale,
         on_template,
         &mut backdrop_ids,

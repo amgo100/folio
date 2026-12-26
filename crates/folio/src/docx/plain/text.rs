@@ -59,7 +59,7 @@ fn is(block: &TextBlock, name: &str) -> bool {
     block.part.is_none() && block.element.namespace.is_none() && block.element.name.as_str() == name
 }
 
-fn is_part(block: &TextBlock, name: &str) -> bool {
+pub(super) fn is_part(block: &TextBlock, name: &str) -> bool {
     block.part.as_ref().is_some_and(|p| p.as_str() == name)
 }
 
@@ -365,7 +365,7 @@ fn used(
         let title = (cx.enclosing.last()).is_some_and(|b| {
             b.location == framing.at && is_part(b, folio_core::style::HEADER_PART)
         });
-        framing.whole || !title
+        !framing.titled || !title
     });
     let keep = keep && !row;
     format.keep_next = keep.then_some(true);

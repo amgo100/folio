@@ -7,6 +7,10 @@ use super::*;
 /// A deck's layouts.
 pub(super) struct Layouts {
     list: Vec<Layout>,
+    /// The first layout each comes from, by its place.
+    bases: Vec<usize>,
+    /// The frame of each master's title, where no layout is declared.
+    titles: Vec<Frame>,
     /// Whether they are a template's, which takes none beside its own.
     template: bool,
 }
@@ -20,7 +24,9 @@ impl Layouts {
         size: (i64, i64),
         template: bool,
     ) -> Self {
+        let mut titles = Vec::new();
         if list.is_empty() && !template {
+            titles.extend(frames.iter().map(|f| f[0]));
             let own = |n: usize, kind| {
                 let frame = frames.first().map(|f| f[n]);
                 LayoutPlaceholder {
@@ -39,20 +45,31 @@ impl Layouts {
                 ],
             });
         }
-        Self { list, template }
+        Self {
+            bases: (0..list.len()).collect(),
+            list,
+            titles,
+            template,
+        }
     }
 
-    pub(super) fn finish(self) -> Vec<Layout> {
-        self.list
+    /// The layouts, and the place of the one each comes from.
+    pub(super) fn finish(self) -> (Vec<Layout>, Vec<usize>) {
+        (self.list, self.bases)
     }
 
-    /// The layout of a slide on the layout `base` that has the placeholders
-    /// `needed`: that one, another of the same frames, or a new one.
-    pub(super) fn of(&mut self, base: usize, needed: &[(PlaceholderKind, Frame)]) -> usize {
+    /// The layout of a slide on the layout `base` and a master that has the
+    /// placeholders `needed`: that one, another of the same frames, or a new
+    /// one.
+    pub(super) fn of(
+        &mut self,
+        (base, master): (usize, usize),
+        needed: &[(PlaceholderKind, Frame)],
+    ) -> usize {
         let Some(own) = self.list.get(base) else {
             return base;
         };
-        if self.template || holds(own, needed) {
+        if self.template {
             return base;
         }
         let titles = |layout: &Layout| -> Vec<LayoutPlaceholder> {
@@ -62,12 +79,20 @@ impl Layouts {
                 .collect()
         };
         let mut placeholders = titles(own);
-        let alike = |layout: &Layout| {
-            titles(layout) == placeholders
+        if let Some(frame) = self.titles.get(master) {
+            placeholders.iter_mut().for_each(|p| p.frame = *frame);
+        }
+        if titles(own) == placeholders && holds(own, needed) {
+            return base;
+        }
+        let first = self.bases.get(base).copied().unwrap_or(base);
+        let alike = |(n, layout): (usize, &Layout)| {
+            self.bases.get(n) == Some(&first)
+                && titles(layout) == placeholders
                 && layout.placeholders.len() == placeholders.len() + needed.len()
                 && holds(layout, needed)
         };
-        if let Some(found) = self.list.iter().position(alike) {
+        if let Some(found) = (self.list.iter().enumerate()).position(alike) {
             return found;
         }
         let mut name = String::new();
@@ -92,6 +117,7 @@ impl Layouts {
             n += 1;
             own = format!("{name} {n}");
         }
+        self.bases.push(first);
         self.list.push(Layout {
             name: own,
             placeholders,

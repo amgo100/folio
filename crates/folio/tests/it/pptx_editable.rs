@@ -8,6 +8,17 @@ use folio::{Name, Target, World};
 
 /// The slides of a deck of `text`.
 fn slides(styles: &str, text: &str) -> Vec<String> {
+    let styles = format!(
+        "slide {{ slide-layout: \"Text\"; }}\n\
+         slide-master \"Plain\" {{ slide-size: 720pt 405pt; }}\n\
+         slide-layout \"Text\" {{\n  title: area(5%, 5%, 90%, 14%);\n  \
+         body: area(5%, 22%, 90%, 70%);\n}}\n{styles}"
+    );
+    numbered(&styles, text, "ppt/slides/slide")
+}
+
+/// The parts `name` and a number of a deck of `text`, in their order.
+fn numbered(styles: &str, text: &str, name: &str) -> Vec<String> {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [output]\noffice = \"editable\"\n\n\
@@ -15,11 +26,7 @@ fn slides(styles: &str, text: &str) -> Vec<String> {
     let mut world = World::new(manifest).unwrap();
     let styles = format!(
         "doc {{ font: \"Source Serif 4\"; font-size: 18pt; }}\n\
-         slide {{ slide-layout: \"Text\"; }}\n\
-         heading {{ slide-role: title; }}\n\
-         slide-master \"Plain\" {{ slide-size: 720pt 405pt; }}\n\
-         slide-layout \"Text\" {{\n  title: area(5%, 5%, 90%, 14%);\n  \
-         body: area(5%, 22%, 90%, 70%);\n}}\n{styles}"
+         heading {{ slide-role: title; }}\n{styles}"
     );
     world.set_source("styles/main.fsty", &styles).unwrap();
     let declared = "#element callout() { kind: block; body: blocks }\n\n";
@@ -35,10 +42,10 @@ fn slides(styles: &str, text: &str) -> Vec<String> {
     let bytes = compiled.output.expect("a PPTX build writes a file");
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
     let mut out = Vec::new();
-    while let Ok(mut file) = archive.by_name(&format!("ppt/slides/slide{}.xml", out.len() + 1)) {
-        let mut slide = String::new();
-        file.read_to_string(&mut slide).unwrap();
-        out.push(slide);
+    while let Ok(mut file) = archive.by_name(&format!("{name}{}.xml", out.len() + 1)) {
+        let mut part = String::new();
+        file.read_to_string(&mut part).unwrap();
+        out.push(part);
     }
     out
 }
@@ -191,4 +198,102 @@ fn cells_stay_in_their_columns() {
 #[test]
 fn speaker_notes_alone_have_a_slide() {
     assert_eq!(slides("", "#slide[\n#speaker[Only spoken.]\n]\n").len(), 1);
+}
+
+/// An emphasis PowerPoint's simple effects leave out is bold text.
+#[test]
+fn growing_text_turns_bold() {
+    let styles = "alert { emphasis-effect: grow; }\n";
+    let slide = slide(styles, "First.\n\n#alert(on: \"2\")[Big words here.]");
+    assert!(slide.contains("<p:timing>"), "{slide}");
+    assert!(slide.contains("style.fontWeight"), "{slide}");
+}
+
+/// A figure's caption is on the slide its picture is on.
+#[test]
+fn a_caption_stays_with_its_picture() {
+    let words = "Resolve the forces along the slope and across it.\n\n".repeat(9);
+    let picture = "#draw(unit: 1cm, alt: \"A line\")[#path((0, 0), (2, 7.8))]";
+    let text = format!("#slide[\n= Title\n\n{words}#figure[{picture}][Caption words.]\n]\n");
+    let slides = slides("slide { slide-overflow: split; }\n", &text);
+    assert!(slides.len() > 1);
+    let with: Vec<_> = slides.iter().filter(|s| s.contains("<p:pic>")).collect();
+    assert!(with.len() == 1 && with[0].contains("Caption words."));
+}
+
+/// A figure's picture fills its layout's place, whatever stands above it.
+#[test]
+fn a_picture_below_a_header_fills_its_place() {
+    let styles = "slide-layout \"Beside\" {\n  title: area(5%, 5%, 90%, 14%);\n  \
+                  body: area(5%, 22%, 45%, 70%);\n  picture: area(55%, 22%, 40%, 70%);\n}\n\
+                  slide { slide-layout: \"Beside\"; }\nfigure { slide-role: picture; }\n\
+                  render figure { header: \"Figure\"; body: slot(); }\n";
+    let figure = "#figure[#draw(unit: 1cm, alt: \"A line\")[#path((0, 0), (1, 1))]]";
+    let slide = slide(styles, &format!("{figure}\n\nWords."));
+    let picture = slide.split("<p:pic>").nth(1).expect("a picture");
+    let wide = picture.split("<a:ext cx=\"").nth(1).unwrap();
+    let wide: i64 = wide.split('"').next().unwrap().parse().unwrap();
+    // Seven centimetres at least, of its own one.
+    assert!(wide > 7 * 360_000, "{picture}");
+}
+
+/// The texts of a full slide's body shrink alike.
+#[test]
+fn a_full_bodys_texts_shrink_alike() {
+    let styles = "callout { background: #ddeeff; padding: 8pt; }\n";
+    let words = "Resolve the forces along the slope and across it.\n\n".repeat(8);
+    let slide = slide(styles, &format!("{words}#callout[In the box.]\n\nFinal."));
+    let scale = |text: &str| {
+        let shape = slide.split("<p:sp>").find(|s| s.contains(text));
+        let scale = shape.expect(text).split("fontScale=\"").nth(1)?;
+        Some(scale.split('"').next()?.to_owned())
+    };
+    assert!(scale("Resolve").is_some(), "{slide}");
+    assert_eq!(scale("Resolve"), scale("Final."));
+}
+
+/// The titles of slides on another master stand where that master has them.
+#[test]
+fn a_masters_titles_stand_above_its_text() {
+    let styles = "slide-master \"Wide\" { slide-size: 720pt 405pt; margin-top: 10pt; margin-inner: 10pt; margin-outer: 10pt; margin-bottom: 10pt; }\n\
+                  slide-master \"Plain\" { slide-size: 720pt 405pt; margin-top: 80pt; margin-inner: 80pt; margin-outer: 80pt; margin-bottom: 80pt; }\n\
+                  slide.wide { slide-master: \"Wide\"; }\n";
+    let text = "#slide[\n= One\n\nFirst.\n]\n\n#slide(class: \"wide\")[\n= Two\n\nSecond.\n]\n";
+    let layouts = numbered(styles, text, "ppt/slideLayouts/slideLayout");
+    let starts: Vec<Vec<&str>> = (layouts.iter())
+        .map(|layout| {
+            let shapes = layout.split("<p:sp>").skip(1);
+            let shapes = shapes.filter(|s| !s.contains("sldNum") && !s.contains("\"ftr\""));
+            shapes
+                .filter_map(|s| s.split("<a:off x=\"").nth(1)?.split('"').next())
+                .collect()
+        })
+        .collect();
+    // Less PowerPoint's insets.
+    for wide in ["924560", "35560"] {
+        assert!(starts.iter().any(|s| s == &[wide, wide]), "{starts:?}");
+    }
+}
+
+/// A layout made for an arrangement has the backdrop of the declared one.
+#[test]
+fn a_made_layout_keeps_its_backdrop() {
+    // The line above the body stands elsewhere in each layout.
+    let styles = "slide-master \"Plain\" {\n  slide-size: 720pt 405pt;\n  \
+                  backdrop: path((0%, 0%), (100%, 0%), of: body);\n}\n\
+                  slide-layout \"Text\" {\n  title: area(5%, 5%, 90%, 14%);\n  \
+                  body: area(5%, 22%, 90%, 70%);\n}\n\
+                  slide-layout \"Bare\" {\n  body: area(5%, 40%, 90%, 50%);\n}\n\
+                  slide { slide-layout: \"Text\"; }\n";
+    let text = "#slide[\n= One\n\nWords.\n\n\
+                #draw(unit: 1cm, alt: \"A line\")[#path((0, 0), (2, 1))]\n]\n";
+    let slides = numbered(styles, text, "ppt/slides/slide");
+    let layouts = numbered(styles, text, "ppt/slideLayouts/slideLayout");
+    let lines = |part: &str| {
+        let shapes = part.split("<p:sp>").skip(1);
+        shapes.filter(|s| !s.contains("<p:ph")).count()
+    };
+    assert_eq!(layouts.len(), 3);
+    assert!(layouts.iter().all(|l| lines(l) == 1), "{layouts:?}");
+    assert_eq!(lines(&slides[0]), 0, "{}", slides[0]);
 }

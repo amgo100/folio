@@ -2,6 +2,8 @@
 //! measured by Folio's layout: a text's height is estimated from its length,
 //! for PowerPoint sets it, and grows or shrinks it as it is edited.
 
+use std::cmp::Reverse;
+
 use folio_ooxml::shapes::Segment;
 
 use super::*;
@@ -223,6 +225,7 @@ impl Stacker<'_> {
             // Its picture fills it, above the caption.
             let mut slots = Vec::new();
             self.stack(nodes, frame, &region.kind, &mut slots);
+            self.even(&mut slots);
             return vec![slots];
         }
         let need = self.total(nodes, frame.width, LEAST_PICTURE);
@@ -245,6 +248,7 @@ impl Stacker<'_> {
         if parts.len() < 2 {
             let mut slots = Vec::new();
             self.stack(nodes, frame, &region.kind, &mut slots);
+            self.even(&mut slots);
             return vec![slots];
         }
         let taken = self.kinds.clone();
@@ -256,6 +260,7 @@ impl Stacker<'_> {
             let part: Vec<&Node> = part.iter().map(Part::node).collect();
             let mut slots = Vec::new();
             self.stack(&part, frame, &region.kind, &mut slots);
+            self.even(&mut slots);
             every.extend(self.kinds.drain());
             out.push(slots);
         }
@@ -263,24 +268,62 @@ impl Stacker<'_> {
         out
     }
 
+    /// Shrinks the texts of a region alike, by what the fullest one needs.
+    fn even(&self, slots: &mut [Slot]) {
+        let own = slots.iter().filter_map(|slot| match &slot.what {
+            What::Text { shrink, .. } => *shrink,
+            What::Object(..) => None,
+        });
+        let Some(least) = own.min_by_key(|s| (s.font_scale, Reverse(s.line_reduction))) else {
+            return;
+        };
+        for slot in slots {
+            if let What::Text { shrink, .. } = &mut slot.what {
+                *shrink = Some(least);
+            }
+        }
+    }
+
     /// What of a region's nodes goes on each of several slides.
     fn split<'n>(&self, nodes: &[&'n Node], width: i64, room: i64) -> Vec<Vec<Part<'n>>> {
         let mut out: Vec<Vec<Part<'n>>> = vec![Vec::new()];
         let mut used = 0;
-        for node in nodes {
-            let single: Vec<Part<'n>> = match node {
-                Node::Text(texts, caption) => (texts.iter())
-                    .map(|n| Part::Own(Node::Text(vec![*n], *caption)))
-                    .collect(),
-                node => vec![Part::Whole(node)],
-            };
-            for part in single {
-                let need = self.need(part.node(), width, 1.0).min(room);
-                if used > 0 && used + need > room {
-                    out.push(Vec::new());
-                    used = 0;
+        // What stays together: a paragraph, or an object with its caption.
+        let mut units: Vec<Vec<Part<'n>>> = Vec::new();
+        let object = |node: &Node| !matches!(node, Node::Text(..));
+        let mut above = false;
+        for (at, node) in nodes.iter().enumerate() {
+            let joins = above;
+            above = false;
+            match node {
+                Node::Text(_, true) if at > 0 && object(nodes[at - 1]) => {
+                    units
+                        .last_mut()
+                        .into_iter()
+                        .for_each(|u| u.push(Part::Whole(node)));
                 }
-                used += need;
+                Node::Text(_, true) if nodes.get(at + 1).is_some_and(|n| object(n)) => {
+                    units.push(vec![Part::Whole(node)]);
+                    above = true;
+                }
+                Node::Text(texts, caption) => units.extend(
+                    (texts.iter()).map(|n| vec![Part::Own(Node::Text(vec![*n], *caption))]),
+                ),
+                node => match units.last_mut().filter(|_| joins) {
+                    Some(unit) => unit.push(Part::Whole(node)),
+                    None => units.push(vec![Part::Whole(node)]),
+                },
+            }
+        }
+        for unit in units {
+            let own: Vec<&Node> = unit.iter().map(Part::node).collect();
+            let need = self.total(&own, width, 1.0).min(room);
+            if used > 0 && used + need > room {
+                out.push(Vec::new());
+                used = 0;
+            }
+            used += need;
+            for part in unit {
                 let Some(page) = out.last_mut() else {
                     continue;
                 };
@@ -347,11 +390,21 @@ impl Stacker<'_> {
                 *height = rounded(n, *height);
             }
         }
-        let filling = *kind == PlaceholderKind::Picture;
-        if filling && nodes.len() > 1 {
+        let mut filling = None;
+        if *kind == PlaceholderKind::Picture {
             // The picture takes what its caption leaves.
-            let texts: i64 = heights[1..].iter().map(|h| round(*h)).sum();
-            heights[0] = (frame.height - gaps - texts).max(step);
+            let is_picture = |node: &&Node| {
+                matches!(node, Node::Object(key)
+                    if walked.objects.get(key).map(sort) == Some(Sort::Picture))
+            };
+            filling = (nodes.iter().position(is_picture))
+                .or_else(|| nodes.iter().position(|n| matches!(n, Node::Object(_))));
+        }
+        if let Some(at) = filling {
+            for (n, height) in heights.iter_mut().enumerate() {
+                *height = if n == at { 0 } else { round(*height) };
+            }
+            heights[at] = (frame.height - gaps - heights.iter().sum::<i64>()).max(step);
         }
         let mut y = frame.y;
         for (n, (node, height)) in nodes.iter().zip(heights).enumerate() {
@@ -395,7 +448,7 @@ impl Stacker<'_> {
                             Sort::Other => None,
                         },
                         what: What::Object(*key, sort),
-                        fills: filling && n == 0,
+                        fills: filling == Some(n),
                     });
                 }
                 Node::Row(columns) => {

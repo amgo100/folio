@@ -129,6 +129,8 @@ pub(super) struct Built {
     pub groups: Vec<(usize, std::ops::Range<usize>, usize)>,
     pub plannings: Vec<coverage::Recorded>,
     pub layouts: Vec<Layout>,
+    /// The declared layout each of the layouts comes from, by its place.
+    pub bases: Vec<usize>,
 }
 
 /// Where Folio's layout sets what is not text.
@@ -204,6 +206,7 @@ pub(super) fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>)
         groups: Vec::new(),
         plannings: Vec::new(),
         layouts: Vec::new(),
+        bases: Vec::new(),
     };
     for (source, notes) in &sources {
         cx.db.unwind_if_revision_cancelled();
@@ -263,22 +266,29 @@ pub(super) fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>)
             samples: 0,
         });
     }
-    out.layouts = layouts.finish();
+    (out.layouts, out.bases) = layouts.finish();
     out
+}
+
+/// The emphasis an easy-to-edit file shows for an alert's: a colour, or bold.
+fn simple_emphasis(effect: &mut Option<Effect>) {
+    simple(effect, &["color", "bold", "none"], "bold");
+}
+
+/// Puts an effect in place of one not `known`.
+fn simple(effect: &mut Option<Effect>, known: &[&str], instead: &str) {
+    if let Some(effect) = effect
+        && !known.contains(&effect.name.as_str())
+        && let Some(name) = folio_component::Name::new(instead)
+    {
+        effect.name = name;
+        effect.args = Default::default();
+    }
 }
 
 /// A slide's step controls, with the effects an easy-to-edit file plays: an
 /// element appears or fades, and text is coloured or bold.
 fn controls(slide: &Slide) -> Vec<StepControl> {
-    let simple = |effect: &mut Option<Effect>, known: &[&str], instead: &str| {
-        if let Some(effect) = effect
-            && !known.contains(&effect.name.as_str())
-            && let Some(name) = folio_component::Name::new(instead)
-        {
-            effect.name = name;
-            effect.args = Default::default();
-        }
-    };
     let mut controls = slide.controls.to_vec();
     for control in &mut controls {
         let effects = &mut control.effects;
@@ -288,7 +298,7 @@ fn controls(slide: &Slide) -> Vec<StepControl> {
             &["appear", "disappear", "fade", "none"],
             "fade",
         );
-        simple(&mut effects.emphasis, &["color", "bold", "none"], "bold");
+        simple_emphasis(&mut effects.emphasis);
     }
     controls
 }
@@ -497,7 +507,9 @@ fn view(of: &Of<'_, '_>, source: Source<'_>, step: u32) -> StepView {
         .step_styles
         .and_then(|s| s.slides.get(source.index))
         .and_then(|s| s.steps.get(step as usize - 1));
-    StepView::new(source.slide, step, styles)
+    let mut view = StepView::new(source.slide, step, styles);
+    view.alerted.values_mut().for_each(simple_emphasis);
+    view
 }
 
 /// The items of a region before they are measured.
@@ -1036,14 +1048,18 @@ impl<'a> Maker<'_, 'a, '_> {
             .iter()
             .filter_map(|slot| Some((slot.kind.clone()?, slot.frame)))
             .collect();
-        let layout = self.layouts.of(self.source.layout, &needed);
+        let layout = self
+            .layouts
+            .of((self.source.layout, self.source.master), &needed);
         // The pictures and tables that fill placeholders, by their frames.
         let mut counts = [0u32; 2];
         let mut fills: Vec<(Key, u32)> = Vec::new();
-        // A template has those of its own layouts alone.
+        // A template has those of its own layouts alone, which are pictures'.
         let on_template = self.of.template.is_some();
-        for slot in page.slots.iter().filter(|s| !on_template || s.fills) {
-            if let What::Object(key, sort @ (Sort::Picture | Sort::Table)) = &slot.what {
+        for slot in &page.slots {
+            if let What::Object(key, sort @ (Sort::Picture | Sort::Table)) = &slot.what
+                && (!on_template || slot.fills && *sort == Sort::Picture)
+            {
                 let count = &mut counts[usize::from(*sort == Sort::Table)];
                 fills.push((*key, *count));
                 *count += 1;

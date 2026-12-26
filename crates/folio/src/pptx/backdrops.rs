@@ -15,6 +15,7 @@ use super::Cx;
 
 /// The shapes of the backdrops of the masters a deck writes, in the order it
 /// writes them, each by its index in the sheet; `layouts` are the deck's,
+/// each with the place of the one it comes from where it is not declared,
 /// and `scale` is from Folio's slide to PowerPoint's. On a PowerPoint
 /// template (`on_template`) the master is the template's, and a backdrop is
 /// left out.
@@ -22,7 +23,7 @@ pub(super) fn backdrops(
     cx: &mut Cx<'_>,
     sheet: &SlideSheet,
     masters: &[Option<usize>],
-    layouts: &[Layout],
+    (layouts, bases): (&[Layout], &[usize]),
     scale: (f64, f64),
     on_template: bool,
     ids: &mut Ids,
@@ -37,6 +38,8 @@ pub(super) fn backdrops(
         true => vec![None],
         false => layouts
             .iter()
+            .enumerate()
+            .map(|(n, own)| bases.get(n).and_then(|n| layouts.get(*n)).unwrap_or(own))
             .filter_map(|made| sheet.layouts.iter().rposition(|l| l.name == made.name))
             .map(Some)
             .collect(),
