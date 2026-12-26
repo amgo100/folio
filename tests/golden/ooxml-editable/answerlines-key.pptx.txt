@@ -908,10 +908,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1000">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -946,10 +943,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1000">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -1026,11 +1020,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1000">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>v</a:t>
                 </a:r>
                 <a:r>
@@ -1057,11 +1047,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1000">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>p</a:t>
                 </a:r>
                 <a:r>
@@ -1149,10 +1135,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1000">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -1242,11 +1225,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1000">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>F</a:t>
                 </a:r>
                 <a:r>

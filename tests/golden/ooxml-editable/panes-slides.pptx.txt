@@ -1525,10 +1525,7 @@
                     </m:oMathParaPr>
                     <m:oMath>
                       <m:r>
-                        <a:rPr i="1" lang="en-GB" sz="1800">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
+                        <a:rPr i="1" lang="en-GB">
                           <a:latin typeface="Cambria Math"/>
                           <a:ea typeface="Cambria Math"/>
                           <a:cs typeface="Cambria Math"/>
@@ -1536,10 +1533,7 @@
                         <m:t xml:space="preserve">I</m:t>
                       </m:r>
                       <m:r>
-                        <a:rPr i="0" lang="en-GB" sz="1800">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
+                        <a:rPr i="0" lang="en-GB">
                           <a:latin typeface="Cambria Math"/>
                           <a:ea typeface="Cambria Math"/>
                           <a:cs typeface="Cambria Math"/>
@@ -1549,10 +1543,7 @@
                       <m:f>
                         <m:num>
                           <m:r>
-                            <a:rPr i="1" lang="en-GB" sz="1800">
-                              <a:solidFill>
-                                <a:srgbClr val="000000"/>
-                              </a:solidFill>
+                            <a:rPr i="1" lang="en-GB">
                               <a:latin typeface="Cambria Math"/>
                               <a:ea typeface="Cambria Math"/>
                               <a:cs typeface="Cambria Math"/>
@@ -1562,10 +1553,7 @@
                         </m:num>
                         <m:den>
                           <m:r>
-                            <a:rPr i="1" lang="en-GB" sz="1800">
-                              <a:solidFill>
-                                <a:srgbClr val="000000"/>
-                              </a:solidFill>
+                            <a:rPr i="1" lang="en-GB">
                               <a:latin typeface="Cambria Math"/>
                               <a:ea typeface="Cambria Math"/>
                               <a:cs typeface="Cambria Math"/>
@@ -1616,11 +1604,7 @@
               <a:p>
                 <a:pPr algn="ctr"/>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1800">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>I = V/R</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB"/>

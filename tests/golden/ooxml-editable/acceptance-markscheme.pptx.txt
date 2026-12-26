@@ -1800,10 +1800,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -1811,10 +1808,7 @@
                       <m:t xml:space="preserve">v</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -1822,10 +1816,7 @@
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -1833,10 +1824,7 @@
                       <m:t xml:space="preserve">u</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -1844,10 +1832,7 @@
                       <m:t xml:space="preserve">+</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -1855,10 +1840,7 @@
                       <m:t xml:space="preserve">at</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -1881,10 +1863,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -1892,10 +1871,7 @@
                       <m:t xml:space="preserve">v</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -1906,10 +1882,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -1917,10 +1890,7 @@
                       <m:t xml:space="preserve">m</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -1933,10 +1903,7 @@
                           <m:rPr>
                             <m:sty m:val="p"/>
                           </m:rPr>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -1946,10 +1913,7 @@
                       </m:e>
                       <m:sup>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -1997,10 +1961,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2008,10 +1969,7 @@
                       <m:t xml:space="preserve">s</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2019,10 +1977,7 @@
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2030,10 +1985,7 @@
                       <m:t xml:space="preserve">ut</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2043,10 +1995,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -2056,10 +2005,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -2069,10 +2015,7 @@
                       </m:den>
                     </m:f>
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2082,10 +2025,7 @@
                     <m:sSup>
                       <m:e>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -2095,10 +2035,7 @@
                       </m:e>
                       <m:sup>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -2108,10 +2045,7 @@
                       </m:sup>
                     </m:sSup>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2121,10 +2055,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -2134,10 +2065,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -2147,10 +2075,7 @@
                       </m:den>
                     </m:f>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2160,10 +2085,7 @@
                     <m:sSup>
                       <m:e>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -2173,10 +2095,7 @@
                       </m:e>
                       <m:sup>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -2201,10 +2120,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2212,10 +2128,7 @@
                       <m:t xml:space="preserve">s</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2226,10 +2139,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2267,10 +2177,7 @@
                       <m:rPr>
                         <m:sty m:val="b"/>
                       </m:rPr>
-                      <a:rPr b="1" i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr b="1" i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2278,10 +2185,7 @@
                       <m:t xml:space="preserve">F</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2289,10 +2193,7 @@
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2303,10 +2204,7 @@
                       <m:rPr>
                         <m:sty m:val="b"/>
                       </m:rPr>
-                      <a:rPr b="1" i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr b="1" i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2358,10 +2256,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2369,10 +2264,7 @@
                       <m:t xml:space="preserve">F</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2380,10 +2272,7 @@
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2391,10 +2280,7 @@
                       <m:t xml:space="preserve">ma</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2405,10 +2291,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -2511,11 +2394,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>v = u + a t = 4.0 + 0.80 × 6.0</a:t>
                 </a:r>
                 <a:r>
@@ -2530,11 +2409,7 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>v = 8.8 m s^(−1)</a:t>
                 </a:r>
                 <a:r>
@@ -2572,11 +2447,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>s = u t + 1/2 a t^2 = 4.0 × 6.0 + 1/2 × 0.80 × 6.0^2</a:t>
                 </a:r>
                 <a:r>
@@ -2591,11 +2462,7 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>s = 38.4 m</a:t>
                 </a:r>
                 <a:r>
@@ -2622,11 +2489,7 @@
                   <a:t>. Newton’s second law relates the resultant force on a body to its acceleration: </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>vec(F) = m vec(a)</a:t>
                 </a:r>
                 <a:r>
@@ -2670,11 +2533,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>F = m a = 85 × 0.80 = 68 N</a:t>
                 </a:r>
                 <a:r>
@@ -3224,10 +3083,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3240,10 +3096,7 @@
                           <m:rPr>
                             <m:sty m:val="p"/>
                           </m:rPr>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -3253,10 +3106,7 @@
                       </m:fName>
                       <m:e>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -3266,10 +3116,7 @@
                       </m:e>
                     </m:func>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3280,10 +3127,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3291,10 +3135,7 @@
                       <m:t xml:space="preserve">m</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3307,10 +3148,7 @@
                           <m:rPr>
                             <m:sty m:val="p"/>
                           </m:rPr>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -3320,10 +3158,7 @@
                       </m:e>
                       <m:sup>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -3352,10 +3187,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3368,10 +3200,7 @@
                           <m:rPr>
                             <m:sty m:val="p"/>
                           </m:rPr>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -3381,10 +3210,7 @@
                       </m:fName>
                       <m:e>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -3394,10 +3220,7 @@
                       </m:e>
                     </m:func>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3408,10 +3231,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3419,10 +3239,7 @@
                       <m:t xml:space="preserve">m</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3435,10 +3252,7 @@
                           <m:rPr>
                             <m:sty m:val="p"/>
                           </m:rPr>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -3448,10 +3262,7 @@
                       </m:e>
                       <m:sup>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -3499,10 +3310,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3510,10 +3318,7 @@
                       <m:t xml:space="preserve">0=10.3</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3521,10 +3326,7 @@
                       <m:t xml:space="preserve">t</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3534,10 +3336,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -3547,10 +3346,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -3560,10 +3356,7 @@
                       </m:den>
                     </m:f>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3573,10 +3366,7 @@
                     <m:sSup>
                       <m:e>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -3586,10 +3376,7 @@
                       </m:e>
                       <m:sup>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -3614,10 +3401,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3625,10 +3409,7 @@
                       <m:t xml:space="preserve">t</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3638,10 +3419,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -3651,10 +3429,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -3664,10 +3439,7 @@
                       </m:den>
                     </m:f>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3678,10 +3450,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3715,10 +3484,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3726,10 +3492,7 @@
                       <m:t xml:space="preserve">s</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3753,10 +3516,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3767,10 +3527,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -3907,11 +3664,7 @@
                   <a:t>Horizontal: </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>18 cos 35 ° = 14.7 m s^(−1)</a:t>
                 </a:r>
                 <a:r>
@@ -3930,11 +3683,7 @@
                   <a:t>Vertical: </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>18 sin 35 ° = 10.3 m s^(−1)</a:t>
                 </a:r>
                 <a:r>
@@ -3972,11 +3721,7 @@
                   <a:t>The ball lands when its vertical displacement is zero: </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>0 = 10.3 t − 1/2 × 9.81 t^2</a:t>
                 </a:r>
                 <a:r>
@@ -3991,11 +3736,7 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>t = (2 × 10.3)/9.81 = 2.10 s</a:t>
                 </a:r>
                 <a:r>
@@ -4021,11 +3762,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>s = 14.7 × 2.10</a:t>
                 </a:r>
                 <a:r>
@@ -4041,11 +3778,7 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>= 31 m</a:t>
                 </a:r>
                 <a:r>
@@ -4476,10 +4209,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -4503,10 +4233,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -4514,10 +4241,7 @@
                       <m:t xml:space="preserve">θ</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -4574,11 +4298,7 @@
                   <a:t>. The tension </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>T</a:t>
                 </a:r>
                 <a:r>
@@ -4594,11 +4314,7 @@
                   <a:t> and the rope is at an angle </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>θ = 25 °</a:t>
                 </a:r>
                 <a:r>
@@ -4645,10 +4361,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -4664,10 +4377,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -4683,10 +4393,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -4702,10 +4409,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -4746,11 +4450,7 @@
                   <a:t>Figure 1: The forces on the sledge: the tension </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>T</a:t>
                 </a:r>
                 <a:r>
@@ -4758,11 +4458,7 @@
                   <a:t>, the weight </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>W</a:t>
                 </a:r>
                 <a:r>
@@ -4770,11 +4466,7 @@
                   <a:t>, the normal contact force </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>R</a:t>
                 </a:r>
                 <a:r>
@@ -4782,11 +4474,7 @@
                   <a:t> and the friction </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>F</a:t>
                 </a:r>
                 <a:r>
@@ -5006,10 +4694,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5032,10 +4717,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5043,10 +4725,7 @@
                       <m:t xml:space="preserve">F</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5054,10 +4733,7 @@
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5070,10 +4746,7 @@
                           <m:rPr>
                             <m:sty m:val="p"/>
                           </m:rPr>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -5083,10 +4756,7 @@
                       </m:fName>
                       <m:e>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -5096,10 +4766,7 @@
                       </m:e>
                     </m:func>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5112,10 +4779,7 @@
                           <m:rPr>
                             <m:sty m:val="p"/>
                           </m:rPr>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -5125,10 +4789,7 @@
                       </m:fName>
                       <m:e>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -5138,10 +4799,7 @@
                       </m:e>
                     </m:func>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5165,10 +4823,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5179,10 +4834,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5209,10 +4861,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5235,10 +4884,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5246,10 +4892,7 @@
                       <m:t xml:space="preserve">R</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5257,10 +4900,7 @@
                       <m:t xml:space="preserve">+</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5273,10 +4913,7 @@
                           <m:rPr>
                             <m:sty m:val="p"/>
                           </m:rPr>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -5286,10 +4923,7 @@
                       </m:fName>
                       <m:e>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -5299,10 +4933,7 @@
                       </m:e>
                     </m:func>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5310,10 +4941,7 @@
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5329,10 +4957,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5340,10 +4965,7 @@
                       <m:t xml:space="preserve">R</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5356,10 +4978,7 @@
                           <m:rPr>
                             <m:sty m:val="p"/>
                           </m:rPr>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -5369,10 +4988,7 @@
                       </m:fName>
                       <m:e>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -5382,10 +4998,7 @@
                       </m:e>
                     </m:func>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5408,10 +5021,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5419,10 +5029,7 @@
                       <m:t xml:space="preserve">R</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5433,10 +5040,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5482,10 +5086,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5493,10 +5094,7 @@
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5509,10 +5107,7 @@
                           <m:rPr>
                             <m:sty m:val="p"/>
                           </m:rPr>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -5522,10 +5117,7 @@
                       </m:fName>
                       <m:e>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -5535,10 +5127,7 @@
                       </m:e>
                     </m:func>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5551,10 +5140,7 @@
                           <m:rPr>
                             <m:sty m:val="p"/>
                           </m:rPr>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -5564,10 +5150,7 @@
                       </m:fName>
                       <m:e>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -5577,10 +5160,7 @@
                       </m:e>
                     </m:func>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5604,10 +5184,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5618,10 +5195,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -5688,11 +5262,7 @@
                   <a:t>(b) Calculate the frictional force </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>F</a:t>
                 </a:r>
                 <a:r>
@@ -5707,11 +5277,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>F = T cos θ = 40 cos 25 °</a:t>
                 </a:r>
                 <a:r>
@@ -5727,11 +5293,7 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>= 36 N</a:t>
                 </a:r>
                 <a:r>
@@ -5750,11 +5312,7 @@
                   <a:t>(c) Calculate the normal contact force </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>R</a:t>
                 </a:r>
                 <a:r>
@@ -5769,11 +5327,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>R + T sin θ = m g</a:t>
                 </a:r>
                 <a:r>
@@ -5781,11 +5335,7 @@
                   <a:t>, so </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>R = 12 × 9.81 − 40 sin 25 °</a:t>
                 </a:r>
                 <a:r>
@@ -5800,11 +5350,7 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>R = 101 N</a:t>
                 </a:r>
                 <a:r>
@@ -5842,11 +5388,7 @@
                   <a:t>Work done </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>= T s cos θ = 40 × 25 × cos 25 °</a:t>
                 </a:r>
                 <a:r>
@@ -5862,11 +5404,7 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>= 910 J</a:t>
                 </a:r>
                 <a:r>
@@ -6317,10 +5855,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6328,10 +5863,7 @@
                       <m:t xml:space="preserve">A</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6341,10 +5873,7 @@
                     <m:sSup>
                       <m:e>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -6354,10 +5883,7 @@
                       </m:e>
                       <m:sup>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -6367,10 +5893,7 @@
                       </m:sup>
                     </m:sSup>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6383,10 +5906,7 @@
                           <m:rPr>
                             <m:sty m:val="p"/>
                           </m:rPr>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -6396,10 +5916,7 @@
                       </m:e>
                       <m:sup>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -6424,10 +5941,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6435,10 +5949,7 @@
                       <m:t xml:space="preserve">R</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6448,10 +5959,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -6461,10 +5969,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -6474,10 +5979,7 @@
                       </m:den>
                     </m:f>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6487,10 +5989,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -6500,10 +5999,7 @@
                         <m:sSup>
                           <m:e>
                             <m:r>
-                              <a:rPr i="0" lang="en-GB" sz="1100">
-                                <a:solidFill>
-                                  <a:srgbClr val="000000"/>
-                                </a:solidFill>
+                              <a:rPr i="0" lang="en-GB">
                                 <a:latin typeface="Cambria Math"/>
                                 <a:ea typeface="Cambria Math"/>
                                 <a:cs typeface="Cambria Math"/>
@@ -6513,10 +6009,7 @@
                           </m:e>
                           <m:sup>
                             <m:r>
-                              <a:rPr i="0" lang="en-GB" sz="1100">
-                                <a:solidFill>
-                                  <a:srgbClr val="000000"/>
-                                </a:solidFill>
+                              <a:rPr i="0" lang="en-GB">
                                 <a:latin typeface="Cambria Math"/>
                                 <a:ea typeface="Cambria Math"/>
                                 <a:cs typeface="Cambria Math"/>
@@ -6526,10 +6019,7 @@
                           </m:sup>
                         </m:sSup>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -6539,10 +6029,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -6552,10 +6039,7 @@
                         <m:sSup>
                           <m:e>
                             <m:r>
-                              <a:rPr i="0" lang="en-GB" sz="1100">
-                                <a:solidFill>
-                                  <a:srgbClr val="000000"/>
-                                </a:solidFill>
+                              <a:rPr i="0" lang="en-GB">
                                 <a:latin typeface="Cambria Math"/>
                                 <a:ea typeface="Cambria Math"/>
                                 <a:cs typeface="Cambria Math"/>
@@ -6565,10 +6049,7 @@
                           </m:e>
                           <m:sup>
                             <m:r>
-                              <a:rPr i="0" lang="en-GB" sz="1100">
-                                <a:solidFill>
-                                  <a:srgbClr val="000000"/>
-                                </a:solidFill>
+                              <a:rPr i="0" lang="en-GB">
                                 <a:latin typeface="Cambria Math"/>
                                 <a:ea typeface="Cambria Math"/>
                                 <a:cs typeface="Cambria Math"/>
@@ -6580,10 +6061,7 @@
                       </m:den>
                     </m:f>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6594,10 +6072,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6624,10 +6099,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6635,10 +6107,7 @@
                       <m:t xml:space="preserve">ε</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6649,10 +6118,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6668,10 +6134,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6679,10 +6142,7 @@
                       <m:t xml:space="preserve">r</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6693,10 +6153,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6726,10 +6183,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6737,10 +6191,7 @@
                       <m:t xml:space="preserve">I</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6750,10 +6201,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -6763,10 +6211,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -6774,10 +6219,7 @@
                           <m:t xml:space="preserve">R</m:t>
                         </m:r>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -6785,10 +6227,7 @@
                           <m:t xml:space="preserve">+</m:t>
                         </m:r>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -6798,10 +6237,7 @@
                       </m:den>
                     </m:f>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6811,10 +6247,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -6824,10 +6257,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -6853,10 +6283,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6867,10 +6294,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6904,10 +6328,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6915,10 +6336,7 @@
                       <m:t xml:space="preserve">V</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6926,10 +6344,7 @@
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6937,10 +6352,7 @@
                       <m:t xml:space="preserve">ε</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6948,10 +6360,7 @@
                       <m:t xml:space="preserve">−</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6959,10 +6368,7 @@
                       <m:t xml:space="preserve">Ir</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -6973,10 +6379,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -7018,10 +6421,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -7029,10 +6429,7 @@
                       <m:t xml:space="preserve">ΔQ</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -7040,10 +6437,7 @@
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -7051,10 +6445,7 @@
                       <m:t xml:space="preserve">IΔt</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -7065,10 +6456,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -7091,10 +6479,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -7102,10 +6487,7 @@
                       <m:t xml:space="preserve">N</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -7115,10 +6497,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -7128,10 +6507,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -7141,10 +6517,7 @@
                       </m:den>
                     </m:f>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -7154,10 +6527,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -7167,10 +6537,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -7180,10 +6547,7 @@
                         <m:sSup>
                           <m:e>
                             <m:r>
-                              <a:rPr i="0" lang="en-GB" sz="1100">
-                                <a:solidFill>
-                                  <a:srgbClr val="000000"/>
-                                </a:solidFill>
+                              <a:rPr i="0" lang="en-GB">
                                 <a:latin typeface="Cambria Math"/>
                                 <a:ea typeface="Cambria Math"/>
                                 <a:cs typeface="Cambria Math"/>
@@ -7193,10 +6557,7 @@
                           </m:e>
                           <m:sup>
                             <m:r>
-                              <a:rPr i="0" lang="en-GB" sz="1100">
-                                <a:solidFill>
-                                  <a:srgbClr val="000000"/>
-                                </a:solidFill>
+                              <a:rPr i="0" lang="en-GB">
                                 <a:latin typeface="Cambria Math"/>
                                 <a:ea typeface="Cambria Math"/>
                                 <a:cs typeface="Cambria Math"/>
@@ -7208,10 +6569,7 @@
                       </m:den>
                     </m:f>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -7221,10 +6579,7 @@
                     <m:sSup>
                       <m:e>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -7234,10 +6589,7 @@
                       </m:e>
                       <m:sup>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -7342,11 +6694,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>A = 0.20 × 10^(−6) m^2</a:t>
                 </a:r>
                 <a:r>
@@ -7361,11 +6709,7 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>R = (ρ L)/A = (4.9 × 10^(−7) × 1.50)/(0.20 × 10^(−6)) = 3.68 Ω</a:t>
                 </a:r>
                 <a:r>
@@ -7384,11 +6728,7 @@
                   <a:t>(b) The wire is connected across a cell of electromotive force </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>ε = 1.50 V</a:t>
                 </a:r>
                 <a:r>
@@ -7396,11 +6736,7 @@
                   <a:t> and internal resistance </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>r = 0.80 Ω</a:t>
                 </a:r>
                 <a:r>
@@ -7422,11 +6758,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>I = ε/(R + r) = 1.50/(3.68 + 0.80)</a:t>
                 </a:r>
                 <a:r>
@@ -7442,11 +6774,7 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>= 0.34 A</a:t>
                 </a:r>
                 <a:r>
@@ -7472,11 +6800,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>V = ε − I r = 1.50 − 0.335 × 0.80 = 1.23 V</a:t>
                 </a:r>
                 <a:r>
@@ -7510,11 +6834,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>Δ Q = I Δ t = 0.335 × 120 = 40 C</a:t>
                 </a:r>
                 <a:r>
@@ -7529,11 +6849,7 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>N = (Δ Q)/e = 40/(1.60 × 10^(−19)) = 2.5 × 10^20</a:t>
                 </a:r>
                 <a:r>
@@ -8023,10 +7339,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -8037,10 +7350,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -8048,10 +7358,7 @@
                       <m:t xml:space="preserve">ms</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -8062,10 +7369,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -8088,10 +7392,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -8099,10 +7400,7 @@
                       <m:t xml:space="preserve">f</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -8112,10 +7410,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -8125,10 +7420,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -8138,10 +7430,7 @@
                       </m:den>
                     </m:f>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -8152,10 +7441,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -8189,10 +7475,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -8203,10 +7486,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -8214,10 +7494,7 @@
                       <m:t xml:space="preserve">V</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -8228,10 +7505,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -8277,10 +7551,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -8288,10 +7559,7 @@
                       <m:t xml:space="preserve">λ</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -8301,10 +7569,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -8314,10 +7579,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -8327,10 +7589,7 @@
                       </m:den>
                     </m:f>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -8340,10 +7599,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -8353,10 +7609,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -8382,10 +7635,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -8396,10 +7646,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -8493,11 +7740,7 @@
                   <a:t>One cycle spans four divisions, so the period is </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>4 × 0.50 ms = 2.0 ms</a:t>
                 </a:r>
                 <a:r>
@@ -8512,11 +7755,7 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>f = 1/T = 500 Hz</a:t>
                 </a:r>
                 <a:r>
@@ -8542,11 +7781,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>2.5 × 2.0 V = 5.0 V</a:t>
                 </a:r>
                 <a:r>
@@ -8584,11 +7819,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>λ = v/f = 340/500</a:t>
                 </a:r>
                 <a:r>
@@ -8604,11 +7835,7 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>= 0.68 m</a:t>
                 </a:r>
                 <a:r>
@@ -8995,10 +8222,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -9029,10 +8253,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -9040,10 +8261,7 @@
                       <m:t xml:space="preserve">w</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -9053,10 +8271,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -9066,10 +8281,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -9079,10 +8291,7 @@
                       </m:den>
                     </m:f>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -9092,10 +8301,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -9105,10 +8311,7 @@
                         <m:sSup>
                           <m:e>
                             <m:r>
-                              <a:rPr i="0" lang="en-GB" sz="1100">
-                                <a:solidFill>
-                                  <a:srgbClr val="000000"/>
-                                </a:solidFill>
+                              <a:rPr i="0" lang="en-GB">
                                 <a:latin typeface="Cambria Math"/>
                                 <a:ea typeface="Cambria Math"/>
                                 <a:cs typeface="Cambria Math"/>
@@ -9118,10 +8321,7 @@
                           </m:e>
                           <m:sup>
                             <m:r>
-                              <a:rPr i="0" lang="en-GB" sz="1100">
-                                <a:solidFill>
-                                  <a:srgbClr val="000000"/>
-                                </a:solidFill>
+                              <a:rPr i="0" lang="en-GB">
                                 <a:latin typeface="Cambria Math"/>
                                 <a:ea typeface="Cambria Math"/>
                                 <a:cs typeface="Cambria Math"/>
@@ -9131,10 +8331,7 @@
                           </m:sup>
                         </m:sSup>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -9144,10 +8341,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -9157,10 +8351,7 @@
                         <m:sSup>
                           <m:e>
                             <m:r>
-                              <a:rPr i="0" lang="en-GB" sz="1100">
-                                <a:solidFill>
-                                  <a:srgbClr val="000000"/>
-                                </a:solidFill>
+                              <a:rPr i="0" lang="en-GB">
                                 <a:latin typeface="Cambria Math"/>
                                 <a:ea typeface="Cambria Math"/>
                                 <a:cs typeface="Cambria Math"/>
@@ -9170,10 +8361,7 @@
                           </m:e>
                           <m:sup>
                             <m:r>
-                              <a:rPr i="0" lang="en-GB" sz="1100">
-                                <a:solidFill>
-                                  <a:srgbClr val="000000"/>
-                                </a:solidFill>
+                              <a:rPr i="0" lang="en-GB">
                                 <a:latin typeface="Cambria Math"/>
                                 <a:ea typeface="Cambria Math"/>
                                 <a:cs typeface="Cambria Math"/>
@@ -9201,10 +8389,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -9215,10 +8400,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -9275,10 +8457,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -9294,10 +8473,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -9322,10 +8498,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -9335,10 +8508,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -9348,10 +8518,7 @@
                       </m:den>
                     </m:f>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -9374,10 +8541,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -9393,10 +8557,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -9412,10 +8573,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -9431,10 +8589,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -9479,11 +8634,7 @@
                   <a:t>(a) Calculate the fringe separation </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>w</a:t>
                 </a:r>
                 <a:r>
@@ -9506,11 +8657,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>w = (λ D)/s = (633 × 10^(−9) × 2.40)/(0.25 × 10^(−3))</a:t>
                 </a:r>
                 <a:r>
@@ -9526,11 +8673,7 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>= 6.1 mm</a:t>
                 </a:r>
                 <a:r>
@@ -9579,11 +8722,7 @@
                   <a:t>(c) Calculate the percentage uncertainty in </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>w</a:t>
                 </a:r>
                 <a:r>
@@ -9591,11 +8730,7 @@
                   <a:t> that the uncertainty in </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>s</a:t>
                 </a:r>
                 <a:r>
@@ -9610,11 +8745,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>0.01/0.25 × 100 = 4 %</a:t>
                 </a:r>
                 <a:r>
@@ -9629,11 +8760,7 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>w</a:t>
                 </a:r>
                 <a:r>
@@ -9641,11 +8768,7 @@
                   <a:t> is inversely proportional to </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>s</a:t>
                 </a:r>
                 <a:r>
@@ -9653,11 +8776,7 @@
                   <a:t>, so the uncertainty in </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>w</a:t>
                 </a:r>
                 <a:r>
@@ -9665,11 +8784,7 @@
                   <a:t> is also </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>4 %</a:t>
                 </a:r>
                 <a:r>
@@ -10627,10 +9742,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -10638,10 +9750,7 @@
                       <m:t xml:space="preserve">μ</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -10651,10 +9760,7 @@
                     <m:sSup>
                       <m:e>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -10664,10 +9770,7 @@
                       </m:e>
                       <m:sup>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -10677,10 +9780,7 @@
                       </m:sup>
                     </m:sSup>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -10691,10 +9791,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -10702,10 +9799,7 @@
                       <m:t xml:space="preserve">kg</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -10718,10 +9812,7 @@
                           <m:rPr>
                             <m:sty m:val="p"/>
                           </m:rPr>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -10731,10 +9822,7 @@
                       </m:e>
                       <m:sup>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -10760,10 +9848,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -10771,10 +9856,7 @@
                       <m:t xml:space="preserve">f</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -10784,10 +9866,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -10797,10 +9876,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -10808,10 +9884,7 @@
                           <m:t xml:space="preserve">2</m:t>
                         </m:r>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -10837,10 +9910,7 @@
                     </m:oMathParaPr>
                     <m:oMath>
                       <m:r>
-                        <a:rPr i="1" lang="en-GB" sz="1100">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
+                        <a:rPr i="1" lang="en-GB">
                           <a:latin typeface="Cambria Math"/>
                           <a:ea typeface="Cambria Math"/>
                           <a:cs typeface="Cambria Math"/>
@@ -10848,10 +9918,7 @@
                         <m:t xml:space="preserve">v</m:t>
                       </m:r>
                       <m:r>
-                        <a:rPr i="0" lang="en-GB" sz="1100">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
+                        <a:rPr i="0" lang="en-GB">
                           <a:latin typeface="Cambria Math"/>
                           <a:ea typeface="Cambria Math"/>
                           <a:cs typeface="Cambria Math"/>
@@ -10867,10 +9934,7 @@
                           <m:f>
                             <m:num>
                               <m:r>
-                                <a:rPr i="1" lang="en-GB" sz="1100">
-                                  <a:solidFill>
-                                    <a:srgbClr val="000000"/>
-                                  </a:solidFill>
+                                <a:rPr i="1" lang="en-GB">
                                   <a:latin typeface="Cambria Math"/>
                                   <a:ea typeface="Cambria Math"/>
                                   <a:cs typeface="Cambria Math"/>
@@ -10880,10 +9944,7 @@
                             </m:num>
                             <m:den>
                               <m:r>
-                                <a:rPr i="1" lang="en-GB" sz="1100">
-                                  <a:solidFill>
-                                    <a:srgbClr val="000000"/>
-                                  </a:solidFill>
+                                <a:rPr i="1" lang="en-GB">
                                   <a:latin typeface="Cambria Math"/>
                                   <a:ea typeface="Cambria Math"/>
                                   <a:cs typeface="Cambria Math"/>
@@ -10914,10 +9975,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -10925,10 +9983,7 @@
                       <m:t xml:space="preserve">v</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -10944,10 +9999,7 @@
                         <m:f>
                           <m:num>
                             <m:r>
-                              <a:rPr i="0" lang="en-GB" sz="1100">
-                                <a:solidFill>
-                                  <a:srgbClr val="000000"/>
-                                </a:solidFill>
+                              <a:rPr i="0" lang="en-GB">
                                 <a:latin typeface="Cambria Math"/>
                                 <a:ea typeface="Cambria Math"/>
                                 <a:cs typeface="Cambria Math"/>
@@ -10957,10 +10009,7 @@
                           </m:num>
                           <m:den>
                             <m:r>
-                              <a:rPr i="0" lang="en-GB" sz="1100">
-                                <a:solidFill>
-                                  <a:srgbClr val="000000"/>
-                                </a:solidFill>
+                              <a:rPr i="0" lang="en-GB">
                                 <a:latin typeface="Cambria Math"/>
                                 <a:ea typeface="Cambria Math"/>
                                 <a:cs typeface="Cambria Math"/>
@@ -10970,10 +10019,7 @@
                             <m:sSup>
                               <m:e>
                                 <m:r>
-                                  <a:rPr i="0" lang="en-GB" sz="1100">
-                                    <a:solidFill>
-                                      <a:srgbClr val="000000"/>
-                                    </a:solidFill>
+                                  <a:rPr i="0" lang="en-GB">
                                     <a:latin typeface="Cambria Math"/>
                                     <a:ea typeface="Cambria Math"/>
                                     <a:cs typeface="Cambria Math"/>
@@ -10983,10 +10029,7 @@
                               </m:e>
                               <m:sup>
                                 <m:r>
-                                  <a:rPr i="0" lang="en-GB" sz="1100">
-                                    <a:solidFill>
-                                      <a:srgbClr val="000000"/>
-                                    </a:solidFill>
+                                  <a:rPr i="0" lang="en-GB">
                                     <a:latin typeface="Cambria Math"/>
                                     <a:ea typeface="Cambria Math"/>
                                     <a:cs typeface="Cambria Math"/>
@@ -11016,10 +10059,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -11030,10 +10070,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -11041,10 +10078,7 @@
                       <m:t xml:space="preserve">m</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -11057,10 +10091,7 @@
                           <m:rPr>
                             <m:sty m:val="p"/>
                           </m:rPr>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -11070,10 +10101,7 @@
                       </m:e>
                       <m:sup>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -11098,10 +10126,7 @@
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
-                      <a:rPr i="1" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="1" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -11109,10 +10134,7 @@
                       <m:t xml:space="preserve">f</m:t>
                     </m:r>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -11122,10 +10144,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -11135,10 +10154,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -11146,10 +10162,7 @@
                           <m:t xml:space="preserve">2</m:t>
                         </m:r>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -11159,10 +10172,7 @@
                       </m:den>
                     </m:f>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -11172,10 +10182,7 @@
                     <m:f>
                       <m:num>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -11185,10 +10192,7 @@
                       </m:num>
                       <m:den>
                         <m:r>
-                          <a:rPr i="0" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="0" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -11198,10 +10202,7 @@
                       </m:den>
                     </m:f>
                     <m:r>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -11212,10 +10213,7 @@
                       <m:rPr>
                         <m:sty m:val="p"/>
                       </m:rPr>
-                      <a:rPr i="0" lang="en-GB" sz="1100">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:rPr i="0" lang="en-GB">
                         <a:latin typeface="Cambria Math"/>
                         <a:ea typeface="Cambria Math"/>
                         <a:cs typeface="Cambria Math"/>
@@ -11289,10 +10287,7 @@
                       <m:deg/>
                       <m:e>
                         <m:r>
-                          <a:rPr i="1" lang="en-GB" sz="1100">
-                            <a:solidFill>
-                              <a:srgbClr val="000000"/>
-                            </a:solidFill>
+                          <a:rPr i="1" lang="en-GB">
                             <a:latin typeface="Cambria Math"/>
                             <a:ea typeface="Cambria Math"/>
                             <a:cs typeface="Cambria Math"/>
@@ -11409,11 +10404,7 @@
                   <a:t>. Its mass per unit length is </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>μ = 1.2 × 10^(−3) kg m^(−1)</a:t>
                 </a:r>
                 <a:r>
@@ -11429,11 +10420,7 @@
                   <a:t>), which is </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>f = v/(2 L)</a:t>
                 </a:r>
                 <a:r>
@@ -11445,11 +10432,7 @@
               <a:p>
                 <a:pPr algn="ctr"/>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>v = sqrt(T/μ)</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB"/>
@@ -11467,11 +10450,7 @@
               </a:p>
               <a:p>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>v = sqrt(52/(1.2 × 10^(−3)))</a:t>
                 </a:r>
                 <a:r>
@@ -11487,11 +10466,7 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>= 208 m s^(−1)</a:t>
                 </a:r>
                 <a:r>
@@ -11506,11 +10481,7 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>f = v/(2 L) = 208/1.30 = 160 Hz</a:t>
                 </a:r>
                 <a:r>
@@ -11570,11 +10541,7 @@
                   <a:t>The frequency is proportional to </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB" sz="1100">
-                    <a:solidFill>
-                      <a:srgbClr val="000000"/>
-                    </a:solidFill>
-                  </a:rPr>
+                  <a:rPr i="1" lang="en-GB"/>
                   <a:t>sqrt(T)</a:t>
                 </a:r>
                 <a:r>
