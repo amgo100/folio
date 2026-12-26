@@ -3783,10 +3783,7 @@ fn build_pages(
     let mut ahead = Lookahead::new(cache, caches, &runs);
     // Test hooks that change a page by its lines or its number lay it out
     // alone.
-    let look_ahead = std::env::var("FOLIO_LA").as_deref() != Ok("forward")
-        && input.look_ahead
-        && regions.reserve.is_none()
-        && regions.stall.is_none();
+    let look_ahead = input.look_ahead && regions.reserve.is_none() && regions.stall.is_none();
     let mut follow: Option<RunPage> = None;
     // The margin notes moved on to the next page (SPEC §7.6).
     let mut margin_queue: Vec<Arc<super::flow::Note>> = Vec::new();
@@ -4357,29 +4354,6 @@ fn build_pages(
             };
             stuck.push(span.unwrap_or_else(Span::detached));
         }
-    }
-    if std::env::var_os("FOLIO_LA_LOG").is_some() {
-        // TEMP
-        for (i, page) in run.iter().enumerate() {
-            let out = &page.out;
-            let c = i + 1 == run.len() || out.stops;
-            eprintln!(
-                "LAPAGE {} gap={:.1} soft={:.1} hard={:.1} closes={} window={}",
-                i + 1,
-                out.toll.soft(false),
-                out.toll.soft(c),
-                out.toll.hard(),
-                c as u8,
-                page.window
-                    .as_ref()
-                    .map_or("-".into(), |w| format!("{:?}", w.end)),
-            );
-        }
-        eprintln!(
-            "LADONE pages={} last={last:?} {}",
-            pages.len(),
-            ahead.stats()
-        );
     }
     // Margin notes moved on past the last page with a margin column are
     // not placed (SPEC §7.6).

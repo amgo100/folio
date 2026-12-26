@@ -14,8 +14,8 @@
 //!
 //! **The search** breaks a page once for each state it may start from, which
 //! gives every place it may end at with what that costs and the state it
-//! leaves ([`tries`]), and walks the pages of the window in order, with the
-//! cheapest paths to each state. A path is allowed where the constraints it
+//! leaves ([`tries`]), and goes on with the cheapest path so far until none
+//! left can be cheaper than the best one through the window. A path is allowed where the constraints it
 //! goes against cost no more in all than those of the forward path, and it
 //! is taken where it costs at least [`GAIN`] less. Of paths that cost the
 //! same, one whose first page takes its forward end is taken first, then the
@@ -48,14 +48,15 @@ use crate::hash::Fx;
 /// How many pages a page's end is chosen over, the page among them.
 const WINDOW: usize = 4;
 
-/// How much less than the forward path a path must cost to be taken: as
-/// much as a page a tenth empty costs.
+/// How much less than the forward path a path must cost to be taken: with
+/// less to gain, pages stay where they are, those before an edit too.
 const GAIN: f64 = 10.0;
 
-/// What each page of a path costs beside its break. It counts where paths
-/// end after different numbers of pages, at a forced break or the end of the
-/// flow.
-const PAGE: f64 = 100.0;
+/// What each page of a path costs beside its break, its paper: the share of
+/// it that a page leaves empty counts again ([`Toll`]). It counts whole where
+/// paths end after different numbers of pages, at a forced break or the end
+/// of the flow.
+pub(super) const PAGE: f64 = 100.0;
 
 /// How many states a search breaks a page from at the most. It then takes
 /// the best path it has.
@@ -348,8 +349,6 @@ pub(super) struct Lookahead<'a> {
     chain: VecDeque<Step>,
     /// What each page tried gave, by its index and where it starts.
     tries: HashMap<usize, HashMap<u64, Vec<(usize, LayoutPart, Rc<Tries>)>>>,
-    stat: [usize; 4],
-    time: [std::time::Duration; 3],
 }
 
 impl<'a> Lookahead<'a> {
@@ -360,16 +359,7 @@ impl<'a> Lookahead<'a> {
             runs,
             chain: VecDeque::new(),
             tries: HashMap::new(),
-            stat: [0; 4],
-            time: Default::default(),
         }
-    }
-
-    pub(super) fn stats(&self) -> String {
-        format!(
-            "searches={} tries={} again={} windows={} times={:?}",
-            self.stat[0], self.stat[1], self.stat[2], self.stat[3], self.time
-        )
     }
 
     /// Page `n` of the document, which starts at `start`, broken where the
@@ -409,11 +399,8 @@ impl<'a> Lookahead<'a> {
                     _ => prepare(n + i, start.at, start.part.clone()).frame,
                 };
                 let found = cache.window(&request, &start.part, None, true, &mut frame);
-                self.stat[3] += 1;
                 window = Some(found.unwrap_or_else(|| {
-                    let t = std::time::Instant::now();
                     let w = self.search(n, start, prepare);
-                    self.time[0] += t.elapsed();
                     w
                 }));
             }
@@ -466,7 +453,6 @@ impl<'a> Lookahead<'a> {
     /// Finds the cheapest path from page `n`, which starts at `start`, and
     /// keeps where it ends the page in the page cache.
     fn search(&mut self, n: usize, start: &Start, prepare: &mut Prepare<'_>) -> Arc<Window> {
-        self.stat[0] += 1;
         let (mut most, mut total) = (0.0, 0.0);
         let mut read = Extent::default();
         let mut sided = false;
@@ -588,10 +574,7 @@ impl<'a> Lookahead<'a> {
             return tries.clone();
         }
         let request = start.frame.request(&start.flow, self.caches, &start.part);
-        let t = std::time::Instant::now();
         let tries = Rc::new(tries(&request, &start.part));
-        self.time[1] += t.elapsed();
-        self.stat[1] += 1;
         // The forward end is that of the forward path's page.
         debug_assert!((self.chain.iter()).all(|step| step.start.part != start.part
             || step.start.at != start.at

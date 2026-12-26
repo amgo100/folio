@@ -29,6 +29,7 @@ use super::assemble::assemble;
 use super::cache::Extent;
 use super::container::{Laid, lay_alone, lay_container, whole};
 use super::floats::{Area, DEFER, Exclusion, FloatSet, Limits, LineAt, Waiting};
+use super::lookahead::PAGE;
 use super::margin::{NoteLines, note_display, note_flow};
 use super::{
     Aligned, Aligning, BesideLine, CellAt, EPSILON, FILL, LayoutPart, Overfull, PageOut, Reports,
@@ -2598,10 +2599,13 @@ pub(super) struct Toll {
 impl Toll {
     /// Of a page `empty` of whose height is left over, whose break splits a
     /// note, leaves floats waiting or falls in blocks with a `break-cost` for
-    /// `soft`, and goes against constraints for `hard`.
+    /// `soft`, and goes against constraints for `hard`. The empty part costs
+    /// what it does for the page alone, and its share of a page's paper: else
+    /// a path over pages that all leave a little empty would seem as good as
+    /// one that comes further in as many.
     fn new(empty: f64, soft: f64, hard: f64) -> Self {
         Self {
-            gap: (FILL * empty * empty).to_bits(),
+            gap: (FILL * empty * empty + PAGE * empty).to_bits(),
             soft: soft.to_bits(),
             hard: hard.to_bits(),
         }
