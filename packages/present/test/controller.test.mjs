@@ -358,7 +358,7 @@ test("a slide's effects come once, and only a move to the next place plays them"
     [["a", false, { slide: 1 }], ["p", false, { slide: 1 }]]);
   // A state that keeps the place says nothing of a move.
   assert.deepEqual(await moved({ type: "blank", on: true }), [["a", undefined, undefined], ["p", undefined, undefined]]);
-  // A core from before host API 0.2.64 has none.
+  // A core from before host API 0.2.66 has none.
   delete core.effects;
   controller.command({ type: "goTo", slide: 0, step: 1 });
   await settle();

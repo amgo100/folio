@@ -36,6 +36,9 @@ class Project {
   pin() { return { pinned: "0.0.0-test", compiler: "0.0.0-test", matches: true }; }
   setManifest() {}
   setLockfile() {}
+  chosen = "main.fol";
+  setEntry(path) { this.chosen = path ?? "main.fol"; }
+  entry() { return this.chosen; }
   setSource(path, text) { this.sourcesSet.set(path, text); }
   removeSource(path) { return this.sourcesSet.delete(path); }
   setFile(path, bytes) { this.files.set(path, bytes); }
@@ -62,6 +65,10 @@ test("a client calls a project and its deck through a port", async () => {
     assert.equal((await client.pin()).matches, true);
     await client.setSource("main.fol", "= Hello");
     assert.deepEqual(await client.sources(), ["main.fol"]);
+    await client.setEntry("lessons/forces/slides.fol");
+    assert.equal(await client.entry(), "lessons/forces/slides.fol");
+    await client.setEntry(null);
+    assert.equal(await client.entry(), "main.fol");
     const bytes = Uint8Array.of(9, 8, 7);
     await client.setFile("data.csv", bytes);
     assert.deepEqual([...project.files.get("data.csv")], [9, 8, 7]);

@@ -529,7 +529,10 @@ fn set_fonts(
 /// Marks the outputs of the world's builds as files no build reads, and
 /// drops the mark of a path that is no longer one. Returns the paths whose
 /// mark changed.
-fn mark_outputs(world: &mut World, outputs: &BTreeMap<String, ecow::EcoString>) -> Vec<String> {
+pub(crate) fn mark_outputs(
+    world: &mut World,
+    outputs: &BTreeMap<String, ecow::EcoString>,
+) -> Vec<String> {
     let mut changed = Vec::new();
     let stale: Vec<String> = world
         .unreadable_sources()

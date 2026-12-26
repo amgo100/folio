@@ -27,6 +27,12 @@ pub(crate) struct PresentArgs {
     #[arg(long, value_name = "VARIANT")]
     variant: Option<String>,
 
+    /// The content file to build, in place of `project.entry` of
+    /// folio.toml: one document of a project that holds several, such as
+    /// lessons/forces/slides.fol
+    #[arg(long, value_name = "FILE")]
+    entry: Option<String>,
+
     /// The project directory, which holds folio.toml [default: the current
     /// directory or the nearest one above it that holds folio.toml]
     #[arg(long, value_name = "DIR")]
@@ -68,6 +74,10 @@ pub(crate) fn present(args: &PresentArgs) -> ExitCode {
         Ok(root) => root,
         Err(message) => return fail(message),
     };
+    let entry = match project::entry(&root, args.entry.as_deref()) {
+        Ok(entry) => entry,
+        Err(message) => return fail(message),
+    };
     // Another pin than this version, without `--compiler current`, is an
     // error here: `folio` hands the command to an installed pinned version
     // before this runs.
@@ -84,13 +94,16 @@ pub(crate) fn present(args: &PresentArgs) -> ExitCode {
         }
     }
     if let Ok(text) = std::fs::read_to_string(root.join(project::MANIFEST))
-        && let Ok(manifest) = Manifest::parse(&text, World::MANIFEST)
+        && let Ok(manifest) = Manifest::parse_for(&text, World::MANIFEST, entry.as_ref())
         && let Err(error) = declares(&manifest, args.variant.as_slice(), &[])
     {
         print(&TextFiles::new(), &[error], color);
         return ExitCode::from(FAILURE);
     }
-    let mut options = PresentOptions::new(&root).port(args.port).today(args.today);
+    let mut options = PresentOptions::new(&root)
+        .port(args.port)
+        .today(args.today)
+        .entry(entry.clone());
     if let Some(variant) = &args.variant {
         options = options.variant(variant);
     }

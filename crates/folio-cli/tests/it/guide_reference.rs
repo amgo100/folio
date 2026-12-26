@@ -178,6 +178,22 @@ fn shuffled_versions_build_one_at_a_time() {
     assert_eq!(stderr(&output), "wrote out/B/main-quiz.pdf\n");
 }
 
+/// The lessons of one project, as `cli.md` builds them.
+#[test]
+fn lessons_build_one_at_a_time() {
+    let dir = copy_of("cli/lessons");
+    let quoted = block_after(&page("cli.md"), "## Several documents in one project");
+    let lines: Vec<_> = quoted.lines().collect();
+    assert_eq!(lines.len(), 4, "{quoted}");
+    for pair in lines.chunks(2) {
+        let command = pair[0].strip_prefix("$ folio ").unwrap();
+        let args: Vec<_> = command.split(' ').collect();
+        let output = folio(dir.path(), &args);
+        assert!(output.status.success(), "{}", stderr(&output));
+        assert_eq!(stderr(&output), format!("{}\n", pair[1]));
+    }
+}
+
 #[test]
 fn worksheet_checks_and_queries() {
     let dir = copy_of("cli/worksheet");

@@ -115,7 +115,7 @@ export interface Move {
   /**
    * The effects of the slide's step changes and its transition (SPEC
    * §10.2), sent once for each slide the window comes to; `null` from a
-   * core before host API 0.2.64, whose moves play nothing.
+   * core before host API 0.2.66, whose moves play nothing.
    */
   effects?: SlideEffects | null;
   /**

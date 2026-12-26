@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.64
+## 0.2.66
 
 Adds `PresentSession.effects(slide)`: the slide's transition, its step
 controls with their entrances, exits and emphases, and which of them hold
@@ -33,6 +33,17 @@ each item of the display lists `step` gives, as `SlideEffects` of
 to its windows once for each slide, and `<folio-slide>` plays them when the
 deck moves forward, as `folio present` does (SPEC §11.4, #2119). With an
 older addon the windows change at once. Breaks nothing.
+
+## 0.2.65
+
+`Project.setEntry(path)` builds another content file of the project than the
+one `folio.toml` names as `project.entry`, and `setEntry(null)` that one
+again; `Project.entry()` answers the one built (SPEC §4.1, D-2097-1, #2097).
+A portable copy exported with an entry chosen holds that document and the
+files it reads, its record lists the rest as `left_out`, and an import with a
+file at one of those paths is not `ok`. `{dir}` in `[output] path` is the entry's directory in the
+project, and the default path starts `out/{dir}/`: the output of an entry in
+a directory has a new path. Breaks nothing in the API.
 
 ## 0.2.63
 

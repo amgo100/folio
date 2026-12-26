@@ -25,7 +25,7 @@ export interface PresentCore {
   readonly isStale: boolean;
   outline(): unknown;
   step(slide: number, step: number): StepLists;
-  /** What a slide's step changes and its transition play; from host API 0.2.64. */
+  /** What a slide's step changes and its transition play; from host API 0.2.66. */
   effects?(slide: number): SlideEffects;
   painted(): Uint8Array | null;
   goTo(slide: number, step: number, part?: number): boolean;

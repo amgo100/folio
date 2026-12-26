@@ -188,7 +188,14 @@ fn run(
         Ok(text) => text,
         Err(e) => return fail(format!("cannot read {LOCKFILE}: {e}")),
     };
-    let mut world = match World::builder().build(&manifest, lockfile.as_deref()) {
+    let entry = match project::entry(&root, args.entry.as_deref()) {
+        Ok(entry) => entry,
+        Err(message) => return fail(message),
+    };
+    let mut world = match World::builder()
+        .entry(entry)
+        .build(&manifest, lockfile.as_deref())
+    {
         Ok(world) => world,
         Err(errors) => {
             let mut files = TextFiles::new();

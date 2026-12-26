@@ -138,7 +138,14 @@ fn run(args: &QueryArgs, document: &mut Document, json: bool, color: bool) -> Ex
         Ok(text) => text,
         Err(e) => return fail(document, format!("cannot read {LOCKFILE}: {e}")),
     };
-    let mut world = match World::builder().build(&manifest, lockfile.as_deref()) {
+    let entry = match project::entry(&root, project_args.entry.as_deref()) {
+        Ok(entry) => entry,
+        Err(message) => return fail(document, message),
+    };
+    let mut world = match World::builder()
+        .entry(entry)
+        .build(&manifest, lockfile.as_deref())
+    {
         Ok(world) => world,
         Err(errors) => {
             let mut files = TextFiles::new();

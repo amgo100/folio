@@ -53,6 +53,12 @@ struct LockArgs {
     #[arg(long)]
     update: bool,
 
+    /// The content file to build, in place of `project.entry` of
+    /// folio.toml: one document of a project that holds several, such as
+    /// lessons/forces/slides.fol
+    #[arg(long, value_name = "FILE")]
+    entry: Option<String>,
+
     /// The project directory, which holds folio.toml [default: the current
     /// directory or the nearest one above it that holds folio.toml]
     #[arg(long, value_name = "DIR")]
@@ -97,7 +103,14 @@ fn lock(args: &LockArgs) -> ExitCode {
         Ok(text) => text,
         Err(e) => return fail(format!("cannot read {LOCKFILE}: {e}")),
     };
-    let mut world = match World::builder().build(&manifest, lockfile.as_deref()) {
+    let entry = match project::entry(&root, args.entry.as_deref()) {
+        Ok(entry) => entry,
+        Err(message) => return fail(message),
+    };
+    let mut world = match World::builder()
+        .entry(entry)
+        .build(&manifest, lockfile.as_deref())
+    {
         Ok(world) => world,
         Err(errors) => {
             let mut files = TextFiles::new();

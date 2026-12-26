@@ -1,0 +1,7 @@
+#doc(title: [Momentum])
+
+= Momentum
+
+The momentum of a body is $p = m v$.
+
+#include "/activities/ramp.fol"

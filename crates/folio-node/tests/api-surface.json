@@ -1,5 +1,5 @@
 {
-  "api": "0.2.64",
+  "api": "0.2.66",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -123,6 +123,7 @@
       "dropBlock",
       "editSettings",
       "elementStyle",
+      "entry",
       "exportComments",
       "exportPortable",
       "filesRead",
@@ -165,6 +166,7 @@
       "serve",
       "served",
       "setDeclaration",
+      "setEntry",
       "setFile",
       "setFonts",
       "setLockfile",

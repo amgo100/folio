@@ -27,7 +27,7 @@ use folio::live::{
 };
 use folio::{
     Abs, BuildKey, Diagnostic, Failed, FileKind, FileRead, FontFile, FontOrigin, Name, Point,
-    Target, World, WorldBuilder,
+    ProjectPath, Target, World, WorldBuilder,
 };
 use folio_component::{Key, PointerKind, SessionTime, Value, View};
 use folio_render::DisplayList;
@@ -235,6 +235,27 @@ impl Host {
     pub fn set_manifest(&mut self, text: &str) -> HostResult<()> {
         self.release_decks();
         self.world.set_manifest(text).map_err(project_errors)
+    }
+
+    /// Builds another content file of the project than the one its
+    /// `folio.toml` names as `project.entry`, or that one again with `None`
+    /// ([`World::set_entry`]): one document of a project that holds several.
+    /// It stays chosen when the manifest is replaced. Fails, changing
+    /// nothing, for a path that is not a content file's, and where the
+    /// output path does not keep the documents' outputs apart.
+    pub fn set_entry(&mut self, path: Option<&str>) -> HostResult<()> {
+        let entry = path
+            .map(ProjectPath::content_file)
+            .transpose()
+            .map_err(|e| error(e.to_string()))?;
+        self.release_decks();
+        self.world.set_entry(entry).map_err(project_errors)
+    }
+
+    /// The content file the project's builds start from: the one chosen
+    /// with [`Host::set_entry`], or the one `folio.toml` names.
+    pub fn entry(&self) -> &str {
+        self.world.manifest().project.entry.v.as_str()
     }
 
     /// Replaces the lockfile, or removes it with `None`.
