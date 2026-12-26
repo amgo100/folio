@@ -530,6 +530,7 @@ pub(super) fn lay(
         container_floats: None,
         column_breaks: false,
         until: None,
+        end: None,
         taller: None,
         align: None,
         area_tops: EcoVec::new(),

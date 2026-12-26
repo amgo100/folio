@@ -10,12 +10,13 @@ use ecow::EcoVec;
 use folio_component::{Abs, Size};
 
 use super::super::container::ContainerRead;
-use super::super::flow::{Beside, Boundary, Float, FlowStats, Item, Leaf, Part, Shared};
+use super::super::flow::{Beside, Boundary, Float, Flow, FlowStats, Item, Leaf, Part, Shared};
 use super::super::footnote::Carried;
 use super::super::master::BaselineGrid;
 use super::floats::{Limits, Waiting};
-use super::run::{PageRequest, SlideAlign, layout_page};
-use super::{Aligned, MAX_AGE, PageOut, State};
+use super::lookahead::Frame;
+use super::run::{PageRequest, Run, SlideAlign, layout_page};
+use super::{Aligned, LayoutPart, MAX_AGE, PageOut, State};
 use crate::hash::Fx;
 
 /// The bodies of pages broken and assembled, memoised.
@@ -38,6 +39,9 @@ pub struct PageCache {
     /// that finds a page of one follows it, trying that run's next page
     /// first (the convergence short-circuit; SPEC §2.3).
     runs: Mutex<Vec<Arc<[RunPage]>>>,
+    /// What the search over the pages ahead chose for pages, found as pages
+    /// are, each with the clock when it was last asked for.
+    windows: Mutex<HashMap<PageKey, Vec<(Arc<Window>, u64)>>>,
     /// The paragraphs and blocks of recent flows, shared so that the same
     /// one in the next flow is the same `Arc`.
     pub(super) shared: Shared,
@@ -53,8 +57,202 @@ pub struct PageCache {
 /// the first page, and a fingerprint of the leaf and line it starts at.
 pub(super) type PageKey = (Size, Abs, bool, u64);
 
-/// A page of a run of the page builder: what it was found by, and its body.
-pub(super) type RunPage = (PageKey, Arc<PageOut>);
+/// A page of a run of the page builder: what it was found by, its body, and
+/// the window its end was chosen in, where a search chose it.
+#[derive(Clone)]
+pub(super) struct RunPage {
+    pub(super) key: PageKey,
+    pub(super) out: Arc<PageOut>,
+    pub(super) window: Option<Arc<Window>>,
+}
+
+/// What of its flow a page read, or the pages of a window did, from the leaf
+/// it starts at.
+#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+pub(super) struct Extent {
+    /// How many leaves.
+    pub(super) len: usize,
+    /// Whether it read the boundary after the flow's last leaf.
+    end: bool,
+    /// Whether it ends at a forced break before the last of them, of which
+    /// it read only the boundary before it, holding no floats (#1383): that
+    /// leaf is compared by [`same_at_break`], so that a page is kept when
+    /// what follows the break changes, as when a host reorders the sources
+    /// of a deck.
+    at_break: bool,
+    /// The layout container leaves among them that it read only in part, by
+    /// their index, with what their layout read of their child flows
+    /// (#1195): such a leaf is compared in that part only, so that an edit
+    /// elsewhere in a long container keeps the page.
+    views: EcoVec<(usize, ContainerRead)>,
+}
+
+impl Extent {
+    /// What `run`, which started at leaf `start` of its flow and read up to
+    /// its leaf `read`, read with the attempts at the page before it;
+    /// `at_break` says whether it ends at a forced break before that leaf.
+    pub(super) fn of(run: &Run<'_>, read: usize, at_break: bool, start: usize) -> Self {
+        let items = &run.flow.items;
+        let (before, past) = run.before;
+        let stop = (run.leaves.get(read)).map_or(items.len(), |leaf| before.max(leaf.item + 1));
+        Self {
+            len: stop - start,
+            end: past || run.leaves.get(read).is_none(),
+            at_break: at_break && stop > start && breaks_before(&items[stop - 1]),
+            views: container_views(&run.leaves, &run.dropped, start, stop),
+        }
+    }
+
+    /// With what a page that starts `by` leaves later read too.
+    pub(super) fn add(&mut self, by: usize, other: &Self) {
+        let len = by + other.len;
+        let there = |views: &[(usize, ContainerRead)], k: usize| {
+            views.iter().find(|(i, _)| *i == k).map(|(_, view)| *view)
+        };
+        // A leaf that one of them read whole is compared whole.
+        let mut views = EcoVec::new();
+        for (k, view) in &self.views {
+            match k.checked_sub(by).filter(|k| *k < other.len) {
+                None => views.push((*k, *view)),
+                Some(i) => {
+                    views.extend(there(&other.views, i).map(|with| (*k, view.merge(with))));
+                }
+            }
+        }
+        for (i, view) in &other.views {
+            if by + i >= self.len {
+                views.push((by + i, *view));
+            }
+        }
+        self.at_break = match self.len.cmp(&len) {
+            std::cmp::Ordering::Less => other.at_break,
+            std::cmp::Ordering::Equal => self.at_break && other.at_break,
+            std::cmp::Ordering::Greater => self.at_break,
+        };
+        self.len = self.len.max(len);
+        self.end |= other.end;
+        self.views = views;
+    }
+}
+
+/// The part of a flow that a page or a window read, to tell whether another
+/// flow has the same there.
+struct Stretch {
+    items: Vec<Item>,
+    read: Extent,
+    /// The boundary after the last leaf, with the floats anchored there
+    /// (SPEC §7.5), when it was read.
+    end: Option<(Boundary, EcoVec<Arc<Float>>, EcoVec<Beside>)>,
+}
+
+impl Stretch {
+    /// What `read` says of `flow` from its leaf `start` on.
+    fn of(flow: &Flow, start: usize, read: Extent) -> Self {
+        Self {
+            items: flow.items[start..start + read.len].to_vec(),
+            end: (read.end).then(|| (flow.end.clone(), flow.floats.clone(), flow.beside.clone())),
+            read,
+        }
+    }
+
+    /// Whether `flow` has the same from its leaf `start` on.
+    fn matches(&self, flow: &Flow, start: usize) -> bool {
+        let stop = start + self.items.len();
+        if stop > flow.items.len() {
+            return false;
+        }
+        let read = &flow.items[start..stop];
+        let at_break = self.read.at_break;
+        let (read, own, tail) = match (at_break, read.split_last(), self.items.split_last()) {
+            (true, Some((a, read)), Some((b, own))) => (read, own, same_at_break(a, b)),
+            _ => (read, &self.items[..], true),
+        };
+        let views = &self.read.views;
+        let same = tail
+            && if views.is_empty() {
+                read == own
+            } else {
+                read.iter().zip(own).enumerate().all(|(k, (a, b))| {
+                    match views.iter().find(|(i, _)| *i == k) {
+                        Some(&(_, view)) => same_within(a, b, view),
+                        None => a == b,
+                    }
+                })
+            };
+        same && self.end.as_ref().is_none_or(|(end, floats, beside)| {
+            stop == flow.items.len()
+                && flow.end == *end
+                && flow.floats == *floats
+                && flow.beside == *beside
+        })
+    }
+}
+
+/// The end that a search over the pages ahead chose for a page
+/// ([`super::lookahead`]), with everything it was chosen by: the layout part
+/// of the flow state coming into the page, the setup of the pages it looked
+/// at, and what they read of the flow.
+pub(super) struct Window {
+    /// Where the page starts, but for its leaf.
+    part: LayoutPart,
+    /// The setups of the pages it looked at, in order.
+    frames: Vec<Frame>,
+    /// Whether one of them may depend on the side its page is on
+    /// ([`PageOut::sided`]).
+    sided: bool,
+    stretch: Stretch,
+    /// Where the page ends ([`PageRequest::end`]).
+    pub(super) end: Option<usize>,
+}
+
+impl Window {
+    pub(super) fn new(
+        part: &LayoutPart,
+        frames: Vec<Frame>,
+        sided: bool,
+        flow: &Flow,
+        read: Extent,
+        end: Option<usize>,
+    ) -> Self {
+        let start = part.state.item;
+        let mut part = part.clone();
+        part.state.item = 0;
+        Self {
+            part,
+            frames,
+            sided,
+            stretch: Stretch::of(flow, start, read),
+            end,
+        }
+    }
+
+    /// Whether the page that starts at `part` of `flow` has this window,
+    /// `frame` giving the setup of each page from it on.
+    fn matches(
+        &self,
+        part: &LayoutPart,
+        flow: &Flow,
+        frame: &mut dyn FnMut(usize) -> Frame,
+    ) -> bool {
+        let item = part.state.item;
+        same_state(&self.part.state, &part.state)
+            && self.part.queue == part.queue
+            && self.part.floats == part.floats
+            && (self.frames.iter().enumerate()).all(|(i, own)| own.same(&frame(i), self.sided))
+            && self.stretch.matches(flow, item)
+    }
+}
+
+/// Whether the two are equal but for their leaves.
+fn same_state(a: &State, b: &State) -> bool {
+    a.line == b.line
+        && a.width == b.width
+        && a.start == b.start
+        && a.band == b.band
+        && a.container == b.container
+        && a.slots == b.slots
+        && a.sets == b.sets
+}
 
 /// How many runs of the page builder the cache remembers to follow.
 const RUNS: usize = 8;
@@ -101,22 +299,10 @@ pub(super) struct Entry {
     /// Where it set the content of its slide's areas
     /// ([`PageRequest::area_tops`]).
     area_tops: EcoVec<Aligned>,
-    /// The leaves of the flow the builder read.
-    items: Vec<Item>,
-    /// Whether the page ends at a forced break before the last of
-    /// `items`, of which it read only the boundary before it, holding no
-    /// floats (#1383): that item is compared by [`same_at_break`], so that
-    /// a page is kept when what follows the break changes, as when a host
-    /// reorders the sources of a deck.
-    at_break: bool,
-    /// The layout container leaves among them that the builder read only
-    /// in part, by their index in `items`, with what their layout read of
-    /// their child flows (#1195): such a leaf is compared in that part
-    /// only, so that an edit elsewhere in a long container keeps the page.
-    views: Vec<(usize, ContainerRead)>,
-    /// The boundary after the last leaf, with the floats anchored there
-    /// (SPEC §7.5), when the builder read it.
-    end: Option<(Boundary, EcoVec<Arc<Float>>, EcoVec<Beside>)>,
+    /// The end it was told to take ([`PageRequest::end`]).
+    told: Option<usize>,
+    /// What the builder read of the flow.
+    stretch: Stretch,
     /// What each line the builder read reserves at the page's foot, by its
     /// leaf counted from the page's first and its line, when a test hook
     /// reserved space.
@@ -169,6 +355,12 @@ impl PageCache {
             }
             entries.retain(|_, bucket| !bucket.is_empty());
             drop(entries);
+            let mut windows = lock(&self.windows);
+            for bucket in windows.values_mut() {
+                bucket.retain(|(_, used)| used + MAX_AGE >= now);
+            }
+            windows.retain(|_, bucket| !bucket.is_empty());
+            drop(windows);
             self.shared.sweep(now, MAX_AGE);
         }
     }
@@ -193,7 +385,7 @@ impl PageCache {
     /// earlier run, found without a key's fingerprint.
     pub(super) fn page(&self, page: &PageRequest<'_>, follow: Option<&RunPage>) -> RunPage {
         let (flow, state, now) = (page.flow, &page.state, page.caches.now);
-        if let Some((key, out)) = follow
+        if let Some(RunPage { key, out, .. }) = follow
             && page.reserve.is_none()
             && key.0 == page.region
             && key.1 == page.width
@@ -201,42 +393,17 @@ impl PageCache {
             && let Some(hit) = self.find_out(key, out, page)
         {
             self.hits.fetch_add(1, Ordering::Relaxed);
-            return (*key, hit);
+            return RunPage::new(*key, hit);
         }
-        let mut start = Fx::default();
-        // A page of notes carried over past the end of the flow starts at
-        // no leaf.
-        start.write_u64(
-            flow.items
-                .get(state.item)
-                .map_or(0, |i| i.leaf.fingerprint()),
-        );
-        start.write_usize(state.line);
-        state.band.hash(&mut start);
-        state.container.hash(&mut start);
-        start.write_usize(page.queue.len());
-        start.write_usize(page.floats.len());
-        // The body the flow was built for, where a band continues from a
-        // page of another width.
-        page.body.hash(&mut start);
-        let key = (
-            page.region,
-            page.width,
-            *state == State::START,
-            start.finish(),
-        );
+        let key = key_of(page);
         if let Some(hit) = self.find(&key, page) {
             self.hits.fetch_add(1, Ordering::Relaxed);
-            return (key, hit);
+            return RunPage::new(key, hit);
         }
         self.misses.fetch_add(1, Ordering::Relaxed);
-        let (out, run, read, at_break) = layout_page(page);
+        let (mut out, run, read, at_break) = layout_page(page);
+        out.read = Extent::of(&run, read, at_break, state.item);
         let out = Arc::new(out);
-        let n = flow.items.len();
-        // With what earlier attempts at the page read.
-        let (before, past) = run.before;
-        let stop = (run.leaves.get(read)).map_or(n, |leaf| before.max(leaf.item + 1));
-        let views = container_views(&run.leaves, &run.dropped, state.item, stop);
         let reserves = page.reserve.map(|f| {
             run.leaves[..read]
                 .iter()
@@ -265,17 +432,55 @@ impl PageCache {
             body: page.body,
             align: page.align,
             area_tops: page.area_tops.clone(),
-            at_break: at_break && stop > state.item && breaks_before(&flow.items[stop - 1]),
-            items: flow.items[state.item..stop].to_vec(),
-            views,
-            end: (past || run.leaves.get(read).is_none())
-                .then(|| (flow.end.clone(), flow.floats.clone(), flow.beside.clone())),
+            told: page.end,
+            stretch: Stretch::of(flow, state.item, out.read.clone()),
             reserves,
             out: out.clone(),
             used: now,
         };
         lock(&self.entries).entry(key).or_default().push(entry);
-        (key, out)
+        RunPage::new(key, out)
+    }
+
+    /// The window of the page asked for, if the cache has it: `follow`, the
+    /// one an earlier run had there, or else any, where `any` asks for it.
+    pub(super) fn window(
+        &self,
+        page: &PageRequest<'_>,
+        part: &LayoutPart,
+        follow: Option<&RunPage>,
+        any: bool,
+        frame: &mut dyn FnMut(usize) -> Frame,
+    ) -> Option<Arc<Window>> {
+        let now = page.caches.now;
+        let mut windows = lock(&self.windows);
+        if any {
+            let (window, used) = (windows.get_mut(&key_of(page))?.iter_mut())
+                .find(|(window, _)| window.matches(part, page.flow, frame))?;
+            *used = (*used).max(now);
+            return Some(window.clone());
+        }
+        let follow = follow?;
+        let wanted = follow.window.as_ref()?;
+        let key = &follow.key;
+        if key.0 != page.region
+            || key.1 != page.width
+            || key.2 != (page.state == State::START)
+            || !wanted.matches(part, page.flow, frame)
+        {
+            return None;
+        }
+        let (window, used) =
+            (windows.get_mut(key)?.iter_mut()).find(|(window, _)| Arc::ptr_eq(window, wanted))?;
+        *used = (*used).max(now);
+        Some(window.clone())
+    }
+
+    /// Keeps the window of the page asked for.
+    pub(super) fn keep(&self, page: &PageRequest<'_>, window: Arc<Window>) {
+        let mut windows = lock(&self.windows);
+        let bucket = windows.entry(key_of(page)).or_default();
+        bucket.push((window, page.caches.now));
     }
 
     /// The page asked for, if the cache has it. The reserve hook is called
@@ -365,14 +570,8 @@ impl Entry {
     /// lines reserve.
     fn matches(&self, page: &PageRequest<'_>) -> bool {
         let (flow, state) = (page.flow, &page.state);
-        let same = self.body == page.body
-            && self.state.line == state.line
-            && self.state.width == state.width
-            && self.state.start == state.start
-            && self.state.band == state.band
-            && self.state.container == state.container
-            && self.state.slots == state.slots
-            && self.state.sets == state.sets;
+        let same =
+            self.body == page.body && self.told == page.end && same_state(&self.state, state);
         if !same
             || self.queue[..] != *page.queue
             || self.floats[..] != *page.floats
@@ -392,36 +591,42 @@ impl Entry {
         {
             return false;
         }
-        let stop = state.item + self.items.len();
-        if stop > flow.items.len() {
-            return false;
-        }
-        let read = &flow.items[state.item..stop];
-        let (read, own, tail) = match (self.at_break, read.split_last(), self.items.split_last()) {
-            (true, Some((a, read)), Some((b, own))) => (read, own, same_at_break(a, b)),
-            _ => (read, &self.items[..], true),
-        };
-        let same = tail
-            && if self.views.is_empty() {
-                read == own
-            } else {
-                read.iter().zip(own).enumerate().all(|(k, (a, b))| {
-                    match self.views.iter().find(|(i, _)| *i == k) {
-                        Some(&(_, view)) => same_within(a, b, view),
-                        None => a == b,
-                    }
-                })
-            };
-        if !same {
-            return false;
-        }
-        self.end.as_ref().is_none_or(|(end, floats, beside)| {
-            stop == flow.items.len()
-                && flow.end == *end
-                && flow.floats == *floats
-                && flow.beside == *beside
-        })
+        self.stretch.matches(flow, state.item)
     }
+}
+
+impl RunPage {
+    fn new(key: PageKey, out: Arc<PageOut>) -> Self {
+        Self {
+            key,
+            out,
+            window: None,
+        }
+    }
+}
+
+/// What a page is found by.
+fn key_of(page: &PageRequest<'_>) -> PageKey {
+    let state = &page.state;
+    let mut start = Fx::default();
+    // A page of notes carried over past the end of the flow starts at no
+    // leaf.
+    let first = page.flow.items.get(state.item);
+    start.write_u64(first.map_or(0, |i| i.leaf.fingerprint()));
+    start.write_usize(state.line);
+    state.band.hash(&mut start);
+    state.container.hash(&mut start);
+    start.write_usize(page.queue.len());
+    start.write_usize(page.floats.len());
+    // The body the flow was built for, where a band continues from a page of
+    // another width.
+    page.body.hash(&mut start);
+    (
+        page.region,
+        page.width,
+        *state == State::START,
+        start.finish(),
+    )
 }
 
 /// Whether a page that ends at a forced break before `item` reads of it no
@@ -476,7 +681,7 @@ fn container_views(
     dropped: &[(usize, Option<ContainerRead>)],
     first: usize,
     stop: usize,
-) -> Vec<(usize, ContainerRead)> {
+) -> EcoVec<(usize, ContainerRead)> {
     let mut views: Vec<(usize, Option<ContainerRead>)> = Vec::new();
     let laid = leaves.iter().filter_map(|leaf| match &leaf.container {
         Some(laid) => Some((leaf.item, laid.read)),

@@ -845,6 +845,7 @@ impl Cx<'_> {
             container_floats: self.edges,
             column_breaks: self.columns,
             until,
+            end: None,
             taller,
             align: None,
             area_tops: EcoVec::new(),

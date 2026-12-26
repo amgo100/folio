@@ -728,6 +728,11 @@ impl<'a> FloatSet<'a> {
         self.retry.clear();
     }
 
+    /// Whether a `wrap` float is anchored on the page or waits for it.
+    pub(in crate::layout) fn wraps(&self) -> bool {
+        (self.entries.iter()).any(|e| matches!(e.float.place, FloatPlace::Wrap(_)))
+    }
+
     /// Whether a `wrap` float placed on the page stands against its inner
     /// or outer side, which mirror between left and right pages.
     pub(in crate::layout) fn sided(&self) -> bool {
@@ -1122,6 +1127,7 @@ pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: boo
         container_floats: None,
         column_breaks: false,
         until: None,
+        end: None,
         taller: None,
         align: None,
         area_tops: EcoVec::new(),
@@ -1180,6 +1186,7 @@ pub(in crate::layout) fn measure_at(page: &PageRequest<'_>, float: &Float, width
         container_floats: None,
         column_breaks: false,
         until: None,
+        end: None,
         taller: None,
         align: None,
         area_tops: EcoVec::new(),

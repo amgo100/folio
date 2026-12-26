@@ -55,6 +55,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -67,6 +68,7 @@ pub(crate) use self::assemble::redecorated;
 pub use self::assemble::{rounded_shapes, ruled_lines};
 use self::cache::RunPage;
 use self::floats::{Limits, Waiting};
+use self::lookahead::{Frame, Lookahead, Runs, Start};
 use self::margin::NoteLines;
 use super::cache::Cache;
 use super::codes;
@@ -95,6 +97,7 @@ mod assemble;
 mod cache;
 pub(super) mod container;
 pub(super) mod floats;
+mod lookahead;
 mod margin;
 mod run;
 mod spread;
@@ -679,6 +682,12 @@ struct PageOut {
     used: Abs,
     /// The content hash of the fragment ([`content_hash`]).
     hash: u64,
+    /// What the page costs a path of pages ([`lookahead`]), whether it ends
+    /// at a forced break or at the end of the flow, and what it read of the
+    /// flow.
+    toll: run::Toll,
+    stops: bool,
+    read: cache::Extent,
     /// Where the next page starts: its leaf counted from the page's first,
     /// and its line and width as in [`State`].
     next: State,
@@ -948,6 +957,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         slides: slides.as_ref(),
         doc: &doc,
         deck: deck.as_ref(),
+        look_ahead: may_look_ahead(db, build) && deck.is_none() && slides.is_none(),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -3078,6 +3088,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         slides: slides.as_ref(),
         doc: &doc,
         deck: deck.as_ref(),
+        look_ahead: may_look_ahead(db, build) && deck.is_none() && slides.is_none(),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -3129,6 +3140,7 @@ pub fn paginate(
         slides: None,
         doc: &[],
         deck: None,
+        look_ahead: true,
     };
     build_pages(
         &input,
@@ -3213,6 +3225,16 @@ struct Input<'a> {
     /// The deck sections of a deck, which `section-number()` and
     /// `section-count()` print (#1638); `None` for a document of pages.
     deck: Option<&'a super::furniture::DeckSections>,
+    /// Whether its pages may be broken by looking at those after them
+    /// ([`lookahead`]): those of a PDF or the preview, not of a deck.
+    look_ahead: bool,
+}
+
+/// Whether the pages of a build may be broken by looking at those after them
+/// ([`lookahead`], D-2103-1): Word and PowerPoint break pages by themselves,
+/// one after another, so what their files take from the pages does as well.
+fn may_look_ahead(db: &dyn Db, build: Build<'_>) -> bool {
+    build.target(db) == crate::project::Target::Pdf
 }
 
 /// The fields of the document's `#doc` call as the variant shows them, as
@@ -3564,9 +3586,9 @@ fn build_pages(
     // the default master's first: tables, measured spaces and `min-height`
     // laid out in that body (SPEC §7.1). Lines broken at another width are
     // kept with their flow.
-    let mut flows: Vec<(Size, Flow)> = vec![(
+    let mut flows: Vec<(Size, Rc<Flow>)> = vec![(
         master.body.size,
-        Flow::new(
+        Rc::new(Flow::new(
             text,
             caches,
             &lines.paragraphs,
@@ -3581,12 +3603,12 @@ fn build_pages(
             settings(master.body.size.width),
             NoteWidths::of(&masters, master.body.size.width),
             &mut *check,
-        ),
+        )),
     )];
     // The lines broken at each width other than the default master's, kept
     // for the reports of `pages` (#690).
     let mut brokens: Vec<(Abs, super::Broken)> = Vec::new();
-    let flow_for = |flows: &mut Vec<(Size, Flow)>,
+    let flow_for = |flows: &mut Vec<(Size, Rc<Flow>)>,
                     brokens: &mut Vec<(Abs, super::Broken)>,
                     size: Size,
                     check: &mut dyn FnMut()|
@@ -3628,7 +3650,7 @@ fn build_pages(
             NoteWidths::of(&masters, size.width),
             &mut *check,
         );
-        flows.push((size, flow));
+        flows.push((size, Rc::new(flow)));
         flows.len() - 1
     };
     // The master of each page (SPEC §7.1): of the name the leaf it starts
@@ -3662,6 +3684,16 @@ fn build_pages(
                 master
             }
         })
+    };
+    // Whether the pages of a master are broken by looking at the pages after
+    // them (`page-breaks`, SPEC §7.1), which its first and left-hand pages
+    // do not change.
+    let looks_ahead = |name: Option<&EcoString>| {
+        let page = &styled.master(name.map(|n| n.as_str()), false, false).page;
+        !matches!(
+            page.value(props, super::builtin(props, "page-breaks")),
+            Some(Value::Str(word)) if word == "forward"
+        )
     };
     // What each page's style gives its floats (SPEC §7.5): shares of the
     // body between 0 and 1, and a count of top floats.
@@ -3706,6 +3738,33 @@ fn build_pages(
         keyed.write_u64(faces);
         keyed.finish()
     };
+    // What the master of page `n` gives its body, in a flow built for a body
+    // `body` wide; `style` is its page style.
+    let frame = |n: usize, of: &PageMaster, body: Abs, style: &ComputedStyle| {
+        let margin = of.margin_column();
+        let right = margin.is_some_and(|r| r.origin.x > of.body.origin.x);
+        Frame {
+            region: of.body.size,
+            width: regions.width.map_or(of.body.size.width, |f| f(n)),
+            body,
+            limits: limits(style),
+            margin: margin.map(|r| r.size.width),
+            margin_right: right,
+            margin_gap: margin.map_or(Abs::zero(), |r| {
+                let gap = if right {
+                    r.origin.x - (of.body.origin.x + of.body.size.width)
+                } else {
+                    of.body.origin.x - (r.origin.x + r.size.width)
+                };
+                gap.max(Abs::zero())
+            }),
+            margin_outer: of.margin_column.is_some_and(|c| c.outer),
+            grid: of.grid,
+            note_grid: of.note_grid,
+            outer_right: !of.inner_right,
+            ends_spread: keeps_spreads && spread::ends_spread(n),
+        }
+    };
     let mut pages = EcoVec::new();
     // The slices of broken blocks whose backdrops wait for every page,
     // by the page they are on (SPEC §5.3).
@@ -3720,18 +3779,14 @@ fn build_pages(
     // The flow `state` stands in.
     let mut current = 0;
     let mut complete = true;
-    // The pages of earlier runs, by body: a page found there is followed
-    // by the page after it in that run, tried first (SPEC §2.3).
-    let previous = cache.runs();
-    let runs: HashMap<*const PageOut, (usize, usize)> = previous
-        .iter()
-        .enumerate()
-        .flat_map(|(r, run)| {
-            run.iter()
-                .enumerate()
-                .map(move |(p, (_, out))| (Arc::as_ptr(out), (r, p)))
-        })
-        .collect();
+    let runs = Runs::new(cache.runs());
+    let mut ahead = Lookahead::new(cache, caches, &runs);
+    // Test hooks that change a page by its lines or its number lay it out
+    // alone.
+    let look_ahead = std::env::var("FOLIO_LA").as_deref() != Ok("forward")
+        && input.look_ahead
+        && regions.reserve.is_none()
+        && regions.stall.is_none();
     let mut follow: Option<RunPage> = None;
     // The margin notes moved on to the next page (SPEC §7.6).
     let mut margin_queue: Vec<Arc<super::flow::Note>> = Vec::new();
@@ -3786,37 +3841,48 @@ fn build_pages(
     // Only builds whose masters differ in width report by placement.
     let track = super::masters_vary(styled, props);
     loop {
+        // The master the leaf a page starts at asks for: the last leaf's for
+        // pages of notes after the end of the flow.
+        let name_at = |flow: &Flow, item: usize| {
+            let items = &flow.items;
+            let item = items.get(item).or(items.last());
+            item.and_then(|item| item.master()).cloned()
+        };
+        // A page starts in the flow of its master's body; a band or a layout
+        // container that continues keeps the flow it started in, as a
+        // paragraph keeps its breaks.
+        let mut prepare = |n: usize, at: usize, mut part: LayoutPart| {
+            check();
+            let name = name_at(&flows[at].1, part.state.item);
+            let dressing = furniture(n, name.as_ref());
+            let page_master = master_of(&dressing);
+            let mut to = at;
+            if part.state.band.is_empty() && part.state.container.is_none() {
+                let size = page_master.body.size;
+                to = flow_for(&mut flows, &mut brokens, size, &mut *check);
+                if to != at {
+                    part.state.item = flows[at].1.leaf_in(part.state.item, &flows[to].1);
+                }
+            }
+            let (built, flow) = &flows[to];
+            Start {
+                at: to,
+                flow: flow.clone(),
+                part,
+                master: page_master,
+                frame: frame(n, &page_master, built.width, &master_style(&dressing).page),
+            }
+        };
+        let page_start = prepare(pages.len(), current, layout);
+        let flow = &*page_start.flow;
+        let page_master = page_start.master;
+        let name = name_at(flow, page_start.part.state.item);
+        current = page_start.at;
         let LayoutPart {
             state,
             queue,
             floats,
-        } = &mut layout;
-        // The master the leaf the page starts at asks for: the last
-        // leaf's for pages of notes after the end of the flow.
-        let name = {
-            let items = &flows[current].1.items;
-            items
-                .get(state.item)
-                .or(items.last())
-                .and_then(|item| item.master())
-                .cloned()
-        };
-        let mut page_master = master_of(&furniture(pages.len(), name.as_ref()));
-        // A page starts in the flow of its master's body; a band or a
-        // layout container that continues keeps the flow it started in, as
-        // a paragraph keeps its breaks.
-        if state.band.is_empty() && state.container.is_none() {
-            let at = flow_for(&mut flows, &mut brokens, page_master.body.size, &mut *check);
-            if at != current {
-                let item = flows[current].1.leaf_in(state.item, &flows[at].1);
-                *state = State {
-                    item,
-                    ..state.clone()
-                };
-                current = at;
-            }
-        }
-        let flow = &flows[current].1;
+        } = &page_start.part;
         if state.item >= flow.items.len() && queue.is_empty() && floats.is_empty() {
             break;
         }
@@ -3834,8 +3900,6 @@ fn build_pages(
             }
             break;
         }
-        // An edit stops the call between pages (SPEC §2.3).
-        check();
         // `break-before: odd-page` and `even-page` pad with a page of the
         // `blank` master.
         if *state != State::START
@@ -3879,21 +3943,11 @@ fn build_pages(
             });
             // The page after it may have another master, and so another
             // flow.
+            layout = page_start.part;
             continue;
         }
-        // What the page starts from, to tell whether it made progress.
-        let start = LayoutPart {
-            state: state.clone(),
-            queue: queue.clone(),
-            floats: floats.clone(),
-        };
         let dressing = furniture(pages.len(), name.as_ref());
-        page_master = master_of(&dressing);
         let style = master_style(&dressing);
-        let body = flows[current].0.width;
-        let width = regions
-            .width
-            .map_or(page_master.body.size.width, |f| f(pages.len()));
         let paragraph = |item: usize| match flow.origins[item] {
             Origin::Paragraph(p) => p,
             Origin::Empty => usize::MAX,
@@ -3910,62 +3964,29 @@ fn build_pages(
         // page break drops the space above them (D-1957-1).
         let drops_start =
             deck.is_some() && *state == State::START && queue.is_empty() && floats.is_empty();
+        let request = page_start.frame.request(flow, caches, &page_start.part);
         let page = PageRequest {
-            flow,
-            caches,
-            region: page_master.body.size,
-            full: page_master.body.size.height,
-            state: state.clone(),
-            queue,
-            width,
-            body,
             reserve: reserve.as_ref().map(|f| f as &dyn Fn(usize, usize) -> Abs),
-            floats,
-            limits: limits(&style.page),
-            margin: page_master.margin_column().map(|r| r.size.width),
-            margin_right: page_master
-                .margin_column()
-                .is_some_and(|r| r.origin.x > page_master.body.origin.x),
-            margin_gap: page_master.margin_column().map_or(Abs::zero(), |r| {
-                let body = page_master.body;
-                if r.origin.x > body.origin.x {
-                    r.origin.x - (body.origin.x + body.size.width)
-                } else {
-                    body.origin.x - (r.origin.x + r.size.width)
-                }
-                .max(Abs::zero())
-            }),
-            margin_outer: page_master.margin_column.is_some_and(|c| c.outer),
-            grid: page_master.grid,
-            note_grid: page_master.note_grid,
-            note: false,
-            sought: None,
-            places_notes: true,
-            in_container: false,
-            in_note: false,
-            outer_right: !page_master.inner_right,
-            ends_spread: keeps_spreads && spread::ends_spread(pages.len()),
             drops_start,
-            container_floats: None,
-            column_breaks: false,
-            until: None,
-            taller: None,
             align: input.slides.and_then(|slides| {
                 run::SlideAlign::of(flow, state.item, page_master.body_area, slides)
             }),
-            area_grid: None,
             area_tops: input
                 .slides
                 .map(|slides| run::area_tops(flow, state.item, slides))
                 .unwrap_or_default(),
+            ..request
         };
-        let (key, out) = cache.page(&page, follow.as_ref());
+        let broken = if look_ahead && looks_ahead(name.as_ref()) {
+            ahead.page(pages.len(), &page_start, follow.as_ref(), &mut prepare)
+        } else {
+            cache.page(&page, follow.as_ref())
+        };
+        let out = broken.out.clone();
         aligned.extend(out.aligned.iter().cloned());
         unextended.extend(out.unextended.iter().copied());
-        follow = runs
-            .get(&Arc::as_ptr(&out))
-            .and_then(|&(r, p)| previous[r].get(p + 1).cloned());
-        run.push((key, out.clone()));
+        follow = runs.after(&out).cloned();
+        run.push(broken);
         let fragment = dress(&out.fragment, root, &page_master);
         let mut rebroken: Vec<(usize, &ParagraphLayout)> = out
             .rebroken
@@ -4268,15 +4289,12 @@ fn build_pages(
         if !out.slices.is_empty() {
             sliced.push((pages.len() - 1, out.slices.clone()));
         }
-        *state = State {
-            item: state.item + out.next.item,
-            ..out.next.clone()
+        let start = &page_start.part;
+        layout = if regions.stall.is_some_and(|stall| stall(pages.len() - 1)) {
+            start.clone()
+        } else {
+            lookahead::after(start, &out)
         };
-        *queue = out.queue.clone();
-        *floats = out.floats.clone();
-        if regions.stall.is_some_and(|stall| stall(pages.len() - 1)) {
-            layout = start.clone();
-        }
         // A page that leaves where it started as it was would be followed by
         // the same page without end: a mistake of the page builder (#836).
         // Progress is the flow's state, the notes carried and the floats
@@ -4339,6 +4357,29 @@ fn build_pages(
             };
             stuck.push(span.unwrap_or_else(Span::detached));
         }
+    }
+    if std::env::var_os("FOLIO_LA_LOG").is_some() {
+        // TEMP
+        for (i, page) in run.iter().enumerate() {
+            let out = &page.out;
+            let c = i + 1 == run.len() || out.stops;
+            eprintln!(
+                "LAPAGE {} gap={:.1} soft={:.1} hard={:.1} closes={} window={}",
+                i + 1,
+                out.toll.soft(false),
+                out.toll.soft(c),
+                out.toll.hard(),
+                c as u8,
+                page.window
+                    .as_ref()
+                    .map_or("-".into(), |w| format!("{:?}", w.end)),
+            );
+        }
+        eprintln!(
+            "LADONE pages={} last={last:?} {}",
+            pages.len(),
+            ahead.stats()
+        );
     }
     // Margin notes moved on past the last page with a margin column are
     // not placed (SPEC §7.6).
