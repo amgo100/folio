@@ -92,7 +92,7 @@ pub(crate) fn effects_deck() -> (tempfile::TempDir, Vec<&'static str>) {
     };
     write(
         "folio.toml",
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.6\"\n\
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.7\"\n\
          lang = \"en-GB\"\nstyles = [\"deck.fsty\"]\n\n[variants.slides]\ntargets = [\"pdf\"]\n",
     );
     // Each slide: its class, what its controls hold, and the effect.

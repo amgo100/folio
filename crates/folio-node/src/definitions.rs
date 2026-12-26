@@ -157,7 +157,7 @@ mod tests {
     use super::*;
 
     const MANIFEST: &str =
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.6\"\n";
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.7\"\n";
 
     const MAIN: &str = "#let g = 9.81\n#let drop(t) = g * t * t / 2\n\nIt falls #drop(2) m.\n";
 

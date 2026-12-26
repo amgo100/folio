@@ -1174,7 +1174,7 @@ mod tests {
     use crate::cli::{Cli, Command};
 
     const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-        compiler = \"0.1.0-alpha.6\"\n\n[variants.exam]\ntargets = [\"pdf\", \"docx\"]\n\n\
+        compiler = \"0.1.0-alpha.7\"\n\n[variants.exam]\ntargets = [\"pdf\", \"docx\"]\n\n\
         [variants.markscheme]\ntargets = [\"pdf\"]\n";
 
     fn args(flags: &[&str]) -> ProjectArgs {
@@ -1198,8 +1198,8 @@ mod tests {
     #[test]
     fn selects_versions() {
         let versioned = MANIFEST.replace(
-            "compiler = \"0.1.0-alpha.6\"\n",
-            "compiler = \"0.1.0-alpha.6\"\nversions = [\"A\", \"B\"]\n",
+            "compiler = \"0.1.0-alpha.7\"\n",
+            "compiler = \"0.1.0-alpha.7\"\nversions = [\"A\", \"B\"]\n",
         );
         assert_eq!(
             selected(&versioned, &["--target", "pdf"]).unwrap(),

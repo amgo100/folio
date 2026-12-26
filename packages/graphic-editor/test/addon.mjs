@@ -16,7 +16,7 @@ import { addonGraphicCore, GraphicEditor, toPage } from "../src/index.ts";
 const [addonPath] = process.argv.slice(2);
 const { Project, Editor } = createRequire(import.meta.url)(addonPath);
 const manifest =
-  '[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.1.0-alpha.6"\nstyles = ["main.fsty"]\n\n' +
+  '[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.1.0-alpha.7"\nstyles = ["main.fsty"]\n\n' +
   '[formatting]\nmode = "strict"\noverrides-sheet = "overrides.fsty"\n';
 const fbd =
   '#draw(unit: 1cm)[\n' +

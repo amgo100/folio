@@ -6,7 +6,7 @@ members = ["crates/*"]
 exclude = ["third_party", "crates/folio-wasm"]
 
 [workspace.package]
-version = "0.1.0-alpha.6"
+version = "0.1.0-alpha.7"
 edition = "2024"
 # Minimum supported Rust version. Raise it only when a dependency needs it;
 # `scripts/check.sh` checks the workspace with exactly this toolchain.
