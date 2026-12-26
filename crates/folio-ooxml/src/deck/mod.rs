@@ -236,6 +236,8 @@ pub struct LayoutPlaceholder {
     pub frame: Frame,
     /// Where its text stands in it; `None` as in the master's.
     pub anchor: Option<Anchor>,
+    /// How its text is aligned; `None` as in the master's.
+    pub align: Option<Align>,
 }
 
 /// A slide layout: a name, matched by name when a slide asks for it, and
@@ -1147,6 +1149,13 @@ pub struct Deck {
     /// the order of the masters; none where it holds none for a master. A
     /// template's deck writes none.
     pub backdrops: Vec<MasterBackdrops>,
+    /// Whether the deck is written to be edited (SPEC §11.5): the first
+    /// level of its own master's body text is plain, a paragraph's, and
+    /// lists start at the second; and its layouts hold a picture in a
+    /// content placeholder, which PowerPoint fits it in, not in a picture's,
+    /// which it fills, cutting the picture's sides off when a slide is
+    /// reset. A template's deck follows the template.
+    pub editable: bool,
 }
 
 /// The graphics a slide master draws on every slide, behind its
@@ -1232,6 +1241,7 @@ impl Default for Deck {
             sections: Vec::new(),
             others: Vec::new(),
             backdrops: Vec::new(),
+            editable: false,
         }
     }
 }
@@ -2159,18 +2169,21 @@ const LEVELS: u8 = 9;
 /// The text style a list of levels (`a:lvl1pPr` … `a:lvl9pPr`) gives, for
 /// the master's text styles: every level, as PowerPoint writes them, so
 /// that a paragraph at any level takes its size and colour from the
-/// master rather than PowerPoint's defaults.
+/// master rather than PowerPoint's defaults. `lists` is the first level
+/// that has bullets, where any has.
 fn write_levels(
     w: &mut XmlWriter,
     style: &TextStyle,
     (lines, space): (Option<u32>, Option<u32>),
-    bullets: bool,
+    lists: Option<u8>,
     align: Option<Align>,
 ) {
     let align = align.unwrap_or(Align::Start).attr();
     for level in 1..=LEVELS {
         let name = format!("a:lvl{level}pPr");
-        let (start, gutter) = level_hang(level - 1, style.size.unwrap_or(1800));
+        let bullets = lists.is_some_and(|first| level >= first);
+        let depth = level.saturating_sub(lists.unwrap_or(1));
+        let (start, gutter) = level_hang(depth, style.size.unwrap_or(1800));
         let (margin, indent) = (start.to_string(), (-gutter).to_string());
         let mut attrs: Vec<(&str, &str)> = vec![("algn", align)];
         if bullets {
@@ -2244,11 +2257,13 @@ impl Deck {
             placeholders: vec![
                 LayoutPlaceholder {
                     anchor: None,
+                    align: None,
                     kind: PlaceholderKind::Title,
                     frame: title,
                 },
                 LayoutPlaceholder {
                     anchor: None,
+                    align: None,
                     kind: PlaceholderKind::Body,
                     frame: body,
                 },
@@ -2808,7 +2823,7 @@ impl Deck {
             &mut w,
             &base_style(&master.title, FontRef::Major),
             (master.title_line_percent, None),
-            false,
+            None,
             master.title_align,
         );
         w.end("p:titleStyle");
@@ -2817,7 +2832,7 @@ impl Deck {
             &mut w,
             &base_style(&master.body, FontRef::Minor),
             (master.line_percent, master.space_before),
-            true,
+            Some(if self.editable { 2 } else { 1 }),
             None,
         );
         w.end("p:bodyStyle");
@@ -2826,7 +2841,7 @@ impl Deck {
             size: Some(1800),
             ..base_style(&TextStyle::default(), FontRef::Minor)
         };
-        write_levels(&mut w, &other, (None, None), false, None);
+        write_levels(&mut w, &other, (None, None), None, None);
         w.end("p:otherStyle");
         w.end("p:txStyles");
         w.end("p:sldMaster");
@@ -2857,11 +2872,17 @@ impl Deck {
         let mut counts = PlaceholderCounts::default();
         for (i, placeholder) in layout.placeholders.iter().enumerate() {
             let id = i as u32 + 2;
-            let (ph, name) = placeholder_attrs(&placeholder.kind, &mut counts);
+            let (ph, name) = placeholder_attrs(&placeholder.kind, &mut counts, self.editable);
             let attrs: Vec<(&str, &str)> = ph.iter().map(|(k, v)| (*k, v.as_str())).collect();
-            let title = match placeholder.kind {
+            let aligned = placeholder.align.map(|align| LayoutTitle {
+                layout: index,
+                align: Some(align),
+                style: TextStyle::default(),
+                line_percent: None,
+            });
+            let look = match placeholder.kind {
                 PlaceholderKind::Title => master.layout_title(index),
-                _ => None,
+                _ => aligned.as_ref(),
             };
             write_placeholder_shape(
                 &mut w,
@@ -2869,7 +2890,7 @@ impl Deck {
                 &name,
                 &attrs,
                 Some(master.text_box(&placeholder.kind, index, placeholder.frame)),
-                PlaceholderText::Empty(&self.language, placeholder.anchor, title),
+                PlaceholderText::Empty(&self.language, placeholder.anchor, look),
             );
         }
         // The footer's placeholders, as the master's (#1067), with its
@@ -2946,7 +2967,7 @@ impl Deck {
             size: Some(1200),
             ..base_style(&TextStyle::default(), FontRef::Minor)
         };
-        write_levels(&mut w, &notes, (None, None), false, None);
+        write_levels(&mut w, &notes, (None, None), None, None);
         w.end("p:notesStyle");
         w.end("p:notesMaster");
         w.finish()
@@ -3830,7 +3851,7 @@ impl Deck {
                     w,
                     &base_style(&cx.master.body, FontRef::Minor),
                     (None, None),
-                    true,
+                    Some(1),
                     None,
                 );
                 w.end("a:lstStyle");
@@ -3942,7 +3963,11 @@ impl Deck {
         match placeholder {
             Some(idx) => {
                 w.start("p:nvPr", &[]);
-                w.empty("p:ph", &[("type", "pic"), ("idx", idx)]);
+                // On its own layouts one of content, on a template's a
+                // picture's ([`Deck::editable`]).
+                let content = self.editable && self.template.is_none();
+                let attrs = [("type", "pic"), ("idx", idx)];
+                w.empty("p:ph", &attrs[usize::from(content)..]);
                 w.end("p:nvPr");
             }
             None => w.empty("p:nvPr", &[]),
@@ -4187,6 +4212,7 @@ fn table_idx(n: u32) -> u32 {
 fn placeholder_attrs(
     kind: &PlaceholderKind,
     counts: &mut PlaceholderCounts,
+    editable: bool,
 ) -> (Vec<(&'static str, String)>, String) {
     match kind {
         PlaceholderKind::Title => (vec![("type", "title".to_owned())], "Title 1".to_owned()),
@@ -4197,6 +4223,10 @@ fn placeholder_attrs(
         PlaceholderKind::Picture => {
             let idx = picture_idx(counts.pictures);
             counts.pictures += 1;
+            if editable {
+                let attrs = vec![("idx", idx.to_string())];
+                return (attrs, format!("Content Placeholder {idx}"));
+            }
             (
                 vec![("type", "pic".to_owned()), ("idx", idx.to_string())],
                 format!("Picture Placeholder {idx}"),

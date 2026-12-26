@@ -13,11 +13,14 @@ import { type Build, PressGate } from "@folio/panels";
 
 import type { Exported, ExportedFile, ExportPlan, ExportReportItem } from "../core/studio-core.ts";
 import type { Frame } from "./frame.ts";
+import { officeField, type Settings, type SettingsChange } from "./settings.ts";
 
 /** What the dialog calls in the core. */
 export interface ExportCore {
   exportPlan(): Promise<ExportPlan>;
   exportBuilds(builds: Build[] | null): Promise<Exported>;
+  settings(): Promise<Settings>;
+  editSettings(change: SettingsChange): Promise<Settings>;
 }
 
 /** What the dialog needs of the window. */
@@ -156,6 +159,8 @@ export class ExportDialog {
   private readonly core: ExportCore;
   private readonly host: ExportHost;
   private plan: ExportPlan | null = null;
+  /** The project's settings, whose way of writing Word and PowerPoint files the dialog offers. */
+  private settings: Settings | null = null;
   /** The ticks taken off, as cell and version keys: what is not listed is ticked. */
   private off = new Set<string>();
   private readonly states = new Map<string, BuildState>();
@@ -257,9 +262,10 @@ export class ExportDialog {
   /** Reads the builds again, as after an edit of the manifest. */
   async refresh(): Promise<void> {
     try {
-      this.plan = await this.core.exportPlan();
+      [this.plan, this.settings] = await Promise.all([this.core.exportPlan(), this.core.settings()]);
     } catch (e) {
       this.plan = null;
+      this.settings = null;
       this.host.status(e instanceof Error ? e.message : String(e));
     }
     this.off = this.readOff();
@@ -275,6 +281,7 @@ export class ExportDialog {
     this.running = false;
     this.stopping = false;
     this.plan = null;
+    this.settings = null;
     this.states.clear();
     this.last = [];
     this.opened.clear();
@@ -410,7 +417,7 @@ export class ExportDialog {
     this.go.textContent = this.running ? "Exporting…"
       : `Export ${chosen.length === 0 ? "" : `${chosen.length} `}file${chosen.length === 1 ? "" : "s"}`;
     this.go.disabled = this.running || chosen.length === 0;
-    for (const input of this.rows.querySelectorAll<HTMLButtonElement>("button")) input.disabled = this.running;
+    for (const input of this.rows.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("button, select")) input.disabled = this.running;
     this.drawLeakItem();
   }
 
@@ -446,7 +453,27 @@ export class ExportDialog {
       row.append(name, chips);
       rows.push(row);
     }
+    if (this.settings && builds.some((b) => b.target === "docx" || b.target === "pptx")) {
+      const row = el("div", "export-row export-office");
+      row.append(officeField(this.settings, (mode) => void this.setOffice(mode)));
+      rows.push(row);
+    }
     this.rows.replaceChildren(...rows);
+  }
+
+  /** Writes how Word and PowerPoint files are made to the project's settings, for the next export. */
+  private async setOffice(mode: Settings["office"]): Promise<void> {
+    const generation = this.generation;
+    let settings = this.settings;
+    try {
+      settings = await this.core.editSettings({ op: "setOffice", mode });
+    } catch (e) {
+      this.host.status(e instanceof Error ? e.message : String(e));
+    }
+    if (this.generation !== generation) return;
+    this.settings = settings;
+    this.draw();
+    this.rows.querySelector<HTMLElement>("select")?.focus();
   }
 
   private chip(label: string, key: string, name: string): HTMLButtonElement {

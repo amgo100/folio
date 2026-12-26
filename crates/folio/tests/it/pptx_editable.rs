@@ -241,7 +241,7 @@ fn a_picture_below_a_header_fills_its_place() {
 #[test]
 fn a_full_bodys_texts_shrink_alike() {
     let styles = "callout { background: #ddeeff; padding: 8pt; }\n";
-    let words = "Resolve the forces along the slope and across it.\n\n".repeat(8);
+    let words = "Resolve the forces along the slope and across it.\n\n".repeat(6);
     let slide = slide(styles, &format!("{words}#callout[In the box.]\n\nFinal."));
     let scale = |text: &str| {
         let shape = slide.split("<p:sp>").find(|s| s.contains(text));
@@ -316,4 +316,93 @@ fn a_caption_above_stays_with_its_table() {
             .find(|s| s.contains(&format!("About {name}.")));
         assert!(slide.expect(name).contains(&format!(">{name}<")), "{name}");
     }
+}
+
+/// Plain text is the first level of the master's body and lists start at the
+/// second, so a slide that is reset in PowerPoint keeps its text as text.
+#[test]
+fn prose_is_the_masters_first_level() {
+    let text = "#slide[\n= Title\n\nPlain words.\n\n- A point\n]\n";
+    let slide = slides("", text).remove(0);
+    let paragraph = |text: &str| {
+        let own = slide.split("<a:p>").find(|p| p.contains(text));
+        own.expect(text).to_owned()
+    };
+    assert!(!paragraph("Plain words.").contains("<a:pPr"), "{slide}");
+    assert!(paragraph("A point").contains("lvl=\"1\""), "{slide}");
+    let master = numbered("", text, "ppt/slideMasters/slideMaster").remove(0);
+    let body = master.split("<p:bodyStyle>").nth(1).expect("its text");
+    let level = |n: u8| body.split(&format!("<a:lvl{n}pPr")).nth(1).unwrap();
+    assert!(level(1).contains(" marL=\"0\" indent=\"0\""), "{body}");
+    assert!(
+        !level(1)
+            .split("</a:lvl1pPr>")
+            .next()
+            .unwrap()
+            .contains("buChar")
+    );
+    assert!(
+        level(2)
+            .split("</a:lvl2pPr>")
+            .next()
+            .unwrap()
+            .contains("buChar")
+    );
+}
+
+/// A picture's place on a layout is a content placeholder, which PowerPoint
+/// fits it in, and its caption's says how it is aligned.
+#[test]
+fn a_reset_keeps_pictures_and_captions() {
+    let text = "#slide[\n= Title\n\n#figure(caption: [A line.])[\
+                #draw(unit: 1cm, alt: \"A line\")[#path((0, 0), (2, 1))]]\n]\n";
+    let styles = "figure { align: center; }\n";
+    let slide = slides(styles, text).remove(0);
+    let layouts = numbered(styles, text, "ppt/slideLayouts/slideLayout");
+    let layout = layouts.iter().find(|l| l.contains("Caption")).unwrap();
+    assert!(!layout.contains("type=\"pic\""), "{layout}");
+    assert!(!slide.contains("type=\"pic\""), "{slide}");
+    assert!(layout.contains("algn=\"ctr\""), "{layout}");
+    let caption = slide.split("<a:p>").find(|p| p.contains("A line."));
+    assert!(!caption.unwrap().contains("algn="), "{slide}");
+}
+
+/// A table's header row looks as PowerPoint's table style has it.
+#[test]
+fn a_header_row_is_the_table_styles() {
+    let body = "#grid(column-tracks: (1fr, 1fr))[\n| One | Two |\n|---|---|\n| three | four |\n]";
+    let slide = slide("", body);
+    let run = slide.split("<a:r>").find(|r| r.contains("One")).unwrap();
+    assert!(slide.contains("firstRow=\"1\""), "{slide}");
+    assert!(
+        !run.contains("solidFill") && !run.contains(" b=\"0\""),
+        "{run}"
+    );
+}
+
+/// Layouts that hold the same are told apart by their picture's size.
+#[test]
+fn layouts_say_how_they_differ() {
+    let own = |height: u8| {
+        format!(
+            "#slide[\n= Title\n\n#draw(unit: 1cm, alt: \"A line\")[#path((0, 0), (2, {height}))]\n\nWords.\n]\n\n"
+        )
+    };
+    let text = own(1) + &own(4);
+    let layouts = numbered("", &text, "ppt/slideLayouts/slideLayout");
+    let names: Vec<&str> = (layouts.iter())
+        .filter_map(|l| l.split("<p:cSld name=\"").nth(1)?.split('"').next())
+        .collect();
+    let sized = names
+        .iter()
+        .filter(|n| n.contains("(picture ") && n.ends_with("%)"));
+    assert_eq!(sized.count(), 2, "{names:?}");
+}
+
+/// A line that holds only a formula is one, not text around it.
+#[test]
+fn a_formula_alone_has_no_text_beside_it() {
+    let slide = slide("", "It falls:\n\n$ s = 1/2 g t^2 $\n\nfrom rest.");
+    assert!(slide.contains("<m:oMathPara"), "{slide}");
+    assert!(!slide.contains('\u{200b}'), "{slide}");
 }

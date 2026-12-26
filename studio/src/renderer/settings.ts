@@ -7,6 +7,9 @@
 
 import { PressGate, redrawFields, Refusals, restoreTyped } from "@folio/panels";
 
+/** How Word and PowerPoint files are written (SPEC §11.5). */
+export type OfficeMode = "editable" | "match-pdf";
+
 /** What `Project.settings()` answers. */
 export interface Settings {
   entry: string;
@@ -15,10 +18,12 @@ export interface Settings {
   /** What differs between variants, each with its values, the default first. */
   switches: { name: string; values: string[] }[];
   /** `switches`: the value of each switch in the variant, by name. */
-  variants: { name: string; targets: string[]; styles: string[]; switches: Record<string, string> }[];
+  variants: { name: string; targets: string[]; styles: string[]; switches: Record<string, string>; office: OfficeMode | null }[];
   groups: { name: string; variants: string[]; counters: string[] }[];
   output: string;
   embedFonts: boolean;
+  /** How Word and PowerPoint files are written, where a variant does not say itself. */
+  office: OfficeMode;
   targets: string[];
 }
 
@@ -36,6 +41,7 @@ export type SettingsChange =
   | { op: "removeGroup"; name: string }
   | { op: "setOutput"; path: string }
   | { op: "setEmbedFonts"; on: boolean }
+  | { op: "setOffice"; mode: OfficeMode }
   | { op: "pinCompiler" };
 
 /** The core's calls the dialog makes. */
@@ -345,10 +351,40 @@ export class SettingsDialog {
     field.append(
       textField("Output paths", s.output, "output", "{stem}, {variant}, {version} and {ext} stand for each output's",
         (v) => this.change({ op: "setOutput", path: v })),
+      officeField(s, (mode) => void this.change({ op: "setOffice", mode })),
       embed,
     );
     return field;
   }
+}
+
+/** The modes as people name them. */
+const OFFICE_MODES: [OfficeMode, string][] = [
+  ["editable", "Easy to edit"],
+  ["match-pdf", "Look like the PDF"],
+];
+
+/**
+ * The choice of how Word and PowerPoint files are written, here and in the
+ * export dialog. A variant that says it itself in `folio.toml` is named, as
+ * the choice does not reach it.
+ */
+export function officeField(s: Settings, set: (mode: OfficeMode) => void): HTMLElement {
+  const field = document.createElement("label");
+  field.className = "settings-office";
+  const select = document.createElement("select");
+  select.dataset.key = "office";
+  for (const [mode, name] of OFFICE_MODES) select.append(new Option(name, mode, false, mode === s.office));
+  select.addEventListener("change", () => set(select.value as OfficeMode));
+  field.append("Word and PowerPoint files ", select);
+  const own = s.variants.filter((v) => v.office !== null && v.office !== s.office);
+  if (own.length > 0) {
+    const note = document.createElement("span");
+    note.className = "settings-note";
+    note.textContent = own.map((v) => `${v.name}: ${OFFICE_MODES.find(([m]) => m === v.office)![1].toLowerCase()}`).join(", ");
+    field.append(" ", note);
+  }
+  return field;
 }
 
 function fieldset(legend: string): HTMLFieldSetElement {

@@ -3542,6 +3542,7 @@ fn finish(mut cx: Cx<'_>, rest: Rest<'_>) -> Made {
             sections,
             others: others.into_iter().map(|(_, master)| master).collect(),
             backdrops,
+            editable: cx.plain.is_some(),
         },
         provenance: cx.provenance,
         groups,
@@ -4062,6 +4063,8 @@ struct Fitting {
     /// The share of the placeholder's height kept free, since Folio's line
     /// breaking only estimates PowerPoint's.
     margin: f64,
+    /// The smallest scale `auto` shrinks text to before it splits the slide.
+    least: f64,
 }
 
 /// The values of `slide-overflow`.
@@ -4076,7 +4079,8 @@ enum Overflow {
 }
 
 /// The smallest scale `slide-overflow: auto` shrinks text to before it
-/// splits the slide, and the smallest PowerPoint is given.
+/// splits the slide, where the file matches the PDF, and the smallest
+/// PowerPoint is given.
 const MIN_AUTO_SCALE: f64 = 0.5;
 const MIN_SCALE: f64 = 0.25;
 /// The font scale below which shrinking a slide's text is warned of
@@ -4096,7 +4100,7 @@ impl Fitting {
         let scale = f64::from(shrunk.font_scale) / 100_000.0;
         let shrinks = match self.overflow {
             Overflow::Shrink => true,
-            Overflow::Auto => scale >= MIN_AUTO_SCALE,
+            Overflow::Auto => scale >= self.least,
             Overflow::Split | Overflow::Error => false,
         };
         shrinks.then_some(shrunk)
@@ -4120,7 +4124,11 @@ impl Fitting {
             Some(Value::Ratio(r)) if r.get().is_finite() => r.get().clamp(0.0, 0.9),
             _ => 0.05,
         };
-        Self { overflow, margin }
+        Self {
+            overflow,
+            margin,
+            least: MIN_AUTO_SCALE,
+        }
     }
 }
 
@@ -7828,6 +7836,7 @@ fn layouts(sheet: &[SlideLayout], size: (i64, i64)) -> (Vec<Layout>, HashMap<Eco
                 };
                 let frame = frame_of_area(area, size);
                 LayoutPlaceholder {
+                    align: None,
                     // A picture fills its placeholder; text stands inside
                     // PowerPoint's insets.
                     frame: match kind {
@@ -11163,7 +11172,10 @@ impl<'a> Cx<'a> {
                                     true => run_style(self.props, &block.style).size,
                                     false => base.size,
                                 };
-                                size.map(|size| folio_ooxml::deck::level_hang(level, size))
+                                // Prose is at no level of an easy-to-edit
+                                // file's lists.
+                                size.filter(|_| self.plain.is_none() || depth > 0)
+                                    .map(|size| folio_ooxml::deck::level_hang(level, size))
                             },
                             // A hanging marker (SPEC §4.5): the text where
                             // Folio starts it in its list, the first line

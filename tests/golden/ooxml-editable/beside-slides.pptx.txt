@@ -339,15 +339,14 @@
       </a:lvl9pPr>
     </p:titleStyle>
     <p:bodyStyle>
-      <a:lvl1pPr algn="l" indent="-342900" marL="685800">
+      <a:lvl1pPr algn="l" indent="0" marL="0">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
           <a:spcPts val="900"/>
         </a:spcBef>
-        <a:buFont typeface="Arial"/>
-        <a:buChar char="•"/>
+        <a:buNone/>
         <a:defRPr b="0" i="0" sz="1800">
           <a:solidFill>
             <a:srgbClr val="000000"/>
@@ -357,7 +356,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl1pPr>
-      <a:lvl2pPr algn="l" indent="-342900" marL="1371600">
+      <a:lvl2pPr algn="l" indent="-342900" marL="685800">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -375,7 +374,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl2pPr>
-      <a:lvl3pPr algn="l" indent="-342900" marL="2057400">
+      <a:lvl3pPr algn="l" indent="-342900" marL="1371600">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -393,7 +392,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl3pPr>
-      <a:lvl4pPr algn="l" indent="-342900" marL="2743200">
+      <a:lvl4pPr algn="l" indent="-342900" marL="2057400">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -411,7 +410,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl4pPr>
-      <a:lvl5pPr algn="l" indent="-342900" marL="3429000">
+      <a:lvl5pPr algn="l" indent="-342900" marL="2743200">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -429,7 +428,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl5pPr>
-      <a:lvl6pPr algn="l" indent="-342900" marL="4114800">
+      <a:lvl6pPr algn="l" indent="-342900" marL="3429000">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -447,7 +446,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl6pPr>
-      <a:lvl7pPr algn="l" indent="-342900" marL="4800600">
+      <a:lvl7pPr algn="l" indent="-342900" marL="4114800">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -465,7 +464,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl7pPr>
-      <a:lvl8pPr algn="l" indent="-342900" marL="5486400">
+      <a:lvl8pPr algn="l" indent="-342900" marL="4800600">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -483,7 +482,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl8pPr>
-      <a:lvl9pPr algn="l" indent="-342900" marL="6172200">
+      <a:lvl9pPr algn="l" indent="-342900" marL="5486400">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -777,12 +776,12 @@
       </p:sp>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="4" name="Picture Placeholder 110"/>
+          <p:cNvPr id="4" name="Content Placeholder 110"/>
           <p:cNvSpPr>
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr>
@@ -816,7 +815,7 @@
 == ppt/slideLayouts/slideLayout3.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" preserve="1" type="cust">
-  <p:cSld name="Text, 2 Texts, Picture and Caption">
+  <p:cSld name="Text, 2 Texts, Picture and Caption (picture 21%)">
     <p:spTree>
       <p:nvGrpSpPr>
         <p:cNvPr id="1" name=""/>
@@ -887,12 +886,12 @@
       </p:sp>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="4" name="Picture Placeholder 110"/>
+          <p:cNvPr id="4" name="Content Placeholder 110"/>
           <p:cNvSpPr>
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr>
@@ -933,7 +932,35 @@
         </p:spPr>
         <p:txBody>
           <a:bodyPr/>
-          <a:lstStyle/>
+          <a:lstStyle>
+            <a:lvl1pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl1pPr>
+            <a:lvl2pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl2pPr>
+            <a:lvl3pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl3pPr>
+            <a:lvl4pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl4pPr>
+            <a:lvl5pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl5pPr>
+            <a:lvl6pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl6pPr>
+            <a:lvl7pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl7pPr>
+            <a:lvl8pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl8pPr>
+            <a:lvl9pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl9pPr>
+          </a:lstStyle>
           <a:p>
             <a:endParaRPr lang="en-GB"/>
           </a:p>
@@ -980,7 +1007,7 @@
 == ppt/slideLayouts/slideLayout4.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" preserve="1" type="cust">
-  <p:cSld name="Text, 2 Texts, Picture and Caption 2">
+  <p:cSld name="Text, 2 Texts, Picture and Caption (picture 32%)">
     <p:spTree>
       <p:nvGrpSpPr>
         <p:cNvPr id="1" name=""/>
@@ -1051,12 +1078,12 @@
       </p:sp>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="4" name="Picture Placeholder 110"/>
+          <p:cNvPr id="4" name="Content Placeholder 110"/>
           <p:cNvSpPr>
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr>
@@ -1097,7 +1124,35 @@
         </p:spPr>
         <p:txBody>
           <a:bodyPr/>
-          <a:lstStyle/>
+          <a:lstStyle>
+            <a:lvl1pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl1pPr>
+            <a:lvl2pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl2pPr>
+            <a:lvl3pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl3pPr>
+            <a:lvl4pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl4pPr>
+            <a:lvl5pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl5pPr>
+            <a:lvl6pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl6pPr>
+            <a:lvl7pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl7pPr>
+            <a:lvl8pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl8pPr>
+            <a:lvl9pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl9pPr>
+          </a:lstStyle>
           <a:p>
             <a:endParaRPr lang="en-GB"/>
           </a:p>
@@ -1215,12 +1270,12 @@
       </p:sp>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="4" name="Picture Placeholder 110"/>
+          <p:cNvPr id="4" name="Content Placeholder 110"/>
           <p:cNvSpPr>
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr>
@@ -1269,12 +1324,12 @@
       </p:sp>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="6" name="Picture Placeholder 111"/>
+          <p:cNvPr id="6" name="Content Placeholder 111"/>
           <p:cNvSpPr>
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="111" type="pic"/>
+            <p:ph idx="111"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr>
@@ -1371,7 +1426,35 @@
         </p:spPr>
         <p:txBody>
           <a:bodyPr/>
-          <a:lstStyle/>
+          <a:lstStyle>
+            <a:lvl1pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl1pPr>
+            <a:lvl2pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl2pPr>
+            <a:lvl3pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl3pPr>
+            <a:lvl4pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl4pPr>
+            <a:lvl5pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl5pPr>
+            <a:lvl6pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl6pPr>
+            <a:lvl7pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl7pPr>
+            <a:lvl8pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl8pPr>
+            <a:lvl9pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl9pPr>
+          </a:lstStyle>
           <a:p>
             <a:endParaRPr lang="en-GB"/>
           </a:p>
@@ -1379,12 +1462,12 @@
       </p:sp>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="4" name="Picture Placeholder 110"/>
+          <p:cNvPr id="4" name="Content Placeholder 110"/>
           <p:cNvSpPr>
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr>
@@ -1425,7 +1508,35 @@
         </p:spPr>
         <p:txBody>
           <a:bodyPr/>
-          <a:lstStyle/>
+          <a:lstStyle>
+            <a:lvl1pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl1pPr>
+            <a:lvl2pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl2pPr>
+            <a:lvl3pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl3pPr>
+            <a:lvl4pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl4pPr>
+            <a:lvl5pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl5pPr>
+            <a:lvl6pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl6pPr>
+            <a:lvl7pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl7pPr>
+            <a:lvl8pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl8pPr>
+            <a:lvl9pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl9pPr>
+          </a:lstStyle>
           <a:p>
             <a:endParaRPr lang="en-GB"/>
           </a:p>
@@ -1543,12 +1654,12 @@
       </p:sp>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="4" name="Picture Placeholder 110"/>
+          <p:cNvPr id="4" name="Content Placeholder 110"/>
           <p:cNvSpPr>
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr>
@@ -1643,7 +1754,35 @@
         </p:spPr>
         <p:txBody>
           <a:bodyPr/>
-          <a:lstStyle/>
+          <a:lstStyle>
+            <a:lvl1pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl1pPr>
+            <a:lvl2pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl2pPr>
+            <a:lvl3pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl3pPr>
+            <a:lvl4pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl4pPr>
+            <a:lvl5pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl5pPr>
+            <a:lvl6pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl6pPr>
+            <a:lvl7pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl7pPr>
+            <a:lvl8pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl8pPr>
+            <a:lvl9pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl9pPr>
+          </a:lstStyle>
           <a:p>
             <a:endParaRPr lang="en-GB"/>
           </a:p>
@@ -1734,12 +1873,12 @@
       </p:sp>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="4" name="Picture Placeholder 110"/>
+          <p:cNvPr id="4" name="Content Placeholder 110"/>
           <p:cNvSpPr>
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr>
@@ -1788,12 +1927,12 @@
       </p:sp>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="6" name="Picture Placeholder 111"/>
+          <p:cNvPr id="6" name="Content Placeholder 111"/>
           <p:cNvSpPr>
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="111" type="pic"/>
+            <p:ph idx="111"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr>
@@ -1854,7 +1993,7 @@
 == ppt/slideLayouts/slideLayout9.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" preserve="1" type="cust">
-  <p:cSld name="Text, 2 Texts, Picture and Caption 3">
+  <p:cSld name="Text, 2 Texts, Picture and Caption (picture 18%)">
     <p:spTree>
       <p:nvGrpSpPr>
         <p:cNvPr id="1" name=""/>
@@ -1925,12 +2064,12 @@
       </p:sp>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="4" name="Picture Placeholder 110"/>
+          <p:cNvPr id="4" name="Content Placeholder 110"/>
           <p:cNvSpPr>
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr>
@@ -1971,7 +2110,35 @@
         </p:spPr>
         <p:txBody>
           <a:bodyPr/>
-          <a:lstStyle/>
+          <a:lstStyle>
+            <a:lvl1pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl1pPr>
+            <a:lvl2pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl2pPr>
+            <a:lvl3pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl3pPr>
+            <a:lvl4pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl4pPr>
+            <a:lvl5pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl5pPr>
+            <a:lvl6pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl6pPr>
+            <a:lvl7pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl7pPr>
+            <a:lvl8pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl8pPr>
+            <a:lvl9pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl9pPr>
+          </a:lstStyle>
           <a:p>
             <a:endParaRPr lang="en-GB"/>
           </a:p>
@@ -2089,12 +2256,12 @@
       </p:sp>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="4" name="Picture Placeholder 110"/>
+          <p:cNvPr id="4" name="Content Placeholder 110"/>
           <p:cNvSpPr>
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr>
@@ -2189,7 +2356,35 @@
         </p:spPr>
         <p:txBody>
           <a:bodyPr/>
-          <a:lstStyle/>
+          <a:lstStyle>
+            <a:lvl1pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl1pPr>
+            <a:lvl2pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl2pPr>
+            <a:lvl3pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl3pPr>
+            <a:lvl4pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl4pPr>
+            <a:lvl5pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl5pPr>
+            <a:lvl6pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl6pPr>
+            <a:lvl7pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl7pPr>
+            <a:lvl8pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl8pPr>
+            <a:lvl9pPr algn="ctr">
+              <a:defRPr/>
+            </a:lvl9pPr>
+          </a:lstStyle>
           <a:p>
             <a:endParaRPr lang="en-GB"/>
           </a:p>
@@ -2372,9 +2567,7 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr algn="ctr" indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
+            <a:pPr algn="ctr"/>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Its crests are 4 cm apart.</a:t>
@@ -2400,9 +2593,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr algn="ctr" indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Displacement against distance</a:t>
@@ -2428,9 +2618,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>The wave moves to the right.</a:t>
@@ -2446,7 +2633,7 @@
             <a:picLocks noChangeAspect="1" noGrp="1"/>
           </p:cNvPicPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvPicPr>
         <p:blipFill>
@@ -2537,9 +2724,7 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr algn="ctr" indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
+            <a:pPr algn="ctr"/>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>The lamp is dim.</a:t>
@@ -2565,9 +2750,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr algn="ctr" indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>A series circuit</a:t>
@@ -2593,9 +2775,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>The same current flows through both.</a:t>
@@ -2611,7 +2790,7 @@
             <a:picLocks noChangeAspect="1" noGrp="1"/>
           </p:cNvPicPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvPicPr>
         <p:blipFill>
@@ -2711,9 +2890,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>It is a transverse wave.</a:t>
@@ -2739,6 +2915,7 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
+            <a:pPr lvl="1"/>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>It is a series circuit.</a:t>
@@ -2754,7 +2931,7 @@
             <a:picLocks noChangeAspect="1" noGrp="1"/>
           </p:cNvPicPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvPicPr>
         <p:blipFill>
@@ -2780,7 +2957,7 @@
             <a:picLocks noChangeAspect="1" noGrp="1"/>
           </p:cNvPicPr>
           <p:nvPr>
-            <p:ph idx="111" type="pic"/>
+            <p:ph idx="111"/>
           </p:nvPr>
         </p:nvPicPr>
         <p:blipFill>
@@ -2877,9 +3054,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>It does not depend on the wavelength.</a:t>
@@ -2905,9 +3079,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr algn="ctr" indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>The amplitude is the height of a crest.</a:t>
@@ -2933,9 +3104,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr algn="ctr" indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Displacement and amplitude</a:t>
@@ -2951,7 +3119,7 @@
             <a:picLocks noChangeAspect="1" noGrp="1"/>
           </p:cNvPicPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvPicPr>
         <p:blipFill>
@@ -3040,9 +3208,7 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr algn="ctr" indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
+            <a:pPr algn="ctr"/>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Read from the axes:</a:t>
@@ -3070,7 +3236,7 @@
               </a:bodyPr>
               <a:lstStyle/>
               <a:p>
-                <a:pPr algn="ctr"/>
+                <a:pPr algn="ctr" lvl="1"/>
                 <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t>the wavelength </a:t>
@@ -3113,7 +3279,7 @@
               </a:bodyPr>
               <a:lstStyle/>
               <a:p>
-                <a:pPr algn="ctr"/>
+                <a:pPr algn="ctr" lvl="1"/>
                 <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t>the wavelength </a:t>
@@ -3149,9 +3315,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr algn="ctr" indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Two readings</a:t>
@@ -3167,7 +3330,7 @@
             <a:picLocks noChangeAspect="1" noGrp="1"/>
           </p:cNvPicPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvPicPr>
         <p:blipFill>
@@ -3355,9 +3518,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>First, describe the circuit.</a:t>
@@ -3383,9 +3543,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr algn="ctr" indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Current is the same all the way round.</a:t>
@@ -3411,9 +3568,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr algn="ctr" indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>The circuit again</a:t>
@@ -3429,7 +3583,7 @@
             <a:picLocks noChangeAspect="1" noGrp="1"/>
           </p:cNvPicPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvPicPr>
         <p:blipFill>
@@ -3667,9 +3821,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Look at the wave:</a:t>
@@ -3695,9 +3846,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Its shape repeats.</a:t>
@@ -3705,6 +3853,7 @@
             <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
+            <a:pPr lvl="1"/>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>a transverse wave</a:t>
@@ -3730,6 +3879,7 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
+            <a:pPr lvl="1"/>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>a longitudinal wave</a:t>
@@ -3745,7 +3895,7 @@
             <a:picLocks noChangeAspect="1" noGrp="1"/>
           </p:cNvPicPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvPicPr>
         <p:blipFill>
@@ -3771,7 +3921,7 @@
             <a:picLocks noChangeAspect="1" noGrp="1"/>
           </p:cNvPicPr>
           <p:nvPr>
-            <p:ph idx="111" type="pic"/>
+            <p:ph idx="111"/>
           </p:nvPr>
         </p:nvPicPr>
         <p:blipFill>
@@ -3860,9 +4010,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>The wave starts at a trough:</a:t>
@@ -3888,9 +4035,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr algn="ctr" indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Three halves of a wave</a:t>
@@ -3916,9 +4060,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Count the crests.</a:t>
@@ -3934,7 +4075,7 @@
             <a:picLocks noChangeAspect="1" noGrp="1"/>
           </p:cNvPicPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvPicPr>
         <p:blipFill>
@@ -4023,9 +4164,7 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr algn="ctr" indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
+            <a:pPr algn="ctr"/>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Along a rope</a:t>
@@ -4051,9 +4190,7 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr algn="ctr" indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
+            <a:pPr algn="ctr"/>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>is transverse.</a:t>
@@ -4079,9 +4216,7 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr algn="ctr" indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
+            <a:pPr algn="ctr"/>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Sound in air is longitudinal.</a:t>
@@ -4107,9 +4242,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr algn="ctr" indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Two kinds of wave</a:t>
@@ -4125,7 +4257,7 @@
             <a:picLocks noChangeAspect="1" noGrp="1"/>
           </p:cNvPicPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvPicPr>
         <p:blipFill>

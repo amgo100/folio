@@ -403,6 +403,17 @@ reveals.
 
 ## PDF and PowerPoint
 
+PowerPoint files are written in one of two ways, which `office` in
+`folio.toml` chooses (see [Word and PowerPoint](getting-started.md#word-and-powerpoint)).
+With `office = "editable"` the deck is easy to edit: text, pictures and
+tables stand in the placeholders of a layout, display formulas are lines of
+the text, and boxes are single shapes. Plain text is the first level of the
+slide master's body text and bullets the second, so Tab turns a line into a
+bullet. Clicks bring content in, take it away, or change its colour or make
+it bold; anything else a step does starts a slide of its own. Text that does
+not fit shrinks to 80% at most before the slide is split. The rest of this
+section describes files that look like the PDF, `office = "match-pdf"`.
+
 Each step of a slide is a page of the PDF. In the PowerPoint deck, steps
 that only bring whole paragraphs, pictures and shapes into view, take
 them away or emphasise them, are one slide with a click for each step,

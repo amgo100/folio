@@ -4,6 +4,10 @@
 
 use super::*;
 
+/// A placeholder a slide needs of its layout, where, and how its text is
+/// aligned where the master's is not.
+pub(super) type Needed = (PlaceholderKind, Frame, Option<Align>);
+
 /// A deck's layouts.
 pub(super) struct Layouts {
     list: Vec<Layout>,
@@ -13,6 +17,8 @@ pub(super) struct Layouts {
     titles: Vec<Frame>,
     /// Whether they are a template's, which takes none beside its own.
     template: bool,
+    /// The height of a slide.
+    height: i64,
 }
 
 impl Layouts {
@@ -34,6 +40,7 @@ impl Layouts {
                     // As in PowerPoint's own.
                     anchor: (kind == PlaceholderKind::Title)
                         .then_some(folio_ooxml::deck::Anchor::Middle),
+                    align: None,
                     kind,
                 }
             };
@@ -50,22 +57,45 @@ impl Layouts {
             list,
             titles,
             template,
+            height: size.1.max(1),
         }
     }
 
-    /// The layouts, and the place of the one each comes from.
-    pub(super) fn finish(self) -> (Vec<Layout>, Vec<usize>) {
+    /// The layouts, each of a name of its own, and the place of the one each
+    /// comes from. Those that hold the same say how large their first
+    /// picture or table is: *Title, Picture and Text (picture 45%)*, of the
+    /// slide's height.
+    pub(super) fn finish(mut self) -> (Vec<Layout>, Vec<usize>) {
+        let names: Vec<String> = self.list.iter().map(|l| l.name.clone()).collect();
+        let mut taken: HashSet<String> = HashSet::new();
+        for (n, layout) in self.list.iter_mut().enumerate() {
+            let own = self.bases.get(n) == Some(&n);
+            let shared = names.iter().filter(|name| **name == names[n]).count() > 1;
+            if !own && shared {
+                let sized = layout.placeholders.iter().find_map(|p| match p.kind {
+                    PlaceholderKind::Picture => Some(("picture", p.frame.height)),
+                    PlaceholderKind::Table => Some(("table", p.frame.height)),
+                    _ => None,
+                });
+                if let Some((what, height)) = sized {
+                    let percent = (height * 100 + self.height / 2) / self.height;
+                    layout.name = format!("{} ({what} {percent}%)", names[n]);
+                }
+            }
+            let name = layout.name.clone();
+            let mut k = 1;
+            while !taken.insert(layout.name.clone()) {
+                k += 1;
+                layout.name = format!("{name} {k}");
+            }
+        }
         (self.list, self.bases)
     }
 
     /// The layout of a slide on the layout `base` and a master that has the
     /// placeholders `needed`: that one, another of the same frames, or a new
     /// one.
-    pub(super) fn of(
-        &mut self,
-        (base, master): (usize, usize),
-        needed: &[(PlaceholderKind, Frame)],
-    ) -> usize {
+    pub(super) fn of(&mut self, (base, master): (usize, usize), needed: &[Needed]) -> usize {
         let Some(own) = self.list.get(base) else {
             return base;
         };
@@ -102,26 +132,17 @@ impl Layouts {
             name.push_str("Title, ");
         }
         name.push_str(&contents(needed));
-        placeholders.extend(needed.iter().map(|(kind, frame)| {
+        placeholders.extend(needed.iter().map(|(kind, frame, align)| {
             let like = own.placeholders.iter().find(|p| p.kind == *kind);
             LayoutPlaceholder {
                 kind: kind.clone(),
                 frame: *frame,
                 anchor: like.and_then(|p| p.anchor),
+                align: *align,
             }
         }));
-        let taken = |name: &str| self.list.iter().any(|l| l.name == name);
-        let mut n = 1;
-        let mut own = name.clone();
-        while taken(&own) {
-            n += 1;
-            own = format!("{name} {n}");
-        }
         self.bases.push(first);
-        self.list.push(Layout {
-            name: own,
-            placeholders,
-        });
+        self.list.push(Layout { name, placeholders });
         self.list.len() - 1
     }
 
@@ -140,20 +161,20 @@ impl Layouts {
 
 /// Whether a layout has each of the placeholders, the pictures and tables
 /// in the order slides fill them.
-fn holds(layout: &Layout, needed: &[(PlaceholderKind, Frame)]) -> bool {
+fn holds(layout: &Layout, needed: &[Needed]) -> bool {
     let mut seen: Vec<&PlaceholderKind> = Vec::new();
-    needed.iter().all(|(kind, frame)| {
+    needed.iter().all(|(kind, frame, align)| {
         let nth = seen.iter().filter(|k| **k == kind).count();
         seen.push(kind);
         let own = layout.placeholders.iter().filter(|p| p.kind == *kind);
-        own.map(|p| p.frame).nth(nth) == Some(*frame)
+        own.map(|p| (p.frame, p.align)).nth(nth) == Some((*frame, *align))
     })
 }
 
 /// The contents of a layout, as its name says them: *Picture and Text*.
-fn contents(needed: &[(PlaceholderKind, Frame)]) -> String {
+fn contents(needed: &[Needed]) -> String {
     let mut words: Vec<(&str, usize)> = Vec::new();
-    for (kind, _) in needed {
+    for (kind, ..) in needed {
         let word = match kind {
             PlaceholderKind::Title => "Title",
             PlaceholderKind::Body => "Text",

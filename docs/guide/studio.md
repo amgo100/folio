@@ -77,9 +77,17 @@ where the projector is on another window or browser tab;
 ## Export to Word and PowerPoint
 
 *File > Export…* lists these files too, where a variant has them among its
-outputs in *File > Project Settings…*. They follow the PDF's look, so they
-are harder to edit than a file written in Word or PowerPoint. The dialog
-lists what each file shows differently from the PDF.
+outputs in *File > Project Settings…*. *Word and PowerPoint files* in the
+dialog chooses how they are written, for the whole project:
+
+- *Easy to edit*: with Word's and PowerPoint's own styles, lists, tables and
+  layouts, for a file that you or a colleague will go on working on. Pages
+  may break elsewhere than in the PDF.
+- *Look like the PDF*: as close to the PDF as Office allows, which makes the
+  file harder to edit.
+
+[Word and PowerPoint](getting-started.md#word-and-powerpoint) says more. The
+dialog lists what each file shows differently from the PDF.
 
 ## After an update
 

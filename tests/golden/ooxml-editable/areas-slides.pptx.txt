@@ -321,15 +321,14 @@
       </a:lvl9pPr>
     </p:titleStyle>
     <p:bodyStyle>
-      <a:lvl1pPr algn="l" indent="-381000" marL="762000">
+      <a:lvl1pPr algn="l" indent="0" marL="0">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
           <a:spcPts val="1000"/>
         </a:spcBef>
-        <a:buFont typeface="Arial"/>
-        <a:buChar char="•"/>
+        <a:buNone/>
         <a:defRPr b="0" i="0" sz="2000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
@@ -339,7 +338,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl1pPr>
-      <a:lvl2pPr algn="l" indent="-381000" marL="1524000">
+      <a:lvl2pPr algn="l" indent="-381000" marL="762000">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -357,7 +356,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl2pPr>
-      <a:lvl3pPr algn="l" indent="-381000" marL="2286000">
+      <a:lvl3pPr algn="l" indent="-381000" marL="1524000">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -375,7 +374,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl3pPr>
-      <a:lvl4pPr algn="l" indent="-381000" marL="3048000">
+      <a:lvl4pPr algn="l" indent="-381000" marL="2286000">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -393,7 +392,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl4pPr>
-      <a:lvl5pPr algn="l" indent="-381000" marL="3810000">
+      <a:lvl5pPr algn="l" indent="-381000" marL="3048000">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -411,7 +410,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl5pPr>
-      <a:lvl6pPr algn="l" indent="-381000" marL="4572000">
+      <a:lvl6pPr algn="l" indent="-381000" marL="3810000">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -429,7 +428,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl6pPr>
-      <a:lvl7pPr algn="l" indent="-381000" marL="5334000">
+      <a:lvl7pPr algn="l" indent="-381000" marL="4572000">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -447,7 +446,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl7pPr>
-      <a:lvl8pPr algn="l" indent="-381000" marL="6096000">
+      <a:lvl8pPr algn="l" indent="-381000" marL="5334000">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -465,7 +464,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl8pPr>
-      <a:lvl9pPr algn="l" indent="-381000" marL="6858000">
+      <a:lvl9pPr algn="l" indent="-381000" marL="6096000">
         <a:lnSpc>
           <a:spcPct val="155000"/>
         </a:lnSpc>
@@ -1054,12 +1053,12 @@
       </p:sp>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="4" name="Picture Placeholder 110"/>
+          <p:cNvPr id="4" name="Content Placeholder 110"/>
           <p:cNvSpPr>
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr>
@@ -1256,9 +1255,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>A uniform beam rests on a pivot at its middle.</a:t>
@@ -1266,9 +1262,6 @@
             <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Where must a 6 N weight hang to balance 4 N at 3 m?</a:t>
@@ -1294,11 +1287,10 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
+            <a:pPr>
               <a:lnSpc>
                 <a:spcPct val="175000"/>
               </a:lnSpc>
-              <a:buNone/>
             </a:pPr>
             <a:r>
               <a:rPr b="1" lang="en-GB" sz="1400"/>
@@ -1325,11 +1317,10 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
+            <a:pPr>
               <a:lnSpc>
                 <a:spcPct val="190000"/>
               </a:lnSpc>
-              <a:buNone/>
             </a:pPr>
             <a:r>
               <a:rPr lang="en-GB" sz="1200"/>
@@ -1518,9 +1509,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>So does the text of a slide that fills no other area.</a:t>
@@ -1598,9 +1586,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>First, the clockwise moment.</a:t>
@@ -1608,9 +1593,6 @@
             <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Then the anticlockwise one.</a:t>
@@ -1936,9 +1918,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>First, the clockwise moment.</a:t>
@@ -1946,9 +1925,6 @@
             <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Then the anticlockwise one.</a:t>
@@ -2186,20 +2162,14 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr b="0" lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
+                        <a:rPr lang="en-GB" sz="2000">
                           <a:latin typeface="+mn-lt"/>
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
                         <a:t>Force</a:t>
                       </a:r>
-                      <a:endParaRPr b="0" lang="en-GB" sz="2000">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:endParaRPr lang="en-GB" sz="2000">
                         <a:latin typeface="+mn-lt"/>
                         <a:ea typeface="+mn-ea"/>
                         <a:cs typeface="+mn-cs"/>
@@ -2220,20 +2190,14 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr b="0" lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
+                        <a:rPr lang="en-GB" sz="2000">
                           <a:latin typeface="+mn-lt"/>
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
                         <a:t>Distance</a:t>
                       </a:r>
-                      <a:endParaRPr b="0" lang="en-GB" sz="2000">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
+                      <a:endParaRPr lang="en-GB" sz="2000">
                         <a:latin typeface="+mn-lt"/>
                         <a:ea typeface="+mn-ea"/>
                         <a:cs typeface="+mn-cs"/>
@@ -2394,7 +2358,7 @@
             <a:picLocks noChangeAspect="1" noGrp="1"/>
           </p:cNvPicPr>
           <p:nvPr>
-            <p:ph idx="110" type="pic"/>
+            <p:ph idx="110"/>
           </p:nvPr>
         </p:nvPicPr>
         <p:blipFill>
@@ -2494,9 +2458,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>The text follows the title.</a:t>
@@ -2504,9 +2465,7 @@
             <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
-            <a:pPr algn="ctr" indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
+            <a:pPr algn="ctr"/>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>A figure that names an area this layout lacks.</a:t>
@@ -2584,9 +2543,6 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Its title is level with the one before, on a slide that flows.</a:t>

@@ -24,6 +24,14 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.63
+
+`Project.settings()` gives `office`, how Word and PowerPoint files are
+written (`editable` or `match-pdf`), and each variant's own `office`, null
+where it leaves it to the project. `Project.editSettings` takes `{ op:
+"setOffice", mode }`, which writes `[output] office` (SPEC §11.5, D-2031-1,
+#2031). Breaks nothing.
+
 ## 0.2.62
 
 `Editor.transact` takes `{ op: "replaceSelection", range, text, shown?,
