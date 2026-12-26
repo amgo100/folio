@@ -68,6 +68,8 @@ A formula taller than a line takes as many lines as it needs, with the rules
 behind it. `grid-snap-align: centre` on it centres it in them, and an answer
 too long for its space adds lines.
 
+An easy-to-edit Word or PowerPoint file, the default, has the answer without the
+lines, and `folio check --report export` lists what it left out.
 Word and PowerPoint files that look like the PDF (`office = "match-pdf"`) do
 the same with fixed lines. In Word, each line of the answer is a paragraph of
 its own with its ruled line under it, and the empty lines follow, so the key

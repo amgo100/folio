@@ -4,18 +4,11 @@
 
 use std::io::{Cursor, Read};
 
-use folio::{Name, Target, World};
+use folio::{BuildKey, Name, ReportItem, Target, World};
 
 /// The document and styles parts of a document of `text`.
 fn compile(styles: &str, text: &str) -> (String, String) {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
-                    [output]\noffice = \"editable\"\n\n[components]\nmulticol = {}\n\n\
-                    [variants.notes]\ntargets = [\"docx\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    let styles = format!("doc {{ font: \"Source Serif 4\"; font-size: 11pt; }}\n{styles}");
-    world.set_source("styles/main.fsty", &styles).unwrap();
-    world.set_source("main.fol", text).unwrap();
+    let world = world(styles, text);
     let variant = Name::new("notes").unwrap();
     let compiled = folio::compile(&world, Target::Docx, Some(&variant)).unwrap();
     assert!(
@@ -32,6 +25,19 @@ fn compile(styles: &str, text: &str) -> (String, String) {
         text
     };
     (part("word/document.xml"), part("word/styles.xml"))
+}
+
+/// A project with one variant, `notes`, written as an easy-to-edit file.
+fn world(styles: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [output]\noffice = \"editable\"\n\n[components]\nmulticol = {}\n\n\
+                    [variants.notes]\ntargets = [\"docx\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    let styles = format!("doc {{ font: \"Source Serif 4\"; font-size: 11pt; }}\n{styles}");
+    world.set_source("styles/main.fsty", &styles).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
 }
 
 /// The style `id` in the styles part.
@@ -269,4 +275,50 @@ fn a_lists_export_name_names_its_style() {
     };
     assert_eq!(named("Mind the units."), "Teacher note");
     assert_eq!(named("Count."), "List Number");
+}
+
+/// One of Word's own names on a list is Word's own style, and `Normal` none
+/// of its own.
+#[test]
+fn a_lists_export_name_may_be_one_of_words_styles() {
+    let of = |name: &str| {
+        compile(
+            &format!("list {{ export-name: \"{name}\"; }}\n"),
+            "Plain.\n\n- Mind the units.\n",
+        )
+    };
+    let (document, styles) = of("Normal");
+    let own = paragraph(&document, "Mind the units.");
+    assert!(own.contains("w:val=\"ListBullet\""), "{own}");
+    assert!(!style(&styles, "Normal").contains("<w:numPr>"), "{styles}");
+    let (document, styles) = of("Heading 2");
+    let own = paragraph(&document, "Mind the units.");
+    assert!(own.contains("w:val=\"Heading2\""), "{own}");
+    assert!(!styles.contains("Heading22"), "{styles}");
+}
+
+/// Text over the lines of its space stands without them, and the export
+/// report says so.
+#[test]
+fn text_over_answer_lines_leaves_them_out_and_says_so() {
+    let reported = |styles: &str| {
+        let key = BuildKey {
+            variant: Some(Name::new("notes").unwrap()),
+            version: None,
+            target: Target::Docx,
+        };
+        let reports = folio::export_report(&world(styles, EXPLAIN), [key]).unwrap();
+        let found = reports[0].items.iter().filter_map(|item| match &item.item {
+            ReportItem::Unsupported { property, .. } => Some(property.clone()),
+            _ => None,
+        });
+        found.collect::<Vec<_>>()
+    };
+    let over = ANSWER.replace("space;", "overlay;");
+    let (document, _) = compile(&over, EXPLAIN);
+    assert!(document.contains("Because."), "{document}");
+    assert!(reported(&over).iter().any(|p| p == "rule-lines"));
+    assert!(!reported(ANSWER).iter().any(|p| p == "rule-lines"));
+    let grid = "figure.answer { display: overlay; background-grid: 5mm; }\n";
+    assert!(reported(grid).iter().any(|p| p == "background-grid"));
 }

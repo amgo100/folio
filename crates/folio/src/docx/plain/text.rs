@@ -143,6 +143,16 @@ fn named<'a>(cx: &mut Cx<'a>, facts: &Facts<'_>) -> Named<'a> {
             let own = [Some(block), list].into_iter().flatten();
             let own = (own.filter(|b| b.part.is_none()))
                 .find_map(|b| styles::export_name(cx.props, &b.style));
+            let builtin = own.as_deref().and_then(styles::builtin_named);
+            // `Normal` is the text around the list: no style of its own.
+            let own = own.filter(|_| builtin != Some(BuiltinStyle::Normal));
+            if let Some(builtin) = builtin.filter(|_| own.is_some()) {
+                return Named {
+                    source: StyleSource::Builtin(builtin),
+                    block: Some(block),
+                    list: Some(item),
+                };
+            }
             let name = match (own, item, is(block, "list-item")) {
                 (Some(name), true, _) => name.to_string(),
                 (Some(name), false, _) => format!("{name} Continue"),

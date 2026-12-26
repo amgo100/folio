@@ -776,9 +776,17 @@ fn content<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     if own && let Some(math) = cx.formulas.display(block.location) {
         text::display(cx, math, block);
     }
+    let boxed = block_box(cx.props, block);
+    // Text over the lines of its space stands without them.
+    if cx.drafts.len() > first && boxed.overlay {
+        if boxed.squares.is_some() {
+            omit(cx, block, "background-grid");
+        } else if boxed.rules.as_ref().is_some_and(|r| r.stroke.is_some()) {
+            omit(cx, block, "rule-lines");
+        }
+    }
     // The room of a sized block with nothing in it.
     if cx.drafts.len() == first {
-        let boxed = block_box(cx.props, block);
         if !ruled(cx, block, &boxed)
             && let height = boxed.min_height
             && height > Abs::zero()
