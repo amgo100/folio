@@ -8,38 +8,13 @@
 // `cargo test -p folio-node --test it present::` runs it where `node` is on
 // the path.
 
-import { createRequire } from "node:module";
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative, sep } from "node:path";
 import { MessageChannel, settle } from "./channel.mjs";
+import { openSession } from "./lesson.mjs";
 import assert from "node:assert/strict";
 
 import { PresentWindow, SessionController } from "../src/index.ts";
 
-const [addonPath, root] = process.argv.slice(2);
-const { Project, PresentSession } = createRequire(import.meta.url)(addonPath);
-
-function files(dir) {
-  return readdirSync(dir)
-    .sort()
-    .flatMap((name) => {
-      const path = join(dir, name);
-      return statSync(path).isDirectory() ? files(path) : [path];
-    });
-}
-const all = files(root).map((path) => [relative(root, path).split(sep).join("/"), path]);
-const text = (name) => {
-  const found = all.find(([p]) => p === name);
-  return found ? readFileSync(found[1], "utf8") : null;
-};
-const project = new Project(text("folio.toml"), text("folio.lock"));
-for (const [path, disk] of all) {
-  if (path === "folio.toml" || path === "folio.lock") continue;
-  if (path.endsWith(".fol") || path.endsWith(".fsty")) project.setSource(path, readFileSync(disk, "utf8"));
-  else project.setFile(path, readFileSync(disk));
-}
-
-const core = new PresentSession(project, "slides");
+const { core, project, text } = openSession(...process.argv.slice(2));
 assert.equal(core.checkLeaks().hasErrors, false);
 const controller = new SessionController(core);
 const a = new MessageChannel();

@@ -121,7 +121,7 @@ async function exifCheck(page, problems, figures) {
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       ctx.imageSmoothingEnabled = false;
-      drawOriented(ctx, bitmap, o, 0, 0, w, h);
+      FolioViewer.drawOriented(ctx, bitmap, o, 0, 0, w, h);
       const at = (x, y) => (ctx.getImageData(x, y, 1, 1).data[0] > 128 ? 'r' : 'b');
       drawn[o] = o >= 5 ? at(5, 5) + at(5, 15) : at(5, 5) + at(15, 5);
     }

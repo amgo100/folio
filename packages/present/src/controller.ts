@@ -1,11 +1,14 @@
 // The session controller: runs in the host's core process beside the
 // `folio-node` addon and keeps every window in step (SPEC §12.4).
 
+import type { SlideEffects } from "@folio/viewer";
+
 import type {
   AudienceMessage,
   AudienceState,
   Clock,
   Command,
+  Move,
   Place,
   PresenterMessage,
   PresenterState,
@@ -22,6 +25,8 @@ export interface PresentCore {
   readonly isStale: boolean;
   outline(): unknown;
   step(slide: number, step: number): StepLists;
+  /** What a slide's step changes and its transition play; from host API 0.2.66. */
+  effects?(slide: number): SlideEffects;
   painted(): Uint8Array | null;
   goTo(slide: number, step: number, part?: number): boolean;
   /** Moves to the slide a label names; throws for a label on no slide. */
@@ -68,6 +73,10 @@ interface Channel {
   navigate: boolean;
   /** The place whose lists the window has, as `slide:step:part`. */
   has: string | null;
+  /** The place after it, whose effects play if the window comes to it. */
+  next: string | null;
+  /** The slide whose effects the window has. */
+  effectsOf: number | null;
   /**
    * The sequence number of the state that last changed what the window
    * draws: its lists, or the slide painted for its elements' views.
@@ -195,7 +204,7 @@ export class SessionController {
         this.#detach(channel);
         continue;
       }
-      channel.has = null;
+      channel.has = channel.next = channel.effectsOf = null;
       if (channel.role === "presenter") {
         const message: PresenterMessage = { type: "outline", outline: this.#core.outline() };
         channel.port.postMessage(message);
@@ -236,6 +245,8 @@ export class SessionController {
       port,
       navigate,
       has: null,
+      next: null,
+      effectsOf: null,
       drawnSeq: 0,
       painted: null,
       listener: (event) => this.#receive(channel, event.data),
@@ -374,32 +385,48 @@ export class SessionController {
     return painted;
   }
 
+  /**
+   * What a window is sent where the place shown is not the one it has: the
+   * step's lists, a presenter's next step's too, the slide's effects where
+   * it has another's, and whether the place is the next after the one it
+   * had. Nothing otherwise. The channel is changed once the core has given
+   * all of it: a step that cannot be laid out now is asked for again with
+   * the next state.
+   */
+  #moved(channel: Channel, seq: number, place: Place): Move & { nextStep?: StepLists | null } {
+    const at = key(place);
+    if (channel.has === at) return {};
+    const core = this.#core;
+    const move: Move & { nextStep?: StepLists | null } = {
+      step: core.step(place.slide, place.step), forward: channel.next === at,
+    };
+    if (channel.effectsOf !== place.slide) move.effects = core.effects?.(place.slide) ?? null;
+    const next = core.presenter()?.next ?? null;
+    if (channel.role === "presenter") move.nextStep = next ? core.step(next.slide, next.step) : null;
+    channel.has = at;
+    channel.next = next && key(next);
+    channel.effectsOf = place.slide;
+    channel.drawnSeq = seq;
+    return move;
+  }
+
   #send(channel: Channel, seq: number): void {
     const core = this.#core;
     if (channel.role === "audience") {
       const state = core.audience();
       if (!state) return;
       const painted = this.#painted(channel, seq);
-      const message: AudienceMessage = { type: "state", seq, state, screen: this.screen, painted };
-      if (channel.has !== key(state.place)) {
-        message.step = core.step(state.place.slide, state.place.step);
-        channel.has = key(state.place);
-        channel.drawnSeq = seq;
-      }
+      const move = this.#moved(channel, seq, state.place);
+      const message: AudienceMessage = { type: "state", seq, state, screen: this.screen, painted, ...move };
       channel.port.postMessage(message);
     } else {
       const state = core.presenter();
       if (!state) return;
       const painted = this.#painted(channel, seq);
+      const move = this.#moved(channel, seq, state.place);
       const message: PresenterMessage = {
-        type: "state", seq, state, screen: this.screen, clock: this.clock, painted,
+        type: "state", seq, state, screen: this.screen, clock: this.clock, painted, ...move,
       };
-      if (channel.has !== key(state.place)) {
-        message.step = core.step(state.place.slide, state.place.step);
-        message.nextStep = state.next ? core.step(state.next.slide, state.next.step) : null;
-        channel.has = key(state.place);
-        channel.drawnSeq = seq;
-      }
       channel.port.postMessage(message);
     }
   }

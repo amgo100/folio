@@ -842,9 +842,6 @@ and its Start and Pause buttons work as S and K.
   (not on drawings written as shapes). Neither plays the `grow` and
   `pulse` of `emphasis-effect`. PowerPoint gets no `transition` yet; the
   PDF does.
-- **Live presentations show no effects yet.** `folio present` shows the
-  slides, their steps, timers and controls, but no effects or
-  transitions yet. Live regions do not follow the controls there yet.
 - **Inline formulas in PowerPoint** are written as their reading, in
   italics, with a warning; display formulas are pictures. PowerPoint
   gets editable equations later. A quantity or number alone (`#qty`,

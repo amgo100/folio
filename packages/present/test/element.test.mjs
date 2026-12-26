@@ -9,58 +9,11 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
-import { createRequire, stripTypeScriptTypes } from "node:module";
-import { join, normalize } from "node:path";
-
-const require = createRequire(import.meta.url);
-let chromium = null;
-try {
-  const playwright = require("playwright");
-  if (require("node:fs").existsSync(playwright.chromium.executablePath())) chromium = playwright.chromium;
-} catch {
-  // No Playwright: skipped.
-}
-
-const here = import.meta.dirname;
-const roots = { present: join(here, "../src"), viewer: join(here, "../../viewer/dist") };
-
-// A display list of a 100 × 50 point slide with a red rectangle over its
-// left half, or its right half, as `folio_render::wire` writes it.
-function slideList(x0 = 0) {
-  const b = [];
-  const u8 = (v) => b.push(v);
-  const f32 = (v) => {
-    const x = new Uint8Array(4);
-    new DataView(x.buffer).setFloat32(0, v, true);
-    b.push(...x);
-  };
-  const body = [];
-  const bu8 = (v) => body.push(v);
-  const bf32 = (v) => {
-    const x = new Uint8Array(4);
-    new DataView(x.buffer).setFloat32(0, v, true);
-    body.push(...x);
-  };
-  bu8(0); bu8(0); // Its span.
-  bu8(5); // Five segments: a closed rectangle.
-  for (const [seg, x, y] of [[0, x0, 0], [1, x0 + 50, 0], [1, x0 + 50, 50], [1, x0, 50]]) { bu8(seg); bf32(x); bf32(y); }
-  bu8(3);
-  bu8(1); bu8(0); bu8(255); bu8(0); bu8(0); bu8(255); // A red fill.
-  bu8(0); bu8(0); // Non-zero; no stroke.
-  for (const v of [0x46, 0x44, 0x4c, 3, 0]) u8(v);
-  f32(100); f32(50);
-  u8(0); u8(0); // The list's span.
-  u8(1); // One item: a path.
-  u8(1); u8(body.length);
-  b.push(...body);
-  return b;
-}
+import { chromium, imports, serve } from "./browser.mjs";
+import { slideList } from "./lists.mjs";
 
 const page = `<!doctype html>
-<script type="importmap">{"imports": {
-  "@folio/viewer": "/viewer/index.js", "@folio/viewer/element": "/viewer/element.js"}}</script>
+${imports}
 <style>body { margin: 0 } folio-slide { width: 400px } #b { width: 200px; margin-top: 20px }</style>
 <folio-slide id="a" interactive></folio-slide>
 <folio-slide id="b" interactive></folio-slide>
@@ -113,35 +66,8 @@ const page = `<!doctype html>
   window.test = { log, windows, controller };
 </script>`;
 
-function serve() {
-  const server = createServer((req, res) => {
-    const url = new URL(req.url, "http://127.0.0.1");
-    if (url.pathname === "/") {
-      res.writeHead(200, { "content-type": "text/html" });
-      return res.end(page);
-    }
-    const [, root, ...rest] = url.pathname.split("/");
-    const base = roots[root];
-    const file = base && normalize(join(base, ...rest));
-    if (!file || !file.startsWith(base)) {
-      res.writeHead(404);
-      return res.end();
-    }
-    try {
-      let text = readFileSync(file, "utf8");
-      if (file.endsWith(".ts")) text = stripTypeScriptTypes(text);
-      res.writeHead(200, { "content-type": "text/javascript" });
-      res.end(text);
-    } catch {
-      res.writeHead(404);
-      res.end();
-    }
-  });
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
-}
-
 test("two <folio-slide> windows stay in step", { skip: !chromium && "Playwright's Chromium is not installed" }, async () => {
-  const server = await serve();
+  const server = await serve(page);
   const browser = await chromium.launch();
   try {
     const tab = await browser.newPage();

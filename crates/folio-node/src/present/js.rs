@@ -110,6 +110,13 @@ impl JsPresent {
         })
     }
 
+    /// The effects of a slide's step changes and its transition, which
+    /// `<folio-slide>` plays.
+    #[napi]
+    pub fn effects(&mut self, slide: u32) -> Result<serde_json::Value> {
+        json(&self.present.deck_mut().effects(index(slide)).map_err(js)?)
+    }
+
     /// Glyphs of a font the display lists name, as `Deck.glyphs` gives
     /// them.
     #[napi]

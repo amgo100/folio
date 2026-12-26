@@ -1,6 +1,8 @@
 // A window's end of its channel: sends its input to the controller and
 // hands on only the latest state it receives.
 
+import type { SlideEffects } from "@folio/viewer";
+
 import type { PortLike } from "./controller.ts";
 import type {
   AudienceMessage,
@@ -23,6 +25,7 @@ export class PresentWindow<M extends Message = Message> {
   #state: Extract<M, { type: "state" }> | null = null;
   #step: StepLists | null = null;
   #nextStep: StepLists | null = null;
+  #effects: SlideEffects | null = null;
   readonly #listeners = new Set<(message: M) => void>();
 
   constructor(port: PortLike) {
@@ -44,6 +47,11 @@ export class PresentWindow<M extends Message = Message> {
   /** In a presenter window, the lists of the step after the latest state's, or null at the deck's end. */
   get nextStep(): StepLists | null {
     return this.#nextStep;
+  }
+
+  /** The effects of the slide the latest state shows, or null where the core gives none. */
+  get effects(): SlideEffects | null {
+    return this.#effects;
   }
 
   /** Calls `listener` with each message it keeps: newer states, the outline, errors. */
@@ -115,6 +123,7 @@ export class PresentWindow<M extends Message = Message> {
       this.#seq = state.seq;
       this.#state = state as Extract<M, { type: "state" }>;
       if (state.step) this.#step = state.step;
+      if (state.effects !== undefined) this.#effects = state.effects;
       if ("nextStep" in state && state.nextStep !== undefined) this.#nextStep = state.nextStep;
     }
     for (const listener of this.#listeners) listener(message);

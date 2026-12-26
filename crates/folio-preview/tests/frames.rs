@@ -75,3 +75,28 @@ fn a_presentation_plays_every_effect() {
     );
     presenter.stop();
 }
+
+#[test]
+fn the_lesson_plays_the_effects_an_embedded_deck_plays() {
+    let _alone = alone();
+    // The acceptance lesson's effects, the ones `packages/present/test/
+    // effects.mjs` expects of `@folio/present` (#2119).
+    // Needs Node.js with Playwright and its Chromium.
+    if !playwright() {
+        eprintln!("skipped: Node.js with Playwright is not installed");
+        return;
+    }
+    let expected = include_str!("../../../packages/present/test/lesson-effects.txt");
+    let expected: Vec<&str> = expected.split_whitespace().collect();
+    let presenter = present_corpus("lesson");
+    node(
+        "present.cjs",
+        &[
+            "deck-effects",
+            &presenter.url(),
+            &presenter.presenter_url(),
+            &expected.join(","),
+        ],
+    );
+    presenter.stop();
+}

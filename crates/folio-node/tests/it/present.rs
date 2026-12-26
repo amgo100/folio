@@ -225,6 +225,13 @@ fn node_drives_two_windows_in_step() {
         .arg("test/addon.mjs")
         .arg(&copy)
         .arg(lesson_dir()));
+    // The lesson's effects in two windows in Chromium (#2119).
+    if viewer.exists() {
+        run(Command::new("node")
+            .arg("test/effects.mjs")
+            .arg(&copy)
+            .arg(lesson_dir()));
+    }
 }
 
 #[test]

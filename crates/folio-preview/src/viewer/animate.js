@@ -14,7 +14,8 @@
 //
 // It reads what `present.js` declares (`shownPage`, `at`, `socket`) and what
 // `render.js` declares (`decode`, `draw`), and, where they are loaded,
-// `runtimeListAt` (`runtime.js`) and `playing` (`effects.js`).
+// `runtimeListAt` (`runtime.js`), and `effectPlayer` and `followPage`
+// (`effects.js`).
 "use strict";
 
 // The layout index of a frame's binary message.
@@ -201,9 +202,9 @@ function animationKick() {
 
 function animationTick(now) {
   animationFrameAsked = false;
-  // The effects of a step change draw over the canvas while they play:
-  // the animation is drawn again once they end.
-  if (typeof playing !== "undefined" && playing) {
+  // The effects of a step change cover the page while they play: the
+  // animation is drawn again once they end.
+  if (typeof effectPlayer !== "undefined" && effectPlayer.running) {
     animationKick();
     return;
   }
@@ -215,6 +216,9 @@ function animationTick(now) {
   shownPage.list = list;
   shownPage.drawn = 0;
   const exact = draw(shownPage);
+  // What an effect holds at its end is drawn over the animation, and the
+  // next slide's transition starts from this frame.
+  if (typeof followPage === "function") followPage();
   if (typeof window.folioAnimated === "function") {
     window.folioAnimated({
       slide: at.slide,

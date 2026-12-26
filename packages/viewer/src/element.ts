@@ -2,6 +2,7 @@
 // step, sized by its host, from lists and glyphs a transport gives it, with
 // an editor's overlay on a canvas of its own above it. It handles no keys.
 
+import type { Resources } from "./draw.js";
 import { GlyphCache, type GlyphRequest } from "./glyphs.js";
 import { type Hit, hitTest, type SourceHit, sourceAt } from "./hit.js";
 import { type FigureLoader, ImageCache } from "./images.js";
@@ -128,6 +129,16 @@ export class FolioPageElement extends HTMLElement {
     return this.overlayView.overlay;
   }
 
+  /** What it draws glyphs and images from, or null before it has a source. */
+  get resources(): Resources | null {
+    return this.view?.resources ?? null;
+  }
+
+  /** The scale it draws a list at, in canvas pixels per point. */
+  scaleOf(list: DisplayList): number {
+    return ((this.clientWidth || list.width) / list.width) * (window.devicePixelRatio || 1);
+  }
+
   /** A point of the viewport (`clientX`, `clientY`) as a point of the page, in points. */
   pointAt(clientX: number, clientY: number): Point | null {
     const list = this.pending;
@@ -155,9 +166,7 @@ export class FolioPageElement extends HTMLElement {
   private paintOverlay(): void {
     const list = this.pending;
     if (!list) return;
-    const width = this.clientWidth || list.width;
-    const scale = (width / list.width) * (window.devicePixelRatio || 1);
-    this.overlayView.draw(list.width, list.height, scale);
+    this.overlayView.draw(list.width, list.height, this.scaleOf(list));
   }
 
   private schedule(): void {
@@ -172,9 +181,7 @@ export class FolioPageElement extends HTMLElement {
     const view = this.view;
     const list = view?.list;
     if (!view || !list) return;
-    const width = this.clientWidth || list.width;
-    const scale = (width / list.width) * (window.devicePixelRatio || 1);
-    const painted: Painted = view.draw(scale);
+    const painted: Painted = view.draw(this.scaleOf(list));
     this.paintOverlay();
     const detail: PaintedDetail = { ...painted, time: performance.now() };
     this.dispatchEvent(new CustomEvent<PaintedDetail>(PAINTED_EVENT, { detail }));

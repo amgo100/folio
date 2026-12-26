@@ -8,6 +8,8 @@
 // sequence number that only goes up, so a window draws the latest state
 // and drops older ones.
 
+import type { SlideEffects } from "@folio/viewer";
+
 /**
  * A place in a deck: a page of a step of a slide, slides counted from 0,
  * steps from 1 and the pages of a step from 0. Only a slide longer than
@@ -106,6 +108,24 @@ export interface StepLists {
   lists: Uint8Array[];
 }
 
+/** What comes with a state that changes the place shown. */
+export interface Move {
+  /** The lists of the step's pages; `state.place.part` is the one shown. */
+  step?: StepLists;
+  /**
+   * The effects of the slide's step changes and its transition (SPEC
+   * §10.2), sent once for each slide the window comes to; `null` from a
+   * core before host API 0.2.66, whose moves play nothing.
+   */
+  effects?: SlideEffects | null;
+  /**
+   * Whether the place is the next after the one the window had: only such
+   * a move plays its effects. A window that joins, a jump and a step back
+   * show the place at once.
+   */
+  forward?: boolean;
+}
+
 /** What a window sends the controller. */
 export type Command =
   /** Moves to a page of a step: its first where `part` is left out, its last with `LAST_PART`. */
@@ -137,13 +157,11 @@ export type Command =
 
 /** What the controller sends an audience window. */
 export type AudienceMessage =
-  | {
+  | Move & {
       type: "state";
       seq: number;
       state: AudienceState;
       screen: Screen;
-      /** The lists of the step's pages, sent when the place shown changes; `state.place.part` is the one shown. */
-      step?: StepLists;
       /** The page shown painted for its elements' views, where they change it. */
       painted?: Uint8Array | null;
     }
@@ -151,13 +169,12 @@ export type AudienceMessage =
 
 /** What the controller sends a presenter window. */
 export type PresenterMessage =
-  | {
+  | Move & {
       type: "state";
       seq: number;
       state: PresenterState;
       screen: Screen;
       clock: Clock;
-      step?: StepLists;
       /** The lists of the next place's step, sent with the step shown's; `state.next.part` is the page. */
       nextStep?: StepLists | null;
       painted?: Uint8Array | null;

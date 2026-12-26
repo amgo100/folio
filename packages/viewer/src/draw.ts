@@ -4,7 +4,7 @@ import { type Context2D } from "./canvas.js";
 import { css } from "./canvas.js";
 import { type GlyphCache, type GlyphMask, MAX_GLYPH_SIZE } from "./glyphs.js";
 import type { ImageSource, Images } from "./images.js";
-import type { DisplayList, GlyphsItem, PathItem, Rect } from "./wire.js";
+import type { DisplayList, GlyphsItem, Item, PathItem, Rect } from "./wire.js";
 
 /** The thickness of an object's frame, in points (`FRAME_THICKNESS`). */
 export const FRAME_THICKNESS = 0.5;
@@ -176,7 +176,17 @@ export function drawList(ctx: Context2D, list: DisplayList, scale: number, res: 
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   const state = drawState();
-  for (const item of list.items) {
+  drawItems(ctx, list.items, scale, res, state);
+  return state;
+}
+
+/**
+ * Draws items at `scale` canvas pixels per point over what the canvas
+ * holds, and counts in `state` what they lacked.
+ */
+export function drawItems(ctx: Context2D, items: readonly Item[], scale: number, res: Resources,
+  state: DrawState): void {
+  for (const item of items) {
     if (item.kind === "image") {
       state.images = true;
       const source = res.images.get(item);
@@ -213,5 +223,4 @@ export function drawList(ctx: Context2D, list: DisplayList, scale: number, res: 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
   }
-  return state;
 }
