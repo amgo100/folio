@@ -39,8 +39,9 @@ pub struct ResolvedDrawing {
     /// points: a point `(x, y)` of its geometry is at `offset + (x · unit[0],
     /// −y · unit[1])`. A motion path reads it to place what moves (§10.3).
     pub unit: [Scalar; 2],
-    /// Its primitives, in document order. A group's primitives stand in
-    /// their places; each names the groups that hold it
+    /// Its primitives, back to front: in document order, those a generator
+    /// draws on top after the others. A group's primitives stand in their
+    /// places among them; each names the groups that hold it
     /// ([`ResolvedItem::groups`]).
     pub items: EcoVec<ResolvedItem>,
     /// Its labels, set and placed, in the order they were placed:
@@ -285,7 +286,8 @@ pub struct ResolvedSymbol {
     pub kind: SymbolKind,
     /// How large it is.
     pub size: Abs,
-    /// Its colour: its fill where it is filled, else its line's.
+    /// Its colour: its fill where it is filled, else its line's. One with
+    /// a `fill` of its own is outlined in its line's too, as its mark is.
     pub color: Color,
     /// Whether it is filled, or drawn as a line.
     pub filled: bool,

@@ -8,7 +8,8 @@ plot            { palette: $series-palette; }
 plot gridline   { display: block; }
 series.measured { stroke: none; symbol: cross 3pt; }
 series.model    { stroke-width: 0.8pt; dash: dashed; }
-series.measured point:nth(4) { symbol: circle 3pt; }   // a reading to look at again
+// A reading to look at again: a hollow circle, over the lines through it.
+series.measured point:nth(4) { symbol: circle 4pt; stroke: 0.8pt; fill: #ffffff; }
 series.times { hatch: 45deg 3pt; }
 .spring gridline { display: none; }
 .spring fit { show-equation: true; }

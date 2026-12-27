@@ -376,6 +376,7 @@ pub(in crate::layout) fn resolve_placed<'i>(
                 states: EcoVec::new(),
                 held_back: false,
                 nth: None,
+                on_top: false,
             })
         })
         .collect();
@@ -1960,6 +1961,7 @@ fn legends(
             states: of.states.clone(),
             held_back: of.held_back,
             nth: None,
+            on_top: of.on_top,
         };
         let pt = |x: f64, y: f64| {
             (
@@ -2815,7 +2817,11 @@ fn symbols(
             Mark {
                 path,
                 fill: Some(look.fill.map(rgba).unwrap_or(color)),
-                line: None,
+                // With a fill of its own, its outline in the line's
+                // colour, as a shape has: a hollow symbol on white.
+                line: line
+                    .filter(|_| look.fill.is_some())
+                    .map(|l| Line::solid(l.color, l.width)),
             }
         } else {
             Mark {
@@ -2982,6 +2988,7 @@ mod tests {
             states: EcoVec::new(),
             held_back: false,
             nth: None,
+            on_top: false,
         }
     }
 

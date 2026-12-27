@@ -68,7 +68,9 @@ warning that offers to move its pin.
   "t", "s"), y: ..)` with `#series(fn: t => 4.9 * t)` or
   `#series(data: csv("trolley.csv"), x: "t", y: "v")`, axes with round
   ticks and titles like `v / m s⁻¹`, and graph paper a rule can show or
-  hide. Functions are sampled more densely where they bend, and editing a
+  hide. Measured points stand over every line of the plot, so a point
+  with `fill: #ffffff` is a hollow symbol that no line crosses.
+  Functions are sampled more densely where they bend, and editing a
   data file redraws only the plot that reads it. On slides, a series in
   `#only`, `#uncover`, `#alert` or `#styled` appears on the steps that
   show it, in the same colour on every step. In PowerPoint each plot is

@@ -388,6 +388,12 @@ pub struct GraphicItem {
     /// drawing that `legend-position` names. `false` by default; any other
     /// primitive marked so is drawn as an ordinary one, with a warning.
     pub legend: bool,
+    /// Whether it is drawn over the drawing's other primitives, wherever it
+    /// stands among them, as the points of a data series are over every
+    /// line of a plot: those on top are drawn last, in their order. Its
+    /// place in the document, by which selectors count (`:nth`), stays.
+    /// For a group, all it holds is on top. `false` by default.
+    pub on_top: bool,
     /// The primitive.
     pub primitive: Primitive,
 }
@@ -404,6 +410,7 @@ impl GraphicItem {
             minor_ticks: EcoVec::new(),
             side: None,
             legend: false,
+            on_top: false,
             primitive,
         }
     }
@@ -418,6 +425,12 @@ impl GraphicItem {
     /// sample primitive and a label.
     pub fn legend(mut self) -> Self {
         self.legend = true;
+        self
+    }
+
+    /// The same, drawn over the drawing's other primitives.
+    pub fn on_top(mut self) -> Self {
+        self.on_top = true;
         self
     }
 
