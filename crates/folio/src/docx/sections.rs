@@ -117,6 +117,8 @@ pub(super) struct Tracker<'a> {
     sets: Vec<(Option<Columns>, Abs)>,
     /// Where the master, the columns or the start of a section change.
     changes: Vec<Change>,
+    /// The blocks of the body, each with the draft it starts at.
+    blocks: Vec<(usize, Location)>,
     /// The drafts after the column sets that are filled in order.
     in_order: Vec<usize>,
     /// The blocks that may set running marks, with the draft of their
@@ -138,6 +140,7 @@ impl<'a> Tracker<'a> {
             bodies: Vec::new(),
             sets: Vec::new(),
             changes: Vec::new(),
+            blocks: Vec::new(),
             in_order: Vec::new(),
             marks: Vec::new(),
             block_of: Vec::new(),
@@ -486,6 +489,9 @@ impl Entered {
 pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
     let props = cx.props;
     let from = cx.drafts.len();
+    if !cx.note_style {
+        cx.sections.blocks.push((from, block.location));
+    }
     let mut named = false;
     let mut start = None;
     let mut turned = false;
@@ -1564,6 +1570,29 @@ pub(super) fn first_page_apart(cx: &Cx<'_>) -> bool {
         != page_numbering(cx.props, styled.master(name, false, false))
 }
 
+/// The page of Folio's layout each section starts on, by index: the first
+/// that has a block of it. A block that writes nothing, such as hidden
+/// content, may stand before the first of a section.
+fn opening_pages(cx: &Cx<'_>, plans: &[Plan]) -> Vec<Option<usize>> {
+    let blocks = &cx.sections.blocks;
+    let Some(pages) = settled_pages(cx) else {
+        return Vec::new();
+    };
+    let targets: Vec<Location> = blocks.iter().map(|(_, location)| *location).collect();
+    let found = pages.pages_of(&targets);
+    (plans.iter().enumerate())
+        .map(|(at, plan)| {
+            let end = plans.get(at + 1).map_or(usize::MAX, |next| next.from);
+            let first = blocks.iter().rposition(|(from, _)| *from == plan.from);
+            let inside = |at: &usize| (plan.from..end).contains(&blocks[*at].0);
+            (first.unwrap_or(0)..blocks.len())
+                .filter(inside)
+                .filter_map(|at| found[at])
+                .min()
+        })
+        .collect()
+}
+
 /// How the pages of each section are numbered (D-881-1). Word counts on
 /// from section to section, so a section says where it starts where its
 /// numbering is another than the one before it: at the number Folio's
@@ -1599,7 +1628,9 @@ fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan]) -> Numberings {
         true => Vec::new(),
         false => settled_pages(cx).map_or_else(Vec::new, |pages| {
             (pages.pages.iter().enumerate())
-                .filter(|(_, page)| page.master_name.as_deref() != Some("blank"))
+                .filter(|(_, page)| {
+                    page.master_name.as_deref() != Some("blank") || !page.lines.is_empty()
+                })
                 .collect()
         }),
     };
@@ -1620,17 +1651,13 @@ fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan]) -> Numberings {
             _ => Count::Fixed(last(pattern)),
         }
     };
-    // The pages of each run of sections on one master.
-    let mut runs = pages.chunk_by(|(_, a), (_, b)| a.master_name == b.master_name);
-    let mut run: &[(usize, &Page)] = runs.next().unwrap_or_default();
+    let opens = match pages.is_empty() {
+        true => Vec::new(),
+        false => opening_pages(cx, plans),
+    };
     let sections = (patterns.iter().enumerate())
         .map(|(at, pattern)| {
             let changes = at > 0 && patterns[at - 1] != *pattern;
-            if at > 0 && plans[at - 1].master != plans[at].master {
-                run = (runs.by_ref())
-                    .find(|run| run[0].1.master_name == plans[at].master)
-                    .unwrap_or_default();
-            }
             // Its first number, and the place of the page.
             let start = match at {
                 0 => (*pattern != first && pattern.is_some()).then_some((0, 1)),
@@ -1638,9 +1665,9 @@ fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan]) -> Numberings {
                 _ => {
                     // Its first page but for left-hand ones of a numbering
                     // of their own.
-                    let page = run
-                        .iter()
-                        .find(|(_, page)| page.number.numbering == *pattern);
+                    let opens = opens.get(at).copied().flatten().unwrap_or(usize::MAX);
+                    let page = (pages.iter())
+                        .find(|(at, page)| *at >= opens && page.number.numbering == *pattern);
                     let start = page.map_or((1, 1), |(at, page)| {
                         (u32::try_from(page.number.count).unwrap_or(1), at + 1)
                     });

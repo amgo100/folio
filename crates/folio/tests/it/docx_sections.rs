@@ -1062,6 +1062,37 @@ fn left_hand_pages_start_no_section() {
     assert!(found[2].contains(r#"w:start="3""#), "{}", found[2]);
 }
 
+/// A section starts at the number of its own first page, past hidden pages
+/// of its master, which layout keeps, and past text on the `blank` master.
+#[test]
+fn a_section_starts_at_its_own_page() {
+    let world = world(
+        "page.data { page-numbering: \"A-1\"; }\n\
+         page.blank { page-numbering: none; }\n\
+         section.data { break-before: page(data); }\n\
+         section.gone { break-before: page(data); display: hidden; }\n\
+         section.plain { break-before: page(blank); }\n",
+        "One.\n\n#section(class: \"gone\")[\nHidden.\n]\n\nTwo.\n\n\
+         #section(class: \"data\")[\nData.\n]\n\nThree.\n\n\
+         #section(class: \"plain\")[\nPlain.\n]\n\nFour.\n",
+    );
+    let numbers: Vec<String> = folio::pages(&world, Target::Docx, Name::new("notes").as_ref())
+        .unwrap()
+        .unwrap()
+        .pages
+        .iter()
+        .map(|page| page.number.label().to_string())
+        .collect();
+    let (parts, _) = compile(&world);
+    let document = part(&parts, "word/document.xml");
+    let starts: Vec<&str> = sections(document)
+        .iter()
+        .map(|s| s.split("w:start=\"").nth(1).map_or("", |s| &s[..1]))
+        .collect();
+    assert_eq!(numbers.join(" "), "1 A-1 2 A-2 3  4");
+    assert_eq!(starts, ["", "1", "2", "2", "3", "", "4"]);
+}
+
 /// A number's capital letters follow `text-transform`.
 #[test]
 fn a_lowercase_footer_has_small_numbers() {
