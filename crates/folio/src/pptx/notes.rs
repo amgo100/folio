@@ -216,13 +216,17 @@ impl<'a> Cx<'a> {
             out.object();
             match lone_quantity(formula) {
                 Some(quantity) => {
-                    let pieces =
-                        self.quantity_pieces(quantity, &self.number, font, &TextStyle::default());
+                    let pieces = self.quantity_pieces(
+                        quantity,
+                        &self.doc.number,
+                        font,
+                        &TextStyle::default(),
+                    );
                     for (text, raised) in pieces {
                         out.push(&text, raised);
                     }
                 }
-                None => out.push(&formula.reading(&self.number), false),
+                None => out.push(&formula.reading(&self.doc.number), false),
             }
             return;
         }
@@ -301,9 +305,10 @@ impl<'a> Cx<'a> {
             };
             // Only a face the project pins decides, so that the output
             // does not depend on the machine's fonts (SPEC §2.4).
-            self.faces
+            self.doc
+                .faces
                 .select(family, variant)
-                .map(|i| &self.faces.faces()[i])
+                .map(|i| &self.doc.faces.faces()[i])
                 .filter(|face| face.pin != folio_core::fonts::Pin::Unpinned)
                 .and_then(|face| face.font())
                 .is_some_and(|font| font.has_char('\u{202F}'))

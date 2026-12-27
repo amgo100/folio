@@ -52,7 +52,12 @@ pub(super) fn apply(
         else {
             continue;
         };
-        let under = cx.unders.get(group).copied().unwrap_or(cx.under);
+        let under = cx
+            .matched
+            .unders
+            .get(group)
+            .copied()
+            .unwrap_or(cx.slide.under);
         let mut boxes = Vec::new();
         let mut drawings = Vec::new();
         for part in &page.furniture {

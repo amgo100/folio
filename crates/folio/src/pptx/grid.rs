@@ -1080,7 +1080,7 @@ impl<'a> Cx<'a> {
         if !own && block.table.is_none() && self.boxed_in_style(block, &block.style).is_some() {
             return Some(format!("{} {}", block.element, block.part.as_ref()?));
         }
-        if own && let Some(blocks) = self.exports.and_then(|e| e.get(&block.location)) {
+        if own && let Some(blocks) = self.doc.exports.and_then(|e| e.get(&block.location)) {
             fn beyond(blocks: &[ExportBlock]) -> bool {
                 blocks.iter().any(|b| match b {
                     ExportBlock::Table { .. } | ExportBlock::Image { .. } => true,
@@ -1100,7 +1100,7 @@ impl<'a> Cx<'a> {
             }
             _ => {}
         }
-        if own && self.formulas.display(block.location).is_some() {
+        if own && self.doc.formulas.display(block.location).is_some() {
             return name(block);
         }
         block.children.iter().find_map(|child| match child {
@@ -1115,7 +1115,7 @@ impl<'a> Cx<'a> {
                 placed.or_else(|| {
                     let boxed = paragraph.boxes.iter().find(|b| {
                         let style = &b.style;
-                        let look = Look::styled(self.props, style, b.span, self.under);
+                        let look = Look::styled(self.props, style, b.span, self.slide.under);
                         look.borders.iter().any(Option::is_some)
                     });
                     boxed.map(|b| b.element.name.to_string())
@@ -1152,7 +1152,7 @@ impl<'a> Cx<'a> {
             if look.draws() || look.padding.iter().any(|p| *p != 0) {
                 out.push(InnerBox {
                     path: path.clone(),
-                    look: match self.hiding > 0 || space == Some(SpaceKind::Hidden) {
+                    look: match self.walk.hiding > 0 || space == Some(SpaceKind::Hidden) {
                         true => look.bare(),
                         false => look.clone(),
                     },
@@ -1182,10 +1182,10 @@ impl<'a> Cx<'a> {
         // Its own, below its last row.
         self.rules_left_out(block);
         let (blocks, places, columns, rows) = self.grid_cells(block);
-        let apart = self.changed.inside(block);
-        if self.grids_seen.insert(block.location) {
+        let apart = self.slide.changed.inside(block);
+        if self.report.grids_seen.insert(block.location) {
             let at = self.id(block.span, block.location);
-            self.grids.push(folio_ooxml::deck::GridShapes {
+            self.report.grids.push(folio_ooxml::deck::GridShapes {
                 at,
                 holds,
                 ungrouped: apart,
@@ -1195,9 +1195,9 @@ impl<'a> Cx<'a> {
             self.props,
             self.step_style(block.location, &block.style),
             block.span,
-            self.under,
+            self.slide.under,
         );
-        let slide_under = self.under;
+        let slide_under = self.slide.under;
         let filled = |look: &Look, under: Rgb| match look.fill {
             Some(Color::Rgb(rgb)) => rgb,
             _ => under,
@@ -1226,8 +1226,8 @@ impl<'a> Cx<'a> {
         if let Some(backdrop) = &mut own {
             share_box(&mut look, backdrop);
         }
-        let master_text = self.cell_base.is_some();
-        let base = self.cell_base.clone().unwrap_or_default();
+        let master_text = self.slide.cell_base.is_some();
+        let base = self.slide.cell_base.clone().unwrap_or_default();
         let grid_look = look.clone();
         let group = |name: &str, cells: Vec<Cell>| Cells {
             name: name.to_owned(),
@@ -1259,19 +1259,19 @@ impl<'a> Cx<'a> {
 
         // A cell's paragraphs are its own, not the slide body's, and a
         // list item's marker waits for a paragraph of the body.
-        let pending = self.pending.take();
-        let owners = self.owners.take();
-        let owner_columns = std::mem::take(&mut self.owner_columns);
-        let set_span = self.set_span.take();
-        let set_columns = self.columns.take();
-        let grouping = std::mem::replace(&mut self.grouping, false);
-        let in_cell = std::mem::replace(&mut self.in_cell, true);
+        let pending = self.walk.pending.take();
+        let owners = self.gathered.owners.take();
+        let owner_columns = std::mem::take(&mut self.gathered.owner_columns);
+        let set_span = self.gathered.set_span.take();
+        let set_columns = self.walk.columns.take();
+        let grouping = std::mem::replace(&mut self.grouping.on, false);
+        let in_cell = std::mem::replace(&mut self.walk.in_cell, true);
         let mut together = Vec::new();
         let mut backdrops = Vec::new();
         let mut contents = Vec::new();
         for (cell, place) in blocks.into_iter().zip(places) {
             if cell.part.is_none() && !matches!(self.shown(cell.location), Shown::Visible(_)) {
-                self.away.push(cell.location);
+                self.gathered.away.push(cell.location);
                 continue;
             }
             let mut look = Look::styled(
@@ -1280,16 +1280,16 @@ impl<'a> Cx<'a> {
                 cell.span,
                 grid_under,
             );
-            self.under = filled(&look, grid_under);
+            self.slide.under = filled(&look, grid_under);
             let own_fill = look.fill.is_some() || grid_look.fill.is_some();
             let ink = self.plain_ink(own_fill);
-            self.owners = Some(Vec::new());
-            let away = self.away.len();
+            self.gathered.owners = Some(Vec::new());
+            let away = self.gathered.away.len();
             let mut body = TextBody::default();
             let mut inside = Vec::new();
             // The lines of a template's cell, which is no element that
             // draws its own.
-            if cell.part.is_some() && self.hiding == 0 {
+            if cell.part.is_some() && self.walk.hiding == 0 {
                 let ruled = self.ruled(cell);
                 if !ruled.is_empty() {
                     self.draws_lines(&ruled);
@@ -1299,27 +1299,27 @@ impl<'a> Cx<'a> {
                     });
                 }
             }
-            let (spacers, behind) = (self.in_text_spacers, self.behind);
+            let (spacers, behind) = (self.matched.spacers, self.matched.behind);
             // The boxes of the cell's own parts, behind their text.
             let mut inner = Vec::new();
-            self.cell_boxes(cell, self.under, &mut Vec::new(), &mut inner);
+            self.cell_boxes(cell, self.slide.under, &mut Vec::new(), &mut inner);
             divided(&mut inner);
             let drawn = inner.iter().map(|inner| inner.block).collect();
-            let drawn = std::mem::replace(&mut self.inner_drawn, drawn);
+            let drawn = std::mem::replace(&mut self.grouping.inner_drawn, drawn);
             let marks = (!inner.is_empty()).then(Vec::new);
-            let marks = std::mem::replace(&mut self.marks_in, marks);
+            let marks = std::mem::replace(&mut self.grouping.marks_in, marks);
             self.block(cell, &base, fonts, 0, &mut body, &mut inside, true);
-            self.inner_drawn = drawn;
+            self.grouping.inner_drawn = drawn;
             self.plain_ink_back(ink);
-            let marks = std::mem::replace(&mut self.marks_in, marks).unwrap_or_default();
+            let marks = std::mem::replace(&mut self.grouping.marks_in, marks).unwrap_or_default();
             // Icons among the cell's words keep their room in its lines,
             // which are then set where layout sets them, as the cell's own
             // and not the slide body's (D-1642-3).
-            let in_text = self.in_text_spacers != spacers;
-            self.in_text_spacers = spacers;
-            self.behind = behind;
+            let in_text = self.matched.spacers != spacers;
+            self.matched.spacers = spacers;
+            self.matched.behind = behind;
             body.columns = self.body_columns();
-            let owners = self.owners.take().unwrap_or_default();
+            let owners = self.gathered.owners.take().unwrap_or_default();
             for (paragraph, owner) in body.paragraphs.iter_mut().zip(&owners) {
                 let style = self.blocks.get(owner).map_or(&cell.style, |b| &b.style);
                 if paragraph.align.is_none() {
@@ -1375,8 +1375,8 @@ impl<'a> Cx<'a> {
                 elsewhere: inside
                     .iter()
                     .map(|f| f.location)
-                    .filter(|location| !self.in_text.contains(location))
-                    .chain(self.away[away..].iter().copied())
+                    .filter(|location| !self.matched.in_text.contains(location))
+                    .chain(self.gathered.away[away..].iter().copied())
                     .collect(),
                 owners,
                 top: None,
@@ -1398,7 +1398,7 @@ impl<'a> Cx<'a> {
                 continue;
             }
             let name = cell.element.name.as_str();
-            if below.is_empty() && !self.changed.inside(cell) {
+            if below.is_empty() && !self.slide.changed.inside(cell) {
                 free.push(put(group(name, vec![made(true, text)]), cell.location));
             } else {
                 free.push(put(group(name, vec![made(true, None)]), cell.location));
@@ -1409,14 +1409,14 @@ impl<'a> Cx<'a> {
             }
             free.extend(inside);
         }
-        self.pending = pending;
-        self.owners = owners;
-        self.owner_columns = owner_columns;
-        self.set_span = set_span;
-        self.columns = set_columns;
-        self.grouping = grouping;
-        self.in_cell = in_cell;
-        self.under = slide_under;
+        self.walk.pending = pending;
+        self.gathered.owners = owners;
+        self.gathered.owner_columns = owner_columns;
+        self.gathered.set_span = set_span;
+        self.walk.columns = set_columns;
+        self.grouping.on = grouping;
+        self.walk.in_cell = in_cell;
+        self.slide.under = slide_under;
         if apart {
             if rule.is_some() {
                 let mut cells = group(name, Vec::new());

@@ -229,16 +229,16 @@ impl<'a> Cx<'a> {
             let Some(note) = note.filter(|n| n.margin || foot) else {
                 continue;
             };
-            if foot || (self.owners.is_some() && !self.in_cell) {
+            if foot || (self.gathered.owners.is_some() && !self.walk.in_cell) {
                 // One after a pause waits for its step, as the text there
                 // does.
                 let waits = paused.is_some_and(|from| anchor.range.start >= from);
-                self.hiding += u32::from(waits);
+                self.walk.hiding += u32::from(waits);
                 match foot {
                     true => self.plain_note(note, base, fonts),
                     false => self.block(note, base, fonts, 0, body, free, true),
                 }
-                self.hiding -= u32::from(waits);
+                self.walk.hiding -= u32::from(waits);
             } else {
                 self.warn_once(
                     "note-left-out",
@@ -293,8 +293,8 @@ impl<'a> Cx<'a> {
                     || self.boxed_ever(block)
                     || self.grouped_header(block).is_some()
                     || self.grouped_as(block).is_some()
-                    || self.shaped.contains(&here)
-                    || self.exports.is_some_and(|e| e.get(&here).is_some())
+                    || self.doc.shaped.contains(&here)
+                    || self.doc.exports.is_some_and(|e| e.get(&here).is_some())
                     || matches!(
                         self.mapping(&here),
                         Some(Mapping::Picture | Mapping::Placeholder)
@@ -309,7 +309,8 @@ impl<'a> Cx<'a> {
     }
 
     /// Gives back the room of a placeholder's image in a line that holds an
-    /// image no placeholder does ([`Self::roomless`]).
+    /// image no placeholder does
+    /// ([`Matching::roomless`](super::cx::Matching::roomless)).
     pub(super) fn keep_shared_rooms(&mut self, block: &TextBlock) {
         for child in &block.children {
             match child {
@@ -319,8 +320,8 @@ impl<'a> Cx<'a> {
                         .filter(|o| o.image.is_some())
                         .map(|o| o.location)
                         .collect();
-                    if images.iter().any(|l| !self.roomless.contains(l)) {
-                        self.roomless.retain(|l| !images.contains(l));
+                    if images.iter().any(|l| !self.matched.roomless.contains(l)) {
+                        self.matched.roomless.retain(|l| !images.contains(l));
                     }
                 }
                 TextFlow::Block(child) => self.keep_shared_rooms(child),
@@ -368,7 +369,8 @@ impl<'a> Cx<'a> {
     /// Whether the body writes what a block holds, not its component's own
     /// output, a picture of it or its name.
     pub(super) fn writes_text(&self, block: &TextBlock) -> bool {
-        self.exports
+        self.doc
+            .exports
             .is_none_or(|e| e.get(&block.location).is_none())
             && !matches!(
                 self.mapping(&block.location),
@@ -406,7 +408,7 @@ impl<'a> Cx<'a> {
                             TextFlow::Paragraph(_) => false,
                         })
                         || self.holds_more(child)
-                        || self.formulas.display(child.location).is_some())
+                        || self.doc.formulas.display(child.location).is_some())
             }
         })
     }
@@ -478,8 +480,8 @@ impl<'a> Cx<'a> {
         fonts: &ThemeFonts,
         free: &mut Vec<Free>,
     ) -> TextBody {
-        let owners = self.owners.take();
-        let grouping = std::mem::replace(&mut self.grouping, true);
+        let owners = self.gathered.owners.take();
+        let grouping = std::mem::replace(&mut self.grouping.on, true);
         let mut body = TextBody::default();
         for part in parts {
             self.block(
@@ -492,8 +494,8 @@ impl<'a> Cx<'a> {
                 false,
             );
         }
-        self.owners = owners;
-        self.grouping = grouping;
+        self.gathered.owners = owners;
+        self.grouping.on = grouping;
         body
     }
 
@@ -578,7 +580,7 @@ impl<'a> Cx<'a> {
         }
         match &image.width {
             Value::Length(width) => Some(*width),
-            _ => self.widths.get(&at).copied(),
+            _ => self.doc.widths.get(&at).copied(),
         }
     }
 }
