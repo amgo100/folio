@@ -160,16 +160,31 @@ async function main() {
       // view opened does not, nor the same count again.
       const warnings = await presenter.evaluate(() => {
         const element = document.getElementById('overflow');
-        const views = (missed, cut) => {
-          showRuntime({ ...lastViews, missed, cut });
+        const views = (missed, cut, slide = lastViews.slide) => {
+          showRuntime({ ...lastViews, slide, missed, cut });
           return element.hidden ? '' : element.textContent;
         };
         counted = null;
-        late = '';
-        return [views(3, 0), views(3, 0), views(4, 0), views(4, 0), views(4, 1)];
+        for (const what of Object.keys(warned)) {
+          clearTimeout(warned[what]);
+          warned[what] = 0;
+        }
+        const other = lastViews.slide + 1;
+        return {
+          opened: views(3, 0),
+          same: views(3, 0),
+          slow: views(4, 0),
+          still: views(4, 0),
+          // Another slide is not the slow one.
+          moved: views(4, 0, other),
+          // The worse warning stays while updates come late too.
+          stopped: views(5, 1, other),
+          both: views(6, 1, other),
+        };
       });
-      const [opened, same, slow, still, stopped] = warnings;
-      if (opened || same || !/late/.test(slow) || still !== slow || !/stopped/.test(stopped)) {
+      const { opened, same, slow, still, moved, stopped, both } = warnings;
+      if (opened || same || moved || !/late/.test(slow) || still !== slow
+        || !/stopped/.test(stopped) || both !== stopped) {
         throw new Error(`the presenter view's warnings of late updates: ${JSON.stringify(warnings)}`);
       }
     }

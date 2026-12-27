@@ -348,33 +348,33 @@ q("start").addEventListener("click", () => send({ type: "start" }));
 
 // How long the presenter is warned of an update that came late.
 const LATE_WARNING = 10000;
-// The counts of the last `views` (`null` before the first: what was missed
-// before this view opened is no news), what they warn of, and the timer
-// that ends the warning.
+// The counts of the last `views` and its slide (`null` before the first:
+// what was missed before this view opened is no news), and the timers of
+// the warnings that they went up, 0 for one that is not shown.
 let counted = null;
-let late = "";
-let lateTimer = 0;
+const warned = { cut: 0, missed: 0 };
+
+function warnFor(what) {
+  clearTimeout(warned[what]);
+  warned[what] = setTimeout(() => {
+    warned[what] = 0;
+    showWarning();
+  }, LATE_WARNING);
+}
 
 // Takes the counts of late updates and of elements that were stopped
 // setting each other off (SPEC §10.5): one that went up is warned of for a
-// while. The words stay the same while more come, so that a screen reader
-// says them once.
+// while, a late update only as long as its slide is shown.
 function countLate(views) {
-  const now = { missed: views.missed || 0, cut: views.cut || 0 };
+  const now = { slide: views.slide, missed: views.missed || 0, cut: views.cut || 0 };
   const was = counted || now;
   counted = now;
-  if (now.cut > was.cut) {
-    late = "Elements of this slide set each other off without an end, and were stopped";
-  } else if (now.missed > was.missed) {
-    late = "This slide is slow: what changes on it may come late";
-  } else {
-    return;
+  if (now.slide !== was.slide) {
+    clearTimeout(warned.missed);
+    warned.missed = 0;
   }
-  clearTimeout(lateTimer);
-  lateTimer = setTimeout(() => {
-    late = "";
-    showWarning();
-  }, LATE_WARNING);
+  if (now.missed > was.missed) warnFor("missed");
+  if (now.cut > was.cut) warnFor("cut");
 }
 
 // What the presenter is warned of in the slide shown, the worst first.
@@ -390,7 +390,10 @@ function warningOf(views) {
   // An element whose package could not answer an event shows what it did
   // before it (SPEC §10.5).
   const stuck = (views.elements || []).find((e) => e.problem);
-  return stuck ? stuck.problem : late;
+  if (stuck) return stuck.problem;
+  // The elements may stand on another slide, where they go on.
+  if (warned.cut) return "Elements that set each other off without an end were stopped";
+  return warned.missed ? "This slide is slow: what changes on it may come late" : "";
 }
 
 let lastViews = {};
@@ -398,6 +401,7 @@ let lastViews = {};
 function showWarning() {
   const text = warningOf(lastViews);
   const warning = q("overflow");
+  // The same words are not set again: a screen reader says them once.
   warning.hidden = !text;
   if (warning.textContent !== text) warning.textContent = text;
 }

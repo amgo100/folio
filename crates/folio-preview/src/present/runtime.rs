@@ -286,6 +286,10 @@ impl Drop for Runtime {
     }
 }
 
+/// The binary message of a step's painted page, where the page differs from
+/// its layout, and the page the step shows.
+type Painted = (Option<Arc<[u8]>>, Fragment);
+
 /// What the runtime's thread keeps.
 struct Runner {
     /// The slide shown, which the sampling thread reads.
@@ -679,7 +683,7 @@ impl Runner {
         Position { slide, step, part }: Position,
         views: &[(ElementId, View)],
         renderings: &[(RegionId, Arc<live::Rendering>)],
-    ) -> Result<Option<(Option<Arc<[u8]>>, Fragment)>, folio::Failed> {
+    ) -> Result<Option<Painted>, folio::Failed> {
         let Some(laid) = self.laid(slide) else {
             return Ok(None);
         };
