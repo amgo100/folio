@@ -437,17 +437,71 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         return cascade(db, base).clone();
     }
     let project = build.project(db);
-    let manifest = project.manifest(db);
     let host = component_host(db, project).as_ref();
-    let variant = build.variant(db).clone();
-    let target = build.target(db);
-    // The target whose overlays apply: none for a build styled without
-    // them, as a numbering group's common tree is (SPEC §6.1).
-    let overlays = (!build.untargeted(db)).then_some(target);
+    let gather = Gather::of_build(db, build, host);
 
-    // The stylesheets the build names, in cascade order.
-    let mut roots: Vec<(&ProjectPath, Origin)> =
-        crate::package::listed_styles(db, project, variant.clone())
+    let properties = Arc::new(Properties::new(host, gather.office.iter().cloned()));
+    let tokens = Tokens::new(gather.tokens.iter().cloned());
+    tokens.report_cycles(db);
+    let parts = part_names(host);
+    let values = ValuesCx {
+        db,
+        project,
+        tokens: &tokens,
+    };
+    let cx = Compiler::new(values, host, &properties, &parts);
+
+    let (mut rules, target_overlays) = precompiled_rules(&cx, &gather);
+    let written = cx.compile_rules(&gather.rules);
+    rules.extend(written.rules);
+    let slides = cx.compile_slides(&gather.slides, build.target(db));
+    let theme = cx.compile_theme(&gather.exports);
+    let placeholders = placeholder_rules(&slides.masters, &mut rules);
+    rules.sort_by_key(|r| r.priority);
+    let mut templates = cx.compile_templates(&gather.renders);
+    let RuleIndex {
+        needs,
+        index,
+        slide_placeholders,
+    } = RuleIndex::new(&rules, &placeholders, &slides.masters);
+
+    let reported = cx.reported.take();
+    let width_reported = cx.width_reported.take();
+    let scoped_tokens = cx.scoped_tokens.take();
+    let mut token_uses = cx.token_uses.take();
+    // Only declarations and templates that a set token can reach are kept.
+    if scoped_tokens.is_empty() {
+        token_uses = HashMap::new();
+        templates.scoped = HashMap::new();
+    }
+    Cascade {
+        scoped_tokens: Arc::new(scoped_tokens),
+        token_uses: Arc::new(token_uses),
+        scoped_templates: Arc::new(templates.scoped),
+        properties,
+        rules: rules.into_iter().collect(),
+        step_rules: written.steps.into_iter().collect(),
+        state_rules: written.states.into_iter().collect(),
+        needs,
+        tokens: gather.tokens.into_iter().collect(),
+        index,
+        parts,
+        templates: templates.compiled,
+        reported,
+        width_reported,
+        slides: Arc::new(slides.into_sheet()),
+        theme: Arc::new(theme),
+        slide_placeholders,
+        target_overlays,
+    }
+}
+
+/// The stylesheets a build names, in cascade order: those the project and
+/// the variant list, then the overrides sheet.
+fn listed_sheets<'db>(db: &'db dyn Db, build: Build<'db>) -> Vec<(&'db ProjectPath, Origin)> {
+    let project = build.project(db);
+    let mut sheets: Vec<(&ProjectPath, Origin)> =
+        crate::package::listed_styles(db, project, build.variant(db).clone())
             .iter()
             .map(|listed| {
                 let origin = match listed.overlay {
@@ -457,77 +511,22 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
                 (&listed.path, origin)
             })
             .collect();
-    if let Some(path) = &manifest.formatting.overrides_sheet {
-        roots.push((&path.v, Origin::Overrides));
+    if let Some(path) = &project.manifest(db).formatting.overrides_sheet {
+        sheets.push((&path.v, Origin::Overrides));
     }
+    sheets
+}
 
-    // Gather the items of every stylesheet in cascade order, each file at
-    // the highest origin it is reached at.
-    let mut gather = Gather {
-        db,
-        project,
-        host,
-        manifest,
-        variant,
-        target: overlays,
-        targeted: false,
-        origins: HashMap::new(),
-        component: None,
-        seen: HashSet::new(),
-        rules: Vec::new(),
-        renders: Vec::new(),
-        slides: Vec::new(),
-        exports: Vec::new(),
-        tokens: Vec::new(),
-        office: BTreeSet::new(),
-        order: 0,
-        precompiled: Vec::new(),
-    };
-    for &(path, origin) in &roots {
-        gather.reach(path, origin);
-    }
-    gather.base();
-    gather.components();
-    for &(path, origin) in &roots {
-        gather.file(path, origin);
-    }
-
-    let properties = Arc::new(Properties::new(host, gather.office.iter().cloned()));
-    let tokens = Tokens::new(gather.tokens.iter().cloned());
-    tokens.report_cycles(db);
-    let parts = part_names(host);
-    let cx = Compiler {
-        db,
-        host,
-        properties: &properties,
-        parts: &parts,
-        values: ValuesCx {
-            db,
-            project,
-            tokens: &tokens,
-        },
-        applies: Cell::new(true),
-        own: RefCell::new(None),
-        in_page: Cell::new(false),
-        sheet: RefCell::new(None),
-        reported: RefCell::new(BTreeSet::new()),
-        width_reported: RefCell::new(BTreeSet::new()),
-        overrides_reported: RefCell::new(BTreeSet::new()),
-        held: RefCell::new(None),
-        scoped_tokens: RefCell::default(),
-        token_uses: RefCell::default(),
-        rule_order: Cell::new(None),
-        quiet: Cell::new(false),
-    };
-
-    // The base stylesheet's rules, compiled ahead of time.
-    let mut rules = super::base::rules(db, &properties, host);
-    // And the components' default sheets compiled ahead of time.
+/// The rules compiled ahead of time, of the base stylesheet and of the
+/// components' default sheets, and whether an `@target` block of any of
+/// the build's stylesheets applies to it ([`Cascade::target_overlays`]).
+fn precompiled_rules(cx: &Compiler<'_>, gather: &Gather<'_>) -> (Vec<Rule>, bool) {
+    let mut rules = super::base::rules(cx.db, cx.properties, cx.host);
     let mut targeted = gather.targeted;
     for &(sheet, offset) in &gather.precompiled {
         let (sheet_rules, sheet_targeted) = super::base::component_rules(
-            db,
-            &properties,
+            cx.db,
+            cx.properties,
             sheet,
             offset,
             gather.variant.as_ref(),
@@ -536,306 +535,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         rules.extend(sheet_rules);
         targeted |= sheet_targeted;
     }
-    let mut step_rules = Vec::new();
-    let mut state_rules = Vec::new();
-    // The default stylesheet of a component, by its namespace (#386).
-    let sheet_of = |namespace: &Option<Name>| ComponentText::sheet(host?, namespace.as_ref()?);
-    // The values of an item, and the compiler made ready for it: its names
-    // resolve in the component whose sheet holds it.
-    let in_component = |pending: &Pending| {
-        let sheet = sheet_of(&pending.component);
-        *cx.own.borrow_mut() = pending.component.clone();
-        *cx.sheet.borrow_mut() = sheet.clone();
-        Values::new(cx.values, pending.file.clone())
-            .applying(pending.applies)
-            .in_sheet(sheet)
-    };
-    for pending in &gather.rules {
-        let rule = pending
-            .node
-            .cast::<ast::StyleRule<'_>>()
-            .expect("a style rule");
-        let values = in_component(pending);
-        cx.applies.set(pending.applies);
-        let compiled = cx.compile_rule(
-            &values,
-            rule.selectors(),
-            rule.declarations(),
-            pending.origin,
-            pending.order,
-            rule.span(),
-        );
-        // A token is set for the subtree of the elements a rule matches:
-        // pages, steps and component states are no subtree (D-1636-1).
-        let misplaced = if !compiled.steps.is_empty() {
-            Some("a `:step` rule")
-        } else if !compiled.states.is_empty() {
-            Some("a rule on component states")
-        } else if compiled
-            .rules
-            .iter()
-            .any(|r| r.selector.subject().name == Some(NodeName::Page))
-        {
-            Some("a page rule")
-        } else {
-            None
-        };
-        if let Some(what) = misplaced {
-            for token in rule.tokens() {
-                cx.report(
-                    Diagnostic::error(
-                        token.name().span(),
-                        eco_format!("{what} cannot set a token"),
-                    )
-                    .with_hint(
-                        "write the property's value in this rule, or set the token in a rule \
-                         on the elements whose subtree takes it",
-                    ),
-                );
-            }
-        } else if pending.applies {
-            cx.scope_tokens(rule.span(), rule.tokens(), &values);
-        } else {
-            for token in rule.tokens() {
-                values.clone().applying(false).token_value(token);
-            }
-        }
-        if pending.applies {
-            cx.lint_rule(&compiled);
-            rules.extend(compiled.rules);
-            step_rules.extend(compiled.steps);
-            state_rules.extend(compiled.states);
-        }
-    }
-
-    // Slide masters and layouts (SPEC §11.3). Those of other variants and
-    // targets are compiled too, so that their errors are reported.
-    let mut slides = PendingSlides::default();
-    // What a slide master sets beyond its pages' properties is not shown
-    // on the slides Folio lays out yet, so it is warned of in PDF and live
-    // builds; the PowerPoint writer shows it, and Word has no slides, so a
-    // PPTX or DOCX build is not warned (#902).
-    let lays_out = matches!(target, Target::Pdf | Target::Live);
-    for pending in &gather.slides {
-        let values = in_component(pending);
-        cx.applies.set(pending.applies && lays_out);
-        if let Some(master) = pending.node.cast::<ast::SlideMaster<'_>>() {
-            if let Some(master) = cx.slide_master(&values, master)
-                && pending.applies
-            {
-                slides.masters.push((master, pending.origin, pending.order));
-            }
-        } else if let Some(layout) = pending.node.cast::<ast::SlideLayout<'_>>()
-            && let Some(layout) = cx.slide_layout(&values, layout)
-            && pending.applies
-        {
-            slides.layouts.push((layout, pending.origin));
-        }
-    }
-    let slides = slides.replaced();
-    cx.applies.set(true);
-    // The Office theme (SPEC §11.2): each block's mappings in cascade
-    // order, a later one winning. Those of other variants and targets are
-    // compiled too, so that their errors are reported.
-    let mut theme = super::ExportTheme::default();
-    let mut exports: Vec<&Pending> = gather.exports.iter().collect();
-    exports.sort_by_key(|p| (p.origin, p.order));
-    for pending in exports {
-        let values = in_component(pending);
-        if let Some(block) = pending.node.cast::<ast::ExportBlock<'_>>() {
-            let mut own = super::ExportTheme::default();
-            cx.export_block(&values, block, pending.applies, &mut own);
-            if pending.applies {
-                for (slot, color) in own.colors.iter() {
-                    theme.set_color(slot, *color);
-                }
-                if own.major_font.is_some() {
-                    theme.major_font = own.major_font;
-                }
-                if own.minor_font.is_some() {
-                    theme.minor_font = own.minor_font;
-                }
-            }
-        }
-    }
-    // The placeholders of each slide master style the text of its slides
-    // where the master stands in the cascade (SPEC §11.3): `body` as a
-    // rule on the `doc` element, or on a slide on another master than the
-    // deck's, `title` on the elements whose `slide-role` is `title`, all
-    // in a build whose `presentation` is `deck`. Their rules match
-    // nothing; the walk applies them.
-    let mut placeholder_rules = Vec::new();
-    for (m, (master, origin, order)) in slides.masters.iter().enumerate() {
-        for placeholder in &master.placeholders {
-            let title = placeholder.name.as_str() == "title";
-            if !title && placeholder.name.as_str() != "body" {
-                continue;
-            }
-            let subject = if title { SLIDE_TITLE } else { SLIDE_BODY };
-            let name = NodeName::Part(Name::new(subject).expect("an identifier"));
-            let selector = Selector {
-                steps: EcoVec::from([(
-                    None,
-                    Compound {
-                        name: Some(name),
-                        ..Compound::default()
-                    },
-                )]),
-            };
-            let priority = Priority {
-                origin: *origin,
-                specificity: selector.specificity(),
-                order: *order,
-            };
-            placeholder_rules.push((priority, title, m));
-            let span = placeholder.rule.span();
-            rules.push(Rule {
-                selector,
-                priority,
-                declarations: placeholder.declarations.clone(),
-                span,
-                selector_span: span,
-            });
-        }
-    }
-    let mut slide_placeholders: EcoVec<MasterRules> = slides
-        .masters
-        .iter()
-        .map(|(m, ..)| MasterRules {
-            name: m.name.clone(),
-            title: EcoVec::new(),
-            body: EcoVec::new(),
-        })
-        .collect();
-    let slides = SlideSheet {
-        masters: slides.masters.into_iter().map(|(m, ..)| m).collect(),
-        layouts: slides.layouts.into_iter().map(|(l, _)| l).collect(),
-    };
-    rules.sort_by_key(|r| r.priority);
-
-    let mut templates = EcoVec::new();
-    let mut scoped_templates = HashMap::new();
-    for pending in &gather.renders {
-        let render = pending
-            .node
-            .cast::<ast::RenderBlock<'_>>()
-            .expect("a render block");
-        let values = in_component(pending);
-        cx.applies.set(pending.applies);
-        let compiled = cx.compile_template(
-            &values,
-            render,
-            (pending.origin, pending.order),
-            pending.applies,
-        );
-        if pending.applies
-            && let Some(compiled) = compiled
-        {
-            if has_token(render.to_untyped()) {
-                scoped_templates.insert(
-                    template_key(&compiled),
-                    ScopedTemplate {
-                        node: render.to_untyped().clone(),
-                        file: pending.file.clone(),
-                    },
-                );
-            }
-            templates.push(Arc::new(compiled));
-        }
-    }
-    // The default templates of the components in use, through the
-    // Templates extension point (SPEC §3.2): below every stylesheet, at
-    // the components' origin.
-    for component_template in host.into_iter().flat_map(|h| h.templates()) {
-        let render = component_template.render_block();
-        // `render <namespace>.<element>`: the host qualifies the element.
-        let namespace = render.element().next().and_then(|n| Name::new(n.get()));
-        let path = ProjectPath::new(&format!(
-            "folio-component-{}.fsty",
-            namespace.as_ref().map_or("component", |n| n.as_str())
-        ))
-        .expect("a valid project path");
-        let values = Values::new(cx.values, path);
-        cx.applies.set(true);
-        *cx.own.borrow_mut() = namespace;
-        *cx.sheet.borrow_mut() = Some(ComponentText::Template(component_template.clone()));
-        let values = values.in_sheet(cx.sheet.borrow().clone());
-        let compiled = cx.compile_template(&values, render, (Origin::ComponentDefault, 0), true);
-        if let Some(compiled) = compiled {
-            if has_token(render.to_untyped()) {
-                scoped_templates.insert(
-                    template_key(&compiled),
-                    ScopedTemplate {
-                        node: render.to_untyped().clone(),
-                        file: values.file.clone(),
-                    },
-                );
-            }
-            templates.push(Arc::new(compiled));
-        }
-    }
-    *cx.own.borrow_mut() = None;
-    *cx.sheet.borrow_mut() = None;
-    cx.applies.set(true);
-
-    let mut needs = Needs::default();
-    let mut index: BTreeMap<IndexKey, Vec<u32>> = BTreeMap::new();
-    for (i, rule) in rules.iter().enumerate() {
-        // The placeholders' rules match nothing: the walk applies them.
-        let placeholder = placeholder_rules.iter().find(|(priority, title, _)| {
-            let subject = if *title { SLIDE_TITLE } else { SLIDE_BODY };
-            *priority == rule.priority
-                && rule.selector.subject().name
-                    == Some(NodeName::Part(Name::new(subject).expect("an identifier")))
-        });
-        if let Some(&(_, title, m)) = placeholder {
-            let rules = &mut slide_placeholders.make_mut()[m];
-            if title {
-                rules.title.push(i as u32);
-            } else {
-                rules.body.push(i as u32);
-            }
-            continue;
-        }
-        needs.add(&rule.selector);
-        index
-            .entry(IndexKey::of(rule.selector.subject()))
-            .or_default()
-            .push(i as u32);
-    }
-
-    let reported = cx.reported.take();
-    let width_reported = cx.width_reported.take();
-    let scoped_tokens = Arc::new(cx.scoped_tokens.take());
-    // Only declarations that a set token can reach are kept.
-    let token_uses = if scoped_tokens.is_empty() {
-        HashMap::new()
-    } else {
-        cx.token_uses.take()
-    };
-    if scoped_tokens.is_empty() {
-        scoped_templates.clear();
-    }
-    Cascade {
-        scoped_tokens,
-        token_uses: Arc::new(token_uses),
-        scoped_templates: Arc::new(scoped_templates),
-        properties,
-        rules: rules.into_iter().collect(),
-        step_rules: step_rules.into_iter().collect(),
-        state_rules: state_rules.into_iter().collect(),
-        needs,
-        tokens: gather.tokens.into_iter().collect(),
-        index,
-        parts,
-        templates,
-        reported,
-        width_reported,
-        slides: Arc::new(slides),
-        theme: Arc::new(theme),
-        slide_placeholders,
-        target_overlays: targeted,
-    }
+    (rules, targeted)
 }
 
 /// Whether a syntax node writes a token.
@@ -850,6 +550,155 @@ const SLIDE_TITLE: &str = "slide-title-placeholder";
 /// The name that the rules of a slide master's `body` placeholder have as
 /// their subject, as [`SLIDE_TITLE`] for `title`.
 const SLIDE_BODY: &str = "slide-body-placeholder";
+
+/// A rule made from a placeholder of a slide master, found among the
+/// sorted rules by its priority and the name of its subject.
+struct PlaceholderRule {
+    priority: Priority,
+    /// Its subject: [`SLIDE_TITLE`] or [`SLIDE_BODY`].
+    name: NodeName,
+    /// Whether it is of the `title` placeholder, not of `body`.
+    title: bool,
+    /// The place of its master among the build's slide masters.
+    master: usize,
+}
+
+/// Adds the rules of the slide masters' placeholders to `rules`.
+///
+/// The placeholders of each slide master style the text of its slides
+/// where the master stands in the cascade (SPEC §11.3): `body` as a rule
+/// on the `doc` element, or on a slide on another master than the deck's,
+/// `title` on the elements whose `slide-role` is `title`, all in a build
+/// whose `presentation` is `deck`. Their rules match nothing; the walk
+/// applies them.
+fn placeholder_rules(
+    masters: &[(SlideMaster, Origin, u32)],
+    rules: &mut Vec<Rule>,
+) -> Vec<PlaceholderRule> {
+    let mut out = Vec::new();
+    for (m, (master, origin, order)) in masters.iter().enumerate() {
+        for placeholder in &master.placeholders {
+            let (title, subject) = match placeholder.name.as_str() {
+                "title" => (true, SLIDE_TITLE),
+                "body" => (false, SLIDE_BODY),
+                _ => continue,
+            };
+            let name = NodeName::Part(Name::new(subject).expect("an identifier"));
+            let selector = Selector {
+                steps: EcoVec::from([(
+                    None,
+                    Compound {
+                        name: Some(name.clone()),
+                        ..Compound::default()
+                    },
+                )]),
+            };
+            let priority = Priority {
+                origin: *origin,
+                specificity: selector.specificity(),
+                order: *order,
+            };
+            out.push(PlaceholderRule {
+                priority,
+                name,
+                title,
+                master: m,
+            });
+            let span = placeholder.rule.span();
+            rules.push(Rule {
+                selector,
+                priority,
+                declarations: placeholder.declarations.clone(),
+                span,
+                selector_span: span,
+            });
+        }
+    }
+    out
+}
+
+/// What the sorted rules of a cascade are found by.
+struct RuleIndex {
+    /// [`Cascade::needs`].
+    needs: Needs,
+    /// [`Cascade::index`].
+    index: BTreeMap<IndexKey, Vec<u32>>,
+    /// [`Cascade::slide_placeholders`].
+    slide_placeholders: EcoVec<MasterRules>,
+}
+
+impl RuleIndex {
+    /// Indexes the rules, sorted by priority, with those that the slide
+    /// masters' placeholders made among them.
+    fn new(
+        rules: &[Rule],
+        placeholders: &[PlaceholderRule],
+        masters: &[(SlideMaster, Origin, u32)],
+    ) -> Self {
+        let mut needs = Needs::default();
+        let mut index: BTreeMap<IndexKey, Vec<u32>> = BTreeMap::new();
+        let mut slide_placeholders: EcoVec<MasterRules> = masters
+            .iter()
+            .map(|(m, ..)| MasterRules {
+                name: m.name.clone(),
+                title: EcoVec::new(),
+                body: EcoVec::new(),
+            })
+            .collect();
+        for (i, rule) in rules.iter().enumerate() {
+            // The placeholders' rules match nothing: the walk applies them.
+            let placeholder = placeholders.iter().find(|p| {
+                p.priority == rule.priority
+                    && rule.selector.subject().name.as_ref() == Some(&p.name)
+            });
+            if let Some(placeholder) = placeholder {
+                let rules = &mut slide_placeholders.make_mut()[placeholder.master];
+                if placeholder.title {
+                    rules.title.push(i as u32);
+                } else {
+                    rules.body.push(i as u32);
+                }
+                continue;
+            }
+            needs.add(&rule.selector);
+            index
+                .entry(IndexKey::of(rule.selector.subject()))
+                .or_default()
+                .push(i as u32);
+        }
+        Self {
+            needs,
+            index,
+            slide_placeholders,
+        }
+    }
+}
+
+/// The render templates of a cascade.
+#[derive(Default)]
+struct Templates {
+    /// [`Cascade::templates`].
+    compiled: EcoVec<Arc<Template>>,
+    /// [`Cascade::scoped_templates`].
+    scoped: HashMap<TemplateKey, ScopedTemplate>,
+}
+
+impl Templates {
+    /// Adds a template compiled from `render`, a block of `file`.
+    fn add(&mut self, template: Template, render: ast::RenderBlock<'_>, file: &ProjectPath) {
+        let node = render.to_untyped();
+        if has_token(node) {
+            self.scoped.insert(
+                template_key(&template),
+                ScopedTemplate {
+                    node: node.clone(),
+                    file: file.clone(),
+                },
+            );
+        }
+        self.compiled.push(Arc::new(template));
+    }
+}
 
 /// What the cascade gathers of slides before it is compiled.
 #[derive(Default)]
@@ -883,6 +732,14 @@ impl PendingSlides {
         self.layouts.sort_by_key(|(_, origin)| component(*origin));
         self
     }
+
+    /// The masters and layouts, without where they stand in the cascade.
+    fn into_sheet(self) -> SlideSheet {
+        SlideSheet {
+            masters: self.masters.into_iter().map(|(m, ..)| m).collect(),
+            layouts: self.layouts.into_iter().map(|(l, _)| l).collect(),
+        }
+    }
 }
 
 /// The base stylesheet's rules as compiling `base.fsty` gives them, with
@@ -895,29 +752,12 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
     let properties = Properties::new(None, std::iter::empty());
     let parts = part_names(None);
     let tokens = Tokens::new(std::iter::empty());
-    let cx = Compiler {
+    let values = ValuesCx {
         db,
-        host: None,
-        properties: &properties,
-        parts: &parts,
-        values: ValuesCx {
-            db,
-            project,
-            tokens: &tokens,
-        },
-        applies: Cell::new(true),
-        own: RefCell::new(None),
-        in_page: Cell::new(false),
-        sheet: RefCell::new(None),
-        reported: RefCell::new(BTreeSet::new()),
-        width_reported: RefCell::new(BTreeSet::new()),
-        overrides_reported: RefCell::new(BTreeSet::new()),
-        held: RefCell::new(None),
-        scoped_tokens: RefCell::default(),
-        token_uses: RefCell::default(),
-        rule_order: Cell::new(None),
-        quiet: Cell::new(false),
+        project,
+        tokens: &tokens,
     };
+    let cx = Compiler::new(values, None, &properties, &parts);
     let path = ProjectPath::new(BASE_PATH).expect("a valid project path");
     let values = Values::new(cx.values, path);
     let sheet = base_sheet()
@@ -993,29 +833,12 @@ pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<She
     let properties = Properties::new(host, std::iter::empty());
     let parts = part_names(host);
     let tokens = Tokens::new(std::iter::empty());
-    let cx = Compiler {
+    let values = ValuesCx {
         db,
-        host,
-        properties: &properties,
-        parts: &parts,
-        values: ValuesCx {
-            db,
-            project,
-            tokens: &tokens,
-        },
-        applies: Cell::new(true),
-        own: RefCell::new(None),
-        in_page: Cell::new(false),
-        sheet: RefCell::new(None),
-        reported: RefCell::new(BTreeSet::new()),
-        width_reported: RefCell::new(BTreeSet::new()),
-        overrides_reported: RefCell::new(BTreeSet::new()),
-        held: RefCell::new(None),
-        scoped_tokens: RefCell::default(),
-        token_uses: RefCell::default(),
-        rule_order: Cell::new(None),
-        quiet: Cell::new(false),
+        project,
+        tokens: &tokens,
     };
+    let cx = Compiler::new(values, host, &properties, &parts);
     let mut out = EcoVec::new();
     for (component, sheet) in host.into_iter().flat_map(|h| h.stylesheets()) {
         let namespace = component.manifest.namespace();
@@ -1208,7 +1031,45 @@ struct Gather<'a> {
     precompiled: Vec<(&'static Precompiled, u32)>,
 }
 
-impl Gather<'_> {
+impl<'a> Gather<'a> {
+    /// Gathers the items of every stylesheet of a build in cascade order,
+    /// each file at the highest origin it is reached at.
+    fn of_build(db: &'a dyn Db, build: Build<'a>, host: Option<&'a ComponentHost>) -> Self {
+        let project = build.project(db);
+        let mut gather = Self {
+            db,
+            project,
+            host,
+            manifest: project.manifest(db),
+            variant: build.variant(db).clone(),
+            // None for a build styled without its target's overlays, as a
+            // numbering group's common tree is (SPEC §6.1).
+            target: (!build.untargeted(db)).then(|| build.target(db)),
+            targeted: false,
+            origins: HashMap::new(),
+            component: None,
+            seen: HashSet::new(),
+            rules: Vec::new(),
+            renders: Vec::new(),
+            slides: Vec::new(),
+            exports: Vec::new(),
+            tokens: Vec::new(),
+            office: BTreeSet::new(),
+            order: 0,
+            precompiled: Vec::new(),
+        };
+        let sheets = listed_sheets(db, build);
+        for &(path, origin) in &sheets {
+            gather.reach(path, origin);
+        }
+        gather.base();
+        gather.components();
+        for &(path, origin) in &sheets {
+            gather.file(path, origin);
+        }
+        gather
+    }
+
     /// Gathers the base stylesheet, first: its rules are compiled ahead of
     /// time ([`super::base`]), and [`cascade`] takes them; here they only
     /// take their place in source order.
@@ -1619,6 +1480,24 @@ pub(super) struct Compiled {
     pub(super) states: Vec<StateRule>,
 }
 
+impl Compiled {
+    /// What kind of rule this is, if of one that cannot set a token: a
+    /// token is set for the subtree of the elements a rule matches, and
+    /// pages, steps and component states are no subtree (D-1636-1).
+    fn without_subtree(&self) -> Option<&'static str> {
+        let page = |r: &Rule| r.selector.subject().name == Some(NodeName::Page);
+        if !self.steps.is_empty() {
+            Some("a `:step` rule")
+        } else if !self.states.is_empty() {
+            Some("a rule on component states")
+        } else if self.rules.iter().any(page) {
+            Some("a page rule")
+        } else {
+            None
+        }
+    }
+}
+
 /// The kind of rule that applies to elements only on some steps or in
 /// some states, which a graphic generator's drawing cannot follow.
 #[derive(Debug, Clone, Copy)]
@@ -1698,6 +1577,35 @@ pub(super) enum Once {
 }
 
 impl<'a> Compiler<'a> {
+    /// A compiler that has compiled nothing yet, for rules that apply and
+    /// stand in no component's sheet.
+    pub(super) fn new(
+        values: ValuesCx<'a>,
+        host: Option<&'a ComponentHost>,
+        properties: &'a Properties,
+        parts: &'a BTreeSet<Name>,
+    ) -> Self {
+        Self {
+            db: values.db,
+            host,
+            properties,
+            parts,
+            values,
+            applies: Cell::new(true),
+            own: RefCell::default(),
+            in_page: Cell::new(false),
+            sheet: RefCell::default(),
+            reported: RefCell::default(),
+            width_reported: RefCell::default(),
+            overrides_reported: RefCell::default(),
+            held: RefCell::default(),
+            scoped_tokens: RefCell::default(),
+            token_uses: RefCell::default(),
+            rule_order: Cell::new(None),
+            quiet: Cell::new(false),
+        }
+    }
+
     /// A compiler for rules compiled after the cascade: scoped rules in
     /// content.
     pub(super) fn for_cascade(
@@ -1706,29 +1614,206 @@ impl<'a> Compiler<'a> {
         cascade: &'a Cascade,
         tokens: &'a Tokens,
     ) -> Self {
-        Self {
+        let values = ValuesCx {
             db,
-            host: component_host(db, project).as_ref(),
-            properties: &cascade.properties,
-            parts: &cascade.parts,
-            values: ValuesCx {
-                db,
-                project,
-                tokens,
-            },
-            applies: Cell::new(true),
-            own: RefCell::new(None),
-            in_page: Cell::new(false),
-            sheet: RefCell::new(None),
+            project,
+            tokens,
+        };
+        let host = component_host(db, project).as_ref();
+        Self {
             reported: RefCell::new(cascade.reported.clone()),
             width_reported: RefCell::new(cascade.width_reported.clone()),
-            overrides_reported: RefCell::new(BTreeSet::new()),
-            held: RefCell::new(None),
-            scoped_tokens: RefCell::default(),
-            token_uses: RefCell::default(),
-            rule_order: Cell::new(None),
-            quiet: Cell::new(false),
+            ..Self::new(values, host, &cascade.properties, &cascade.parts)
         }
+    }
+
+    /// The values of a gathered item, with the compiler made ready for it:
+    /// its names resolve in the component whose sheet holds it (#386).
+    fn enter(&self, pending: &Pending) -> Values<'a> {
+        let sheet = pending
+            .component
+            .as_ref()
+            .and_then(|namespace| ComponentText::sheet(self.host?, namespace));
+        *self.own.borrow_mut() = pending.component.clone();
+        *self.sheet.borrow_mut() = sheet.clone();
+        Values::new(self.values, pending.file.clone())
+            .applying(pending.applies)
+            .in_sheet(sheet)
+    }
+
+    /// Makes the compiler ready again for rules in no component's sheet.
+    fn leave(&self) {
+        *self.own.borrow_mut() = None;
+        *self.sheet.borrow_mut() = None;
+        self.applies.set(true);
+    }
+
+    /// Compiles the gathered rules, with the tokens they set, and gives
+    /// those that apply to the build. The others are compiled too, so that
+    /// their errors are reported.
+    fn compile_rules(&self, gathered: &[Pending]) -> Compiled {
+        let mut out = Compiled::default();
+        for pending in gathered {
+            let rule = pending
+                .node
+                .cast::<ast::StyleRule<'_>>()
+                .expect("a style rule");
+            let values = self.enter(pending);
+            self.applies.set(pending.applies);
+            let compiled = self.compile_rule(
+                &values,
+                rule.selectors(),
+                rule.declarations(),
+                pending.origin,
+                pending.order,
+                rule.span(),
+            );
+            if let Some(what) = compiled.without_subtree() {
+                self.report_set_tokens(rule, what);
+            } else if pending.applies {
+                self.scope_tokens(rule.span(), rule.tokens(), &values);
+            } else {
+                for token in rule.tokens() {
+                    values.clone().applying(false).token_value(token);
+                }
+            }
+            if pending.applies {
+                self.lint_rule(&compiled);
+                out.rules.extend(compiled.rules);
+                out.steps.extend(compiled.steps);
+                out.states.extend(compiled.states);
+            }
+        }
+        out
+    }
+
+    /// Reports the tokens that a rule sets where it cannot: `what` names
+    /// the kind of rule.
+    fn report_set_tokens(&self, rule: ast::StyleRule<'_>, what: &str) {
+        for token in rule.tokens() {
+            self.report(
+                Diagnostic::error(
+                    token.name().span(),
+                    eco_format!("{what} cannot set a token"),
+                )
+                .with_hint(
+                    "write the property's value in this rule, or set the token in a rule \
+                     on the elements whose subtree takes it",
+                ),
+            );
+        }
+    }
+
+    /// Compiles the gathered slide masters and layouts (SPEC §11.3) and
+    /// gives those that apply to the build. The others are compiled too,
+    /// so that their errors are reported.
+    fn compile_slides(&self, gathered: &[Pending], target: Target) -> PendingSlides {
+        let mut slides = PendingSlides::default();
+        // What a slide master sets beyond its pages' properties is not shown
+        // on the slides Folio lays out yet, so it is warned of in PDF and live
+        // builds; the PowerPoint writer shows it, and Word has no slides, so a
+        // PPTX or DOCX build is not warned (#902).
+        let lays_out = matches!(target, Target::Pdf | Target::Live);
+        for pending in gathered {
+            let values = self.enter(pending);
+            self.applies.set(pending.applies && lays_out);
+            if let Some(master) = pending.node.cast::<ast::SlideMaster<'_>>() {
+                if let Some(master) = self.slide_master(&values, master)
+                    && pending.applies
+                {
+                    slides.masters.push((master, pending.origin, pending.order));
+                }
+            } else if let Some(layout) = pending.node.cast::<ast::SlideLayout<'_>>()
+                && let Some(layout) = self.slide_layout(&values, layout)
+                && pending.applies
+            {
+                slides.layouts.push((layout, pending.origin));
+            }
+        }
+        self.applies.set(true);
+        slides.replaced()
+    }
+
+    /// Compiles the gathered `@export` blocks into the Office theme (SPEC
+    /// §11.2): each block's mappings in cascade order, a later one winning.
+    /// Those of other variants and targets are compiled too, so that their
+    /// errors are reported.
+    fn compile_theme(&self, gathered: &[Pending]) -> super::ExportTheme {
+        let mut theme = super::ExportTheme::default();
+        let mut exports: Vec<&Pending> = gathered.iter().collect();
+        exports.sort_by_key(|p| (p.origin, p.order));
+        for pending in exports {
+            let values = self.enter(pending);
+            let Some(block) = pending.node.cast::<ast::ExportBlock<'_>>() else {
+                continue;
+            };
+            let mut own = super::ExportTheme::default();
+            self.export_block(&values, block, pending.applies, &mut own);
+            if !pending.applies {
+                continue;
+            }
+            for (slot, color) in own.colors.iter() {
+                theme.set_color(slot, *color);
+            }
+            if own.major_font.is_some() {
+                theme.major_font = own.major_font;
+            }
+            if own.minor_font.is_some() {
+                theme.minor_font = own.minor_font;
+            }
+        }
+        theme
+    }
+
+    /// Compiles the gathered `render` blocks (SPEC §5.3) and the default
+    /// templates of the components in use, and gives those that apply to
+    /// the build.
+    fn compile_templates(&self, gathered: &[Pending]) -> Templates {
+        let mut out = Templates::default();
+        for pending in gathered {
+            let render = pending
+                .node
+                .cast::<ast::RenderBlock<'_>>()
+                .expect("a render block");
+            let values = self.enter(pending);
+            self.applies.set(pending.applies);
+            let compiled = self.compile_template(
+                &values,
+                render,
+                (pending.origin, pending.order),
+                pending.applies,
+            );
+            if pending.applies
+                && let Some(compiled) = compiled
+            {
+                out.add(compiled, render, &pending.file);
+            }
+        }
+        // The components' default templates, through the Templates extension
+        // point (SPEC §3.2): below every stylesheet, at the components'
+        // origin.
+        self.applies.set(true);
+        for component_template in self.host.into_iter().flat_map(|h| h.templates()) {
+            let render = component_template.render_block();
+            // `render <namespace>.<element>`: the host qualifies the element.
+            let namespace = render.element().next().and_then(|n| Name::new(n.get()));
+            let path = ProjectPath::new(&format!(
+                "folio-component-{}.fsty",
+                namespace.as_ref().map_or("component", |n| n.as_str())
+            ))
+            .expect("a valid project path");
+            let text = Some(ComponentText::Template(component_template.clone()));
+            *self.own.borrow_mut() = namespace;
+            *self.sheet.borrow_mut() = text.clone();
+            let values = Values::new(self.values, path).in_sheet(text);
+            let compiled =
+                self.compile_template(&values, render, (Origin::ComponentDefault, 0), true);
+            if let Some(compiled) = compiled {
+                out.add(compiled, render, &values.file);
+            }
+        }
+        self.leave();
+        out
     }
 
     /// Records the tokens a rule at `span` sets for the subtree of what it
