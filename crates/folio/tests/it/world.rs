@@ -11,6 +11,8 @@ use std::thread;
 use folio::{Cancelled, Event, FileKind, Name, Target, World, WorldError};
 use folio_syntax::DiagSpanKind;
 
+use super::support::manifest;
+
 const MANIFEST: &str = r#"
 [project]
 entry = "main.fol"
@@ -755,9 +757,7 @@ fn compiles_all_builds_in_parallel() {
     // entry file and the `office.fol` it imports.
     assert_eq!(log.iter().filter(|q| *q == "dependencies").count(), 7);
 
-    let plain =
-        World::new("[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n")
-            .unwrap();
+    let plain = World::new(manifest!("")).unwrap();
     assert_eq!(plain.builds(), [(None, Target::Pdf)]);
 }
 
@@ -1101,7 +1101,7 @@ fn a_panic_in_a_version_keeps_its_last_output() {
 /// up with the others is refused (D-2097-1).
 #[test]
 fn an_entry_chosen_in_place_of_the_manifests() {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let manifest = manifest!("");
     let mut world = World::builder().build(manifest, None).unwrap();
     world.set_source("main.fol", "= One\n").unwrap();
     world.set_source("two/main.fol", "= Two\n").unwrap();

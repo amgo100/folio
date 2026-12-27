@@ -8,6 +8,8 @@ use std::collections::HashMap;
 use folio::{Fragment, FragmentItem, Point, Target, World};
 use folio_component::{Location, PathItem};
 
+use super::support;
+
 /// A body 400pt wide, and one 100pt wide on the master `narrow`.
 const PAGE: &str = "page { page-size: (500pt, 700pt); margin-inner: 50pt; margin-outer: 50pt; \
      margin-top: 50pt; margin-bottom: 50pt; }\n\
@@ -507,8 +509,5 @@ fn slides_of_a_handout_take_the_width_of_their_page() {
 /// The part `name` of the package that `world` builds for `target`.
 fn package(world: &World, target: Target, name: &str) -> String {
     let output = folio::compile(world, target, None).unwrap().output.unwrap();
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(output.to_vec())).unwrap();
-    let mut xml = String::new();
-    std::io::Read::read_to_string(&mut zip.by_name(name).unwrap(), &mut xml).unwrap();
-    xml
+    support::read_part(&output, name)
 }

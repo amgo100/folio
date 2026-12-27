@@ -6,8 +6,9 @@
 use folio::loader::package_pins;
 use folio::{BuildMode, Diagnostic, Lockfile, Severity, Target, World};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
-                        [components]\n\"@school/house\" = { path = \"house\" }\n";
+use super::support::manifest;
+
+const MANIFEST: &str = manifest!("\n[components]\n\"@school/house\" = { path = \"house\" }\n");
 
 const PACKAGE: &str = "[package]\nname = \"@school/house\"\nversion = \"1.0.0\"\n\
                        folio-component = \"1\"\nedition = \"2027\"\n";
@@ -140,8 +141,7 @@ fn a_lock_of_an_undeclared_component_is_a_warning() {
 /// A component declared by version has no registry to come from.
 #[test]
 fn a_component_by_version_says_there_is_no_registry() {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
-                    [components]\ncircuits = { version = \"0.3\" }\n";
+    let manifest = manifest!("\n[components]\ncircuits = { version = \"0.3\" }\n");
     let mut world = World::builder().build(manifest, None).unwrap();
     world.set_source("main.fol", "Text.\n").unwrap();
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();

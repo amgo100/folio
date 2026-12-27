@@ -22,8 +22,8 @@ use folio::diag::{self, Resolved, TextFiles};
 use folio::{Diagnostic, Severity, World};
 use serde::Serialize;
 
-use super::build::{error, print, replace};
-use super::project::{self, LOCKFILE, MANIFEST};
+use super::build::{error, print, refuse, replace};
+use super::project::{self, LOCKFILE, Opened};
 use super::{Color, FAILURE};
 
 /// The arguments of `folio components`.
@@ -134,7 +134,7 @@ const VERSION: u32 = 2;
 /// Lists the components available to the project.
 fn list(args: &ListArgs) -> ExitCode {
     let color = args.color.enabled();
-    let (world, warnings) = match open(args.root.as_deref(), color, false) {
+    let (Opened { world, .. }, warnings) = match open(args.root.as_deref(), color, false) {
         Ok(opened) => opened,
         Err(status) => return status,
     };
@@ -218,35 +218,15 @@ fn open(
     root: Option<&Path>,
     color: bool,
     print_all: bool,
-) -> Result<(World, Vec<Diagnostic>), ExitCode> {
-    let fail = |message: String| {
-        print(&TextFiles::new(), &[error(message)], color);
-        ExitCode::from(FAILURE)
-    };
-    let root = project::find_root(root).map_err(fail)?;
-    let manifest = std::fs::read_to_string(root.join(MANIFEST))
-        .map_err(|e| fail(format!("cannot read {MANIFEST}: {e}")))?;
-    let lockfile =
-        project::read_lockfile(&root).map_err(|e| fail(format!("cannot read {LOCKFILE}: {e}")))?;
-    let mut world = match World::builder().build(&manifest, lockfile.as_deref()) {
-        Ok(world) => world,
-        Err(errors) => {
-            let mut files = TextFiles::new();
-            files.insert(World::MANIFEST, MANIFEST, manifest);
-            if let Some(lockfile) = lockfile {
-                files.insert(World::LOCKFILE, LOCKFILE, lockfile);
-            }
-            let errors: Vec<Diagnostic> = errors.into_iter().map(Diagnostic::from).collect();
-            print(&files, &errors, color);
-            return Err(ExitCode::from(FAILURE));
-        }
-    };
+) -> Result<(Opened, Vec<Diagnostic>), ExitCode> {
+    let refuse = |errors| refuse(&errors, color);
+    let mut project = project::open(root, None, World::builder()).map_err(refuse)?;
     let mut warnings = Vec::new();
-    project::load(&root, &mut world, &mut warnings).map_err(fail)?;
+    project.load(&mut warnings).map_err(refuse)?;
     if print_all {
-        print(&world, &warnings, color);
+        print(&project.world, &warnings, color);
     }
-    Ok((world, warnings))
+    Ok((project, warnings))
 }
 
 fn update(args: &UpdateArgs) -> ExitCode {
@@ -255,13 +235,9 @@ fn update(args: &UpdateArgs) -> ExitCode {
         print(&TextFiles::new(), &[error(message)], color);
         ExitCode::from(FAILURE)
     };
-    let (world, _) = match open(args.root.as_deref(), color, true) {
+    let (Opened { root, world, .. }, _) = match open(args.root.as_deref(), color, true) {
         Ok(opened) => opened,
         Err(status) => return status,
-    };
-    let root = match project::find_root(args.root.as_deref()) {
-        Ok(root) => root,
-        Err(message) => return fail(message),
     };
 
     let bind: Vec<&str> = args.bind.iter().map(String::as_str).collect();

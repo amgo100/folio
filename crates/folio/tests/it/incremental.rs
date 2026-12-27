@@ -8,9 +8,10 @@ use std::sync::{Arc, Mutex};
 
 use folio::{Event, FragmentItem, Page, Pages, Target, World};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
-                        [components]\nplot = {}\n";
+use super::support::{self, manifest, pages};
+
+const MANIFEST: &str =
+    manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n\n[components]\nplot = {}\n");
 
 /// A5 pages in one font.
 const SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
@@ -36,10 +37,6 @@ fn counted(main: &str) -> (World, Counts) {
     world.set_source("main.fol", main).unwrap();
     world.set_source("main.fsty", SHEET).unwrap();
     (world, counts)
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
 }
 
 /// A document of sections, each a heading and paragraphs of distinct
@@ -712,10 +709,7 @@ fn top_level_items_that_bind_or_use_the_files_variables_are_evaluated_in_place()
 
 /// A world with `main` and `sheet` as its sources.
 fn fresh(main: &str, sheet: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world.set_source("main.fsty", sheet).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fol", main), ("main.fsty", sheet)])
 }
 
 #[test]
@@ -1079,11 +1073,7 @@ fn composed_part(i: usize) -> String {
 /// A world of a deck composed from `n` sources in memory.
 fn composed(n: usize) -> World {
     let mut world = World::builder()
-        .build(
-            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-             compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n",
-            None,
-        )
+        .build(manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n"), None)
         .unwrap();
     for i in 0..n {
         world

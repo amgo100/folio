@@ -8,6 +8,8 @@ use std::io::{Cursor, Read};
 use crate::pptx_layouts::with_layout_frames;
 use folio::{BuildKey, DirectReason, Name, ReportItem, Severity, Target, World};
 
+use super::support;
+
 const ELEMENTS: &str = "#element card() {\n  kind: block\n  body: blocks\n}\n\n";
 
 /// A slide of 400 × 300pt; the title's area is 15–60pt down, the body's
@@ -23,15 +25,13 @@ fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.a]\ntargets = [\"pptx\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source("styles/main.fsty", &format!("{STYLES}{styles}"))
-        .unwrap();
-    world
-        .set_source("main.fol", &format!("{ELEMENTS}#slide[\n{text}\n]\n"))
-        .unwrap();
-    world
+    support::match_pdf_world(
+        manifest,
+        &[
+            ("styles/main.fsty", &format!("{STYLES}{styles}")),
+            ("main.fol", &format!("{ELEMENTS}#slide[\n{text}\n]\n")),
+        ],
+    )
 }
 
 /// The parts of the compiled deck whose names start with `prefix` and end
@@ -1641,19 +1641,15 @@ fn columns_narrower_than_their_area_are_divided_as_layout_divides_them() {
         );
         let text = "  = Title\n\n  #card(class: \"two\")[\n    #card(class: \"box\")[Alpha]\n\n    Another paragraph.\n\n    \
                     A third one.\n\n    The last.\n  ]\n";
-        let mut world = World::new(
+        let world = support::match_pdf_world(
             "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
              lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
              [components]\nmulticol = {}\n\n[variants.a]\ntargets = [\"pptx\"]\n",
-        )
-        .unwrap();
-        world.set_office_mode(folio::OfficeMode::MatchPdf);
-        world
-            .set_source("styles/main.fsty", &format!("{STYLES}{styles}"))
-            .unwrap();
-        world
-            .set_source("main.fol", &format!("{ELEMENTS}#slide[\n{text}\n]\n"))
-            .unwrap();
+            &[
+                ("styles/main.fsty", &format!("{STYLES}{styles}")),
+                ("main.fol", &format!("{ELEMENTS}#slide[\n{text}\n]\n")),
+            ],
+        );
         let slide = slides(&world).remove(0);
         let body = shape(&slide, "Alpha").to_owned();
         assert!(body.contains("numCol=\"2\""), "{body}");

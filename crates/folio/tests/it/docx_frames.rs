@@ -4,10 +4,10 @@
 //! only does, and what Word's paragraph frames do not go round is in the
 //! export report.
 
-use std::io::{Cursor, Read};
-
 use folio::{Name, Target, World};
 use folio_ooxml::report::ReportItem;
+
+use super::support;
 
 const ELEMENTS: &str = "#element outer() { kind: block\n body: blocks }\n\
                         #element inner() { kind: block\n body: blocks }\n\n";
@@ -17,18 +17,16 @@ fn world(styles: &str, text: &str) -> World {
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [components]\nmulticol = {}\n\n\
                     [variants.notes]\ntargets = [\"docx\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source(
-            "styles/main.fsty",
-            &format!("doc {{ font: \"Source Serif 4\"; font-size: 10pt; }}\n{styles}"),
-        )
-        .unwrap();
-    world
-        .set_source("main.fol", &format!("{ELEMENTS}{text}"))
-        .unwrap();
-    world
+    support::match_pdf_world(
+        manifest,
+        &[
+            (
+                "styles/main.fsty",
+                &format!("doc {{ font: \"Source Serif 4\"; font-size: 10pt; }}\n{styles}"),
+            ),
+            ("main.fol", &format!("{ELEMENTS}{text}")),
+        ],
+    )
 }
 
 /// The document and styles parts of the compiled file.
@@ -37,14 +35,7 @@ fn compile(world: &World) -> (String, String) {
     let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
     assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut read = |name: &str| {
-        let mut text = String::new();
-        (archive.by_name(name).unwrap())
-            .read_to_string(&mut text)
-            .unwrap();
-        text
-    };
+    let read = |name: &str| support::read_part(&bytes, name);
     (read("word/document.xml"), read("word/styles.xml"))
 }
 

@@ -1,7 +1,11 @@
 //! Alignment points (`align-point`, SPEC §7.1, D-965-2): which point of a
 //! margin note or margin figure is level with the line it stands beside.
 
-use folio::{Abs, Fragment, FragmentItem, Pages, Point, Target, World};
+use folio::{Abs, FragmentItem, Pages, Point, Target, World};
+
+use super::support::manifest;
+
+use super::support::{baseline, pages, walk};
 
 /// A page with a margin column 27mm wide, 78mm from its left edge.
 const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bottom: 12mm; \
@@ -14,44 +18,14 @@ const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bott
 const PICTURE: &str = "#draw(unit: 1pt, alt: \"A box.\")[#shape(rect((0, 0), (60, 40)))]";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"main.fsty\"]\n\
-                    [components]\nmulticol = {}\n";
+    let manifest =
+        manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n[components]\nmulticol = {}\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("main.fsty", &format!("{PAGE}{style}"))
         .unwrap();
     world.set_source("main.fol", text).unwrap();
     world
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-/// Calls `see` with every item of the first page and where it stands.
-fn walk(fragment: &Fragment, at: Point, see: &mut dyn FnMut(Point, &FragmentItem)) {
-    for (pos, item) in &fragment.items {
-        let here = Point::new(at.x + pos.x, at.y + pos.y);
-        see(here, item);
-        if let FragmentItem::Group(group) = item {
-            walk(group, here, see);
-        }
-    }
-}
-
-/// The baseline of the first run of the first page that shows `word`.
-#[track_caller]
-fn baseline(pages: &Pages, word: &str) -> f64 {
-    let mut found = None;
-    walk(&pages.pages[0].fragment, Point::zero(), &mut |at, item| {
-        if let FragmentItem::Text(run) = item
-            && run.text.contains(word)
-        {
-            found.get_or_insert(at.y.to_pt());
-        }
-    });
-    found.unwrap_or_else(|| panic!("no run shows {word:?}"))
 }
 
 /// The top and foot of the first note in the margin column.

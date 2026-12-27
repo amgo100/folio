@@ -4,24 +4,19 @@
 //! reading and the page mirror's speech treat a call as its nodes, so a
 //! function can set a quantity exactly as the core's own `qty` does.
 
-use std::io::{Cursor, Read};
-
 use ecow::{EcoString, EcoVec};
 use folio::eval::{Content, Node, Value};
 use folio::mirror::formula_speech;
 use folio::{BuildKey, Severity, Target, World, diag};
 use folio_component::{
     Component, ComponentManifest, ComponentName, Declarations, MathAlphabet, MathArgs, MathError,
-    MathFunctionDecl, MathNode, MathOutput, MathParamDecl, MathParamKind, MathSpace, Name,
-    SpeechPiece,
+    MathFunctionDecl, MathNode, MathOutput, MathParamDecl, MathParamKind, MathSpace, SpeechPiece,
 };
 use folio_math::Row;
 
-const MINUS: &str = "\u{2212}";
+use super::support::{self, name};
 
-fn name(text: &str) -> Name {
-    Name::new(text).unwrap()
-}
+const MINUS: &str = "\u{2212}";
 
 /// A component of science notation: `qty` as the core sets a quantity,
 /// `ce` for a chemical species, and two functions that answer badly.
@@ -279,13 +274,7 @@ fn a_maths_function_can_set_a_quantity_as_the_core_does() {
 fn office_maths(world: &World) -> Vec<String> {
     let compiled = folio::compile(world, Target::Docx, Some(&name("notes"))).unwrap();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut document = String::new();
-    archive
-        .by_name("word/document.xml")
-        .unwrap()
-        .read_to_string(&mut document)
-        .unwrap();
+    let document = support::read_part(&bytes, "word/document.xml");
     document
         .split("<m:oMath")
         .skip(1)

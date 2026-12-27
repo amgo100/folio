@@ -7,19 +7,21 @@ use folio::spell::{self, Misspelling};
 use folio::{Target, World};
 use folio_spell::Checker;
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"main.fsty\"]\n";
+use super::support::{self, manifest};
+
+const MANIFEST: &str = manifest!("lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n");
 
 fn world(text: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world
-        .set_source(
-            "main.fsty",
-            ".pl { lang: \"pl\"; }\n.us { lang: \"en-US\"; }\n",
-        )
-        .unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(
+        MANIFEST,
+        &[
+            (
+                "main.fsty",
+                ".pl { lang: \"pl\"; }\n.us { lang: \"en-US\"; }\n",
+            ),
+            ("main.fol", text),
+        ],
+    )
 }
 
 /// A checker with the repository's dictionaries loaded, as a host loads

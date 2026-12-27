@@ -55,10 +55,10 @@
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
-    Abs, BlockPeek, ChildFlow, Color, Component, ComponentManifest, ComponentName, ContainerDecl,
-    ContainerResult, ContainerState, Dash, Declarations, Em, FloatArea, FloatEdge, FlowPosition,
-    FlowStretch, Fragment, FragmentItem, LayoutContainer, LayoutCx, LineCap, Name, OfficeColumns,
-    Path, Point, PropertyDecl, PropertyType, Regions, Shape, Size, Stroke, Target, Value,
+    Abs, BlockPeek, ChildFlow, Component, ComponentManifest, ComponentName, ContainerDecl,
+    ContainerResult, ContainerState, Declarations, Em, FloatArea, FloatEdge, FlowPosition,
+    FlowStretch, Fragment, FragmentItem, LayoutContainer, LayoutCx, Name, OfficeColumns, Path,
+    Point, PropertyDecl, PropertyType, Regions, Shape, Size, Stroke, Target, Value,
 };
 
 /// The component's name, which is also its namespace.
@@ -349,7 +349,7 @@ impl LayoutContainer for ColumnSet {
         let font_size = font_size(cx, flow);
         let rule = cx
             .value(flow, "column-rule")
-            .and_then(|value| stroke(&value, font_size));
+            .and_then(|value| Stroke::from_border(&value, Some(font_size)));
         let mut at = resume.and_then(|r| r.positions.first().cloned());
         let mut segment = resume.and_then(|r| r.data.first().copied()).unwrap_or(0);
         let step = regions.baseline_grid.filter(|s| *s > Abs::zero());
@@ -1139,99 +1139,10 @@ fn font_size(cx: &dyn LayoutCx, flow: &ChildFlow) -> Abs {
     }
 }
 
-/// A rule from its value, as a border is written: a thickness, a style
-/// keyword (`solid`, `dashed`, `dotted`, `none`) and a colour, in any
-/// order and each optional (`0.4pt solid $rule`), a thickness in ems taken
-/// at `font_size`. A thickness alone is solid black; a colour or style
-/// alone is a point thick. `None` for no rule.
-pub fn stroke(value: &Value, font_size: Abs) -> Option<Stroke> {
-    let items: &[Value] = match value {
-        Value::Array(items) => items,
-        Value::None | Value::Auto => return None,
-        single => std::slice::from_ref(single),
-    };
-    let mut thickness = None;
-    let mut color = None;
-    let mut style = "solid";
-    for item in items {
-        let word = match item {
-            Value::Keyword(k) => k.as_str(),
-            Value::Str(s) => s.as_str(),
-            Value::Length(l) => {
-                thickness = Some(*l);
-                continue;
-            }
-            Value::Em(ems) => {
-                thickness = Some(ems.at(font_size));
-                continue;
-            }
-            Value::Color(c) => {
-                color = Some(*c);
-                continue;
-            }
-            Value::None => return None,
-            _ => continue,
-        };
-        match word {
-            "none" | "hidden" => return None,
-            "dashed" => style = "dashed",
-            "dotted" => style = "dotted",
-            _ => style = "solid",
-        }
-    }
-    let thickness = thickness.unwrap_or(Abs::pt(1.0));
-    if thickness <= Abs::zero() {
-        return None;
-    }
-    let mut stroke = Stroke::solid(color.unwrap_or(Color::BLACK), thickness);
-    match style {
-        "dashed" => {
-            stroke.dash = Some(Dash {
-                array: [thickness * 3.0, thickness * 2.0].into_iter().collect(),
-                phase: Abs::zero(),
-            });
-        }
-        "dotted" => {
-            stroke.cap = LineCap::Round;
-            stroke.dash = Some(Dash {
-                array: [Abs::zero(), thickness * 2.0].into_iter().collect(),
-                phase: Abs::zero(),
-            });
-        }
-        _ => {}
-    }
-    Some(stroke)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn rules_read_as_borders() {
-        let size = Abs::pt(10.0);
-        let rule = stroke(
-            &Value::Array(EcoVec::from([
-                Value::Length(Abs::pt(0.4)),
-                keyword("dashed"),
-            ])),
-            size,
-        )
-        .unwrap();
-        assert_eq!(rule.thickness, Abs::pt(0.4));
-        assert!(rule.dash.is_some());
-        assert_eq!(stroke(&Value::None, size), None);
-        assert_eq!(stroke(&keyword("none"), size), None);
-        assert_eq!(stroke(&Value::Length(Abs::zero()), size), None);
-        assert_eq!(
-            stroke(&Value::Length(Abs::pt(2.0)), size).unwrap(),
-            Stroke::solid(Color::BLACK, Abs::pt(2.0))
-        );
-        assert_eq!(
-            stroke(&Value::Em(Em::new(0.1)), size).unwrap().thickness,
-            Abs::pt(1.0)
-        );
-    }
+    use folio_component::Color;
 
     #[test]
     fn a_rule_is_typed_as_a_border() {

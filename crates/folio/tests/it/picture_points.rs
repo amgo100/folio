@@ -1,7 +1,11 @@
 //! The points of pictures (`center`, `baseline`, and `align-point` on a
 //! picture in a line, SPEC §7.1, D-965-3).
 
-use folio::{Abs, Fragment, FragmentItem, Pages, Point, Target, World};
+use folio::{Abs, FragmentItem, Pages, Point, Target, World};
+
+use super::support::manifest;
+
+use super::support::{baseline, walk};
 
 const PAGE: &str = "page { page-size: 120mm 148mm; margin-inner: 10mm; margin-outer: 10mm; }\n\
                     doc { font: \"Source Serif 4\"; font-size: 9pt; }\n\
@@ -12,8 +16,7 @@ const SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height
                    <rect width=\"60\" height=\"40\"/></svg>";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("main.fsty", &format!("{PAGE}{style}"))
@@ -27,31 +30,6 @@ fn pages(style: &str, text: &str) -> Pages {
     folio::pages(&world(style, text), Target::Pdf, None)
         .unwrap()
         .unwrap()
-}
-
-/// Calls `see` with every item of the first page and where it stands.
-fn walk(fragment: &Fragment, at: Point, see: &mut dyn FnMut(Point, &FragmentItem)) {
-    for (pos, item) in &fragment.items {
-        let here = Point::new(at.x + pos.x, at.y + pos.y);
-        see(here, item);
-        if let FragmentItem::Group(group) = item {
-            walk(group, here, see);
-        }
-    }
-}
-
-/// The baseline of the first run that shows `word`.
-#[track_caller]
-fn baseline(pages: &Pages, word: &str) -> f64 {
-    let mut found = None;
-    walk(&pages.pages[0].fragment, Point::zero(), &mut |at, item| {
-        if let FragmentItem::Text(run) = item
-            && run.text.contains(word)
-        {
-            found.get_or_insert(at.y.to_pt());
-        }
-    });
-    found.unwrap_or_else(|| panic!("no run shows {word:?}"))
 }
 
 /// The left, top, right and bottom edges of the first picture: an image, or

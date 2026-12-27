@@ -21,6 +21,7 @@ use std::sync::{Arc, OnceLock};
 
 use ecow::{EcoString, eco_format};
 use folio_fonts::Font;
+use folio_render::{fold_family, select_svg_font};
 use usvg::fontdb;
 
 /// The fonts that text in SVG images is set in. The font database is
@@ -166,7 +167,7 @@ impl SvgFonts {
         let mut options = self.options();
         let flag = unset.clone();
         options.font_resolver.select_font = Box::new(move |font, db| {
-            let found = select_font(font, db);
+            let found = select_svg_font(font, db);
             if found.is_none() {
                 flag.store(true, Ordering::Relaxed);
             }
@@ -180,7 +181,7 @@ impl SvgFonts {
         let laid = if unset.load(Ordering::Relaxed) {
             let mut options = self.options();
             options.font_resolver.select_font =
-                Box::new(move |font, db| select_font(font, db).or(Some(first)));
+                Box::new(move |font, db| select_svg_font(font, db).or(Some(first)));
             let Ok(tree) = usvg::Tree::from_data(svg, &options) else {
                 return Vec::new();
             };
@@ -218,79 +219,12 @@ impl SvgFonts {
                 .unwrap_or_else(|| usvg::Options::default().font_family),
             fontdb: self.db().clone(),
             font_resolver: usvg::FontResolver {
-                select_font: Box::new(|font, db| select_font(font, db)),
+                select_font: Box::new(|font, db| select_svg_font(font, db)),
                 ..usvg::FontResolver::default()
             },
             ..usvg::Options::default()
         }
     }
-}
-
-/// A family name folded as font lookup folds it: trimmed and in lower
-/// case.
-fn fold(name: &str) -> String {
-    name.trim().to_lowercase()
-}
-
-/// The face `usvg` sets a span of text in, as its default selector
-/// chooses it, but with the families a drawing names compared with the
-/// faces' names as font lookup compares them, without regard to case or
-/// the spaces around them (#682): each family folded, which every face
-/// answers to as well ([`add_names`]), so that the closest weight, style
-/// and stretch is chosen among all the faces of the family however their
-/// names are spelt, then as the drawing writes it (which matters only to
-/// a database whose faces lack their folded names, as `folio-render` may
-/// be given); the document's font follows them all. `folio-render` sets SVG text with the same selector
-/// (`image::select_font`), so that the preview shows what the PDF shows.
-fn select_font(font: &usvg::Font, db: &Arc<fontdb::Database>) -> Option<fontdb::ID> {
-    // The folded names of the drawing's families, in order.
-    let folded: Vec<String> = font
-        .families()
-        .iter()
-        .map(|family| match family {
-            usvg::FontFamily::Named(name) => fold(name),
-            _ => String::new(),
-        })
-        .collect();
-    let mut families: Vec<fontdb::Family<'_>> = Vec::new();
-    for (family, folded) in font.families().iter().zip(&folded) {
-        match family {
-            usvg::FontFamily::Serif => families.push(fontdb::Family::Serif),
-            usvg::FontFamily::SansSerif => families.push(fontdb::Family::SansSerif),
-            usvg::FontFamily::Cursive => families.push(fontdb::Family::Cursive),
-            usvg::FontFamily::Fantasy => families.push(fontdb::Family::Fantasy),
-            usvg::FontFamily::Monospace => families.push(fontdb::Family::Monospace),
-            usvg::FontFamily::Named(name) => {
-                families.push(fontdb::Family::Name(folded));
-                if name != folded {
-                    families.push(fontdb::Family::Name(name));
-                }
-            }
-        }
-    }
-    families.push(fontdb::Family::Serif);
-    let stretch = match font.stretch() {
-        usvg::FontStretch::UltraCondensed => fontdb::Stretch::UltraCondensed,
-        usvg::FontStretch::ExtraCondensed => fontdb::Stretch::ExtraCondensed,
-        usvg::FontStretch::Condensed => fontdb::Stretch::Condensed,
-        usvg::FontStretch::SemiCondensed => fontdb::Stretch::SemiCondensed,
-        usvg::FontStretch::Normal => fontdb::Stretch::Normal,
-        usvg::FontStretch::SemiExpanded => fontdb::Stretch::SemiExpanded,
-        usvg::FontStretch::Expanded => fontdb::Stretch::Expanded,
-        usvg::FontStretch::ExtraExpanded => fontdb::Stretch::ExtraExpanded,
-        usvg::FontStretch::UltraExpanded => fontdb::Stretch::UltraExpanded,
-    };
-    let style = match font.style() {
-        usvg::FontStyle::Normal => fontdb::Style::Normal,
-        usvg::FontStyle::Italic => fontdb::Style::Italic,
-        usvg::FontStyle::Oblique => fontdb::Style::Oblique,
-    };
-    db.query(&fontdb::Query {
-        families: &families,
-        weight: fontdb::Weight(font.weight()),
-        stretch,
-        style,
-    })
 }
 
 /// Adds to the names a face of the font database answers to every family
@@ -299,9 +233,10 @@ fn select_font(font: &usvg::Font, db: &Arc<fontdb::Database>) -> Option<fontdb::
 /// stylesheets write it (`New Computer Modern`), or by its legacy name
 /// (`Foo Light`), finds the face its name table calls otherwise
 /// (`NewComputerModern10`, `Foo`). Then every name folded
-/// ([`fold`]): fontdb compares names exactly, and [`select_font`] asks
-/// for a drawing's names folded, so that all the faces of a family are
-/// one family however their names are spelt, as in font lookup.
+/// ([`fold_family`]): fontdb compares names exactly, and
+/// [`select_svg_font`] asks for a drawing's names folded, so that all the
+/// faces of a family are one family however their names are spelt, as in
+/// font lookup.
 fn add_names(face: &mut fontdb::FaceInfo, font: &Font) {
     let push = |face: &mut fontdb::FaceInfo, name: String| {
         if !face.families.iter().any(|(known, _)| *known == name) {
@@ -312,20 +247,24 @@ fn add_names(face: &mut fontdb::FaceInfo, font: &Font) {
     for name in &font.info().families {
         push(face, name.to_string());
     }
-    let folded: Vec<String> = face.families.iter().map(|(name, _)| fold(name)).collect();
+    let folded: Vec<String> = face
+        .families
+        .iter()
+        .map(|(name, _)| fold_family(name))
+        .collect();
     for name in folded {
         push(face, name);
     }
 }
 
 /// The name the font database knows `family`, a family of the document's
-/// `font`, by: the family folded ([`fold`]), which every face that
+/// `font`, by: the family folded ([`fold_family`]), which every face that
 /// answers to the family answers to too ([`add_names`]), so that the
 /// closest face is chosen among all of them, as in font lookup. Else the
 /// family as written, which no face has: text set in it is not drawn,
 /// with a warning.
 fn database_family(db: &fontdb::Database, family: &str) -> String {
-    let folded = fold(family);
+    let folded = fold_family(family);
     let known = db
         .faces()
         .any(|face| face.families.iter().any(|(name, _)| *name == folded));

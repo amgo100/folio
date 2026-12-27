@@ -6,6 +6,8 @@ use folio::eval::{Element, Value};
 use folio::locate::Location;
 use folio::{Target, World};
 
+use super::support;
+
 fn grouped(text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\n\n\
@@ -13,9 +15,7 @@ fn grouped(text: &str) -> World {
                     [variants.markscheme]\ntargets = [\"pdf\"]\n\n\
                     [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
                     shared-counters = [\"heading\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(manifest, &[("main.fol", text)])
 }
 
 /// The locations of the elements of a name in a variant's document, in

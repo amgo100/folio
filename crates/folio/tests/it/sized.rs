@@ -3,7 +3,9 @@
 //! one page unless `rule-breakable: true` or they fit on none.
 
 use folio::layout::{PageCache, Regions};
-use folio::{Abs, Diagnostic, Fragment, FragmentItem, Page, Pages, Point, Target, Text, World};
+use folio::{Abs, Fragment, FragmentItem, Page, Pages, Point, Target, World};
+
+use super::support::{self, diagnostics, pages, text};
 
 /// A5 with 15mm margins: a body of 118mm by 180mm.
 // Figures stay where they are written, as blocks of the flow (SPEC §7.5).
@@ -23,31 +25,9 @@ fn world(style: &str, text: &str) -> World {
     world
 }
 
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-fn text(world: &World) -> Text {
-    folio::text(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
-}
-
 /// A paragraph of `n` words.
 fn prose(n: usize) -> String {
-    let words = ["force", "energy", "momentum", "field", "charge", "wave"];
-    let mut out = String::from("Text");
-    for i in 0..n {
-        out.push(' ');
-        out.push_str(words[i % words.len()]);
-    }
-    out.push('.');
-    out
+    support::prose("Text", n)
 }
 
 /// Where the shapes of a fragment and its descendants are on the page,

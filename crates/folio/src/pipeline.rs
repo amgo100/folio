@@ -1064,9 +1064,8 @@ fn numbered_label(number: &folio_core::layout::PageNumber) -> folio_pdf::PageLab
     let numbering = match pattern.filter(|p| p.suffix.is_empty()) {
         Some(pattern) => match pattern.symbol {
             '1' => Some(N::Arabic),
-            // Past the last roman numeral Folio writes digits.
-            'i' if count < 4000 => Some(N::LowerRoman),
-            'I' if count < 4000 => Some(N::UpperRoman),
+            'i' => Some(N::LowerRoman),
+            'I' => Some(N::UpperRoman),
             'a' => Some(N::LowerAlpha),
             'A' => Some(N::UpperAlpha),
             _ => None,

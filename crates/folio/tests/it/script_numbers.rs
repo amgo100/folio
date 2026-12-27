@@ -7,14 +7,14 @@
 use folio::eval::{Content, Node};
 use folio::{Fragment, FragmentItem, Severity, Target, World};
 
+use super::support;
+
 fn world(lang: &str, text: &str) -> World {
     let manifest = format!(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"{lang}\"\n"
     );
-    let mut world = World::new(&manifest).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(&manifest, &[("main.fol", text)])
 }
 
 /// The glyph runs of a fragment and its descendants: their text and the
@@ -77,16 +77,14 @@ fn numbers_in_text_follow_the_language() {
     );
     // `decimal-marker` chooses the marker as it does for quantities.
     let world = {
-        let mut world = World::new(
+        support::world(
             "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
              lang = \"pl\"\nstyles = [\"main.fsty\"]\n",
+            &[
+                ("main.fol", "#(1.5) _#(2.5)_"),
+                ("main.fsty", "emph { decimal-marker: point; }"),
+            ],
         )
-        .unwrap();
-        world.set_source("main.fol", "#(1.5) _#(2.5)_").unwrap();
-        world
-            .set_source("main.fsty", "emph { decimal-marker: point; }")
-            .unwrap();
-        world
     };
     let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
     let mut out = Vec::new();
@@ -177,20 +175,17 @@ fn numbers_are_no_formulas() {
 /// reference.
 #[test]
 fn numbers_in_a_supplement_follow_the_language() {
-    let mut world = World::new(
+    let world = support::world(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"pl\"\nstyles = [\"main.fsty\"]\n",
-    )
-    .unwrap();
-    world
-        .set_source("main.fsty", "figure { numbering: \"1\"; }\n")
-        .unwrap();
-    world
-        .set_source(
-            "main.fol",
-            "#figure[Ball][Path.] <fig:ball>\n\nSee @fig:ball[Fig. #(2.5)].\n",
-        )
-        .unwrap();
+        &[
+            ("main.fsty", "figure { numbering: \"1\"; }\n"),
+            (
+                "main.fol",
+                "#figure[Ball][Path.] <fig:ball>\n\nSee @fig:ball[Fig. #(2.5)].\n",
+            ),
+        ],
+    );
     let text: String = folio::text(&world, Target::Pdf, None)
         .unwrap()
         .unwrap()
@@ -228,20 +223,17 @@ fn numbers_in_an_outline_follow_the_language() {
 /// digits it shows; content holding a number can stand in an equation.
 #[test]
 fn a_number_is_text_to_labels_and_equations() {
-    let mut world = World::new(
+    let world = support::world(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"en\"\nstyles = [\"main.fsty\"]\n",
-    )
-    .unwrap();
-    world
-        .set_source("main.fsty", "heading { numbering: \"1\"; }\n")
-        .unwrap();
-    world
-        .set_source(
-            "main.fol",
-            "#let n = 3\n= Question #n <q>\n\nSee @q. #let c = [#n]\n$x = #c$\n",
-        )
-        .unwrap();
+        &[
+            ("main.fsty", "heading { numbering: \"1\"; }\n"),
+            (
+                "main.fol",
+                "#let n = 3\n= Question #n <q>\n\nSee @q. #let c = [#n]\n$x = #c$\n",
+            ),
+        ],
+    );
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
     let problems: Vec<_> = compiled
         .diagnostics

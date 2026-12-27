@@ -3,13 +3,13 @@
 //! remarks written as Word comments when a DOCX build asks for them, only
 //! on what the variant shows, under the leak check.
 
-use std::io::{Cursor, Read};
-
 use folio::comments::Note;
 use folio::comments::{self, Change};
 use folio::leaks::LEAK_TEXT;
 use folio::store::MemoryStore;
 use folio::{Name, Target, World};
+
+use super::support;
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"paper.fsty\"]\n\n\
@@ -50,16 +50,7 @@ fn parts(world: &World, variant: &str) -> Vec<(String, String)> {
     let variant = Name::new(variant).unwrap();
     let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    (0..archive.len())
-        .map(|i| {
-            let mut file = archive.by_index(i).unwrap();
-            let name = file.name().unwrap().into_owned();
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).unwrap();
-            (name, String::from_utf8_lossy(&data).into_owned())
-        })
-        .collect()
+    support::parts(&bytes)
 }
 
 fn part<'a>(parts: &'a [(String, String)], name: &str) -> Option<&'a str> {

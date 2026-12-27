@@ -5,12 +5,14 @@
 use std::sync::{Arc, Mutex};
 
 use ecow::EcoVec;
-use folio::style::{NodeName, Styled, StyledNode};
-use folio::{Event, Name, Registry, Target, World};
+use folio::style::Styled;
+use folio::{Event, Registry, Target, World};
 use folio_component::{
     Abs, Body, Color, Component, ComponentManifest, ComponentName, ContentKind, Declarations,
     ElementKind, ElementSchema, FieldDecl, FieldType, PropertyDecl, PropertyType, SlotDecl, Value,
 };
+
+use super::support::{all, first, get, name, pt};
 
 const MANIFEST: &str = r#"
 [components]
@@ -33,10 +35,6 @@ styles = ["styles/markscheme.fsty"]
 [formatting]
 overrides-sheet = "styles/overrides.fsty"
 "#;
-
-fn name(text: &str) -> Name {
-    Name::new(text).unwrap()
-}
 
 /// A stand-in for the exam component: an element with slots, and a
 /// property of its own.
@@ -115,37 +113,8 @@ fn messages(world: &World) -> Vec<String> {
         .collect()
 }
 
-/// The nodes with a name, in document order.
-fn all<'a>(styled: &'a Styled, element: &str) -> Vec<&'a StyledNode> {
-    styled
-        .nodes()
-        .into_iter()
-        .filter(|n| match &n.name {
-            NodeName::Element(qualified) => qualified.to_string() == element,
-            NodeName::Part(part) => part.as_str() == element,
-            NodeName::Page => element == "page",
-        })
-        .collect()
-}
-
-#[track_caller]
-fn first<'a>(styled: &'a Styled, element: &str) -> &'a StyledNode {
-    all(styled, element)
-        .into_iter()
-        .next()
-        .unwrap_or_else(|| panic!("no `{element}`"))
-}
-
-fn pt(value: f64) -> Value {
-    Value::Length(Abs::pt(value))
-}
-
 fn kw(word: &str) -> Value {
     Value::Keyword(name(word))
-}
-
-fn get(styled: &Styled, node: &StyledNode, property: &str) -> Value {
-    styled.value(node, property).cloned().unwrap_or(Value::None)
 }
 
 #[test]

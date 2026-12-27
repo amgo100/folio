@@ -4,7 +4,8 @@
 // click's stop and the rectangles of a selection. The editor moves the
 // caret here, on the host's side, without a call to the core per key; the
 // arithmetic follows `crates/folio/src/caret.rs` step by step, so that a
-// host and the core agree on every move.
+// host and the core agree on every move, which `crates/folio-node/tests/
+// it/editor_rules.rs` checks.
 
 import { byteLength, graphemeAfter, sliceBytes, utf16At } from "./text.ts";
 

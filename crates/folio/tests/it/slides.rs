@@ -3,7 +3,9 @@
 //! (D-1014-1, D-1014-3, D-1014-5), slide masters and layouts give their
 //! pages, and `slide-role` and `slide-layout` are recorded on each slide.
 
-use folio::{Abs, FragmentItem, Name, Pages, Slides, Target, World};
+use folio::{Abs, FragmentItem, Pages, Slides, Target, World};
+
+use super::support::{size_of, variant, variant_messages as messages};
 
 /// A world with a notes variant and a slides variant, whose overlay is
 /// `slides`.
@@ -25,10 +27,6 @@ fn world(base: &str, slides: &str, text: &str) -> World {
     world
 }
 
-fn variant(name: &str) -> Option<Name> {
-    Some(Name::new(name).unwrap())
-}
-
 fn slides(world: &World, name: &str) -> Option<std::sync::Arc<Slides>> {
     folio::slides(world, Target::Pdf, variant(name).as_ref()).unwrap()
 }
@@ -37,16 +35,6 @@ fn pages(world: &World, name: &str) -> Pages {
     folio::pages(world, Target::Pdf, variant(name).as_ref())
         .unwrap()
         .unwrap()
-}
-
-/// The messages of a build's diagnostics.
-fn messages(world: &World, name: &str) -> Vec<String> {
-    folio::compile(world, Target::Pdf, variant(name).as_ref())
-        .unwrap()
-        .diagnostics
-        .iter()
-        .map(|d| d.message.to_string())
-        .collect()
 }
 
 /// The text of each page, its runs joined by spaces.
@@ -69,22 +57,6 @@ fn texts(pages: &Pages) -> Vec<String> {
             out.join(" ")
         })
         .collect()
-}
-
-/// The font size of the first run that shows `word`.
-fn size_of(pages: &Pages, word: &str) -> Abs {
-    fn walk(fragment: &folio::Fragment, word: &str) -> Option<Abs> {
-        fragment.items.iter().find_map(|(_, item)| match item {
-            FragmentItem::Group(group) => walk(group, word),
-            FragmentItem::Text(run) if run.text.contains(word) => Some(run.size),
-            _ => None,
-        })
-    }
-    pages
-        .pages
-        .iter()
-        .find_map(|page| walk(&page.fragment, word))
-        .unwrap_or_else(|| panic!("no run shows {word:?}"))
 }
 
 /// The example of SPEC §11.3, with the element that is the document named
