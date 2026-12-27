@@ -22,6 +22,6 @@ export type { AddonEditor, MathCore } from "./core.ts";
 export { down, exit, exitBefore, next, nextSlot, prev, prevSlot, sameCaret, slotOf, stopAt, up } from "./navigate.ts";
 export { mathCaretAt, mathHit } from "./caret.ts";
 export type { CaretMapData, DrawnCaret } from "./caret.ts";
-export { applyChanges, mapOffset, MathEditor } from "./editor.ts";
+export { applyChanges, MathEditor } from "./editor.ts";
 export type { MathEditorState, MathMode, Modifiers } from "./editor.ts";
 export { describeCaret, slotName } from "./speech.ts";

@@ -34,10 +34,10 @@ the drawing that declares one in its editor affordances, else a tenth of
 the drawing's unit.
 
 - `GraphicEditor`: `open(at)`, `sourceChanged(event)` (every editing
-  event of the buffer, so the drawing's place follows edits made elsewhere;
-  `mapOffset` is the mapping), `refresh()`, `select(part)`,
-  `pointerDown(page, point)`, `pointerMove(point)`, `pointerUp(point)`,
-  `nudge(dx, dy)`, `state` and `subscribe`.
+  event of the buffer, so the drawing's place follows edits made elsewhere),
+  `refresh()`, `select(part)`, `pointerDown(page, point)`,
+  `pointerMove(point)`, `pointerUp(point)`, `nudge(dx, dy)`, `state` and
+  `subscribe`.
 - `toPage`, `fromPage`, `snap`, `partAt`, `pointAt`, `ownAt`, `hitsPart`: the
   geometry as data.
 - `addonGraphicCore(project, editor, build)` is the core on `folio-node`
