@@ -1607,6 +1607,31 @@ fn rows_that_wait_start_below_what_is_left_above() {
     }
 }
 
+/// Where a row goes on after a page break in one of its cells, the boxes of
+/// its other cells reach the foot of its part too (#1206).
+#[test]
+fn boxes_beside_a_page_break_reach_the_foot_of_the_row() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 grid { row-breakable: true; }\ncell { background: #dddddd; }\n";
+    let lines: String = (0..6).map(|i| format!("Span{i}.\n\n")).collect();
+    let text = format!(
+        "#grid(column-tracks: (1fr, 1fr, 1fr))[\n#cell(rowspan: 2)[{lines}]\n\
+         #cell[First.\n\n#figure(class: \"pb\")[Moved.]\n\nAfter.]\n#cell[Mid.]\n\
+         #cell[Second.] #cell[Third.]\n]\n"
+    );
+    let laid = pages(&world(style, &text));
+    let mut boxes = Vec::new();
+    let origin = Point::new(Abs::zero(), Abs::zero());
+    fills(&laid.pages[0].fragment, origin, &mut boxes);
+    assert_eq!(boxes.len(), 3, "{boxes:?}");
+    assert!(
+        boxes
+            .iter()
+            .all(|(b, _)| (b[3] - boxes[0].0[3]).abs() < 0.01),
+        "{boxes:?}"
+    );
+}
+
 /// A page break in a breakable row nested in one that may not break is not
 /// made where the outer row, too tall for its page, breaks all the same
 /// (#593, #1206).

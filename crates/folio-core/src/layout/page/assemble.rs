@@ -1062,6 +1062,14 @@ fn float_level(y: Abs, height: Abs, first: Abs) -> Level {
     }
 }
 
+/// Whether a cell that ends in the same row as `cell` goes on after `piece`,
+/// so that the row does, and the box of `cell` reaches the part's foot.
+fn row_goes_on(piece: &Piece, cell: &BandCell) -> bool {
+    (piece.band.cells.iter().zip(&piece.kept).zip(&piece.total)).any(|((other, kept), total)| {
+        kept < total && (other.bottom - cell.bottom).to_pt().abs() <= EPSILON
+    })
+}
+
 /// Draws the cells of a read of a band through `piece`, its last part on
 /// the page, from `top` (SPEC §7.4): each cell's leaves placed, in its box,
 /// which reaches the foot of the band's part where the cell continues or
@@ -1157,7 +1165,7 @@ pub(super) fn draw_band(
         let floor = if piece.band.areas.is_some() {
             // An area's content is as tall as it is, wherever the area ends.
             Abs::zero()
-        } else if !complete || (cell.last && !piece.fresh) {
+        } else if !complete || (cell.last && !piece.fresh) || row_goes_on(piece, cell) {
             top + height
         } else if piece.fresh {
             top + cell.bottom.min(height)
