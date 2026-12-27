@@ -411,6 +411,7 @@ fn measure<'a>(
     let mut marks = Marks {
         markers: &cx.markers,
         led: HashSet::new(),
+        footed: HashSet::new(),
         columned: HashSet::new(),
     };
     // What only the text in grids' cells needs.

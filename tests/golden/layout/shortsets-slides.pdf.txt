@@ -18,16 +18,16 @@ page 1 720.00 × 405.00, 3 line(s)
                       box (0.00, 35.18) 648.00 × 26.18 main.fol:21:1 baselines 20.15..20.15
                         text (0.00, 20.15) SourceSerif4-Regular 18.00 w 382.23 48 glyph(s) "The matter it passes through stays where it was."
 page 2 720.00 × 405.00, 5 line(s)
-  box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..173.73
-    box (0.00, 0.00) 648.00 × 179.76 main.fol:1:2 baselines 26.11..173.73
-      box (0.00, 0.00) 648.00 × 179.76 main.fol:87:2 baselines 26.11..173.73
-        box (0.00, 0.00) 648.00 × 179.76 main.fol:94:2 baselines 26.11..173.73
-          box (0.00, 0.00) 648.00 × 179.76 main.fol:95:1 baselines 26.11..173.73
+  box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..175.23
+    box (0.00, 0.00) 648.00 × 181.26 main.fol:1:2 baselines 26.11..175.23
+      box (0.00, 0.00) 648.00 × 181.26 main.fol:87:2 baselines 26.11..175.23
+        box (0.00, 0.00) 648.00 × 181.26 main.fol:94:2 baselines 26.11..175.23
+          box (0.00, 0.00) 648.00 × 181.26 main.fol:95:1 baselines 26.11..175.23
             box (0.00, 0.00) 648.00 × 36.05 main.fol:95:1 baselines 26.11..26.11 keep penalty 10000
               text (0.00, 26.11) SourceSerif4-Bold 25.20 w 302.83 27 glyph(s) "A short set after other text"
             box (0.00, 45.05) 648.00 × 27.68 main.fol:97:1 baselines 20.15..20.15
               text (0.00, 20.15) SourceSerif4-Regular 18.00 w 196.31 23 glyph(s) "What does a wave carry?"
-            box (0.00, 81.73) 648.00 × 62.86 main.fol:99:2 baselines 20.15..56.83
+            box (0.00, 81.73) 648.00 × 64.36 main.fol:99:2 baselines 20.15..56.83
               box (0.00, 1.50) 648.00 × 61.36 main.fol:99:2 baselines 18.65..55.33
                 box (0.00, 0.00) 648.00 × 61.36 baselines 18.65..55.33
                   box (0.00, 0.00) 648.00 × 61.36 baselines 18.65..55.33
@@ -36,7 +36,7 @@ page 2 720.00 × 405.00, 5 line(s)
                         text (0.00, 18.65) SourceSerif4-Regular 18.00 w 391.68 48 glyph(s) "A wave carries energy from one place to another."
                       box (0.00, 35.18) 648.00 × 26.18 main.fol:21:1 baselines 20.15..20.15
                         text (0.00, 20.15) SourceSerif4-Regular 18.00 w 382.23 48 glyph(s) "The matter it passes through stays where it was."
-            box (0.00, 153.58) 648.00 × 26.18 main.fol:101:1 baselines 20.15..20.15
+            box (0.00, 155.08) 648.00 × 26.18 main.fol:101:1 baselines 20.15..20.15
               text (0.00, 20.15) SourceSerif4-Regular 18.00 w 153.50 19 glyph(s) "Energy, not matter."
 page 3 720.00 × 405.00, 16 line(s)
   box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..240.27

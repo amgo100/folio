@@ -540,11 +540,12 @@ pub(super) fn lay(
     };
     let (out, ..) = layout_page(&request);
     // The space before its first block's box, which parts it from the note
-    // above it.
+    // above it; padding or a border holds those after it in the box.
     let gap = note.flow.items.first().map_or(Abs::zero(), |item| {
         item.before
             .parts
             .iter()
+            .take_while(|p| !matches!(p, Part::Solid(h) if *h != Abs::zero()))
             .filter_map(|p| match p {
                 Part::Space(s) => Some(*s),
                 _ => None,
