@@ -308,9 +308,12 @@ export class FolioSlideElement extends HTMLElement {
     }
     if (!this.hasAttribute("interactive")) return;
     if (kind === "down") {
+      // Only the main button presses a control; another gives it no focus.
+      if (event.button !== 0) return;
       this.#pressed = true;
       this.#page.setPointerCapture?.(event.pointerId);
     } else if (kind === "up") {
+      if (!this.#pressed) return;
       this.#pressed = false;
     } else if (kind === "move" && !this.#pressed) {
       return; // Moves count while a button is down: a drag.

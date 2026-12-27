@@ -169,7 +169,7 @@ stage.addEventListener("pointerdown", (event) => {
   pressed = { id: element.id };
   tookClick = true;
   stage.setPointerCapture(event.pointerId);
-  // A click focuses the element it is on.
+  // A press focuses the element it is on, wherever it ends.
   if (send({ type: "input", pointer: "down", at: point })) askFocus(true);
   event.preventDefault();
 });

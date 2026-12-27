@@ -1,0 +1,31 @@
+#doc(title: [Energy Bar Charts], subject: "Bars filled by series")
+
+= Energy resources
+
+Each colour is one year, in the bars and in the legend.
+
+#figure(caption: [Electricity supplied by source.])[
+#plot(y: (0, 50), alt: "Bars for coal, gas and wind in 2010, 2018 and 2025: coal falls from 40 to 2, gas stays near 30, wind rises from 4 to 30.")[
+  #series(name: "2010", data: (("coal", 40), ("gas", 30), ("wind", 4)), kind: "bar")
+  #series(name: "2018", data: (("coal", 17), ("gas", 31), ("wind", 18)), kind: "bar")
+  #series(name: "2025", data: (("coal", 2), ("gas", 28), ("wind", 30)), kind: "bar")
+]
+]
+
+#figure(caption: [The same years stacked, with dark outlines.])[
+#plot(class: "outlined", alt: "The same bars stacked for each source, outlined in dark grey.")[
+  #series(data: (("coal", 40), ("gas", 30), ("wind", 4)), kind: "bar", stack: true)
+  #series(data: (("coal", 17), ("gas", 31), ("wind", 18)), kind: "bar", stack: true)
+  #series(data: (("coal", 2), ("gas", 28), ("wind", 30)), kind: "bar", stack: true)
+]
+]
+
+= Counters
+
+#draw(class: "counters", width: 6cm, alt: "Four discs in a row above a line, blue, red, green and blue again.")[
+  #shape(circle((0, 0), 0.4))
+  #shape(circle((1, 0), 0.4))
+  #shape(circle((2, 0), 0.4))
+  #shape(circle((3, 0), 0.4))
+  #path((-0.5, -0.6), (3.5, -0.6))
+]

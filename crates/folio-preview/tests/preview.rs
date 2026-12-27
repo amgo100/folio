@@ -2838,10 +2838,10 @@ fn a_presentation_runs_its_controls_by_mouse_and_keyboard() {
     assert!(page.is_some(), "the slider's new value is painted");
     assert_eq!(mirror_item(&dragged, "slider", 0)["text"], "80 deg");
 
-    // The keyboard: Tab to the slider, the left arrow; Tab to the stepper,
+    // The keyboard: the slider kept the focus, though the drag ended past
+    // its box (#2120), and takes the left arrow; Tab to the stepper,
     // the up arrow; Tab to the toggle, Space; Tab to the choice, the right
     // arrow; Tab to the button, Enter, which starts the countdown.
-    send(&mut ws, r#"{"type":"tab","back":false}"#);
     send(&mut ws, r#"{"type":"key","key":"ArrowLeft"}"#);
     let (v, _) = views_until(&mut ws, |v| mirror_item(v, "slider", 0)["now"] == 79.0);
     assert_eq!(mirror_item(&v, "slider", 0)["focused"], true);

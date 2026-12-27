@@ -1,0 +1,13 @@
+$series-palette: #1f5fa8, #c0392b, #2e8540;
+
+doc { font: "Source Serif 4"; font-size: 10.5pt; }
+heading { font: "Source Sans 3"; }
+figure { placement: here; }
+
+plot   { palette: $series-palette; }
+series { fill: palette; }
+// A line of its own colour leaves the fill the palette's.
+.outlined series { stroke-color: #1a1a1a; stroke-width: 0.6pt; }
+// Any drawing: each shape its place among its siblings, open lines unfilled.
+draw.counters { palette: $series-palette; fill: palette; stroke: none; }
+draw.counters path { stroke: 0.8pt #1a1a1a; }
