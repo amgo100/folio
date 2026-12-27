@@ -232,7 +232,10 @@ export class Studio {
         this.report(this.problem ?? "The Folio core is not running: nothing can be presented.");
         return;
       }
-      this.presenting.start(typeof variant === "string" ? variant : null, slideStep(start));
+      const window = event.sender;
+      this.presenting.start(typeof variant === "string" ? variant : null, slideStep(start), () => {
+        if (!window.isDestroyed()) window.send("studio:presentation-ended");
+      });
     });
     ipcMain.on("studio:present-end", (event) => {
       if (this.presenting.owns(event.sender)) this.presenting.end();

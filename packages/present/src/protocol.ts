@@ -80,6 +80,12 @@ export interface PresenterState {
   waiting: string[];
   /** Whether the slide is held. */
   held: boolean;
+  /**
+   * Whether the pause key does anything: not once everything on the slide
+   * has ended, where a window offers no pause button. Absent from a core
+   * before host API 0.2.68.
+   */
+  pausable?: boolean;
   missed_count: number;
   missed: { at: number; took: number | null }[];
 }
