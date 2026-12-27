@@ -1064,9 +1064,9 @@ fn float_level(y: Abs, height: Abs, first: Abs) -> Level {
 
 /// Whether a cell that ends in the same row as `cell` goes on after `piece`,
 /// so that the row does, and the box of `cell` reaches the part's foot.
-fn row_goes_on(piece: &Piece, cell: &BandCell) -> bool {
+fn row_goes_on(piece: &Piece, cell: &super::super::flow::BandCell) -> bool {
     (piece.band.cells.iter().zip(&piece.kept).zip(&piece.total)).any(|((other, kept), total)| {
-        kept < total && (other.bottom - cell.bottom).to_pt().abs() <= EPSILON
+        kept < total && (other.bottom - cell.bottom).to_pt().abs() <= super::EPSILON
     })
 }
 
