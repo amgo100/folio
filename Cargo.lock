@@ -951,6 +951,7 @@ dependencies = [
  "folio-draw",
  "folio-fonts",
  "folio-math",
+ "folio-render",
  "folio-syntax",
  "gif",
  "hayro-svg",
