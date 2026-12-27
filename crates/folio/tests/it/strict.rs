@@ -4,6 +4,8 @@
 
 use folio::{FormattingMode, Severity, Target, World};
 
+use super::support::manifest;
+
 /// A project in a formatting mode (`None`: not given), with an overrides
 /// sheet whose id rules are allowed or not, and more `[formatting]` keys.
 fn world(mode: Option<&str>, allow_sheet: bool, extra: &str, files: &[(&str, &str)]) -> World {
@@ -199,7 +201,7 @@ fn a_forced_mode_and_the_report_mode() {
     // the violations listed.
     world.set_formatting_mode(FormattingMode::Local, true);
     assert_eq!(folio::strict_mode(&world), FormattingMode::Local);
-    assert!(folio::strict_report(&world));
+    assert!(world.manifest().formatting.report);
     let found = coded(&world);
     assert_eq!(found.len(), 4);
     assert!(found.iter().all(|(s, ..)| *s == Severity::Warning));
@@ -399,8 +401,10 @@ fn component_elements_by_their_plain_names() {
 
     let mut registry = Registry::new();
     registry.register(Exam).unwrap();
-    let manifest = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
-                    [formatting]\nmode = \"strict\"\n";
+    let manifest = manifest!(
+        "[components]\nexam = {}\n\n",
+        "\n[formatting]\nmode = \"strict\"\n"
+    );
     let mut world = World::builder()
         .components(registry)
         .build(manifest, None)

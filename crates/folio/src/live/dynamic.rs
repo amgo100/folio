@@ -180,7 +180,12 @@ impl Dynamics {
             // The box on the first step that shows it, and the page it is
             // on and where on each; the steps that do not hide it.
             let location = site.element.location;
-            let areas = areas(&live, |page| folio_core::runtime::area(page, &site));
+            let track = std::cell::Cell::new(None);
+            let areas = areas(&live, |page| {
+                let (rect, height) = folio_core::runtime::live_area(page, &site)?;
+                track.set(track.get().or(Some(height)));
+                Some(rect)
+            });
             let hidden: Vec<u32> = areas
                 .iter()
                 .filter(|(_, pages)| pages.is_empty())
@@ -196,7 +201,8 @@ impl Dynamics {
             taken.insert(id);
             let mut placement = Placement::new(site.slide, rect)
                 .hidden_on(hidden)
-                .standing(standing);
+                .standing(standing)
+                .track(track.get().unwrap_or_default());
             if let Some(label) = &site.accessible_name {
                 placement = placement.labelled(label.clone());
             }
@@ -321,7 +327,8 @@ impl Dynamics {
     /// other, and each one's text at its published values in its reserved
     /// box ([`folio_core::runtime::paint`]). `view` gives an
     /// element's view; an element without one, or whose view publishes its
-    /// defaults in no state, is drawn as laid out. `None` where nothing on
+    /// defaults in no state, is drawn as laid out, but a slider with a view
+    /// always has its track. `None` where nothing on
     /// the page changes. Fails when an edit to the world cancels it, or a
     /// query panics in a long-lived world ([`Failed`]).
     pub fn paint(

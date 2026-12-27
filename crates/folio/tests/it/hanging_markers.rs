@@ -5,6 +5,8 @@
 use folio::{Fragment, FragmentItem, Target, World};
 use folio_component::Point;
 
+use super::support;
+
 const MANIFEST: &str = r#"
 [project]
 entry = "main.fol"
@@ -22,13 +24,13 @@ const PAGE: &str = "page { page-size: (300pt, 400pt); margin-inner: 72pt; margin
 const LEFT: f64 = 72.0;
 
 fn world(main: &str, sheet: &str) -> World {
-    let mut world = World::builder().build(MANIFEST, None).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world.set_source("main.fol", main).unwrap();
-    world
-        .set_source("styles/main.fsty", &format!("{PAGE}{sheet}"))
-        .unwrap();
-    world
+    support::match_pdf_world(
+        MANIFEST,
+        &[
+            ("main.fol", main),
+            ("styles/main.fsty", &format!("{PAGE}{sheet}")),
+        ],
+    )
 }
 
 /// Each glyph run the first page draws: its text and where it starts.
@@ -171,20 +173,10 @@ fn inside_markers_stay_in_the_line() {
 
 /// The parts of a Word or PowerPoint build, by name.
 fn office(main: &str, sheet: &str, target: Target) -> Vec<(String, String)> {
-    use std::io::{Cursor, Read};
     let w = world(main, sheet);
     let compiled = folio::compile(&w, target, None).unwrap();
     let bytes = compiled.output.expect("a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    (0..archive.len())
-        .map(|i| {
-            let mut file = archive.by_index(i).unwrap();
-            let name = file.name().unwrap_or_default().into_owned();
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).unwrap();
-            (name, String::from_utf8_lossy(&data).into_owned())
-        })
-        .collect()
+    support::parts(&bytes)
 }
 
 fn part<'a>(parts: &'a [(String, String)], name: &str) -> &'a str {

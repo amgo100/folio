@@ -2,23 +2,15 @@
 //! §13.3): the generator draws it as any series, and the steps show it
 //! where they show the content around it (#919).
 
-use folio::{Diagnostic, Target, World};
+use folio::{Target, World};
 use folio_component::{Color, Fragment, FragmentItem, Paint};
 
-const MANIFEST: &str = "[components]\nplot = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en\"\n";
+use super::support::{self, diagnostics, manifest};
+
+const MANIFEST: &str = manifest!("[components]\nplot = {}\n\n", "lang = \"en\"\n");
 
 fn world(text: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
+    support::world(MANIFEST, &[("main.fol", text)])
 }
 
 /// How many shapes a fragment draws.

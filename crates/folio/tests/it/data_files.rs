@@ -4,16 +4,9 @@
 
 use folio::{Diagnostic, Target, World, diag};
 
-const MANIFEST: &str = "\
-[project]
-entry = \"main.fol\"
-edition = \"2027\"
-compiler = \"0.0.0\"
+use super::support::manifest;
 
-[components]
-citations = {}
-units = {}
-";
+const MANIFEST: &str = manifest!("\n[components]\ncitations = {}\nunits = {}\n");
 
 /// The UTF-8 byte order mark, as Excel's "CSV UTF-8" and some editors
 /// write it.

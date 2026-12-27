@@ -2,10 +2,10 @@
 //! D-2061-2): shapes behind the text that stands in them, in the header and
 //! the body of an element, in a grid's cell and in a slide's header.
 
-use std::io::{Cursor, Read};
-
 use folio::{BuildKey, Name, ReportItem, Severity, Target, World};
 use folio_ooxml::content::EMU_PER_PT;
+
+use super::support;
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                         lang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
@@ -38,11 +38,7 @@ fn slide(world: &World) -> String {
     let errors: Vec<_> = errors.filter(|d| d.severity == Severity::Error).collect();
     assert!(errors.is_empty(), "{errors:#?}");
     let bytes = compiled.output.expect("a deck");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut out = String::new();
-    let mut part = archive.by_name("ppt/slides/slide1.xml").unwrap();
-    part.read_to_string(&mut out).unwrap();
-    out
+    support::read_part(&bytes, "ppt/slides/slide1.xml")
 }
 
 /// What the export report says is left out: the property and its element.

@@ -8,8 +8,9 @@ use folio::style::NodeName;
 use folio::{Severity, Target, World, diag};
 use folio_component::{Abs, Value};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nstyles = [\"main.fsty\"]\n";
+use super::support::manifest;
+
+const MANIFEST: &str = manifest!("styles = [\"main.fsty\"]\n");
 
 fn build(sheet: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();

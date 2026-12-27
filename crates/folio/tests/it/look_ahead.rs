@@ -4,6 +4,10 @@
 
 use folio::{Diagnostic, Pages, Severity, Target, World};
 
+use super::support::manifest;
+
+use super::support::pages;
+
 /// A5 with 15mm margins, its paragraphs without spaces between them, so
 /// that every page holds as many one-line paragraphs.
 const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
@@ -20,8 +24,7 @@ const FORWARD: &str = "page { page-breaks: forward; }\n";
 const ELEMENTS: &str = "#element whole()\n#element loose()\n#element newpage()\n\n";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("main.fsty", &format!("{PAGE}{style}"))
@@ -34,10 +37,6 @@ fn edit(world: &mut World, text: &str) {
     world
         .set_source("main.fol", &format!("{ELEMENTS}{text}"))
         .unwrap();
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
 }
 
 fn diagnostics(world: &World) -> Vec<Diagnostic> {
@@ -453,8 +452,7 @@ fn office_files_keep_their_breaks() {
 /// is (D-1939-1, D-2103-2).
 #[test]
 fn a_total_does_not_stand_alone_for_the_text_above_the_part() {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"main.fsty\"]\n[components]\nexam = {}\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n[components]\nexam = {}\n");
     let mut world = World::new(manifest).unwrap();
     // The text ends on the page of the part where all of it fits.
     world

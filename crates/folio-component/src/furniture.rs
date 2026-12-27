@@ -34,6 +34,11 @@ pub const FIELD_FURNITURE: [&str; 2] = ["field", "piece"];
 /// a component's furniture function may not take either.
 pub const SECTION_FURNITURE: [&str; 2] = ["section-number", "section-count"];
 
+/// The name of the core's `content` function that prints a word in the
+/// language of the text (D-2127-1), which a component's furniture function
+/// may not take either.
+pub const WORD_FURNITURE: &str = "word";
+
 /// The name under which a `content` value holds a graphic primitive drawn
 /// in a header or footer (D-2058-1): `furniture-drawing(n)`, the `n`th of
 /// its declaration, counted from 0. Stylesheets write the primitive itself,
@@ -47,13 +52,14 @@ pub const GRAPHIC_FURNITURE: [&str; 6] = ["path", "shape", "arrow", "label", "ax
 
 /// Whether `name` is the name of one of the core's own `content`
 /// functions ([`RESERVED_FURNITURE`], [`PAGE_COUNT_FURNITURE`],
-/// [`FIELD_FURNITURE`], [`SECTION_FURNITURE`],
+/// [`FIELD_FURNITURE`], [`SECTION_FURNITURE`], [`WORD_FURNITURE`],
 /// [`DRAWING_FURNITURE`] and [`GRAPHIC_FURNITURE`]).
 pub fn is_reserved_furniture(name: &str) -> bool {
     RESERVED_FURNITURE.contains(&name)
         || name == PAGE_COUNT_FURNITURE
         || FIELD_FURNITURE.contains(&name)
         || SECTION_FURNITURE.contains(&name)
+        || name == WORD_FURNITURE
         || name == DRAWING_FURNITURE
         || GRAPHIC_FURNITURE.contains(&name)
 }

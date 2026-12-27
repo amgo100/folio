@@ -221,59 +221,16 @@ pub struct MeasuredNode {
     pub before: EcoVec<EcoString>,
 }
 
-/// Selects what a variant shows of a document (SPEC §6.2, §6.3): `root` is
-/// the `doc` element of the document tree, `node` its styled node. Of each
-/// live region and input, it keeps the rendering at `sample`, 0 for the
-/// defaults, where it has one, and else its rendering at the defaults
-/// (§10.6).
-/// Reports variant conditions that name no declared variant; inline
-/// content that `hidden` or `space` leaves out, as only blocks keep their
-/// space, is in [`Selection::spaceless`].
-pub fn select(
-    db: &dyn Db,
-    manifest: &Manifest,
-    variant: Option<&Name>,
-    props: &Properties,
-    root: &Element,
-    node: &StyledNode,
-    sample: u32,
-) -> Selection {
-    let handout = is_handout(props, node);
-    select_in(db, manifest, variant, props, root, node, sample, handout)
-}
-
-/// Selects what a variant shows of an element of a document that is not
-/// its root, as [`select`] does: a sampled state of an animation (SPEC
-/// §10.3), in a build that is a handout or not, as its root says.
-#[allow(clippy::too_many_arguments)]
-pub fn select_in(
-    db: &dyn Db,
-    manifest: &Manifest,
-    variant: Option<&Name>,
-    props: &Properties,
-    root: &Element,
-    node: &StyledNode,
-    sample: u32,
-    handout: bool,
-) -> Selection {
-    select_ghosts(
-        db,
-        manifest,
-        variant,
-        props,
-        root,
-        node,
-        sample,
-        handout,
-        Unseen::None,
-        None,
-        None,
-        None,
-    )
-}
-
-/// Selects what a variant shows of an element as [`select_in`] does, or
-/// with `ghosts`, for an editor that shows what the variant hides (SPEC
+/// Selects what a variant shows of an element (SPEC §6.2, §6.3): `root` is
+/// the `doc` element of the document tree, or a sampled state of an
+/// animation (§10.3), `node` its styled node, in a build that is a handout
+/// or not, as `handout` says. Of each live region and input, it keeps the
+/// rendering at `sample`, 0 for the defaults, where it has one, and else
+/// its rendering at the defaults (§10.6). Reports variant conditions that
+/// name no declared variant; inline content that `hidden` or `space` leaves
+/// out, as only blocks keep their space, is in [`Selection::spaceless`].
+///
+/// With `ghosts`, for an editor that shows what the variant hides (SPEC
 /// §12.4, D-153-1): an element that `display: none` leaves out, whose
 /// content `display: hidden` or `display: space` leaves out, or
 /// that a variant condition (`#in-variant`, `#except-variant`) does not
@@ -1172,6 +1129,11 @@ impl<'a> Select<'a> {
                 .get_or_insert_with(|| element.fields.clone())
                 .insert("tree".into(), Value::Math(formula));
         }
+        if let Some(fields) = &mut fields
+            && let Some(rows) = self.shown_headers(element, node, &edits)
+        {
+            fields.insert(HEADER_ROWS.into(), Value::Int(rows));
+        }
         let Some(fields) = fields else {
             return Out::Same;
         };
@@ -1185,6 +1147,49 @@ impl<'a> Select<'a> {
             ..element.clone()
         };
         Out::Changed(Box::new((element, edits.apply(node))))
+    }
+
+    /// The header rows a grid shows, where a rule hides blocks of it that
+    /// `edits` leaves out: those that stay of its header rows as written, so
+    /// that the row after a hidden one does not become the header (SPEC
+    /// §7.4, D-2049-2). `None` where nothing changes them. The blocks a
+    /// variant condition leaves out are no rows of the variant's grid.
+    fn shown_headers(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+        edits: &Edits,
+    ) -> Option<i64> {
+        let Some(Value::Int(rows)) = element.field(HEADER_ROWS) else {
+            return None;
+        };
+        if !is_table(element) || *rows <= 0 || edits.removed.is_empty() {
+            return None;
+        }
+        let Some(Value::Content(body)) = element.field(BODY) else {
+            return None;
+        };
+        let quiet = std::mem::replace(&mut self.quiet, true);
+        let cells: Vec<_> = body
+            .nodes()
+            .iter()
+            .filter_map(|child| match child {
+                Node::Element(child) => Some(child),
+                _ => None,
+            })
+            .filter(|child| self.condition(child) && !self.unlisted.contains(&child.location))
+            .map(|child| {
+                let shown = !edits.removed.contains(&child.location);
+                (crate::style::cell_spec(child), shown)
+            })
+            .collect();
+        self.quiet = quiet;
+        if cells.iter().all(|&(_, shown)| shown) {
+            return None;
+        }
+        let given = crate::style::column_count(&node.style, self.props);
+        let written = usize::try_from(*rows).unwrap_or(0);
+        i64::try_from(crate::style::shown_headers(&cells, given, written)).ok()
     }
 
     /// Selects a part: `None` if it is as it was, `Some(None)` if it is
@@ -1865,6 +1870,11 @@ fn sift(
     changed.then(|| tidy(out))
 }
 
+/// Whether an element is the built-in `grid`, a table.
+fn is_table(element: &Element) -> bool {
+    element.name.namespace.is_none() && element.name.name.as_str() == "grid"
+}
+
 /// Whether the document model made an element to hold content: a
 /// paragraph, a list or a section made from a heading, not one written
 /// with `#section[..]` (SPEC §4.2).
@@ -1984,6 +1994,9 @@ pub(crate) fn keyword_of(
 /// The field of a `math` element that holds a `script-number` element for
 /// each number a script placed in its formula (SPEC §4.4, D-660-1).
 const NUMBERS: &str = "numbers";
+
+/// The field of a `grid` that says how many header rows it has.
+const HEADER_ROWS: &str = "header-rows";
 
 /// Gives a `math` element's fields the formula with its numbers set
 /// ([`script_numbers`]). The `script-number` elements shown stay, in an

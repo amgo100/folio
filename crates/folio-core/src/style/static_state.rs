@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use ecow::EcoVec;
 use folio_component::{Location, Name, Target, Value};
 
-use super::tree::{StepDecl, styled_with_steps};
+use super::tree::{StepDecl, holding, styled_with_steps};
 use super::{ComputedStyle, Properties, Styled, StyledNode, builtin_id, styles};
 use crate::component::ComponentHost;
 use crate::db::{Build, Db, component_host};
@@ -196,8 +196,7 @@ pub(crate) fn styled_with(
 ) -> Option<StyledNode> {
     let base = styles(db, build).as_ref()?;
     let targets: HashSet<Location> = decls.keys().copied().collect();
-    let mut affected = HashSet::new();
-    super::state::holding(&base.root, &targets, &mut Vec::new(), &mut affected);
+    let affected = holding(&base.root, &targets);
     styled_with_steps(db, build, decls.clone(), &base.root, affected)
 }
 

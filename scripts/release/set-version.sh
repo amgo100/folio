@@ -29,7 +29,7 @@ edit "/^\[package\]/,/^\[/s/^version = \"$was\"/version = \"$new\"/" \
     crates/folio/packages/exam/folio-package.toml
 
 # A pin in a manifest, or in a string of a test.
-git grep -lE "compiler = \\\\?\"$was" -- tests docs/guide docs/notes crates/folio/tests \
+git grep -lE "compiler = \\\\?\"$was" -- tests docs/guide crates/folio/tests \
     crates/folio-cli crates/folio-node crates/folio-preview packages |
     while IFS= read -r file; do
         edit "s/compiler = \\(\\\\*\\)\"$was/compiler = \\1\"$new/" "$file"

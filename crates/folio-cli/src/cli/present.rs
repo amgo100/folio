@@ -12,12 +12,13 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Args;
+use folio::Date;
 use folio::diag::TextFiles;
-use folio::{Date, Manifest, World};
 use folio_preview::present::{PresentOptions, Presenter};
 
-use super::build::{declares, error, print};
-use super::{Color, FAILURE, parse_date, project, toolchain};
+use super::build::{error, print, refuse};
+use super::project::{self, Served};
+use super::{Color, FAILURE, parse_date};
 
 /// The arguments of `folio present`.
 #[derive(Debug, Args)]
@@ -70,40 +71,22 @@ pub(crate) fn present(args: &PresentArgs) -> ExitCode {
         print(&TextFiles::new(), &[error(message)], color);
         ExitCode::from(FAILURE)
     };
-    let root = match project::find_root(args.root.as_deref()) {
-        Ok(root) => root,
-        Err(message) => return fail(message),
+    let served = project::serve(
+        args.root.as_deref(),
+        args.entry.as_deref(),
+        args.compiler.is_some(),
+        args.variant.as_slice(),
+        &[],
+        |warning| print(&warning.files, &warning.diagnostics, color),
+    );
+    let Served { root, entry, .. } = match served {
+        Ok(served) => served,
+        Err(errors) => return refuse(&errors, color),
     };
-    let entry = match project::entry(&root, args.entry.as_deref()) {
-        Ok(entry) => entry,
-        Err(message) => return fail(message),
-    };
-    // Another pin than this version, without `--compiler current`, is an
-    // error here: `folio` hands the command to an installed pinned version
-    // before this runs.
-    if let Ok(text) = std::fs::read_to_string(root.join(project::MANIFEST))
-        && let Some(pin) = Manifest::compiler_pin(&text, World::MANIFEST)
-        && let Some(diagnostic) = toolchain::check_version(&pin, args.compiler.is_some())
-    {
-        let failed = diagnostic.is_error();
-        let mut files = TextFiles::new();
-        files.insert(World::MANIFEST, project::MANIFEST, text);
-        print(&files, &[diagnostic], color);
-        if failed {
-            return ExitCode::from(FAILURE);
-        }
-    }
-    if let Ok(text) = std::fs::read_to_string(root.join(project::MANIFEST))
-        && let Ok(manifest) = Manifest::parse_for(&text, World::MANIFEST, entry.as_ref())
-        && let Err(error) = declares(&manifest, args.variant.as_slice(), &[])
-    {
-        print(&TextFiles::new(), &[error], color);
-        return ExitCode::from(FAILURE);
-    }
     let mut options = PresentOptions::new(&root)
         .port(args.port)
         .today(args.today)
-        .entry(entry.clone());
+        .entry(entry);
     if let Some(variant) = &args.variant {
         options = options.variant(variant);
     }

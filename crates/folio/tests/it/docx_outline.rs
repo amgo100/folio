@@ -4,52 +4,26 @@
 //! the outline names are the `w:pStyle` of the written document's
 //! paragraphs, in order, with the names its `styles.xml` gives them.
 
-use std::io::{Cursor, Read};
-use std::path::{Path, PathBuf};
-
 use folio::docx_outline::docx_outline;
-use folio::loader::Loader;
 use folio::{Name, Target, World};
+
+use super::support::{self, match_pdf_corpus as project};
 
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.notes]\ntargets = [\"pdf\", \"docx\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world.set_source("styles/main.fsty", styles).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
-}
-
-/// A corpus project, read as `folio build` reads it.
-fn project(name: &str) -> World {
-    let dir: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/corpus")
-        .join(name);
-    let mut loader = Loader::new(&dir).unwrap();
-    let mut world = loader.world(World::builder()).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    let mut warnings = Vec::new();
-    loader.load(&mut world, &mut warnings).unwrap();
-    world.load_fonts(&dir, None).unwrap();
-    world
+    support::match_pdf_world(
+        manifest,
+        &[("styles/main.fsty", styles), ("main.fol", text)],
+    )
 }
 
 /// The written document's and styles' XML.
 fn written(world: &World, variant: &Name) -> (String, String) {
     let compiled = folio::compile(world, Target::Docx, Some(variant)).unwrap();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut read = |name: &str| {
-        let mut data = String::new();
-        archive
-            .by_name(name)
-            .unwrap()
-            .read_to_string(&mut data)
-            .unwrap();
-        data
-    };
+    let read = |name: &str| support::read_part(&bytes, name);
     (read("word/document.xml"), read("word/styles.xml"))
 }
 

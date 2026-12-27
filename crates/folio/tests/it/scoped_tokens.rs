@@ -4,21 +4,18 @@
 //! component inside the slide. A token defined in terms of a set token
 //! follows it there. The Office theme keeps the global value.
 
-use std::io::{Cursor, Read};
-
 use folio::style::{NodeName, Styled, StyledNode};
 use folio::{Name, Target, World};
 use folio_component::{Color, Value};
+
+use super::support;
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                         lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
                         [variants.notes]\ntargets = [\"pdf\", \"pptx\"]\n";
 
 fn project(sheet: &str, text: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("styles/main.fsty", sheet).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(MANIFEST, &[("styles/main.fsty", sheet), ("main.fol", text)])
 }
 
 fn variant() -> Option<Name> {
@@ -176,13 +173,7 @@ fn the_office_theme_keeps_the_global_value() {
     assert_eq!(each(&styled, "heading", "color")[1], rgb(0xc03020));
     let compiled = folio::compile(&world, Target::Pptx, variant().as_ref()).unwrap();
     let bytes = compiled.output.expect("a PPTX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut theme = String::new();
-    archive
-        .by_name("ppt/theme/theme1.xml")
-        .unwrap()
-        .read_to_string(&mut theme)
-        .unwrap();
+    let theme = support::read_part(&bytes, "ppt/theme/theme1.xml");
     let accent = &theme[theme.find("<a:accent1>").expect("an accent1 slot")..];
     assert!(
         accent[..accent.find("</a:accent1>").unwrap()].contains("2060C0"),

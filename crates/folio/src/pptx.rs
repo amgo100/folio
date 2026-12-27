@@ -13802,7 +13802,7 @@ impl<'a> Cx<'a> {
             && block
                 .style
                 .value(self.props, self.props.builtin("header-rule"))
-                .and_then(folio_core::layout::stroke)
+                .and_then(|v| folio_component::Stroke::from_border(v, None))
                 .is_some();
         let headers = folio_core::style::headers(&places, header_rows).min(row_count);
         // Whether a cell of the last column draws lines or a fill there.

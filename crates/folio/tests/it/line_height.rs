@@ -5,6 +5,8 @@ use std::io::{Cursor, Read};
 
 use folio::{Fragment, FragmentItem, Name, Pages, Target, World};
 
+use super::support;
+
 const STYLE: &str = "page { page-size: (100mm, 200mm); margin-inner: 10mm; margin-outer: 10mm; }\n\
                      doc { font: \"Source Serif 4\"; font-size: 20pt; hyphenate: false; }\n\
                      paragraph { space-before: 0pt; space-after: 0pt; }\n";
@@ -18,11 +20,10 @@ fn world(target: &str, style: &str, text: &str) -> World {
          lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n[components]\nmulticol = {{}}\nunits = {{}}\n\n\
          [variants.notes]\ntargets = [\"{target}\"]\n"
     );
-    let mut world = World::new(&manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source("styles/main.fsty", &format!("{STYLE}{style}"))
-        .unwrap();
+    let mut world = support::match_pdf_world(
+        &manifest,
+        &[("styles/main.fsty", &format!("{STYLE}{style}"))],
+    );
     let elements = "#element card() { kind: block\n body: blocks }\n\n";
     world
         .set_source("main.fol", &format!("{elements}{text}"))

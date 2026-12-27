@@ -1,10 +1,10 @@
 //! The part `marker` (SPEC §4.5, D-2050-1, #2050): the number, bullet or
 //! word that starts an element, styled by itself.
 
-use std::io::{Cursor, Read};
-
-use folio::{BuildKey, Fragment, FragmentItem, GlyphRun, ReportItem, Severity, Target, World};
+use folio::{BuildKey, GlyphRun, ReportItem, Severity, Target, World};
 use folio_component::{Paint, Point};
+
+use super::support::{glyph_runs as walk, text_parts as parts};
 
 const MANIFEST: &str = r#"
 [project]
@@ -44,17 +44,6 @@ fn diagnostics(world: &World) -> Vec<String> {
             _ => d.message.to_string(),
         })
         .collect()
-}
-
-fn walk(fragment: &Fragment, at: Point, out: &mut Vec<(GlyphRun, Point)>) {
-    for (pos, item) in &fragment.items {
-        let origin = at + *pos;
-        match item {
-            FragmentItem::Group(group) => walk(group, origin, out),
-            FragmentItem::Text(run) => out.push((run.clone(), origin)),
-            _ => {}
-        }
-    }
 }
 
 /// Each glyph run of the build's pages, with where it starts.
@@ -471,18 +460,4 @@ fn a_captions_field_takes_the_look_of_its_marker() {
     let run = &number[number.rfind("<w:r>").unwrap()..];
     assert!(run.contains("0000FE"), "{document}");
     assert_eq!(left_out(&w, Target::Docx), []);
-}
-
-/// The XML parts of an Office file, by name.
-fn parts(bytes: &[u8]) -> Vec<(String, String)> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-    let mut out = Vec::new();
-    for i in 0..archive.len() {
-        let mut file = archive.by_index(i).unwrap();
-        let mut text = String::new();
-        if file.read_to_string(&mut text).is_ok() {
-            out.push((file.name().unwrap().into_owned(), text));
-        }
-    }
-    out
 }

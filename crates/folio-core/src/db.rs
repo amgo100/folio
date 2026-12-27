@@ -420,6 +420,12 @@ pub struct Played {
 pub const HANDOUT: u32 = u32::MAX;
 
 impl<'db> Build<'db> {
+    /// The path of the project file a span is in, or the entry file's.
+    pub(crate) fn file_of(self, db: &dyn Db, span: Span) -> ProjectPath {
+        let project = self.project(db);
+        path_of(db, project, span).unwrap_or_else(|| project.manifest(db).project.entry.v.clone())
+    }
+
     /// The build of a project's output for a target and a variant.
     /// It has no version; see [`Build::versioned`].
     pub fn new(db: &'db dyn Db, project: Project, target: Target, variant: Option<Name>) -> Self {
@@ -942,6 +948,17 @@ pub fn missing_source(
 #[salsa::tracked(returns(copy))]
 pub fn source_file(db: &dyn Db, project: Project, path: ProjectPath) -> Option<SourceFile> {
     project.sources(db).get(&path).copied()
+}
+
+/// The path of the project's file a span is in; `None` for a span in no
+/// file of the project, such as one in a package.
+pub(crate) fn path_of(db: &dyn Db, project: Project, span: Span) -> Option<ProjectPath> {
+    let id = span.id()?;
+    project
+        .sources(db)
+        .iter()
+        .find(|(_, file)| file.source(db).id() == id)
+        .map(|(path, _)| path.clone())
 }
 
 /// The data file at a path, if the project has one and it can be read.

@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use ecow::{EcoString, EcoVec, eco_format};
+use folio_component::suggest;
 use folio_syntax::{DiagSpan, DiagSpanKind, FileId};
 use toml::de::{DeString, DeTable, DeValue};
 
@@ -456,53 +457,9 @@ pub(super) fn list(names: &[&str]) -> EcoString {
     out
 }
 
-/// The candidate closest to `word`, if it is close enough to be a likely typo.
-pub(crate) fn suggest<'c>(word: &str, candidates: &[&'c str]) -> Option<&'c str> {
-    let limit = word.chars().count().div_ceil(3).max(1);
-    candidates
-        .iter()
-        .map(|c| (distance(word, c), *c))
-        .filter(|(d, _)| *d <= limit)
-        .min_by_key(|(d, _)| *d)
-        .map(|(_, c)| c)
-}
-
-/// Levenshtein distance, case-insensitive, with `_` and `-` equal.
-fn distance(a: &str, b: &str) -> usize {
-    let norm = |c: char| {
-        if c == '_' {
-            '-'
-        } else {
-            c.to_ascii_lowercase()
-        }
-    };
-    let a: Vec<char> = a.chars().map(norm).collect();
-    let b: Vec<char> = b.chars().map(norm).collect();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.iter().enumerate() {
-        let mut row = vec![i + 1];
-        for (j, cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != cb);
-            row.push((prev[j] + cost).min(prev[j + 1] + 1).min(row[j] + 1));
-        }
-        prev = row;
-    }
-    prev[b.len()]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn suggestions() {
-        assert_eq!(suggest("entyr", &["entry", "edition"]), Some("entry"));
-        assert_eq!(
-            suggest("strict_paths", &["strict-paths"]),
-            Some("strict-paths")
-        );
-        assert_eq!(suggest("colour", &["entry", "edition"]), None);
-    }
 
     #[test]
     fn lists() {

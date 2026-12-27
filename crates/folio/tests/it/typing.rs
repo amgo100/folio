@@ -4,8 +4,9 @@
 use folio::typing::{Slow, TypedPage, Typist};
 use folio::{Fragment, FragmentItem, SourceRef, Target, World};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n";
+use super::support::{self, manifest};
+
+const MANIFEST: &str = manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n");
 
 const SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
                      margin-inner: 15mm; margin-outer: 15mm; }\n\
@@ -102,10 +103,7 @@ fn difference(a: &Fragment, b: &Fragment, path: &str) -> Option<String> {
 }
 
 fn world(main: &str) -> World {
-    let mut world = World::builder().build(MANIFEST, None).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world.set_source("main.fsty", SHEET).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fol", main), ("main.fsty", SHEET)])
 }
 
 /// A world laid out, with a typist settled on it.

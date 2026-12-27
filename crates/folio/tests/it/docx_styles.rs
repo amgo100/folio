@@ -6,9 +6,9 @@
 //! and `break-before: page` is a page break before the block's first
 //! paragraph (#991).
 
-use std::io::{Cursor, Read};
-
 use folio::{Name, Target, World};
+
+use super::support::{self, word_style as style};
 
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
@@ -36,25 +36,10 @@ fn compile(world: &World) -> (String, String, Vec<String>) {
         .map(|d| d.message.to_string())
         .collect();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut read = |name: &str| {
-        let mut file = archive.by_name(name).unwrap();
-        let mut data = String::new();
-        file.read_to_string(&mut data).unwrap();
-        data
-    };
+    let read = |name: &str| support::read_part(&bytes, name);
     let document = read("word/document.xml");
     let styles = read("word/styles.xml");
     (document, styles, messages)
-}
-
-/// The `w:style` element of a style id in `styles.xml`.
-fn style<'a>(styles: &'a str, id: &str) -> &'a str {
-    let start = styles
-        .find(&format!(r#"w:styleId="{id}""#))
-        .unwrap_or_else(|| panic!("no style {id}: {styles}"));
-    let end = start + styles[start..].find("</w:style>").expect("a closed style");
-    &styles[start..end]
 }
 
 /// The body's paragraphs, each its style id and its XML.

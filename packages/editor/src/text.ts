@@ -90,22 +90,40 @@ export function applyReplacements(text: string, replacements: readonly Replaceme
 }
 
 /**
+ * Which side of a replacement a position at its start goes to: "after" it,
+ * as a caret does after typing; "before" it, as the start of a range does;
+ * or, with "insertion", after text inserted there but before text replaced
+ * there.
+ */
+export type Edge = "after" | "before" | "insertion";
+
+/**
  * Where byte `offset` stands after an edit: before a replacement it stays,
- * after one it moves by the change in length, and inside one or at an
- * insertion it goes to the end of the new text, as a caret does after
- * typing; with `bias` "before", the start of a range does not move past a
- * replacement that starts there.
+ * after one it moves by the change in length, at the start of one it goes
+ * to the side `edge` names, and inside one to the `inside` of the new text,
+ * its end or its start.
  */
 export function mapOffset(offset: number, replacements: readonly Replacement[],
-  bias: "after" | "before" = "after"): number {
+  edge: Edge = "after", inside: "end" | "start" = "end"): number {
   let shift = 0;
   for (const r of [...replacements].sort((a, b) => a.start - b.start || a.end - b.end)) {
-    if (offset < r.start || (bias === "before" && offset === r.start)) break;
+    if (offset < r.start) break;
     const added = byteLength(r.text);
-    if (offset < r.end || (r.start === r.end && offset === r.start)) return r.start + shift + added;
+    if (offset === r.start) {
+      if (edge === "before" || (edge === "insertion" && r.end > r.start)) break;
+      // Of several insertions at one place, a caret goes after the first,
+      // the text typed: the others keep the markup beside it as it was.
+      if (edge === "after") return r.start + shift + added;
+    } else if (offset < r.end) return r.start + shift + (inside === "end" ? added : 0);
     shift += added - (r.end - r.start);
   }
   return offset + shift;
+}
+
+/** Where byte `offset` stands after `edits`, each on the text the one before it left, as `mapOffset` moves it. */
+export function mapThrough(offset: number, edits: readonly (readonly Replacement[])[],
+  edge: Edge = "after", inside: "end" | "start" = "end"): number {
+  return edits.reduce((at, edit) => mapOffset(at, edit, edge, inside), offset);
 }
 
 /** The smallest replacement, in bytes, that turns `from` into `to`. */
@@ -132,7 +150,7 @@ export function insertedAt(edits: readonly (readonly Replacement[])[], at: numbe
   { start: number; end: number; aside: number } | null {
   const last = edits.at(-1);
   if (!last || last.length === 0) return null;
-  for (const edit of edits.slice(0, -1)) at = mapOffset(at, edit, "before");
+  at = mapThrough(at, edits.slice(0, -1), "before");
   const sorted = [...last].sort((a, b) => a.start - b.start || a.end - b.end);
   const found = sorted.findIndex((r) => r.start === at && r.end === at);
   const index = found === -1 ? sorted.length - 1 : found;
@@ -149,7 +167,7 @@ export function insertedAt(edits: readonly (readonly Replacement[])[], at: numbe
 export function replacedEnd(edits: readonly (readonly Replacement[])[], start: number): number | null {
   const last = edits.at(-1);
   if (!last) return null;
-  for (const edit of edits.slice(0, -1)) start = mapOffset(start, edit, "before");
+  start = mapThrough(start, edits.slice(0, -1), "before");
   let shift = 0;
   let typed: number | null = null;
   for (const r of [...last].sort((a, b) => a.start - b.start || a.end - b.end)) {
@@ -174,7 +192,7 @@ export function writtenAt(edits: readonly (readonly Replacement[])[], head: stri
     let shift = 0;
     for (const r of [...edits[i]!].sort((a, b) => a.start - b.start || a.end - b.end)) {
       if (r.text.startsWith(head)) {
-        return edits.slice(i + 1).reduce((at, edit) => mapOffset(at, edit, "before"), r.start + shift);
+        return mapThrough(r.start + shift, edits.slice(i + 1), "before");
       }
       shift += byteLength(r.text) - (r.end - r.start);
     }

@@ -129,12 +129,35 @@ function press(window: BrowserWindow, key: string): void {
   window.webContents.sendInputEvent({ type: "keyUp", keyCode: key });
 }
 
+/** Every check, in order: each part goes on from the window as the one before left it. */
 async function run(): Promise<void> {
   const window = await studio.whenReady();
   report.addon = process.env.FOLIO_NODE_ADDON ?? null;
   report.osSandbox = !app.commandLine.hasSwitch("no-sandbox");
 
-  // ---- Security ----
+  await checkSecurity(window);
+  if (!(await drawPageOne(window))) return;
+  const typed = await typeOnPage(window);
+  if (typed === null) return;
+  const changed = await saveAndWatch(window, typed);
+  await checkSpelling(window, changed);
+  await comment(window);
+  await defineValue(window);
+  const content = await styleHeading(window);
+  await compareVariants(window, content);
+  await showWordOutline(window);
+  await showHidden(window);
+  await editSource(window, content);
+  await mirrorPage(window);
+  await usePalette(window);
+  await exportAll(window);
+  await editDrawing(window, content);
+  await editFormula(window);
+  await present();
+}
+
+/** Isolation, the sandbox, the content security policy and the way out to the web. */
+async function checkSecurity(window: BrowserWindow): Promise<void> {
   // The preferences Electron reports where it does, else those the window was made with.
   const contents = window.webContents as unknown as { getLastWebPreferences?: () => Electron.WebPreferences | null };
   const prefs = contents.getLastWebPreferences?.() ?? studio.preferences.get(window) ?? {};
@@ -149,7 +172,7 @@ async function run(): Promise<void> {
     "[typeof require, typeof process, typeof module, typeof Buffer, typeof global]");
   check(globals.every((g) => g === "undefined"), `no Node globals in the page (${globals.join(", ")})`);
   const bridge = await page<string>(window, "Object.keys(window.studio).sort().join()");
-  check(bridge === "about,chooseFile,components,connect,endPresentation,newProject,onCommand,onFlush,onProblem,openProject,present,status,templates", `the preload exposes only its calls (${bridge})`);
+  check(bridge === "about,chooseFile,components,connect,endPresentation,newProject,onCommand,onFlush,onPresentationEnded,onProblem,openProject,present,status,templates", `the preload exposes only its calls (${bridge})`);
   const answer = await session.defaultSession.fetch(`${ORIGIN}/index.html`);
   check(answer.headers.get("content-security-policy") === CSP, "the app's scheme answers with the policy");
   check((await session.defaultSession.fetch(`${ORIGIN}/../main/app.js`)).status === 404,
@@ -177,14 +200,16 @@ async function run(): Promise<void> {
   check(window.webContents.getURL() === `${ORIGIN}/index.html`, "the page cannot navigate away");
   check(opened.includes("https://example.com/opened") && opened.includes("https://example.com/navigated"),
     `links to the web go to the system browser (${opened.join(", ")})`);
+}
 
-  // ---- Page 1 and the panels ----
+/** Page 1 drawn beside the panels, with nothing modified; whether there is a page to go on with. */
+async function drawPageOne(window: BrowserWindow): Promise<boolean> {
   if (variant !== null) {
     await page(window, `window.folioStudio.panels.builds.choose({ variant: ${JSON.stringify(variant)} })`);
   }
   if (!(await until("page 1 is drawn", () => pageOneShows(window)))) {
     report.state = await state(window);
-    return;
+    return false;
   }
   await until("the panels are ready", async () => (await page<boolean>(window,
     "window.folioStudio.panels.settled().then(() => true)")));
@@ -196,8 +221,17 @@ async function run(): Promise<void> {
   check(first.source !== null && first.source === first.text, "the source pane shows the entry's buffer");
   check(first.modified.length === 0, "nothing is modified yet");
   if (screenshot) await writeFile(screenshot, (await window.webContents.capturePage()).toPNG());
+  return true;
+}
 
-  // ---- Typing into the page ----
+/** The keys pressed on page 1. */
+const KEYS = 20;
+
+/**
+ * `KEYS` characters typed at the caret of page 1, reaching the source, and the
+ * word undone in one step; the text typed, or null where a key was not drawn.
+ */
+async function typeOnPage(window: BrowserWindow): Promise<string | null> {
   const disk = await readFile(join(root, "main.fol"), "utf8");
   const at = Buffer.byteLength(disk.slice(0, disk.indexOf("Answer *all*")));
   await page(window, `(async () => {
@@ -209,13 +243,42 @@ async function run(): Promise<void> {
   await until("the inspector shows the caret's element", async () => (await state(window))!.inspector !== "");
   window.focus();
   window.webContents.focus();
-  // Each key event's time, the time the canvas of the page it changed was
-  // painted with it (SPEC §12.4, #147), by the paint's own timestamp, and
-  // the start of the next frame, when the frame with the paint has been
-  // presented, as packages/editor/test/typing.mjs times them: the first
-  // paint of that page (of any page, for an edit without the fast path's
-  // page) after the session's change that shows a new list. Whether the edit took
-  // the typing fast path is whether its event brought a page.
+  await watchTyping(window);
+  for (let i = 0; i < KEYS; i++) {
+    press(window, "x");
+    // Each keystroke is drawn before the next, so that none merge; a quick
+    // typist's keys come 120 ms apart, within the pause before the full
+    // layout, so the next one starts from the fast path's page.
+    const drawn = await until(`key press ${i + 1} reaches the page`, async () =>
+      (await page<number>(window, "window.typingSamples.length")) > i, 20_000);
+    if (!drawn) return null;
+    await sleep(120);
+  }
+  await reportTyping(window);
+  const want = disk.replace("Answer *all*", `${"x".repeat(KEYS)}Answer *all*`);
+  check(await until("the full layout follows the typing", async () => {
+    const s = (await state(window))!;
+    return s.text === want && s.laidOut && !!s.pageOne?.exact;
+  }, 20_000), "the pages are laid out in full after a pause in typing");
+  const typed = want;
+  check(await until("the source pane shows the typing", async () => (await state(window))!.source === typed, 5_000),
+    "typing on the page changes the source");
+  check((await state(window))!.modified.includes("main.fol"), "the buffer is modified");
+  check(await readFile(join(root, "main.fol"), "utf8") === disk, "nothing is written before a save");
+  await undoTyping(window, disk);
+  return typed;
+}
+
+/**
+ * Each key event's time, the time the canvas of the page it changed was
+ * painted with it (SPEC §12.4, #147), by the paint's own timestamp, and
+ * the start of the next frame, when the frame with the paint has been
+ * presented, as packages/editor/test/typing.mjs times them: the first
+ * paint of that page (of any page, for an edit without the fast path's
+ * page) after the session's change that shows a new list. Whether the edit took
+ * the typing fast path is whether its event brought a page.
+ */
+async function watchTyping(window: BrowserWindow): Promise<void> {
   await page(window, `(() => {
     const studio = window.folioStudio;
     const editor = document.getElementById("editor");
@@ -265,17 +328,10 @@ async function run(): Promise<void> {
       waiting = () => stop(null);
     });
   })()`);
-  const KEYS = 20;
-  for (let i = 0; i < KEYS; i++) {
-    press(window, "x");
-    // Each keystroke is drawn before the next, so that none merge; a quick
-    // typist's keys come 120 ms apart, within the pause before the full
-    // layout, so the next one starts from the fast path's page.
-    const drawn = await until(`key press ${i + 1} reaches the page`, async () =>
-      (await page<number>(window, "window.typingSamples.length")) > i, 20_000);
-    if (!drawn) return;
-    await sleep(120);
-  }
+}
+
+/** How long the keys took to be drawn, and that each took the typing fast path. */
+async function reportTyping(window: BrowserWindow): Promise<void> {
   type Sample = { key: number; painted: number; drawn: number; fast: boolean };
   const all = await page<(Omit<Sample, "drawn" | "painted"> & { drawn: number | null; painted: number | null })[]>(
     window, "window.typingSamples");
@@ -298,25 +354,19 @@ async function run(): Promise<void> {
     withinTwoFrames: keyPressToPaint.p95 <= twoFrames, times };
   check(samples.length === KEYS, `every keystroke is drawn (${samples.length} of ${KEYS})`);
   check(fast === samples.length, `every keystroke takes the typing fast path (${fast} of ${samples.length})`);
-  const want = disk.replace("Answer *all*", `${"x".repeat(KEYS)}Answer *all*`);
-  check(await until("the full layout follows the typing", async () => {
-    const s = (await state(window))!;
-    return s.text === want && s.laidOut && !!s.pageOne?.exact;
-  }, 20_000), "the pages are laid out in full after a pause in typing");
-  const typed = want;
-  check(await until("the source pane shows the typing", async () => (await state(window))!.source === typed, 5_000),
-    "typing on the page changes the source");
-  check((await state(window))!.modified.includes("main.fol"), "the buffer is modified");
-  check(await readFile(join(root, "main.fol"), "utf8") === disk, "nothing is written before a save");
+}
 
-  // Undo takes the typed word back in one step.
+/** Undo takes the typed word back in one step. */
+async function undoTyping(window: BrowserWindow, disk: string): Promise<void> {
   await page(window, "window.folioStudio.command('undo')");
   check(await until("undo takes the word back", async () => {
     const s = (await state(window))!;
     return s.text === disk && s.source === disk && s.laidOut;
   }, 20_000), "undo restores the text");
+}
 
-  // ---- Saving and watching ----
+/** The word typed again and saved, and a change on disk reloaded; the text then. */
+async function saveAndWatch(window: BrowserWindow, typed: string): Promise<string> {
   await page(window, "window.folioStudio.command('redo')");
   await until("redo types the word again", async () => (await state(window))!.text === typed, 20_000);
   await page(window, "window.folioStudio.save()");
@@ -333,10 +383,14 @@ async function run(): Promise<void> {
   }, 20_000), "the buffer and the source pane reload a change on disk");
   check(await until("a change on disk is drawn", () => pageOneShows(window, paints), 20_000),
     "the watcher brings a change on disk to the page");
+  return changed;
+}
 
-  // ---- Spelling ----
-  // The exam has two words the dictionary lacks, "constantan" and
-  // "antinodes": each is marked with a squiggle after the layout.
+/**
+ * The exam has two words the dictionary lacks, "constantan" and
+ * "antinodes": each is marked with a squiggle after the layout.
+ */
+async function checkSpelling(window: BrowserWindow, changed: string): Promise<void> {
   check(await until("misspelled words are marked", async () => {
     const s = (await state(window))!;
     return s.laidOut && s.misspellings.includes("antinodes") && s.squiggles >= 2 && s.overlaid >= 1;
@@ -359,10 +413,13 @@ async function run(): Promise<void> {
         && s.misspellings.includes("constantan") && s.squiggles >= s.misspellings.length;
     }, 20_000), "choosing a suggestion corrects the word and its squiggle goes");
   }
+}
 
-  // ---- Comments ----
-  // A comment on the selected word is written in the source as a remark,
-  // listed in the panel and drawn over the page; undo takes it away.
+/**
+ * A comment on the selected word is written in the source as a remark,
+ * listed in the panel and drawn over the page; undo takes it away.
+ */
+async function comment(window: BrowserWindow): Promise<void> {
   const uncommented = (await state(window))!.text!;
   const word = uncommented.indexOf("Changed on disk");
   const wordStart = Buffer.byteLength(uncommented.slice(0, word));
@@ -379,11 +436,14 @@ async function run(): Promise<void> {
     const s = (await state(window))!;
     return s.text === uncommented && s.laidOut && s.comments.length === 0 && s.highlights === 0;
   }, 20_000), "undo takes the comment and its highlight away");
+}
 
-  // ---- Definitions (#160) ----
-  // A constant is defined from the Definitions panel, typed into its
-  // fields, set again as an expression whose value the panel shows, and
-  // undone, without the source pane.
+/**
+ * A constant is defined from the Definitions panel, typed into its
+ * fields, set again as an expression whose value the panel shows, and
+ * undone, without the source pane (#160).
+ */
+async function defineValue(window: BrowserWindow): Promise<void> {
   const undefined_ = (await state(window))!.text!;
   await page(window, "window.folioStudio.command('define-value')");
   const defined = await page<boolean>(window, `(() => {
@@ -429,10 +489,14 @@ async function run(): Promise<void> {
     const s = (await state(window))!;
     return s.text === undefined_ && s.laidOut && !s.definitions.some((d) => d.name === "speed");
   }, 20_000), "undo takes both definition edits back");
+}
 
-  // ---- Styling ----
-  // The caret in a heading: the style editor shows its rules, and setting
-  // the heading rule's size edits the stylesheet, never the content.
+/**
+ * The caret in a heading: the style editor shows its rules, and setting
+ * the heading rule's size edits the stylesheet, never the content (#152).
+ * Gives the content.
+ */
+async function styleHeading(window: BrowserWindow): Promise<string> {
   const content = (await state(window))!.text!;
   const inHeading = Buffer.byteLength(content.slice(0, content.indexOf("= Data and formulae") + 4));
   await page(window, `window.folioStudio.session.select("main.fol", ${inHeading}, ${inHeading})`);
@@ -460,9 +524,11 @@ async function run(): Promise<void> {
     return (sheet ?? "").includes("font-size: 16pt") && s.modified.includes("styles/paper.fsty") && s.laidOut;
   }, 20_000), "the style editor's change is in the stylesheet's buffer, laid out again");
   check((await state(window))!.text === content, "changing a heading's look leaves the content as it was");
+  return content;
+}
 
-  // ---- Variants side by side ----
-  // The mark scheme beside the exam: an edit in either reaches the other.
+/** The mark scheme beside the exam: an edit in either reaches the other (#153). */
+async function compareVariants(window: BrowserWindow, content: string): Promise<void> {
   await page(window, 'window.folioStudio.compareWith("markscheme")');
   check(await until("the mark scheme is laid out beside the exam", async () => {
     const c = (await state(window))!.compare;
@@ -483,8 +549,10 @@ async function run(): Promise<void> {
     return s.text === content && s.compare?.text === content && !!s.compare.laidOut;
   }, 30_000), "an edit in the first view reaches the variant beside");
   await page(window, "window.folioStudio.compareWith(null)");
+}
 
-  // ---- The Word outline ----
+/** The exam's paragraphs with their Word styles (#153). */
+async function showWordOutline(window: BrowserWindow): Promise<void> {
   await page(window, 'window.folioStudio.setView("outline")');
   check(await until("the Word outline is shown", async () => {
     const o = (await state(window))!.outline;
@@ -492,10 +560,14 @@ async function run(): Promise<void> {
   }, 30_000), "the Word outline lists the exam's paragraphs with their Word styles");
   report.outline = (await state(window))!.outline;
   await page(window, 'window.folioStudio.setView("pages")');
+}
 
-  // ---- What the variant hides (#153) ----
-  // With "Show hidden" ticked the exam's pages hold the mark scheme's
-  // answers too, faded: more to draw; unticked, the exam's own pages again.
+/**
+ * With "Show hidden" ticked the exam's pages hold the mark scheme's
+ * answers too, faded: more to draw; unticked, the exam's own pages again
+ * (#153).
+ */
+async function showHidden(window: BrowserWindow): Promise<void> {
   const shownItems = "window.folioStudio.session.view().lists.reduce((n, l) => n + l.items.length, 0)";
   check(await until("the exam is laid out", async () => (await state(window))!.laidOut, 30_000), "the exam is laid out");
   const own = await page<number>(window, shownItems);
@@ -507,10 +579,13 @@ async function run(): Promise<void> {
   check(await until("the exam's own pages are back", async () =>
     (await state(window))!.laidOut && await page<number>(window, shownItems) === own, 30_000),
   "unticking Show hidden lays out the exam's own pages again");
+}
 
-  // ---- Edit source (#157) ----
-  // A right-click on the caret's text opens the pages' menu; its entry
-  // opens the source pane where that text is written.
+/**
+ * A right-click on the caret's text opens the pages' menu; its entry
+ * opens the source pane where that text is written (#157).
+ */
+async function editSource(window: BrowserWindow, content: string): Promise<void> {
   const menuOpened = await page<boolean>(window, `(() => {
     const studio = window.folioStudio;
     const view = studio.session.view();
@@ -537,9 +612,10 @@ async function run(): Promise<void> {
     return path === "main.fol" && written.length > 0 && content.includes(written)
       && pane === Buffer.from(s.text ?? "").subarray(0, range.start).toString().length;
   }, 10_000), "Edit source shows where the right-clicked text is written");
+}
 
-  // ---- The accessible mirror (#158) ----
-  // The page in view as a document of the semantic tree, for screen readers.
+/** The page in view as a document of the semantic tree, for screen readers (#158). */
+async function mirrorPage(window: BrowserWindow): Promise<void> {
   check(await until("the mirror reads the page in view", async () => {
     const m = (await state(window))!.mirror;
     return m !== null && m.text.includes("Physics: Paper 1") && /<h[1-6]>|role="heading"/u.test(m.html)
@@ -551,8 +627,10 @@ async function run(): Promise<void> {
     const m = document.getElementById("mirror");
     return m.getAttribute("aria-label").startsWith("Text of page ") && m.getBoundingClientRect().width <= 1;
   })()`), "the mirror is named for its page and hidden from sight");
+}
 
-  // ---- The command palette (#158) ----
+/** The command palette opened by its keys, filtered and run (#158). */
+async function usePalette(window: BrowserWindow): Promise<void> {
   await page(window, "window.folioStudio.editor.focus()");
   window.webContents.sendInputEvent({ type: "keyDown", keyCode: "P", modifiers: ["control", "shift"] });
   window.webContents.sendInputEvent({ type: "keyUp", keyCode: "P", modifiers: ["control", "shift"] });
@@ -572,8 +650,10 @@ async function run(): Promise<void> {
   check(await until("Enter runs the command", async () =>
     (await state(window))!.palette === null && await page<number>(window, "window.folioStudio.zoom") === 1, 5_000),
     "Enter runs the command found and closes the palette");
+}
 
-  // ---- Export (#158) ----
+/** Every build exported to the folder (#158). */
+async function exportAll(window: BrowserWindow): Promise<void> {
   const exported = await page<{ files: { path: string | null; problem: string | null }[] }>(window,
     "window.folioStudio.exportBuilds(null)");
   const paths = exported.files.map((f) => f.path).filter((p): p is string => p !== null);
@@ -582,9 +662,31 @@ async function run(): Promise<void> {
   check(await until("the exports reach the folder", async () =>
     paths.every((p) => existsSync(join(root, p)) && statSync(join(root, p)).size > 0), 20_000),
     "the exported files are in the project folder");
-  // ---- Drawings (#156) ----
-  // A drawing added at the end, opened by a double click on its arrow, its
-  // start dragged one unit to the right: the new coordinates in the source.
+}
+
+// Client coordinates of a page point, and a pointer event there.
+const POINTER = `const studio = window.folioStudio;
+  const at = (page, x, y) => {
+    const el = studio.editor.shadowRoot.querySelectorAll("folio-page")[page];
+    const box = el.getBoundingClientRect();
+    const list = studio.session.view().lists[page];
+    return { el, x: box.left + x * box.width / list.width, y: box.top + y * box.height / list.height };
+  };
+  const send = (type, page, x, y, Kind = PointerEvent) => {
+    const p = at(page, x, y);
+    p.el.dispatchEvent(new Kind(type, { bubbles: true, composed: true, cancelable: true, clientX: p.x, clientY: p.y,
+      button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, isPrimary: true }));
+  };`;
+
+/** The drawing's arrow on its page, in points, and the length of its unit. */
+type Arrow = { page: number; from: { x: number; y: number }; to: { x: number; y: number }; unit: number };
+
+/**
+ * A drawing added at the end, opened by a double click on its arrow, its
+ * start dragged one unit to the right: the new coordinates in the source
+ * (#156). A rectangle and a baseline are drawn with the drawing's tools.
+ */
+async function editDrawing(window: BrowserWindow, content: string): Promise<void> {
   const drawn = "\n#draw(unit: 1cm)[#arrow((0, 0), (2, 0))]\n";
   const drawAt = Buffer.byteLength(content);
   await page(window, `window.folioStudio.session.edit("main.fol", "Type",
@@ -593,21 +695,7 @@ async function run(): Promise<void> {
     const s = (await state(window))!;
     return s.text === content + drawn && s.laidOut;
   }, 30_000), "a drawing added to the source is laid out");
-  // Client coordinates of a page point, and a pointer event there.
-  const pointer = `const studio = window.folioStudio;
-    const at = (page, x, y) => {
-      const el = studio.editor.shadowRoot.querySelectorAll("folio-page")[page];
-      const box = el.getBoundingClientRect();
-      const list = studio.session.view().lists[page];
-      return { el, x: box.left + x * box.width / list.width, y: box.top + y * box.height / list.height };
-    };
-    const send = (type, page, x, y, Kind = PointerEvent) => {
-      const p = at(page, x, y);
-      p.el.dispatchEvent(new Kind(type, { bubbles: true, composed: true, cancelable: true, clientX: p.x, clientY: p.y,
-        button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, isPrimary: true }));
-    };`;
-  const arrow = await page<{ page: number; from: { x: number; y: number }; to: { x: number; y: number };
-    unit: number } | null>(window, `(async () => {
+  const arrow = await page<Arrow | null>(window, `(async () => {
     const studio = window.folioStudio;
     const g = await studio.client.graphic(studio.client.build, "main.fol", ${drawAt + 2});
     const part = g?.parts.find((p) => p.element === "arrow");
@@ -615,77 +703,99 @@ async function run(): Promise<void> {
   })()`);
   check(arrow !== null, "the core reads the drawing as parts");
   if (arrow) {
-    const middle = { x: (arrow.from.x + arrow.to.x) / 2, y: (arrow.from.y + arrow.to.y) / 2 };
-    await page(window, `(() => { ${pointer}
-      send("dblclick", ${arrow.page}, ${middle.x}, ${middle.y}, MouseEvent);
-    })()`);
-    check(await until("a double click opens the drawing", async () =>
-      page<boolean>(window, "window.folioStudio.drawing?.open === true"), 10_000), "a double click on a drawing opens it");
-    await page(window, `(() => { ${pointer}
-      send("pointerdown", ${arrow.page}, ${arrow.from.x}, ${arrow.from.y});
-      send("pointermove", ${arrow.page}, ${arrow.from.x + arrow.unit}, ${arrow.from.y});
-      send("pointerup", ${arrow.page}, ${arrow.from.x + arrow.unit}, ${arrow.from.y});
-    })()`);
-    const dragged = content + drawn.replace("#arrow((0, 0)", "#arrow((1, 0)");
-    check(await until("the drag is written", async () => {
-      const s = (await state(window))!;
-      report.drawing = { text: s.text?.slice(content.length) ?? null,
-        status: await page<string>(window, 'document.getElementById("status").textContent') };
-      return s.text === dragged && s.source === dragged && s.laidOut;
-    }, 30_000), "dragging an arrow's end writes its new coordinates to the source");
-    // The drawing tools (#160): the toolbar's Rectangle, a click in the
-    // drawing making one at the arrow's head, then Delete taking it away.
-    check(await page<boolean>(window, `document.querySelector(".drawing-tools")?.getAttribute("role") === "toolbar"`),
-      "the drawing tools show while a drawing is open");
-    // The head as the drawing now stands: the drag moved its box.
-    await page(window, `(async () => { ${pointer}
-      const g = await studio.client.graphic(studio.client.build, "main.fol", ${drawAt + 2});
-      const head = g.parts.find((p) => p.element === "arrow").points[1].page;
-      document.querySelector('.drawing-tools button[data-tool="rect"]').click();
-      send("pointerdown", g.page, head.x, head.y);
-      send("pointerup", g.page, head.x, head.y);
-    })()`);
-    const boxed = dragged.replace("(2, 0))", "(2, 0))\n  #shape(rect((2, 0), (4, 1)))\n");
-    check(await until("the rectangle is written", async () => {
-      const s = (await state(window))!;
-      report.drawingTools = { text: s.text?.slice(content.length) ?? null,
-        status: await page<string>(window, 'document.getElementById("status").textContent'),
-        tool: await page<string>(window, 'document.querySelector(".drawing-tools [aria-pressed=true]")?.dataset.tool ?? null') };
-      return s.text === boxed && s.laidOut;
-    }, 30_000), "a click with the Rectangle tool writes a rectangle in the drawing");
-    // It is selected once the drawing is read again, after its text shows;
-    // Delete's button turns on with it.
-    check(await until("the rectangle is selected", async () =>
-      page<boolean>(window, `document.querySelector('.drawing-tools [data-tool="delete"]')?.disabled === false`), 30_000),
-      "the new rectangle is selected");
-    await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
-      { key: "Delete", bubbles: true, composed: true }))`);
-    check(await until("the rectangle is deleted", async () => {
-      const s = (await state(window))!;
-      return s.text !== boxed && s.text?.includes("#shape") === false && s.laidOut;
-    }, 30_000), "Delete takes the selected part away");
-    // Its own baseline (#965): the toolbar's Baseline, a click at the arrow's height.
-    await page(window, `(async () => { ${pointer}
-      const g = await studio.client.graphic(studio.client.build, "main.fol", ${drawAt + 2});
-      const tail = g.parts.find((p) => p.element === "arrow").points[0].page;
-      document.querySelector('.drawing-tools button[data-tool="baseline"]').click();
-      send("pointerdown", g.page, tail.x, tail.y);
-      send("pointerup", g.page, tail.x, tail.y);
-    })()`);
-    check(await until("the baseline is written", async () => {
-      const s = (await state(window))!;
-      return s.text?.includes("#draw(unit: 1cm, baseline: 0)[") === true && s.laidOut;
-    }, 30_000), "a click with the Baseline tool writes the drawing's baseline");
+    const dragged = await dragArrow(window, content, drawn, arrow);
+    await drawRectangle(window, content, dragged, drawAt);
+    await setBaseline(window, drawAt);
     await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
       { key: "Escape", bubbles: true, composed: true }))`);
     check(await page<boolean>(window, "window.folioStudio.drawing?.open === false"), "Escape closes the drawing");
     check(await page<boolean>(window, `document.querySelector(".drawing-tools") === null`),
       "the drawing tools go with the drawing");
   }
+}
 
-  // ---- Formulas (#155) ----
-  // A formula added at the end, opened by a double click on it, a square
-  // typed after its last item by keys: the structure in the source.
+/** The drawing opened by a double click and its arrow dragged; the text then. */
+async function dragArrow(window: BrowserWindow, content: string, drawn: string, arrow: Arrow): Promise<string> {
+  const middle = { x: (arrow.from.x + arrow.to.x) / 2, y: (arrow.from.y + arrow.to.y) / 2 };
+  await page(window, `(() => { ${POINTER}
+    send("dblclick", ${arrow.page}, ${middle.x}, ${middle.y}, MouseEvent);
+  })()`);
+  check(await until("a double click opens the drawing", async () =>
+    page<boolean>(window, "window.folioStudio.drawing?.open === true"), 10_000), "a double click on a drawing opens it");
+  await page(window, `(() => { ${POINTER}
+    send("pointerdown", ${arrow.page}, ${arrow.from.x}, ${arrow.from.y});
+    send("pointermove", ${arrow.page}, ${arrow.from.x + arrow.unit}, ${arrow.from.y});
+    send("pointerup", ${arrow.page}, ${arrow.from.x + arrow.unit}, ${arrow.from.y});
+  })()`);
+  const dragged = content + drawn.replace("#arrow((0, 0)", "#arrow((1, 0)");
+  check(await until("the drag is written", async () => {
+    const s = (await state(window))!;
+    report.drawing = { text: s.text?.slice(content.length) ?? null,
+      status: await page<string>(window, 'document.getElementById("status").textContent') };
+    return s.text === dragged && s.source === dragged && s.laidOut;
+  }, 30_000), "dragging an arrow's end writes its new coordinates to the source");
+  return dragged;
+}
+
+/**
+ * The drawing tools (#160): the toolbar's Rectangle, a click in the
+ * drawing making one at the arrow's head, then Delete taking it away.
+ */
+async function drawRectangle(window: BrowserWindow, content: string, dragged: string, drawAt: number): Promise<void> {
+  check(await page<boolean>(window, `document.querySelector(".drawing-tools")?.getAttribute("role") === "toolbar"`),
+    "the drawing tools show while a drawing is open");
+  // The head as the drawing now stands: the drag moved its box.
+  await page(window, `(async () => { ${POINTER}
+    const g = await studio.client.graphic(studio.client.build, "main.fol", ${drawAt + 2});
+    const head = g.parts.find((p) => p.element === "arrow").points[1].page;
+    document.querySelector('.drawing-tools button[data-tool="rect"]').click();
+    send("pointerdown", g.page, head.x, head.y);
+    send("pointerup", g.page, head.x, head.y);
+  })()`);
+  const boxed = dragged.replace("(2, 0))", "(2, 0))\n  #shape(rect((2, 0), (4, 1)))\n");
+  check(await until("the rectangle is written", async () => {
+    const s = (await state(window))!;
+    report.drawingTools = { text: s.text?.slice(content.length) ?? null,
+      status: await page<string>(window, 'document.getElementById("status").textContent'),
+      tool: await page<string>(window, 'document.querySelector(".drawing-tools [aria-pressed=true]")?.dataset.tool ?? null') };
+    return s.text === boxed && s.laidOut;
+  }, 30_000), "a click with the Rectangle tool writes a rectangle in the drawing");
+  // It is selected once the drawing is read again, after its text shows;
+  // Delete's button turns on with it.
+  check(await until("the rectangle is selected", async () =>
+    page<boolean>(window, `document.querySelector('.drawing-tools [data-tool="delete"]')?.disabled === false`), 30_000),
+    "the new rectangle is selected");
+  await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
+    { key: "Delete", bubbles: true, composed: true }))`);
+  check(await until("the rectangle is deleted", async () => {
+    const s = (await state(window))!;
+    return s.text !== boxed && s.text?.includes("#shape") === false && s.laidOut;
+  }, 30_000), "Delete takes the selected part away");
+}
+
+/** The drawing's own baseline (#965): the toolbar's Baseline, a click at the arrow's height. */
+async function setBaseline(window: BrowserWindow, drawAt: number): Promise<void> {
+  await page(window, `(async () => { ${POINTER}
+    const g = await studio.client.graphic(studio.client.build, "main.fol", ${drawAt + 2});
+    const tail = g.parts.find((p) => p.element === "arrow").points[0].page;
+    document.querySelector('.drawing-tools button[data-tool="baseline"]').click();
+    send("pointerdown", g.page, tail.x, tail.y);
+    send("pointerup", g.page, tail.x, tail.y);
+  })()`);
+  check(await until("the baseline is written", async () => {
+    const s = (await state(window))!;
+    return s.text?.includes("#draw(unit: 1cm, baseline: 0)[") === true && s.laidOut;
+  }, 30_000), "a click with the Baseline tool writes the drawing's baseline");
+}
+
+/** A point of a page, in points from its top-left corner. */
+type Spot = { page: number; x: number; y: number };
+
+/**
+ * A formula added at the end, opened by a double click on it, a square
+ * typed after its last item by keys: the structure in the source (#155).
+ */
+async function editFormula(window: BrowserWindow): Promise<void> {
   const before = (await state(window))!.text ?? "";
   const formula = "\nThe sum $a + b$ here.\n";
   const formulaAt = Buffer.byteLength(before);
@@ -695,7 +805,7 @@ async function run(): Promise<void> {
     const s = (await state(window))!;
     return s.text === before + formula && s.laidOut;
   }, 30_000), "a formula added to the source is laid out");
-  const glyph = await page<{ page: number; x: number; y: number } | null>(window, `(async () => {
+  const glyph = await page<Spot | null>(window, `(async () => {
     const studio = window.folioStudio;
     // The formula may stand on a page out of view.
     await studio.session.showRange("main.fol", ${formulaAt}, ${formulaAt + Buffer.byteLength(formula)});
@@ -709,87 +819,111 @@ async function run(): Promise<void> {
   })()`);
   check(glyph !== null, "the formula's glyphs are on the caret map");
   if (glyph) {
-    await page(window, `(() => {
-      const studio = window.folioStudio;
-      const el = studio.editor.shadowRoot.querySelectorAll("folio-page")[${glyph.page}];
-      const box = el.getBoundingClientRect();
-      const list = studio.session.view().lists[${glyph.page}];
-      el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, composed: true, cancelable: true,
-        clientX: box.left + ${glyph.x} * box.width / list.width, clientY: box.top + ${glyph.y} * box.height / list.height }));
-    })()`);
-    check(await until("a double click opens the formula", async () =>
-      page<boolean>(window, "window.folioStudio.math?.open === true"), 10_000), "a double click on a formula opens it");
-    for (const key of ["End", "^", "2"]) {
-      await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
-        { key: ${JSON.stringify(key)}, bubbles: true, composed: true, cancelable: true }))`);
-    }
-    check(await until("the square is written", async () => {
-      const s = (await state(window))!;
-      const written = (s.text ?? "").slice(before.length);
-      report.formula = { text: written, status: await page<string>(window, 'document.getElementById("status").textContent') };
-      return /\$a \+ b\^\(?2\)?\$/.test(written) && s.source === s.text && s.laidOut;
-    }, 30_000), "keys typed into a formula write its structure to the source");
-    // A screen reader hears the formula in words once the pages are laid
-    // out again, and the caret as it moves.
-    const said = () => page<string>(window, 'document.getElementById("math-speech")?.textContent ?? ""');
-    check(await until("the formula is spoken", async () => {
-      report.formulaSpeech = await said();
-      return /^Formula: a plus b squared/u.test(report.formulaSpeech as string);
-    }, 30_000), "the formula open is spoken in words");
-    await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
-      { key: "Home", bubbles: true, composed: true, cancelable: true }))`);
-    check(await until("the caret is spoken", async () => (await said()) === "In the formula, at the start", 10_000),
-      "the caret of the formula is spoken as it moves");
-    // F2 edits the formula as source; Enter goes back to structure.
-    await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
-      { key: "F2", bubbles: true, composed: true, cancelable: true }))`);
-    check(await until("the source bar opens", async () =>
-      page<boolean>(window, '!document.getElementById("math-source").hidden && document.activeElement?.id === "math-source-input"'),
-    10_000), "F2 opens the formula's source with the keyboard in it");
-    await page(window, `(() => {
-      const input = document.getElementById("math-source-input");
-      input.value = input.value.replace("b^2", "b^3");
-      input.dispatchEvent(new Event("input"));
-    })()`);
-    check(await until("the source is written", async () => /\$a \+ b\^3\$/.test((await state(window))!.text ?? ""), 10_000),
-      "the formula's source field writes the source");
-    await page(window, `document.getElementById("math-source-input").dispatchEvent(new KeyboardEvent("keydown",
-      { key: "Enter", bubbles: true, cancelable: true }))`);
-    check(await until("structure again", async () =>
-      page<boolean>(window, 'document.getElementById("math-source").hidden && window.folioStudio.math?.open === true'),
-    10_000), "Enter in the source field goes back to editing by structure");
-    await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
-      { key: "Escape", bubbles: true, composed: true }))`);
-    check(await until("the formula closes", async () =>
-      page<boolean>(window, "window.folioStudio.math?.open === false"), 10_000), "Escape closes the formula");
-    // Format > Formula puts a new formula at the page's caret.
-    const text = (await state(window))!.text ?? "";
-    const at = Buffer.byteLength(text.slice(0, text.lastIndexOf("here.")));
-    await page(window, `window.folioStudio.session.select("main.fol", ${at}, ${at})`);
-    await page(window, `window.folioStudio.command("formula")`);
-    check(await until("a new formula opens", async () =>
-      page<boolean>(window, "window.folioStudio.math?.open === true"), 10_000), "Format > Formula opens a new formula");
-    await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
-      { key: "x", bubbles: true, composed: true, cancelable: true }))`);
-    check(await until("the new formula is typed", async () => {
-      const typed = (await state(window))!.text ?? "";
-      report.newFormula = typed.slice(typed.lastIndexOf("\n", typed.lastIndexOf("here.")));
-      return /\$x\$ ?here\./u.test(typed);
-    }, 10_000), "a new formula is typed into by keys");
-    await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
-      { key: "Escape", bubbles: true, composed: true }))`);
+    await typeSquare(window, before, glyph);
+    await hearFormula(window);
+    await editFormulaSource(window);
+    await insertFormula(window);
   }
+}
 
-  // ---- Presentation mode (#154) ----
-  // The mark scheme's deck presented: the presenter view and the audience
-  // on its first slide, a key moving both, Escape ending it.
+/** The formula opened by a double click, and a square typed into it by keys. */
+async function typeSquare(window: BrowserWindow, before: string, glyph: Spot): Promise<void> {
+  await page(window, `(() => {
+    const studio = window.folioStudio;
+    const el = studio.editor.shadowRoot.querySelectorAll("folio-page")[${glyph.page}];
+    const box = el.getBoundingClientRect();
+    const list = studio.session.view().lists[${glyph.page}];
+    el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, composed: true, cancelable: true,
+      clientX: box.left + ${glyph.x} * box.width / list.width, clientY: box.top + ${glyph.y} * box.height / list.height }));
+  })()`);
+  check(await until("a double click opens the formula", async () =>
+    page<boolean>(window, "window.folioStudio.math?.open === true"), 10_000), "a double click on a formula opens it");
+  for (const key of ["End", "^", "2"]) {
+    await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
+      { key: ${JSON.stringify(key)}, bubbles: true, composed: true, cancelable: true }))`);
+  }
+  check(await until("the square is written", async () => {
+    const s = (await state(window))!;
+    const written = (s.text ?? "").slice(before.length);
+    report.formula = { text: written, status: await page<string>(window, 'document.getElementById("status").textContent') };
+    return /\$a \+ b\^\(?2\)?\$/.test(written) && s.source === s.text && s.laidOut;
+  }, 30_000), "keys typed into a formula write its structure to the source");
+}
+
+/**
+ * A screen reader hears the formula in words once the pages are laid
+ * out again, and the caret as it moves.
+ */
+async function hearFormula(window: BrowserWindow): Promise<void> {
+  const said = () => page<string>(window, 'document.getElementById("math-speech")?.textContent ?? ""');
+  check(await until("the formula is spoken", async () => {
+    report.formulaSpeech = await said();
+    return /^Formula: a plus b squared/u.test(report.formulaSpeech as string);
+  }, 30_000), "the formula open is spoken in words");
+  await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
+    { key: "Home", bubbles: true, composed: true, cancelable: true }))`);
+  check(await until("the caret is spoken", async () => (await said()) === "In the formula, at the start", 10_000),
+    "the caret of the formula is spoken as it moves");
+}
+
+/** F2 edits the formula as source; Enter goes back to structure. */
+async function editFormulaSource(window: BrowserWindow): Promise<void> {
+  await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
+    { key: "F2", bubbles: true, composed: true, cancelable: true }))`);
+  check(await until("the source bar opens", async () =>
+    page<boolean>(window, '!document.getElementById("math-source").hidden && document.activeElement?.id === "math-source-input"'),
+  10_000), "F2 opens the formula's source with the keyboard in it");
+  await page(window, `(() => {
+    const input = document.getElementById("math-source-input");
+    input.value = input.value.replace("b^2", "b^3");
+    input.dispatchEvent(new Event("input"));
+  })()`);
+  check(await until("the source is written", async () => /\$a \+ b\^3\$/.test((await state(window))!.text ?? ""), 10_000),
+    "the formula's source field writes the source");
+  await page(window, `document.getElementById("math-source-input").dispatchEvent(new KeyboardEvent("keydown",
+    { key: "Enter", bubbles: true, cancelable: true }))`);
+  check(await until("structure again", async () =>
+    page<boolean>(window, 'document.getElementById("math-source").hidden && window.folioStudio.math?.open === true'),
+  10_000), "Enter in the source field goes back to editing by structure");
+  await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
+    { key: "Escape", bubbles: true, composed: true }))`);
+  check(await until("the formula closes", async () =>
+    page<boolean>(window, "window.folioStudio.math?.open === false"), 10_000), "Escape closes the formula");
+}
+
+/** Format > Formula puts a new formula at the page's caret. */
+async function insertFormula(window: BrowserWindow): Promise<void> {
+  const text = (await state(window))!.text ?? "";
+  const at = Buffer.byteLength(text.slice(0, text.lastIndexOf("here.")));
+  await page(window, `window.folioStudio.session.select("main.fol", ${at}, ${at})`);
+  await page(window, `window.folioStudio.command("formula")`);
+  check(await until("a new formula opens", async () =>
+    page<boolean>(window, "window.folioStudio.math?.open === true"), 10_000), "Format > Formula opens a new formula");
+  await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
+    { key: "x", bubbles: true, composed: true, cancelable: true }))`);
+  check(await until("the new formula is typed", async () => {
+    const typed = (await state(window))!.text ?? "";
+    report.newFormula = typed.slice(typed.lastIndexOf("\n", typed.lastIndexOf("here.")));
+    return /\$x\$ ?here\./u.test(typed);
+  }, 10_000), "a new formula is typed into by keys");
+  await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
+    { key: "Escape", bubbles: true, composed: true }))`);
+}
+
+/** The place in the deck a presentation window shows, as JSON. */
+const placeOf = (w: BrowserWindow) =>
+  page<string>(w, "JSON.stringify(window.folioPresent?.window.state?.state.place ?? null)");
+
+/**
+ * The mark scheme's deck presented: the presenter view and the audience
+ * on its first slide, a key moving both, Escape ending it (#154).
+ */
+async function present(): Promise<void> {
   studio.presenting.start("markscheme");
   const presenter = studio.presenting.window("presenter");
   const audience = studio.presenting.window("audience");
   check(presenter !== null && audience !== null, "presenting opens a presenter and an audience window");
   if (presenter && audience) {
-    const placeOf = (w: BrowserWindow) =>
-      page<string>(w, "JSON.stringify(window.folioPresent?.window.state?.state.place ?? null)");
     check(await until("the presenter view shows the first slide", async () => {
       report.presenting = await page<string>(presenter, `(window.folioPresent?.placeText ?? "")
         + (document.getElementById("error").hidden ? "" : " / " + document.getElementById("error").textContent)`);
@@ -807,24 +941,33 @@ async function run(): Promise<void> {
     check(await until("the next step is drawn", async () =>
       page<boolean>(presenter, "!!document.getElementById('next').list || !document.getElementById('last').hidden"), 30_000),
     "the presenter view shows the next step");
-    // Presenting again starts at the deck's first step.
-    studio.presenting.start("markscheme");
-    const again = studio.presenting.window("audience");
-    check(again !== null && again !== audience && await until("a new presentation starts at the start", async () =>
-      (await placeOf(again!)) === JSON.stringify({ slide: 0, step: 1, part: 0 }), 60_000),
-    "presenting again starts a new session at the first step");
-    check(audience.isDestroyed() && presenter.isDestroyed(), "presenting again closes the windows before");
-    // Present from the window's slide (#1571): the session starts there.
-    studio.presenting.start("markscheme", { slide: 1, step: 1 });
-    const from = studio.presenting.window("audience");
-    check(from !== null && await until("a presentation starts at the slide asked", async () =>
-      (await placeOf(from!)) === JSON.stringify({ slide: 1, step: 1, part: 0 }), 60_000),
-    "a presentation started from a slide shows that slide first");
-    if (from) press(from, "Escape");
-    check(await until("Escape ends the presentation", async () => !studio.presenting.running, 10_000),
-      "Escape in a presentation window ends the presentation");
+    await presentAgain(presenter, audience);
+    await presentFromSlide();
   }
 }
+
+/** Presenting again starts at the deck's first step. */
+async function presentAgain(presenter: BrowserWindow, audience: BrowserWindow): Promise<void> {
+  studio.presenting.start("markscheme");
+  const again = studio.presenting.window("audience");
+  check(again !== null && again !== audience && await until("a new presentation starts at the start", async () =>
+    (await placeOf(again!)) === JSON.stringify({ slide: 0, step: 1, part: 0 }), 60_000),
+  "presenting again starts a new session at the first step");
+  check(audience.isDestroyed() && presenter.isDestroyed(), "presenting again closes the windows before");
+}
+
+/** Present from the window's slide (#1571): the session starts there. */
+async function presentFromSlide(): Promise<void> {
+  studio.presenting.start("markscheme", { slide: 1, step: 1 });
+  const from = studio.presenting.window("audience");
+  check(from !== null && await until("a presentation starts at the slide asked", async () =>
+    (await placeOf(from!)) === JSON.stringify({ slide: 1, step: 1, part: 0 }), 60_000),
+  "a presentation started from a slide shows that slide first");
+  if (from) press(from, "Escape");
+  check(await until("Escape ends the presentation", async () => !studio.presenting.running, 10_000),
+    "Escape in a presentation window ends the presentation");
+}
+
 // Not top-level await: Electron emits `ready` only once the main module has
 // been evaluated.
 void (async () => {

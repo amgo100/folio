@@ -655,6 +655,45 @@ pub fn font_declaration(db: &dyn Db, build: Build<'_>, location: Location) -> Op
         .map(|(_, span)| span)
 }
 
+/// The elements of a styled tree that `targets` names, with all they hold,
+/// and those that hold them: what declarations of the targets style again.
+pub(crate) fn holding(root: &StyledNode, targets: &HashSet<Location>) -> HashSet<Location> {
+    fn visit(
+        node: &StyledNode,
+        targets: &HashSet<Location>,
+        path: &mut Vec<Location>,
+        out: &mut HashSet<Location>,
+    ) {
+        let element = matches!(node.name, NodeName::Element(_));
+        if element && targets.contains(&node.location) {
+            out.extend(path.iter().copied());
+            mark_all(node, out);
+            return;
+        }
+        if element {
+            path.push(node.location);
+        }
+        for child in &node.children {
+            visit(child, targets, path, out);
+        }
+        if element {
+            path.pop();
+        }
+    }
+    /// Records every element `node` holds, and itself.
+    fn mark_all(node: &StyledNode, out: &mut HashSet<Location>) {
+        if matches!(node.name, NodeName::Element(_)) {
+            out.insert(node.location);
+        }
+        for child in &node.children {
+            mark_all(child, out);
+        }
+    }
+    let mut out = HashSet::new();
+    visit(root, targets, &mut Vec::new(), &mut out);
+    out
+}
+
 /// What [`style_build`] gives: the styles, the places of grids' blocks
 /// and the `font` declarations recorded.
 type StyleBuild = (
@@ -837,6 +876,14 @@ fn style_walk(
                     two_sided,
                     Some(&mut warned_items),
                 );
+                // What a blank page prints in its body is in the document's
+                // language, unless the page has one of its own (D-2127-1).
+                let own = matched
+                    .iter()
+                    .flat_map(|&r| &cascade.rules[r as usize].declarations)
+                    .any(|decl| decl.prop == builtin_id!("lang"));
+                let lang = walker.language(if own { &style } else { &root.style });
+                let style = walker.with_words(&style, Some(&lang), None);
                 masters.push(MasterStyle {
                     name: name.cloned(),
                     first,
@@ -1121,7 +1168,127 @@ impl<'a> Walker<'a> {
                 .with_hint("draw on the page with `backdrop`, or in its header or footer"),
             );
         }
+        // The words they print, each in the language of its text
+        // (D-2127-1).
+        let header = self.with_words(&header, None, Some((&parts, false, None)));
+        let footer = self.with_words(&footer, None, Some((&parts, true, None)));
+        for in_footer in [false, true] {
+            let items = if in_footer {
+                &parts.footer
+            } else {
+                &parts.header
+            };
+            let items = (items.iter().enumerate())
+                .map(|(i, item)| self.with_words(item, None, Some((&parts, in_footer, Some(i)))))
+                .collect();
+            if in_footer {
+                parts.footer = items;
+            } else {
+                parts.header = items;
+            }
+        }
         (header, footer, backdrop, parts)
+    }
+
+    /// `style`, of page furniture, with each `word(..)` of its `content`
+    /// the word in the language of its text (D-2127-1): in a piece, that of
+    /// the piece's style, which `place` finds among a master's by whether it
+    /// is in the footer and in which item; else that of `lang`, or of
+    /// `style` where it is `None`.
+    fn with_words(
+        &self,
+        style: &ComputedStyle,
+        lang: Option<&Lang>,
+        place: Option<(&FurnitureParts, bool, Option<usize>)>,
+    ) -> ComputedStyle {
+        use folio_component::Value;
+        let props = &self.cascade.properties;
+        let id = super::builtin(props, "content");
+        let is_word = |value: &Value| matches!(value, Value::Call(name, _) if name.as_str() == folio_component::WORD_FURNITURE);
+        fn items(value: &Value) -> &[Value] {
+            match value {
+                Value::Array(items) => items.as_slice(),
+                single => std::slice::from_ref(single),
+            }
+        }
+        fn piece(value: &Value) -> Option<(&Name, &[Value])> {
+            match value {
+                Value::Call(name, args) if name.as_str() == super::rules::FURNITURE_PIECE => {
+                    Some((name, args))
+                }
+                _ => None,
+            }
+        }
+        let computed = style.get(props, id);
+        let Some(value) = computed.value() else {
+            return style.clone();
+        };
+        let holds = items(value).iter().any(|item| {
+            is_word(item)
+                || piece(item)
+                    .and_then(|(_, args)| args.first())
+                    .is_some_and(|held| items(held).iter().any(is_word))
+        });
+        if !holds {
+            return style.clone();
+        }
+        let own = lang.cloned().unwrap_or_else(|| self.language(style));
+        // `value` with its own words set in `lang`.
+        let set = |value: &Value, lang: &Lang| {
+            let one = |item: &Value| match item {
+                Value::Call(_, args) if is_word(item) => {
+                    Value::Str(self.furniture_word(args, lang).unwrap_or_default())
+                }
+                other => other.clone(),
+            };
+            match value {
+                Value::Array(items) => Value::Array(items.iter().map(one).collect()),
+                single => one(single),
+            }
+        };
+        let in_pieces = |item: &Value| {
+            let Some((name, [held, rest @ ..])) = piece(item) else {
+                return item.clone();
+            };
+            let classes = match rest.first() {
+                Some(Value::Str(classes)) => classes.as_str(),
+                _ => "",
+            };
+            let lang = place
+                .and_then(|(parts, footer, item)| parts.piece(footer, item, classes))
+                .map_or_else(|| own.clone(), |style| self.language(style));
+            let args = std::iter::once(set(held, &lang)).chain(rest.iter().cloned());
+            Value::Call(name.clone(), args.collect())
+        };
+        let value = match set(value, &own) {
+            Value::Array(items) => Value::Array(items.iter().map(in_pieces).collect()),
+            single => in_pieces(&single),
+        };
+        let computed = match computed {
+            Computed::Drawn(_, declaration) => Computed::Drawn(value, declaration.clone()),
+            _ => Computed::Value(value),
+        };
+        style.with_value(props, id, computed)
+    }
+
+    /// The word that `word(..)` in page furniture, with the arguments
+    /// `args`, names in `lang` (D-2127-1): its key and, for a component's
+    /// word, the component's namespace.
+    fn furniture_word(&self, args: &[folio_component::Value], lang: &Lang) -> Option<EcoString> {
+        use folio_component::Value;
+        let [Value::Keyword(key), component @ ..] = args else {
+            return None;
+        };
+        let word = match component.first() {
+            Some(Value::Keyword(namespace)) => {
+                let host = crate::db::component_host(self.db, self.build.project(self.db));
+                let component =
+                    (host.as_ref()?.components()).find(|c| c.manifest.namespace() == *namespace)?;
+                crate::locale::component_word(component, lang, key.as_str())?
+            }
+            _ => crate::locale::word(lang, key.as_str())?,
+        };
+        Some(word.text.into())
     }
 
     /// The drawings of the graphic primitives in a master's header and
@@ -1282,7 +1449,7 @@ impl<'a> Walker<'a> {
                     .expect("a valid project path"),
                 Some(sheet),
             ),
-            None => (self.file_of(declaration.span()), None),
+            None => (self.build.file_of(self.db, declaration.span()), None),
         };
         let values = Values::new(self.compiler.values, file)
             .in_sheet(sheet)
@@ -2327,7 +2494,7 @@ impl<'a> Walker<'a> {
                             .expect("a valid project path"),
                         Some(sheet),
                     ),
-                    None => (self.file_of(declaration.span()), None),
+                    None => (self.build.file_of(self.db, declaration.span()), None),
                 };
                 let mut values = Values::new(self.compiler.values, file)
                     .in_sheet(sheet)
@@ -2423,7 +2590,7 @@ impl<'a> Walker<'a> {
                         .expect("a valid project path"),
                     Some(sheet),
                 ),
-                None => (self.file_of(declaration.span()), None),
+                None => (self.build.file_of(self.db, declaration.span()), None),
             };
             // A page rule sets no tokens; a slide's backdrop is drawn in
             // those the slide sets (D-1638-1). Its errors are reported,
@@ -2897,7 +3064,7 @@ impl<'a> Walker<'a> {
         });
         // Values are evaluated in the file that holds the rule, which
         // function calls see as theirs.
-        let file = self.file_of(node.span());
+        let file = self.build.file_of(self.db, node.span());
         let values = Values::new(self.compiler.values, file).applying(applies);
         self.order += 1;
         self.compiler.applies.set(applies);
@@ -2998,20 +3165,6 @@ impl<'a> Walker<'a> {
         })
     }
 
-    /// The path of the file a span is in, or the entry file's.
-    fn file_of(&self, span: Span) -> ProjectPath {
-        let project = self.build.project(self.db);
-        span.id()
-            .and_then(|id| {
-                project
-                    .sources(self.db)
-                    .iter()
-                    .find(|(_, file)| file.source(self.db).id() == id)
-                    .map(|(path, _)| path.clone())
-            })
-            .unwrap_or_else(|| project.manifest(self.db).project.entry.v.clone())
-    }
-
     /// The language a style sets text in: its `lang`, or the manifest's
     /// language where that is `auto` or not a language tag, as the text
     /// stage reads it.
@@ -3036,64 +3189,46 @@ impl<'a> Walker<'a> {
         style: &ComputedStyle,
         context: Option<ContextKey<'a>>,
     ) {
-        let props = &self.cascade.properties;
-        let int = |element: &Element, field: &str| match element.field(field) {
-            Some(Value::Int(n)) => usize::try_from((*n).clamp(1, MAX_TRACKS as i64)).ok(),
-            _ => None,
-        };
-        // The blocks layout places: those Select keeps, as far as it can be
-        // told before they are styled, by the variant conditions and by a
-        // `display: none` that does not depend on their places.
-        let cells: Vec<&Element> = children
+        // The blocks the variant has, by its conditions, and whether each is
+        // shown, as far as it can be told before they are styled: Select
+        // leaves out those that compute `display: none`, told here by the
+        // rules that do not depend on their places.
+        let cells: Vec<(&Element, bool)> = children
             .iter()
             .enumerate()
             .filter_map(|(i, child)| match child {
                 Child::Element(element) => Some((i, *element)),
                 Child::Part(..) => None,
             })
-            .filter(|&(i, element)| {
-                if !self.kept(element) {
-                    return false;
-                }
+            .filter(|&(_, element)| self.kept(element))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|(i, element)| {
                 let hidden = self.hidden(children, i, style, context);
                 if hidden {
                     self.probe_hidden.insert(element.location);
                 }
-                !hidden
-            })
-            .map(|(_, element)| element)
-            .collect();
-        let specs: Vec<CellSpec> = cells
-            .iter()
-            .map(|element| {
-                if is_builtin(element, "cell") {
-                    CellSpec {
-                        colspan: int(element, "colspan").unwrap_or(1),
-                        rowspan: int(element, "rowspan").unwrap_or(1),
-                        column: int(element, "column"),
-                        row: int(element, "row"),
-                    }
-                } else {
-                    CellSpec {
-                        colspan: 1,
-                        rowspan: 1,
-                        column: None,
-                        row: None,
-                    }
-                }
+                (element, !hidden)
             })
             .collect();
-        let given = column_count(style, props);
-        let asked = specs
+        let given = column_count(style, &self.cascade.properties);
+        let specs: Vec<(CellSpec, bool)> = cells
             .iter()
-            .map(|s| s.column.unwrap_or(1).saturating_sub(1) + s.colspan.min(MAX_TRACKS))
-            .max()
-            .unwrap_or(1);
-        let count = given.max(asked).clamp(1, MAX_TRACKS);
-        let (places, _) = place(&specs, count);
+            .map(|&(element, shown)| (cell_spec(element), shown))
+            .collect();
+        let header_rows = match specs.iter().all(|&(_, shown)| shown) {
+            true => header_rows,
+            false => super::grid::shown_headers(&specs, given, header_rows),
+        };
+        let shown: Vec<CellSpec> = (specs.iter())
+            .filter(|(_, shown)| *shown)
+            .map(|&(spec, _)| spec)
+            .collect();
+        let (places, _) = place(&shown, super::grid::columns(&shown, given));
         let headers = headers(&places, header_rows);
         let from_one = |n: usize| u32::try_from(n + 1).unwrap_or(u32::MAX);
-        for (element, place) in cells.iter().zip(places) {
+        let shown = cells.iter().filter(|(_, shown)| *shown);
+        for ((element, _), place) in shown.zip(places) {
             let cell = CellPlace {
                 column: from_one(place.column),
                 row: from_one(place.row),
@@ -3396,7 +3531,8 @@ impl<'a> Walker<'a> {
         if !holds_token(value) {
             return Some(Declared::Value(value.clone()));
         }
-        let values = Values::new(self.compiler.values, self.file_of(span)).applying(applies);
+        let values =
+            Values::new(self.compiler.values, self.build.file_of(self.db, span)).applying(applies);
         resolve_tokens(&values, value, span, at)
     }
 
@@ -3683,7 +3819,7 @@ impl<'a> Restyle for Walker<'a> {
 /// `repeat(..)` counted out, or 0 when it gives none: the columns its cells
 /// flow across, for `:nth-col` (SPEC §7.4). Only the number of tracks
 /// matters, not their sizes.
-pub(super) fn column_count(style: &ComputedStyle, props: &Properties) -> usize {
+pub(crate) fn column_count(style: &ComputedStyle, props: &Properties) -> usize {
     style
         .value(props, builtin_id!("column-tracks"))
         .and_then(|v| {
@@ -4014,6 +4150,23 @@ fn is_slide_title(style: &ComputedStyle, props: &Properties) -> bool {
 /// Whether an element is the built-in one of a name.
 fn is_builtin(element: &Element, name: &str) -> bool {
     element.name.namespace.is_none() && element.name.name.as_str() == name
+}
+
+/// What a block of a grid asks for its place: a `cell` its `colspan`,
+/// `rowspan`, `column` and `row`; any other block one column and row.
+pub(crate) fn cell_spec(element: &Element) -> CellSpec {
+    let int = |field: &str| match element.field(field) {
+        Some(Value::Int(n)) if is_builtin(element, "cell") => {
+            usize::try_from((*n).clamp(1, MAX_TRACKS as i64)).ok()
+        }
+        _ => None,
+    };
+    CellSpec {
+        colspan: int("colspan").unwrap_or(1),
+        rowspan: int("rowspan").unwrap_or(1),
+        column: int("column"),
+        row: int("row"),
+    }
 }
 
 /// Whether an element is a grid, whose blocks have places.

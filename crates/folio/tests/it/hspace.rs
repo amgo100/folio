@@ -5,6 +5,8 @@
 use folio::typing::{Slow, Typist};
 use folio::{Fragment, FragmentItem, Target, World};
 
+use super::support;
+
 const MANIFEST: &str = r#"
 [project]
 entry = "main.fol"
@@ -24,13 +26,10 @@ const PAGE: &str = "page { page-size: (300pt, 400pt); margin-inner: 50pt; margin
                     doc { font: \"Source Serif 4\"; font-size: 10pt; justify: false; }\n";
 
 fn world(main: &str, sheet: &str) -> World {
-    let mut world = World::builder().build(MANIFEST, None).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source("main.fsty", &format!("{PAGE}{sheet}"))
-        .unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world
+    support::match_pdf_world(
+        MANIFEST,
+        &[("main.fsty", &format!("{PAGE}{sheet}")), ("main.fol", main)],
+    )
 }
 
 /// A character set on a page: what it is, its left and right edges and its
@@ -315,17 +314,10 @@ fn word_and_powerpoint_write_a_space() {
 
 /// The part `name` of the Office file a build of the variant writes.
 fn part(world: &World, target: Target, name: &str) -> String {
-    use std::io::Read;
     let variant = folio_component::Name::new("main").unwrap();
     let compiled = folio::compile(world, target, Some(&variant)).unwrap();
     let output = compiled.output.expect("a file");
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(output.to_vec())).unwrap();
-    let mut text = String::new();
-    zip.by_name(name)
-        .unwrap()
-        .read_to_string(&mut text)
-        .unwrap();
-    text
+    support::read_part(&output, name)
 }
 
 /// The number between `before` and the next quote, after `from`.
@@ -504,18 +496,14 @@ fn a_width_that_is_none_is_refused() {
 
 #[test]
 fn typing_beside_it_sets_the_full_compiles_page() {
-    let mut world = World::builder()
-        .build(
-            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let mut world = support::match_pdf_world(
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
              lang = \"en\"\nstyles = [\"main.fsty\"]\n",
-            None,
-        )
-        .unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world.set_source("main.fsty", PAGE).unwrap();
-    world
-        .set_source("main.fol", "First.\n\nMass one#h(40pt)two speed.\n")
-        .unwrap();
+        &[
+            ("main.fsty", PAGE),
+            ("main.fol", "First.\n\nMass one#h(40pt)two speed.\n"),
+        ],
+    );
     let mut typist = Typist::new(Target::Pdf, None);
     assert!(typist.settle(&world).unwrap());
     let clock = Stopped;
@@ -566,9 +554,9 @@ impl folio::layout::Clock for Stopped {
 #[test]
 fn strict_mode_allows_it() {
     let manifest = format!("{MANIFEST}\n[formatting]\nmode = \"strict\"\n");
-    let mut world = World::builder().build(&manifest, None).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world.set_source("main.fsty", PAGE).unwrap();
-    world.set_source("main.fol", "A #h(18pt) B").unwrap();
+    let world = support::match_pdf_world(
+        &manifest,
+        &[("main.fsty", PAGE), ("main.fol", "A #h(18pt) B")],
+    );
     assert!(messages(&world).is_empty(), "{:?}", messages(&world));
 }

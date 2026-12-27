@@ -2,10 +2,10 @@
 //! column ends with a term alone, and a term whose item shows no
 //! description is kept with nothing.
 
-use std::io::{Cursor, Read};
-
-use folio::{Fragment, FragmentItem, Name, OfficeMode, Severity, Target, World};
+use folio::{Name, OfficeMode, Severity, Target, World};
 use folio_component::{Abs, Point};
+
+use super::support::{self, runs};
 
 /// A5 pages that hold as many one-line paragraphs as terms and
 /// descriptions, without spaces between them.
@@ -92,18 +92,6 @@ fn a_term_starts_the_next_column_with_its_description() {
     assert!(description.x == term.x && description.y > term.y);
 }
 
-/// The glyph runs of a fragment and its descendants, with their origins.
-fn runs(fragment: &Fragment, at: Point, out: &mut Vec<(Point, String)>) {
-    for (pos, item) in &fragment.items {
-        let p = Point::new(at.x + pos.x, at.y + pos.y);
-        match item {
-            FragmentItem::Group(group) => runs(group, p, out),
-            FragmentItem::Text(run) => out.push((p, run.text.to_string())),
-            _ => {}
-        }
-    }
-}
-
 /// Terms in a row, each with `description`.
 fn terms(n: usize, description: &str) -> String {
     (0..n)
@@ -129,13 +117,7 @@ fn kept_in_word(world: &World, variant: &str, text: &str) -> bool {
     let variant = Name::new(variant).unwrap();
     let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut part = |name: &str| {
-        let mut text = String::new();
-        let mut file = archive.by_name(name).unwrap();
-        file.read_to_string(&mut text).unwrap();
-        text
-    };
+    let part = |name: &str| support::read_part(&bytes, name);
     let (document, styles) = (part("word/document.xml"), part("word/styles.xml"));
     let at = document.find(&format!(">{text}<")).unwrap();
     let paragraph = &document[document[..at].rfind("<w:p>").unwrap()..at];
@@ -198,9 +180,6 @@ fn word_keeps_no_framed_term_without_a_description() {
     let variant = Name::new("sheet").unwrap();
     let compiled = folio::compile(&world, Target::Docx, Some(&variant)).unwrap();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut document = String::new();
-    let mut file = archive.by_name("word/document.xml").unwrap();
-    file.read_to_string(&mut document).unwrap();
+    let document = support::read_part(&bytes, "word/document.xml");
     assert!(!document.contains("<w:keepNext/>"), "{document}");
 }

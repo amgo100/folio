@@ -3,7 +3,9 @@
 //! after at most `max-defer` pages of waiting; and the footnotes in them,
 //! set and numbered on the page the float is placed on (D-80-4, D-80-8).
 
-use folio::{Abs, Fragment, FragmentItem, Pages, Point, Target, World};
+use folio::{Abs, Pages, Target, World};
+
+use super::support::{self, manifest, pages, prose, runs_of_pages as runs};
 
 /// A small page: a body of 81mm by 124mm.
 const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bottom: 12mm; \
@@ -17,45 +19,13 @@ const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bott
                     figure.page { placement: page; }\n";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("main.fsty", &format!("{PAGE}{style}"))
         .unwrap();
     world.set_source("main.fol", text).unwrap();
     world
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-/// Every glyph run on the pages: its page, where its baseline starts on
-/// the page, and its text.
-fn runs(pages: &Pages) -> Vec<(usize, Point, String)> {
-    fn walk(fragment: &Fragment, at: Point, page: usize, out: &mut Vec<(usize, Point, String)>) {
-        for (pos, item) in &fragment.items {
-            let here = Point::new(at.x + pos.x, at.y + pos.y);
-            match item {
-                FragmentItem::Group(group) => walk(group, here, page, out),
-                FragmentItem::Text(run) => {
-                    let text: String = run
-                        .glyphs
-                        .iter()
-                        .map(|g| &run.text[g.range.start as usize..g.range.end as usize])
-                        .collect();
-                    out.push((page, here, text));
-                }
-                _ => {}
-            }
-        }
-    }
-    let mut out = Vec::new();
-    for (i, page) in pages.pages.iter().enumerate() {
-        walk(&page.fragment, Point::zero(), i, &mut out);
-    }
-    out
 }
 
 /// Where the first run that shows `word` is: its page and baseline.
@@ -66,18 +36,6 @@ fn find(pages: &Pages, word: &str) -> (usize, Abs) {
         .find(|(.., text)| text.contains(word))
         .map(|(page, at, _)| (page, at.y))
         .unwrap_or_else(|| panic!("no run shows {word:?}"))
-}
-
-/// A paragraph of `n` words starting with `first`.
-fn prose(first: &str, n: usize) -> String {
-    let words = ["force", "energy", "momentum", "field", "charge", "wave"];
-    let mut out = String::from(first);
-    for i in 0..n {
-        out.push(' ');
-        out.push_str(words[i % words.len()]);
-    }
-    out.push('.');
-    out
 }
 
 #[test]
@@ -246,9 +204,7 @@ fn a_numbering_group_that_shares_footnotes_keeps_their_document_order() {
         prose("Opening", 110),
         prose("Following", 30)
     );
-    let mut world = World::new(manifest).unwrap();
-    world.set_source("main.fsty", PAGE).unwrap();
-    world.set_source("main.fol", &text).unwrap();
+    let world = support::world(manifest, &[("main.fsty", PAGE), ("main.fol", &text)]);
     let variant = folio::Name::new("exam").unwrap();
     let pages = folio::pages(&world, Target::Pdf, Some(&variant))
         .unwrap()

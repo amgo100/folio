@@ -698,6 +698,17 @@ impl Node {
         }
     }
 
+    /// Where the node was made, if it records it.
+    pub(crate) fn span(&self) -> Option<Span> {
+        match self {
+            Self::Text { span, .. } => Some(*span),
+            Self::Element(element) => Some(element.span),
+            Self::Slot(slot) => Some(slot.span),
+            Self::Rule(rule) => Some(rule.span()),
+            Self::Space(_) | Self::Linebreak(_) | Self::Parbreak(_) | Self::Quote { .. } => None,
+        }
+    }
+
     /// What the node holds, which placing it costs beside the node itself
     /// ([`Content::placed_size`]): text, or what an element's fields or a
     /// slot's body hold.

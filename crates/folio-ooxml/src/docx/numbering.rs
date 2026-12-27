@@ -7,6 +7,8 @@
 //! level shows the level's label before its text, counted by Word as
 //! §11.2 and the verified fixture of `tests/office` describe it.
 
+use folio_component::{MAX_ROMAN, roman};
+
 use crate::xml::XmlWriter;
 
 use super::body::Paragraph;
@@ -212,43 +214,16 @@ impl NumFormat {
                 };
                 Some(char::from(base + (value - 1) as u8).to_string())
             }
-            Self::LowerRoman | Self::UpperRoman if (1..4000).contains(&value) => {
+            Self::LowerRoman | Self::UpperRoman if (1..=MAX_ROMAN).contains(&value) => {
                 let roman = roman(value);
                 Some(match self {
-                    Self::LowerRoman => roman.to_lowercase(),
-                    _ => roman,
+                    Self::LowerRoman => roman.to_lowercase().into(),
+                    _ => roman.into(),
                 })
             }
             _ => None,
         }
     }
-}
-
-/// `n` in roman numerals.
-fn roman(mut n: u64) -> String {
-    const TABLE: [(u64, &str); 13] = [
-        (1000, "M"),
-        (900, "CM"),
-        (500, "D"),
-        (400, "CD"),
-        (100, "C"),
-        (90, "XC"),
-        (50, "L"),
-        (40, "XL"),
-        (10, "X"),
-        (9, "IX"),
-        (5, "V"),
-        (4, "IV"),
-        (1, "I"),
-    ];
-    let mut out = String::new();
-    for (value, letters) in TABLE {
-        while n >= value {
-            out.push_str(letters);
-            n -= value;
-        }
-    }
-    out
 }
 
 /// What stands between a label and the text (`w:suff`).

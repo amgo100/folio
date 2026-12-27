@@ -7,6 +7,8 @@ use folio::caret::CaretMap;
 use folio::{Abs, Point, Target, World};
 use proptest::prelude::*;
 
+use super::support;
+
 const MANIFEST: &str = "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n";
 
@@ -16,10 +18,7 @@ const SHEET: &str = "page { page-size: (100mm, 150mm); margin-inner: 10mm; margi
                      doc { font: \"New Computer Modern\"; font-size: 10pt; }\n";
 
 fn world(sheet: &str, text: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fsty", sheet).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fsty", sheet), ("main.fol", text)])
 }
 
 fn map(world: &World) -> (CaretMap, usize) {
@@ -821,9 +820,7 @@ fn a_function_named_cell_outside_a_grid_takes_no_stop() {
 fn empty_cells_in_loops_and_variant_blocks_take_stops() {
     let manifest = format!("{MANIFEST}\n[variants.exam]\ntargets = [\"pdf\"]\n");
     let text = "#grid(column-tracks: (1fr, 1fr))[\n  #for i in range(3) [\n    | #i |  |\n  ]\n  #in-variant(\"exam\")[\n    | x | #cell[] |\n  ]\n]\n";
-    let mut world = World::new(&manifest).unwrap();
-    world.set_source("main.fsty", SHEET).unwrap();
-    world.set_source("main.fol", text).unwrap();
+    let world = support::world(&manifest, &[("main.fsty", SHEET), ("main.fol", text)]);
     let pages = folio::pages(
         &world,
         Target::Pdf,

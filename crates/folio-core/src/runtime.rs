@@ -34,6 +34,7 @@ mod animate;
 mod scenes;
 mod sites;
 mod timed;
+mod track;
 
 pub use self::animate::{Animation, Frame, animations, frame, frame_area, paint_frames};
 pub use self::scenes::{
@@ -42,6 +43,7 @@ pub use self::scenes::{
 pub use self::sites::{BindSite, Site, StartSite, area, paint, sites};
 pub(crate) use self::timed::moments;
 pub use self::timed::{follows, left_still, playable, restyled_by};
+pub use self::track::live_area;
 
 /// The code of the checks' diagnostics.
 pub const CODE: &str = "dynamic-element";
@@ -696,7 +698,7 @@ pub(crate) fn walk<'e>(element: &'e Element, f: &mut impl FnMut(&'e Element, Opt
         f(element, parent);
         let mut seen = Seen::new();
         for (_, value) in element.fields.iter() {
-            for child in contents(value, &mut seen) {
+            for child in value.contents_unseen(&mut seen) {
                 for node in child.nodes() {
                     if let Node::Element(inner_element) = node {
                         inner(inner_element, Some(element), f);
@@ -706,25 +708,6 @@ pub(crate) fn walk<'e>(element: &'e Element, f: &mut impl FnMut(&'e Element, Opt
         }
     }
     inner(element, None, f);
-}
-
-/// The content a field's value holds, but in the lists of `seen`, which it
-/// adds those it looks at to.
-fn contents<'v>(value: &'v Value, seen: &mut Seen) -> Vec<&'v Content> {
-    let mut out = Vec::new();
-    fn add<'v>(value: &'v Value, seen: &mut Seen, out: &mut Vec<&'v Content>) {
-        match value {
-            Value::Content(content) => out.push(content),
-            Value::Array(items) if seen.insert((items.storage(), items.len())) => {
-                for item in items.iter() {
-                    add(item, seen, out);
-                }
-            }
-            _ => {}
-        }
-    }
-    add(value, seen, &mut out);
-    out
 }
 
 /// Calls `f` on every element of a tree with its scope of inputs (SPEC
@@ -750,7 +733,7 @@ fn scope_walk<'e>(
     };
     let mut seen = Seen::new();
     for (_, value) in element.fields.iter() {
-        for content in contents(value, &mut seen) {
+        for content in value.contents_unseen(&mut seen) {
             for node in content.nodes() {
                 if let Node::Element(child) = node {
                     scope_walk(child, inner, next, opens_scope, f);

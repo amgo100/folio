@@ -4,24 +4,23 @@
 //! furniture function fills a footer.
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio::{Fragment, FragmentItem, Page, Pages, Point, Registry, Target, World};
+use folio::{Fragment, FragmentItem, Page, Point, Registry, Target, World};
 use folio_component::{
     Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
-    ElementSchema, FurnitureDecl, Name, PageView,
+    ElementSchema, FurnitureDecl, PageView,
 };
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n";
+use super::support::manifest;
+
+use super::support::{name, pages};
+
+const MANIFEST: &str = manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n");
 
 /// A5 pages with a header and footer of their own.
 const PAGE: &str = "page { page-size: A5; margin-top: 20mm; margin-bottom: 20mm; \
                     margin-inner: 15mm; margin-outer: 15mm; }\n\
                     doc { font: \"Source Serif 4\"; font-size: 11pt; }\n\
                     page header { font-size: 9pt; }\npage footer { font-size: 9pt; }\n";
-
-fn name(text: &str) -> Name {
-    Name::new(text).unwrap()
-}
 
 /// A test component: a `topic` element that sets running marks, and a
 /// footer function that names the page and the last topic on it.
@@ -74,10 +73,6 @@ fn world(style: &str, text: &str, components: bool) -> World {
         .unwrap();
     world.set_source("main.fol", text).unwrap();
     world
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
 }
 
 /// The text of the furniture of a page: its artifact groups' runs.
