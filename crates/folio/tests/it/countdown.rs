@@ -9,6 +9,8 @@ use folio::{Diagnostic, Severity, Target, World};
 use folio_component::{Abs, Point, PointerKind, SessionTime};
 use folio_runtime::Session;
 
+use super::support::diagnostics;
+
 const MANIFEST: &str = "[components]\n\"@school/clock\" = { path = \"clock\" }\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
 
@@ -18,13 +20,6 @@ fn world(style: &str, text: &str) -> World {
     world.set_source("styles/main.fsty", style).unwrap();
     world.set_source("main.fol", text).unwrap();
     world
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
 }
 
 /// The text of the build's paragraphs.
@@ -521,6 +516,15 @@ fn a_countdown_pauses() {
     assert!(words < held.1, "{words} {held:?}");
     deck.1.pause_key();
     assert_eq!(now(&deck).0, ["running", "paused"]);
+
+    // Run out, it leaves the presenter nothing to pause (D-2027-2).
+    deck.1.pause_key();
+    assert!(deck.1.is_pausable(0) && !deck.1.is_held(0));
+    run_to(&mut deck.1, 120);
+    assert_eq!(now(&deck), is(&["expired"], "00:00"));
+    assert!(!deck.1.is_pausable(0));
+    deck.1.start_key();
+    assert!(!deck.1.is_held(0));
 
     let mut deck = live("#countdown(60s, start: on-step(1), pausable: false)");
     run_to(&mut deck.1, 10);

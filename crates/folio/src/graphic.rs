@@ -105,9 +105,14 @@ impl Graphic {
         ]
     }
 
-    /// A point of the drawing's coordinates snapped to its grid.
+    /// A point of the drawing's coordinates snapped to its grid, a point
+    /// halfway to the line further from zero, and rounded to the four
+    /// decimal places an edit writes.
     pub fn snap(&self, [x, y]: [f64; 2]) -> [f64; 2] {
-        let snap = |v: f64, d: f64| if d > 0.0 { (v / d).round() * d } else { v };
+        let snap = |v: f64, d: f64| {
+            let v = if d > 0.0 { (v / d).round() * d } else { v };
+            (v * 10_000.0).round() / 10_000.0
+        };
         [snap(x, self.grid[0]), snap(y, self.grid[1])]
     }
 

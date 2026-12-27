@@ -4,8 +4,12 @@
 
 use folio::diag::locate;
 use folio::style::{NodeName, Styled, StyledNode};
-use folio::{BuildKey, Name, OverrideForm, Target, World};
+use folio::{BuildKey, OverrideForm, Target, World};
 use folio_component::{Abs, Color, Value};
+
+use super::support::manifest;
+
+use super::support::{get, name};
 
 const MANIFEST: &str = r#"
 [project]
@@ -23,10 +27,6 @@ targets = ["pdf"]
 [formatting]
 overrides-sheet = "styles/overrides.fsty"
 "#;
-
-fn name(text: &str) -> Name {
-    Name::new(text).unwrap()
-}
 
 fn world(main: &str, sheets: &[(&str, &str)]) -> World {
     let mut world = World::builder().build(MANIFEST, None).unwrap();
@@ -82,10 +82,6 @@ fn all<'a>(styled: &'a Styled, element: &str) -> Vec<&'a StyledNode> {
         .into_iter()
         .filter(|n| matches!(&n.name, NodeName::Element(q) if q.to_string() == element))
         .collect()
-}
-
-fn get(styled: &Styled, node: &StyledNode, property: &str) -> Value {
-    styled.value(node, property).cloned().unwrap_or(Value::None)
 }
 
 const RED: Color = Color::rgb(0xd6, 0x27, 0x28);
@@ -780,8 +776,7 @@ fn override_diagnostics_name_the_property_once() {
 /// after the target, so that the order of the field names does not decide.
 #[test]
 fn a_target_scope_wins_over_a_variant_scope() {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
-                    [variants.teacher]\ntargets = [\"pdf\"]\n";
+    let manifest = manifest!("\n[variants.teacher]\ntargets = [\"pdf\"]\n");
     let fields = [
         (
             "override@pdf: (space-after: 3pt)",

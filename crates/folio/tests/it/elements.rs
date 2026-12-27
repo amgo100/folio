@@ -8,8 +8,11 @@ use folio::style::{NodeName, Styled, StyledNode};
 use folio::{Registry, Target, World};
 use folio_component::{Abs, Value};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+use super::support::manifest;
+
+use super::support::{messages, references, styled};
+
+const MANIFEST: &str = manifest!("lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n");
 
 /// The `example` element of SPEC §4.3, with words for its reference key.
 const BLOCKS: &str = "\
@@ -79,18 +82,6 @@ fn project(main: &str) -> World {
     ])
 }
 
-/// Every diagnostic's message, except those for what Folio does not lay
-/// out yet.
-fn messages(world: &World) -> Vec<String> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .iter()
-        .map(|d| d.message.to_string())
-        .filter(|m| !m.contains("not laid out") && !m.contains("not implemented"))
-        .collect()
-}
-
 /// Every diagnostic's message and hints, joined.
 fn diagnostics(world: &World) -> Vec<String> {
     folio::compile(world, Target::Pdf, None)
@@ -109,17 +100,6 @@ fn diagnostics(world: &World) -> Vec<String> {
         .collect()
 }
 
-/// The text of each reference, with no-break spaces written `~`.
-fn references(world: &World) -> Vec<String> {
-    folio::resolve(world, Target::Pdf, None)
-        .unwrap()
-        .unwrap()
-        .references
-        .iter()
-        .map(|r| r.text.as_str().replace('\u{a0}', "~"))
-        .collect()
-}
-
 /// Each example's number, in document order.
 fn numbers(world: &World) -> Vec<String> {
     folio::resolve(world, Target::Pdf, None)
@@ -130,10 +110,6 @@ fn numbers(world: &World) -> Vec<String> {
         .filter(|n| n.counter.ends_with("example"))
         .map(|n| n.number.as_deref().unwrap_or("-").to_string())
         .collect()
-}
-
-fn styled(world: &World) -> Styled {
-    folio::styles(world, Target::Pdf, None).unwrap().unwrap()
 }
 
 /// The nodes with a name, in document order.

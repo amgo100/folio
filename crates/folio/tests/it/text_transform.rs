@@ -6,6 +6,8 @@ use std::io::{Cursor, Read};
 
 use folio::{Name, Target, World};
 
+use super::support;
+
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
@@ -38,11 +40,7 @@ fn compile(world: &World, target: Target) -> (Vec<u8>, Vec<String>) {
 
 /// The text of a part of an Office file.
 fn part(bytes: &[u8], name: &str) -> String {
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut file = archive.by_name(name).unwrap();
-    let mut data = String::new();
-    file.read_to_string(&mut data).unwrap();
-    data
+    support::read_part(bytes, name)
 }
 
 /// How wide the text of the build's first page is: the advance of its

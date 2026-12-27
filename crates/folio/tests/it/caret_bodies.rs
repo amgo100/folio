@@ -7,15 +7,14 @@ use std::sync::Arc;
 use folio::caret::{Bodies, CaretMap, CaretPages, CaretPlace, CaretRequest};
 use folio::{Abs, Fragment, Name, Point, Target, World, span_map};
 
+use super::support;
+
 const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\n\
     edition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
     [variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\ntargets = [\"pdf\"]\n";
 
 fn world(sheet: &str, text: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fsty", sheet).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fsty", sheet), ("main.fol", text)])
 }
 
 /// The caret map of a variant, checked against its pages' maps one by one.

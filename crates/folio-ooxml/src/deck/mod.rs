@@ -636,10 +636,6 @@ pub struct DeckPicture {
     pub clip: Option<crate::content::PictureClip>,
 }
 
-/// How far in from a cell's left and right edges PowerPoint sets its text
-/// where the cell does not say (0.1in), in EMU.
-pub const CELL_INSET: i64 = 91_440;
-
 /// A cell of a table.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TableCell {

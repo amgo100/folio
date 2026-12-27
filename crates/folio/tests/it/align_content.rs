@@ -4,9 +4,10 @@
 
 use folio::{Abs, Fragment, FragmentItem, Pages, Target, World};
 
+use super::support::manifest;
+
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     set_style(&mut world, style);
     world.set_source("main.fol", text).unwrap();

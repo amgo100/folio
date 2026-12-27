@@ -6,11 +6,12 @@
 //! variant shows, and check that it is caught.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use folio::leaks::{LEAK, LEAK_TEXT, LEAK_UNSEARCHED};
-use folio::loader::Loader;
 use folio::{Diagnostic, Name, Target, World};
+
+use super::support::{corpus_dir as corpus, load as project};
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\n\
@@ -104,21 +105,6 @@ fn a_live_build_is_checked_by_default() {
         "{:?}",
         checked.diagnostics
     );
-}
-
-/// The corpus directory.
-fn corpus() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus")
-}
-
-/// A world with a corpus project, read as `folio present` reads it.
-fn project(dir: &Path) -> World {
-    let mut loader = Loader::new(dir).unwrap();
-    let mut world = loader.world(World::builder()).unwrap();
-    let mut warnings = Vec::new();
-    loader.load(&mut world, &mut warnings).unwrap();
-    world.load_fonts(dir, None).unwrap();
-    world
 }
 
 /// Every variant of every corpus deck that `folio present` could show,

@@ -8,6 +8,8 @@
 use folio::leaks::{LEAK, LEAK_TEXT};
 use folio::{Diagnostic, Name, Target, World};
 
+use super::support;
+
 const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\n\
                         styles = [\"paper.fsty\"]\n\n\
@@ -22,11 +24,7 @@ const STYLE: &str = "figure { placement: here; }\n\
 const ANSWER: &str = "The speed is nineteen point six metres per second";
 
 fn world(main: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world.set_source("paper.fsty", STYLE).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world
+    support::match_pdf_world(MANIFEST, &[("paper.fsty", STYLE), ("main.fol", main)])
 }
 
 fn leaks(world: &World, variant: &str) -> Vec<Diagnostic> {
@@ -272,11 +270,7 @@ fn allowed_phrases_are_not_reported() {
     );
     let with = |allow: &str| {
         let manifest = format!("{MANIFEST}\n[leaks]\nallow = [{allow}]\n");
-        let mut world = World::new(&manifest).unwrap();
-        world.set_office_mode(folio::OfficeMode::MatchPdf);
-        world.set_source("paper.fsty", STYLE).unwrap();
-        world.set_source("main.fol", &main).unwrap();
-        world
+        support::match_pdf_world(&manifest, &[("paper.fsty", STYLE), ("main.fol", &main)])
     };
     // The phrase as written, or in other case and punctuation.
     for allow in [
@@ -434,11 +428,7 @@ fn a_field_only_another_variant_gives_empties_nothing() {
 /// A paper written with the exam component, whose answers repeat what
 /// the exam shows with generated text (#570).
 fn generated(main: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world.set_source("paper.fsty", "").unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world
+    support::match_pdf_world(MANIFEST, &[("paper.fsty", ""), ("main.fol", main)])
 }
 
 #[test]
@@ -700,11 +690,7 @@ fn an_allowed_phrase_covers_a_match_that_starts_one_letter_early() {
                 ]\n";
     let with = |allow: &str| {
         let manifest = format!("{MANIFEST}\n[leaks]\nallow = [{allow}]\n");
-        let mut world = World::new(&manifest).unwrap();
-        world.set_office_mode(folio::OfficeMode::MatchPdf);
-        world.set_source("paper.fsty", "").unwrap();
-        world.set_source("main.fol", main).unwrap();
-        world
+        support::match_pdf_world(&manifest, &[("paper.fsty", ""), ("main.fol", main)])
     };
     let allowed = with("\"the equations of uniformly accelerated motion\"");
     assert_eq!(leaks(&allowed, "exam"), []);

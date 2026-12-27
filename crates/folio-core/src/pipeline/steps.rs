@@ -46,7 +46,7 @@ use crate::diag::{self, Diagnostic};
 use crate::eval::Element;
 use crate::style::{
     CellPlace, Child, ComputedStyle, Decl, Needs, NodeName, NodeView, Restyler, Role, StepRule,
-    Styled, StyledNode, plain_view,
+    Styled, StyledNode, holding, plain_view,
 };
 
 /// A set of steps: ranges of steps, each from its first step to its last,
@@ -500,8 +500,7 @@ pub(crate) fn style(
                 }
             }
             targets.extend(moments.iter().map(|(start, _)| *start));
-            let mut affected = HashSet::new();
-            holding(&base.root, &targets, &mut Vec::new(), &mut affected);
+            let affected = holding(&base.root, &targets);
             // The static states' rules hold over every step's (SPEC §10.5),
             // and those of a slide's moment in their place.
             let mut decls = decls;
@@ -792,41 +791,6 @@ pub fn part_path(node: &StyledNode, above: &str) -> Option<EcoString> {
         NodeName::Part(name) if above.is_empty() => Some(name.as_str().into()),
         NodeName::Part(name) => Some(eco_format!("{above}/{name}")),
         _ => None,
-    }
-}
-
-/// Finds the elements of a styled tree that `targets` holds, and those
-/// that hold them: what a step styles again.
-fn holding(
-    node: &StyledNode,
-    targets: &HashSet<Location>,
-    path: &mut Vec<Location>,
-    out: &mut HashSet<Location>,
-) {
-    let element = matches!(node.name, NodeName::Element(_));
-    if element && targets.contains(&node.location) {
-        out.extend(path.iter().copied());
-        mark_all(node, out);
-        return;
-    }
-    if element {
-        path.push(node.location);
-    }
-    for child in &node.children {
-        holding(child, targets, path, out);
-    }
-    if element {
-        path.pop();
-    }
-}
-
-/// Records every element `node` holds, and itself.
-fn mark_all(node: &StyledNode, out: &mut HashSet<Location>) {
-    if matches!(node.name, NodeName::Element(_)) {
-        out.insert(node.location);
-    }
-    for child in &node.children {
-        mark_all(child, out);
     }
 }
 

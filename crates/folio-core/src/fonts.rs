@@ -1414,7 +1414,7 @@ fn report_unknown(
     let names = fonts.family_names();
     let lower: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
     let refs: Vec<&str> = lower.iter().map(String::as_str).collect();
-    diagnostic = match crate::project::suggest(&family.to_lowercase(), &refs) {
+    diagnostic = match folio_component::suggest(&family.to_lowercase(), &refs) {
         Some(close) => {
             let i = refs.iter().position(|r| *r == close).unwrap_or(0);
             diagnostic.with_hint(eco_format!("did you mean `{}`?", names[i]))

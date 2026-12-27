@@ -5,9 +5,13 @@
 
 use folio::layout::{PageCache, PageStats, Regions};
 use folio::{
-    Abs, Diagnostic, Fragment, FragmentItem, LineRef, Page, Pages, Point, Severity, SourceRef,
-    Target, Text, World,
+    Abs, Diagnostic, Fragment, FragmentItem, LineRef, Page, Pages, Severity, SourceRef, Target,
+    Text, World,
 };
+
+use super::support::manifest;
+
+use super::support::{diagnostics, page_runs, pages, text};
 
 /// A5 with 15mm margins: a body of 118mm by 180mm.
 // Figures stay where they are written, as blocks of the flow (SPEC §7.5).
@@ -17,29 +21,13 @@ const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm;
                     figure { placement: here; }\n";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
         .unwrap();
     world.set_source("main.fol", text).unwrap();
     world
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-fn text(world: &World) -> Text {
-    folio::text(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
 }
 
 const WORDS: &[&str] = &[
@@ -164,25 +152,6 @@ fn strip(pages: &Pages) -> Pages {
             whole: None,
         })
         .collect();
-    out
-}
-
-/// The glyph runs of a fragment and its descendants, with their origins on
-/// the page.
-fn runs(fragment: &Fragment, at: Point, out: &mut Vec<(Point, String)>) {
-    for (pos, item) in &fragment.items {
-        let p = Point::new(at.x + pos.x, at.y + pos.y);
-        match item {
-            FragmentItem::Group(group) => runs(group, p, out),
-            FragmentItem::Text(run) => out.push((p, run.text.to_string())),
-            _ => {}
-        }
-    }
-}
-
-fn page_runs(page: &Page) -> Vec<(Point, String)> {
-    let mut out = Vec::new();
-    runs(&page.fragment, Point::zero(), &mut out);
     out
 }
 

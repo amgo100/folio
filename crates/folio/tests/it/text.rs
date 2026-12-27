@@ -7,12 +7,7 @@ use std::sync::Arc;
 
 use folio::{BreakKind, ItemKind, Severity, Target, Text, TextParagraph, World, mark_breaks};
 
-fn manifest(lang: &str) -> String {
-    format!(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-         lang = \"{lang}\"\nstyles = [\"styles/main.fsty\"]\n"
-    )
-}
+use super::support::{self, manifest_in as manifest, text};
 
 /// There is no built-in stylesheet yet, so the inline elements are styled
 /// here.
@@ -22,14 +17,10 @@ const SERIF: &str = "doc { font: \"Source Serif 4\", \"New Computer Modern\"; }\
      raw { font: \"Source Code Pro\"; }\n";
 
 fn world(lang: &str, style: &str, text: &str) -> World {
-    let mut world = World::new(&manifest(lang)).unwrap();
-    world.set_source("styles/main.fsty", style).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
-}
-
-fn text(world: &World) -> Text {
-    folio::text(world, Target::Pdf, None).unwrap().unwrap()
+    support::world(
+        &manifest(lang),
+        &[("styles/main.fsty", style), ("main.fol", text)],
+    )
 }
 
 fn paragraph_texts(text: &Text) -> Vec<String> {

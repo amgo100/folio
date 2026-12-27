@@ -90,4 +90,9 @@ test("the keys reach every page of a long slide", { skip }, async () => {
   await at(audience, "4,1,0");
   await presenter.keyboard.press("ArrowLeft");
   await at(audience, "3,1,1");
+  // Studio's status bar says that a presentation runs until Escape ends it.
+  const status = window.locator("#status");
+  assert.match(await status.textContent(), /^Presenting/u);
+  await presenter.keyboard.press("Escape").catch(() => {});
+  await window.waitForFunction(() => document.getElementById("status").textContent === "", null, { timeout: 30_000 });
 });

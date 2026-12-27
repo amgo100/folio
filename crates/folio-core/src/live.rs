@@ -122,7 +122,7 @@ fn find(element: &Element, location: Location) -> Option<&Element> {
         return Some(element);
     }
     element.fields.iter().find_map(|(_, value)| {
-        contents(value).into_iter().find_map(|content| {
+        value.contents().into_iter().find_map(|content| {
             content.nodes().iter().find_map(|node| match node {
                 Node::Element(child) => find(child, location),
                 _ => None,
@@ -134,7 +134,7 @@ fn find(element: &Element, location: Location) -> Option<&Element> {
 /// The live regions in an element, with the numbers of their samples.
 fn regions_in(element: &Element, out: &mut Vec<(Location, Vec<u32>)>) {
     for (_, value) in element.fields.iter() {
-        for content in contents(value) {
+        for content in value.contents() {
             for node in content.nodes() {
                 let Node::Element(child) = node else {
                     continue;
@@ -159,7 +159,7 @@ fn regions_in(element: &Element, out: &mut Vec<(Location, Vec<u32>)>) {
 /// in its body, in the paragraphs of an inline one.
 fn renderings_in(element: &Element, out: &mut Vec<u32>) {
     for (_, value) in element.fields.iter() {
-        for content in contents(value) {
+        for content in value.contents() {
             for node in content.nodes() {
                 let Node::Element(child) = node else {
                     continue;
@@ -192,29 +192,6 @@ fn styled_at<'s>(
     for child in &node.children {
         styled_at(child, wanted, out);
     }
-}
-
-/// The content a field's value holds, each list it shares looked at once:
-/// `a = (a, a)` forty times is a list of 2^40 items (#491).
-fn contents(value: &Value) -> Vec<&crate::eval::Content> {
-    fn add<'v>(
-        value: &'v Value,
-        seen: &mut HashSet<(usize, usize)>,
-        out: &mut Vec<&'v crate::eval::Content>,
-    ) {
-        match value {
-            Value::Content(content) => out.push(content),
-            Value::Array(items) if seen.insert((items.storage(), items.len())) => {
-                for item in items.iter() {
-                    add(item, seen, out);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    add(value, &mut HashSet::new(), &mut out);
-    out
 }
 
 /// The samples a deck of a build shows on pages of their own (SPEC
@@ -398,7 +375,7 @@ struct Region<'e> {
 
 fn find_regions<'e>(element: &'e Element, out: &mut Vec<Region<'e>>) {
     for (_, value) in element.fields.iter() {
-        for content in contents(value) {
+        for content in value.contents() {
             for node in content.nodes() {
                 let Node::Element(child) = node else {
                     continue;
@@ -420,7 +397,7 @@ fn find_regions<'e>(element: &'e Element, out: &mut Vec<Region<'e>>) {
 
 fn checks_in<'e>(element: &'e Element, out: &mut Vec<(Location, &'e crate::eval::Dict)>) {
     for (_, value) in element.fields.iter() {
-        for content in contents(value) {
+        for content in value.contents() {
             for node in content.nodes() {
                 let Node::Element(child) = node else {
                     continue;
@@ -721,7 +698,7 @@ pub fn runtime_regions(db: &dyn Db, build: Build<'_>) -> Vec<RegionSite> {
 fn shown_locations(element: &Element, out: &mut HashSet<Location>) {
     out.insert(element.location);
     for (_, value) in element.fields.iter() {
-        for content in contents(value) {
+        for content in value.contents() {
             for node in content.nodes() {
                 if let Node::Element(child) = node {
                     shown_locations(child, out);
@@ -757,7 +734,7 @@ impl RegionWalk<'_> {
             self.region(element, slide, params);
         } else {
             for (_, value) in element.fields.iter() {
-                for content in contents(value) {
+                for content in value.contents() {
                     for node in content.nodes() {
                         if let Node::Element(child) = node {
                             self.element(child, slide);
@@ -783,7 +760,7 @@ impl RegionWalk<'_> {
             }
         }
         for (_, value) in element.fields.iter() {
-            for content in contents(value) {
+            for content in value.contents() {
                 for node in content.nodes() {
                     if let Node::Element(child) = node {
                         self.inputs(child, out, false);

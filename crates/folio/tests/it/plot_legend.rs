@@ -4,8 +4,9 @@
 use folio::{Target, World};
 use folio_component::{Color, Fragment, FragmentItem, Paint, Point};
 
-const MANIFEST: &str = "[components]\nplot = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en\"\n";
+use super::support::{self, manifest};
+
+const MANIFEST: &str = manifest!("[components]\nplot = {}\n\n", "lang = \"en\"\n");
 
 /// A plot of a rising and a falling line, named, after `rules`.
 fn world(rules: &str) -> World {
@@ -15,9 +16,7 @@ fn world(rules: &str) -> World {
          #series(fn: t => 10 - 2 * t, domain: (0, 4))\n  \
          #series(fn: t => 5, domain: (0, 4), name: \"Level\")\n]\n"
     );
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fol", &text).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fol", &text)])
 }
 
 /// The texts on the first page with where each starts.

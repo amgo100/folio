@@ -5,7 +5,9 @@
 //! stack, as the threads that compile builds in parallel have.
 
 use folio::eval::MAX_NESTING;
-use folio::{Severity, Target, World};
+use folio::{Severity, Target};
+
+use super::support;
 
 const MANIFEST: &str = r#"
 [project]
@@ -44,9 +46,7 @@ fn compile_with(manifest: &str, main: &str) -> (Vec<String>, Option<String>) {
     let main = main.to_owned();
     let manifest = format!("{MANIFEST}{manifest}");
     on_small_stack(move || {
-        let mut world = World::new(&manifest).unwrap();
-        world.set_source("main.fol", &main).unwrap();
-        world.set_source("main.fsty", STYLE).unwrap();
+        let world = support::world(&manifest, &[("main.fol", &main), ("main.fsty", STYLE)]);
         let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
         let errors = compiled
             .diagnostics
@@ -255,9 +255,7 @@ fn latex_math_at_the_limit_goes_through_every_stage() {
         assert!(errors.is_empty(), "{open}: {errors:?}");
         assert!(text.is_some(), "{open}");
         on_small_stack(move || {
-            let mut world = World::new(MANIFEST).unwrap();
-            world.set_source("main.fol", &deepest).unwrap();
-            world.set_source("main.fsty", STYLE).unwrap();
+            let world = support::world(MANIFEST, &[("main.fol", &deepest), ("main.fsty", STYLE)]);
             let compiled = folio::compile(&world, Target::Docx, None).unwrap();
             assert!(compiled.output.is_some());
         });
@@ -291,9 +289,7 @@ fn a_deep_formula_is_mathml_on_a_small_stack() {
     // The LaTeX reader needs more stack than this in a build without
     // optimisation.
     let read = move || {
-        let mut world = World::new(&manifest).unwrap();
-        world.set_source("main.fol", &main).unwrap();
-        world.set_source("main.fsty", "").unwrap();
+        let world = support::world(&manifest, &[("main.fol", &main), ("main.fsty", "")]);
         folio::evaluate(&world, None).unwrap();
         world
     };
