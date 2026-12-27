@@ -30,14 +30,11 @@ let steps = [];
 // The slides received: { steps: [layout], pages: [count], places: [[step,
 // part]], lists: [[list]] } by index.
 const slides = new Map();
-// The slide whose lists are arriving, by index.
-let incoming = null;
 // Where the deck is, the blank screen and the pointer.
 let at = { slide: 0, step: 1, part: 0 };
 let blank = false;
 let pointer = null;
 let pointing = false;
-let socket = null;
 // When the last move was asked for, for the report to tests.
 let movedAt = 0;
 
@@ -127,27 +124,6 @@ function setBlank(on) {
   send({ type: "blank", on });
 }
 
-// The number of this window's last message, of its last message that
-// moved the place shown and of its last that moved the pointer: a state
-// that acknowledges less than one of them has been overtaken by the
-// window's later message, the place or the pointer it gives.
-let seq = 0;
-let placeSeq = 0;
-let pointerSeq = 0;
-
-// Sends a message, numbered; returns whether it was sent.
-function send(message) {
-  if (!socket || socket.readyState !== WebSocket.OPEN) return false;
-  seq += 1;
-  if (movesPlace(message)) placeSeq = seq;
-  if (message.type === "pointer") pointerSeq = seq;
-  socket.send(JSON.stringify({ ...message, seq }));
-  return true;
-}
-
-// Why a slide could not be laid out, and which: `{ slide, text }` or null.
-let failure = null;
-
 // A slide number typed before Enter.
 let typed = "";
 
@@ -226,95 +202,53 @@ window.addEventListener("resize", () => {
 // ---------------------------------------------------------------------
 // The websocket.
 
-function connect() {
-  const ws = new WebSocket(`ws://${location.host}/ws?token=${encodeURIComponent(token)}`);
-  ws.binaryType = "arraybuffer";
-  socket = ws;
-  ws.onmessage = (event) => {
-    if (typeof event.data !== "string") {
-      received(event.data);
-      return;
+// What this view makes of the server's messages (`connect` in `nav.js`).
+const view = {
+  opened() {
+    if (typeof runtimeConnected === "function") runtimeConnected();
+    if (typeof animationConnected === "function") animationConnected();
+    statusEl.textContent = "";
+  },
+  closed() {
+    statusEl.textContent = "Disconnected: is `folio present` still running?";
+  },
+  deck() {},
+  state(message, was) {
+    const to = settled(message);
+    const moved = !samePlace(to, at);
+    at = to;
+    blank = message.blank;
+    // The pointer this window moved since leads the state's.
+    if ((message.ack || 0) >= pointerSeq) pointer = message.pointer;
+    if (moved || !shownPage.list || (failure ? failure.text : "") !== was) show();
+    else {
+      blankEl.hidden = !blank;
+      showPointer();
     }
-    const message = JSON.parse(event.data);
-    if (message.type === "deck") {
-      steps = message.steps || [];
-    } else if (message.type === "slide") {
-      incoming = {
-        steps: message.steps, pages: message.pages, places: message.places,
-        lists: message.pages.map((n) => new Array(n).fill(null)),
-        left: message.pages.reduce((a, b) => a + b, 0), complete: false,
-        // What `effects.js` plays on its step changes and as it is entered.
-        effects: message.effects || null,
-      };
-      slides.set(message.slide, incoming);
-      warmed.delete(message.slide);
-      if (incoming.left === 0) incoming.complete = true;
-      if (message.slide === at.slide) at = settled(at);
-    } else if (message.type === "state") {
-      if ((message.ack || 0) < placeSeq) return;
-      const was = failure ? failure.text : "";
-      failure = message.error
-        ? {
-          slide: message.slide,
-          text: `Cannot lay out slide ${message.slide + 1}: ${message.error}. Moving to it again tries again.`,
-        }
-        : null;
-      const to = settled(message);
-      const moved = !samePlace(to, at);
-      at = to;
-      blank = message.blank;
-      // The pointer this window moved since leads the state's.
-      if ((message.ack || 0) >= pointerSeq) pointer = message.pointer;
-      if (moved || !shownPage.list || (failure ? failure.text : "") !== was) show();
-      else {
-        blankEl.hidden = !blank;
-        showPointer();
-      }
-      warm();
-    } else if (message.type === "views") {
+  },
+  // The current slide is shown once it is all here.
+  arrived(slide) {
+    if (slide === at.slide) show();
+  },
+  // A step's page painted for its dynamic elements (`runtime.js`).
+  painted(data) {
+    if (typeof runtimePage !== "function") return;
+    const head = new DataView(data);
+    runtimePage(head.getUint32(0, true), head.getUint32(8, true), data);
+  },
+  // A frame of an animation (`animate.js`).
+  frame(data) {
+    if (typeof animationFrame === "function") animationFrame(data);
+  },
+  message(message) {
+    if (message.type === "views") {
       if (typeof animationViews === "function") animationViews(message);
       if (typeof runtimeViews === "function") runtimeViews(message);
     } else if (message.type === "animation") {
       if (typeof animationTable === "function") animationTable(message);
     }
-  };
-  ws.onopen = () => {
-    // A connection numbers its messages from 1 again, before it sends any.
-    seq = 0;
-    placeSeq = 0;
-    pointerSeq = 0;
-    if (typeof runtimeConnected === "function") runtimeConnected();
-    if (typeof animationConnected === "function") animationConnected();
-    statusEl.textContent = "";
-  };
-  ws.onclose = () => {
-    socket = null;
-    statusEl.textContent = "Disconnected: is `folio present` still running?";
-    setTimeout(connect, 1000);
-  };
-}
-
-// A page of a slide's layout (`receivePage`): the current slide is shown
-// once it is all here.
-function received(data) {
-  // A step's page painted for its dynamic elements (`runtime.js`).
-  if (data.byteLength >= 12 && new DataView(data).getUint32(4, true) === 0xffffffff) {
-    if (typeof runtimePage === "function") {
-      const view = new DataView(data);
-      runtimePage(view.getUint32(0, true), view.getUint32(8, true), data);
-    }
-    return;
-  }
-  // A frame of an animation (`animate.js`).
-  if (data.byteLength >= 20 && new DataView(data).getUint32(4, true) === 0xfffffffe) {
-    if (typeof animationFrame === "function") animationFrame(data);
-    return;
-  }
-  const s = receivePage(data);
-  if (s < 0) return;
-  if (s === at.slide) show();
-  warm();
-}
+  },
+};
 
 hintEl.hidden = false;
 setTimeout(() => (hintEl.hidden = true), 6000);
@@ -322,4 +256,4 @@ idle();
 // Once `effects.js`, `runtime.js` and `animate.js`, loaded after this one,
 // have run: a connection open before them would never ask for the tables of
 // the animations.
-document.addEventListener("DOMContentLoaded", connect);
+document.addEventListener("DOMContentLoaded", () => connect(view));

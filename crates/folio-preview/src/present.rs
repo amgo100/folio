@@ -253,7 +253,7 @@ use folio_syntax::DiagSpan;
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpStream;
 use tokio::sync::{broadcast, watch};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -731,7 +731,12 @@ impl Presenter {
             let shared = shared.clone();
             thread::Builder::new()
                 .name("folio-present-server".into())
-                .spawn(move || runtime.block_on(serve(listener, shared)))
+                .spawn(move || {
+                    let stop = shared.stop.clone();
+                    runtime.block_on(server::serve(listener, stop, |stream| {
+                        connection(stream, shared.clone())
+                    }));
+                })
                 .map_err(|e| {
                     let _ = prepare_tx.send(STOP);
                     StartError::message(format!("cannot start the server: {e}"))
@@ -970,29 +975,6 @@ fn reason(failed: &folio::Failed) -> String {
     }
 }
 
-/// Accepts connections until the server stops.
-async fn serve(listener: StdListener, shared: Arc<Shared>) {
-    let Ok(listener) = TcpListener::from_std(listener) else {
-        return;
-    };
-    let mut stop = shared.stop.clone();
-    let mut tasks = tokio::task::JoinSet::new();
-    loop {
-        tokio::select! {
-            accepted = listener.accept() => {
-                if let Ok((stream, _)) = accepted {
-                    let _ = stream.set_nodelay(true);
-                    tasks.spawn(connection(stream, shared.clone()));
-                }
-            }
-            _ = stop.changed() => break,
-            Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
-        }
-    }
-    tasks.abort_all();
-    while tasks.join_next().await.is_some() {}
-}
-
 /// Serves one connection: one request, or a websocket.
 async fn connection(mut stream: TcpStream, shared: Arc<Shared>) {
     let Some(request) = server::request(&mut stream, shared.port, &shared.token).await else {
@@ -1044,18 +1026,16 @@ async fn connection(mut stream: TcpStream, shared: Arc<Shared>) {
 
 /// A figure of the slides laid out, as SVG.
 async fn figure(shared: &Shared, hash: &str) -> Vec<u8> {
-    let Some(hash) = server::figure_hash(hash) else {
+    let Some(hash) = folio_render::figure_hash(hash) else {
         return http::error("404 Not Found");
     };
     let found = {
         let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
-        server::find_figure(
-            state.laid.values().flat_map(|encoded| {
-                let lists = encoded.lists.iter().flatten().map(|list| &**list);
-                lists.chain(&encoded.whole)
-            }),
-            hash,
-        )
+        state.laid.values().find_map(|encoded| {
+            let lists = encoded.lists.iter().flatten().map(|list| &**list);
+            let mut lists = lists.chain(&encoded.whole);
+            lists.find_map(|list| list.figure(hash).cloned())
+        })
     };
     let Some(image) = found else {
         return http::error("404 Not Found");
@@ -1545,9 +1525,9 @@ fn parsed(shared: &Shared, from: u64, text: &str) -> Option<FromWindow> {
 fn runtime_command(message: &FromWindow) -> Option<Command> {
     Some(match message {
         FromWindow::Input { pointer, at, .. } if at.iter().all(|v| v.is_finite()) => {
-            Command::Pointer(runtime::pointer_kind(pointer)?, *at)
+            Command::Pointer(folio_runtime::pointer_named(pointer)?, *at)
         }
-        FromWindow::Key { key, .. } => Command::Key(runtime::key(key)?),
+        FromWindow::Key { key, .. } => Command::Key(folio_runtime::key_named(key)?),
         FromWindow::Tab { back, .. } => Command::Tab(*back),
         FromWindow::Blur { .. } => Command::Blur,
         FromWindow::Start { .. } => Command::Start,

@@ -29,7 +29,7 @@ use folio::{
     Abs, BuildKey, Diagnostic, Failed, FileKind, FileRead, FontFile, FontOrigin, Name, Point,
     ProjectPath, Target, World, WorldBuilder,
 };
-use folio_component::{Image, Key, PointerKind, SessionTime, Value, View};
+use folio_component::{Image, SessionTime, Value, View};
 use folio_render::{Command, DisplayList};
 use folio_runtime::Session;
 use serde::Serialize;
@@ -1151,7 +1151,7 @@ impl Deck {
     /// Pointer input at a point of the slide shown, in points: `kind` is
     /// `down`, `move`, `up` or `click`.
     pub fn pointer(&mut self, kind: &str, x: f64, y: f64) -> HostResult<()> {
-        let kind = pointer_kind(kind)
+        let kind = folio_runtime::pointer_named(kind)
             .ok_or_else(|| error(format!("`{kind}` is not down, move, up or click")))?;
         self.session
             .pointer(kind, Point::new(Abs::pt(x), Abs::pt(y)));
@@ -1161,7 +1161,8 @@ impl Deck {
     /// A key for the focused element, named as the DOM's
     /// `KeyboardEvent.key` names it (`Enter`, `ArrowLeft`, `a`, …).
     pub fn key(&mut self, name: &str) -> HostResult<()> {
-        let key = key(name).ok_or_else(|| error(format!("`{name}` is not a key Folio takes")))?;
+        let key = folio_runtime::key_named(name)
+            .ok_or_else(|| error(format!("`{name}` is not a key Folio takes")))?;
         self.session.key(key);
         Ok(())
     }
@@ -1381,42 +1382,6 @@ fn values(view: &View) -> serde_json::Map<String, serde_json::Value> {
             Some((name.to_string(), json))
         })
         .collect()
-}
-
-/// A key named as the DOM names it (`KeyboardEvent.key`).
-fn key(name: &str) -> Option<Key> {
-    Some(match name {
-        "Enter" => Key::Enter,
-        "Escape" => Key::Escape,
-        "Backspace" => Key::Backspace,
-        "Delete" => Key::Delete,
-        "ArrowLeft" => Key::Left,
-        "ArrowRight" => Key::Right,
-        "ArrowUp" => Key::Up,
-        "ArrowDown" => Key::Down,
-        "Home" => Key::Home,
-        "End" => Key::End,
-        "PageUp" => Key::PageUp,
-        "PageDown" => Key::PageDown,
-        _ => {
-            let mut chars = name.chars();
-            let c = chars.next()?;
-            if chars.next().is_some() {
-                return None;
-            }
-            Key::Char(c)
-        }
-    })
-}
-
-fn pointer_kind(name: &str) -> Option<PointerKind> {
-    Some(match name {
-        "down" => PointerKind::Down,
-        "move" => PointerKind::Move,
-        "up" => PointerKind::Up,
-        "click" => PointerKind::Click,
-        _ => return None,
-    })
 }
 
 /// The fonts a build's display lists name, read on first use.
