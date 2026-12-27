@@ -321,6 +321,19 @@ page footer end { content: "Turn over " arrow((0, 0), (0.6, 0)); }
 
 Only rules that start with the header or footer style them, so a rule on `shape` for the document's own drawings leaves them alone. They are decoration: a screen reader skips them. Their labels are text in quotes. In Word each is a small picture in the header's line, in PowerPoint a shape you can edit.
 
+`word(key)` prints a word in the document's language, so one stylesheet serves
+an English and a Polish document. Folio's own words have the keys `section`,
+`figure`, `equation`, `page` and `slide`; a package gives its own in its
+manifest, and an `#element` in its `words`:
+
+```
+page footer { content: word(page) " " page-number(); }
+```
+
+This prints *page 2* in English and *s. 2* in Polish. A word can stand in a
+piece, beside a drawing too, and so can a component's furniture function. Where
+two components give the same key, name one: `word(theme.listen)`.
+
 The document can say more of itself in named fields of your own, such as
 `#doc(title: "Forces", kind: "Worksheet", course: [Physics])`. A header or
 footer prints them with `field(doc.kind)`, or as a piece, and a template of the

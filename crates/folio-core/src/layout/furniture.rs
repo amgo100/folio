@@ -982,13 +982,7 @@ impl Furnisher<'_, '_> {
         count: Option<usize>,
         drawn: &dyn Fn(usize) -> bool,
     ) -> Option<Vec<Run>> {
-        let Self {
-            props,
-            host,
-            call,
-            doc,
-            ..
-        } = *self;
+        let Self { props, doc, .. } = *self;
         let value = style.value(props, super::builtin(props, "content"))?;
         let pieces = match value {
             Value::Array(items) => items.as_slice(),
@@ -1045,6 +1039,19 @@ impl Furnisher<'_, '_> {
                                         &field_text(inner, page, doc).unwrap_or_default(),
                                     );
                                 }
+                                Value::Call(name, inner)
+                                    if !folio_component::is_reserved_furniture(name.as_str()) =>
+                                {
+                                    // Its text alone, in this piece's look
+                                    // (D-2127-1).
+                                    let runs = self.called(name.as_str(), inner, page);
+                                    for (n, (own, _)) in runs.into_iter().flatten().enumerate() {
+                                        if n > 0 {
+                                            text.push(' ');
+                                        }
+                                        text.push_str(&own);
+                                    }
+                                }
                                 _ => {
                                     if drawing_place(item).is_some_and(drawn) {
                                         if !text.is_empty() {
@@ -1094,26 +1101,7 @@ impl Furnisher<'_, '_> {
                         }
                     }
                     function => {
-                        // The component a qualified call names (SPEC §3.2),
-                        // or else the first component in use that declares it.
-                        let namespace = crate::component::furniture_namespace(args);
-                        let text = host
-                            .into_iter()
-                            .flat_map(ComponentHost::components)
-                            .filter(|c| namespace.is_none_or(|n| &c.manifest.namespace() == n))
-                            .find_map(|c| {
-                                c.declarations
-                                    .furniture
-                                    .iter()
-                                    .any(|f| f.name.as_str() == function)
-                                    .then(|| match call {
-                                        Some(call) => call(c, function, page),
-                                        None => {
-                                            c.furniture(function, page).map(|t| vec![(t, None)])
-                                        }
-                                    })
-                                    .flatten()
-                            });
+                        let text = self.called(function, args, page);
                         // Its text, and the pieces a package's prints
                         // (D-1638-1).
                         for (n, (text, piece)) in text.into_iter().flatten().enumerate() {
@@ -1153,6 +1141,33 @@ impl Furnisher<'_, '_> {
         }
         runs.retain(|r| r.draws() || !r.text().is_empty());
         (!runs.is_empty()).then_some(runs)
+    }
+
+    /// What the furniture function `function` gives for `page`: that of the
+    /// component a qualified call names in `args` (SPEC §3.2), or else of
+    /// the first component in use that declares it.
+    fn called(
+        &self,
+        function: &str,
+        args: &[Value],
+        page: &PageView,
+    ) -> Option<crate::package::FurnitureRuns> {
+        let namespace = crate::component::furniture_namespace(args);
+        self.host
+            .into_iter()
+            .flat_map(ComponentHost::components)
+            .filter(|c| namespace.is_none_or(|n| &c.manifest.namespace() == n))
+            .find_map(|c| {
+                c.declarations
+                    .furniture
+                    .iter()
+                    .any(|f| f.name.as_str() == function)
+                    .then(|| match self.call {
+                        Some(call) => call(c, function, page),
+                        None => c.furniture(function, page).map(|t| vec![(t, None)]),
+                    })
+                    .flatten()
+            })
     }
 
     /// Runs of furniture set on one line, unbroken, on a shared baseline:

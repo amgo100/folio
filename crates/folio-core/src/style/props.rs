@@ -555,6 +555,8 @@ fn content_type(functions: &[Name]) -> PropertyType {
         // A deck section's number and the deck's count of them (#1638).
         n("section-number"),
         n("section-count"),
+        // A word in the language of the text (D-2127-1).
+        n(folio_component::WORD_FURNITURE),
         // A graphic primitive (D-2058-1).
         n(folio_component::DRAWING_FURNITURE),
     ]);

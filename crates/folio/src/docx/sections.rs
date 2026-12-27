@@ -1786,6 +1786,13 @@ fn write_furniture(
                                     text.push_str(&field.unwrap_or_default());
                                 }
                             }
+                            // A component's function in a piece is left out
+                            // as one beside it is (D-2127-1).
+                            Value::Call(name, _)
+                                if !folio_component::is_reserved_furniture(name.as_str()) =>
+                            {
+                                omit_function(cx, name.as_str(), element);
+                            }
                             _ => {
                                 let pictures = furniture_pictures(
                                     cx, parts, footer, place.item, item, element,
@@ -1853,20 +1860,24 @@ fn write_furniture(
                     content
                         .extend((pictures.into_iter()).map(|p| Item::Inline(Inline::Picture(p))));
                 }
-                function => {
-                    omit(cx, function, element);
-                    if cx.warned.insert("furniture") {
-                        warn_unsupported(
-                            cx.db,
-                            cx.build,
-                            "Word leaves out the page furniture of components, such as \
-                             `turn-over()`, until components map it",
-                        );
-                    }
-                }
+                function => omit_function(cx, function, element),
             },
             _ => {}
         }
+    }
+}
+
+/// Leaves out a component's furniture function, with an entry in the export
+/// report and, once per build, a warning.
+fn omit_function(cx: &mut Cx<'_>, function: &str, element: &str) {
+    omit(cx, function, element);
+    if cx.warned.insert("furniture") {
+        warn_unsupported(
+            cx.db,
+            cx.build,
+            "Word leaves out the page furniture of components, such as \
+             `turn-over()`, until components map it",
+        );
     }
 }
 
