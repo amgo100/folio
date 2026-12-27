@@ -764,7 +764,7 @@ pub(super) struct ParagraphInfo {
 
 impl ParagraphInfo {
     /// Whether it holds a picture or drawing in `range` of its text.
-    pub(super) fn has_picture(&self, range: &Range<usize>) -> bool {
+    fn has_picture(&self, range: &Range<usize>) -> bool {
         self.picture(range).is_some()
     }
 
@@ -1682,6 +1682,23 @@ pub(super) enum Leaf {
     /// The content of an element that opens a layout container (SPEC
     /// §3.3), which the container lays out region by region.
     Container(Arc<ContainerLeaf>),
+}
+
+impl Leaf {
+    /// Whether it starts with a line of text or a formula, not a picture or
+    /// a drawing: a band, whether one of its cells does.
+    pub(super) fn starts_with_text(&self) -> bool {
+        match self {
+            Self::Paragraph(info) => {
+                (info.layout.lines.first()).is_some_and(|line| !info.has_picture(&line.range))
+            }
+            Self::Box(object) => object.display.is_some(),
+            Self::Band(band) => (band.cells.iter())
+                .filter_map(|cell| cell.flow.items.first())
+                .any(|item| item.leaf.starts_with_text()),
+            Self::Empty | Self::Container(_) => false,
+        }
+    }
 }
 
 /// A band of a grid (SPEC §7.4): one row, or the rows that cells spanning
@@ -2612,6 +2629,7 @@ impl Flow {
             outer: Abs::zero(),
             metrics: FaceMetrics::new(fonts),
             stack: EcoVec::new(),
+            header: None,
             pending: Vec::new(),
             prev: None,
             row_above: None,
@@ -4148,6 +4166,9 @@ struct Builder<'a> {
     stack: EcoVec<(Arc<BlockBox>, Location)>,
     /// The blocks that closed and opened since the last leaf.
     pending: Vec<Event>,
+    /// The last header of a render template that ended: its element, and how
+    /// many leaves and how many of `pending` stood before its end.
+    header: Option<(Location, usize, usize)>,
     /// The last leaf.
     prev: Option<Leaf>,
     /// What the last leaf, where it is a display with at most empty
@@ -4913,6 +4934,7 @@ impl Builder<'_> {
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
+            header: None,
             prev: None,
             row_above: None,
             items: Vec::new(),
@@ -5143,6 +5165,7 @@ impl Builder<'_> {
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
+            header: None,
             prev: None,
             row_above: None,
             items: Vec::new(),
@@ -5611,15 +5634,29 @@ impl Builder<'_> {
     /// item or element it ends.
     fn keep_lead(&mut self, block: &TextBlock, mut boxed: Arc<BlockBox>) -> Arc<BlockBox> {
         if (block.part.as_ref()).is_some_and(|p| p.as_str() == crate::style::HEADER_PART) {
-            Arc::make_mut(&mut boxed).keep_with_next = true;
+            // The header its template made, which carries its span: a
+            // content field may have the name too.
+            let own = self.stack.iter().find(|(_, at)| *at == block.location);
+            if own.is_some_and(|(b, _)| b.span == block.span) {
+                Arc::make_mut(&mut boxed).keep_with_next = true;
+                self.header = Some((block.location, self.items.len(), self.pending.len()));
+            }
             return boxed;
         }
-        let depth = match block.is_lone_term() {
-            true => Some(1),
-            false => block.lone_header(),
+        let at = match self.header {
+            // No leaf stands after it: a float or a margin note leaves the
+            // flow.
+            Some((location, leaves, at))
+                if location == block.location
+                    && block.part.is_none()
+                    && leaves == self.items.len() =>
+            {
+                Some(at)
+            }
+            _ if block.is_lone_term() => self.pending.len().checked_sub(1),
+            _ => None,
         };
-        if let Some(at) = depth.and_then(|depth| self.pending.len().checked_sub(depth))
-            && let Some(Event::Close(lead)) = self.pending.get_mut(at)
+        if let Some(Event::Close(lead)) = at.and_then(|at| self.pending.get_mut(at))
             && lead.keep_with_next
         {
             Arc::make_mut(lead).keep_with_next = false;
@@ -6217,6 +6254,7 @@ impl Builder<'_> {
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
+            header: None,
             prev: None,
             row_above: None,
             items: Vec::new(),
@@ -6502,6 +6540,7 @@ impl Builder<'_> {
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
+            header: None,
             prev: None,
             row_above: None,
             items: Vec::new(),
@@ -7183,6 +7222,7 @@ impl Builder<'_> {
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
+            header: None,
             prev: None,
             row_above: None,
             items: Vec::new(),

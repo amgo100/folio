@@ -109,6 +109,34 @@ fn a_title_with_nothing_below_it_is_kept_with_nothing() {
     assert_eq!(page_of(&key, "Title 2"), 1);
 }
 
+/// A figure or a note that leaves the flow is nothing below the title, and a
+/// field that has the name `header` is not the header of a template.
+#[test]
+fn only_a_templates_header_above_content_is_kept() {
+    let page = capacity();
+    let bodies = [
+        "#sidenote[Side]",
+        "#figure(placement: \"bottom\")[Figure]",
+        "#figure(placement: \"margin\")[Figure]",
+    ];
+    let column = "page { margin-outer: 45mm; margin-column: outer width 30mm gap 5mm; }\n";
+    let sheet = format!("{RENDER}{column}");
+    for body in bodies {
+        // On some page the title is the last line, wherever the figure
+        // leaves it room, and what comes after the box starts the next.
+        let ends = (page - 8..page).any(|above| {
+            let note = format!("#note(title: [Remember])[{body}]\n\nAfter.\n");
+            let text = format!("{NOTE}{}{note}", lines(above));
+            let pages = pages(&world(&sheet, &text));
+            page_of(&pages, "Remember") == 0 && page_of(&pages, "After") == 1
+        });
+        assert!(ends, "{body}");
+    }
+    let field = "#element card(header: content = none) {\n  kind: block\n  body: blocks\n}\n\n";
+    let text = format!("{field}{}#card(header: [Top])[Below.]\n", lines(page - 1));
+    assert_eq!(page_of(&pages(&world("", &text)), "Top"), 0);
+}
+
 #[test]
 fn a_box_without_a_title_starts_where_it_did() {
     let page = capacity();
@@ -121,7 +149,7 @@ fn a_box_without_a_title_starts_where_it_did() {
 
 /// A row of a large number beside words that take many small lines, after
 /// `above` lines and a space of `space` points.
-fn numbered(above: usize, space: usize) -> World {
+fn numbered(number: &str, above: usize, space: usize) -> World {
     let sheet = format!(
         "grid {{ space-before: {space}pt; }}\ncell.number {{ font-size: 60pt; }}\ncell.words {{ font-size: 6pt; }}\n\
          cell.words > paragraph {{ leading: 1pt; }}\n"
@@ -129,7 +157,7 @@ fn numbered(above: usize, space: usize) -> World {
     world(
         &sheet,
         &format!(
-            "{}#grid(column-tracks: (30mm, 1fr))[\n  #cell(class: \"number\")[Q] \
+            "{}#grid(column-tracks: (30mm, 1fr))[\n  #cell(class: \"number\")[{number}] \
              #cell(class: \"words\")[{}]\n]\n",
             lines(above),
             "Words beside the number. ".repeat(200)
@@ -140,15 +168,18 @@ fn numbered(above: usize, space: usize) -> World {
 #[test]
 fn a_tall_number_stays_with_the_text_beside_it() {
     let page = capacity();
-    for above in page - 5..page - 2 {
-        for space in (0..20).step_by(2) {
-            let pages = pages(&numbered(above, space));
-            let (number, words) = (page_of(&pages, "Q"), page_of(&pages, "Words"));
-            assert_eq!(number, words, "{above} lines and {space}pt above");
+    // As text, in a grid of its own and as a formula.
+    for number in ["Q", "#grid[#cell[Q]]", "$ upright(Q) $"] {
+        for above in page - 5..page - 2 {
+            for space in (0..20).step_by(2) {
+                let pages = pages(&numbered(number, above, space));
+                let (q, words) = (page_of(&pages, "Q"), page_of(&pages, "Words"));
+                assert_eq!(q, words, "{number} below {above} lines and {space}pt");
+            }
         }
     }
     // The row still breaks where the number fits.
-    let pages = pages(&numbered(page - 6, 0));
+    let pages = pages(&numbered("Q", page - 6, 0));
     assert_eq!(page_of(&pages, "Q"), 0);
     assert!(texts(&pages.pages[1]).iter().any(|t| t.contains("Words")));
 }

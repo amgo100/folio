@@ -740,7 +740,8 @@ impl Tear {
                 tear.parts |= first && beside;
                 // A tall picture may go on alone, as the text beside it
                 // would leave as much of the page empty.
-                tear.apart |= beside && (first || leaf.is_text());
+                tear.apart |=
+                    beside && (first || run.flow.items[leaf.item].leaf.starts_with_text());
             }
             // The rest of a nested band may be only the foot of its row.
             let rest = m + usize::from(inner.empty);
@@ -777,13 +778,6 @@ impl Placed {
     /// page's foot.
     fn page_notes(&self) -> bool {
         self.container.as_ref().is_some_and(|laid| laid.page_notes)
-    }
-
-    /// Whether it is a line of text, without a picture or drawing.
-    fn is_text(&self) -> bool {
-        self.line.as_ref().is_some_and(|(paragraph, line)| {
-            !paragraph.has_picture(&paragraph.layout.lines[*line].range)
-        })
     }
 
     /// How tall it is: a line from its ascent to its descent.
