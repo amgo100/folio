@@ -221,59 +221,16 @@ pub struct MeasuredNode {
     pub before: EcoVec<EcoString>,
 }
 
-/// Selects what a variant shows of a document (SPEC §6.2, §6.3): `root` is
-/// the `doc` element of the document tree, `node` its styled node. Of each
-/// live region and input, it keeps the rendering at `sample`, 0 for the
-/// defaults, where it has one, and else its rendering at the defaults
-/// (§10.6).
-/// Reports variant conditions that name no declared variant; inline
-/// content that `hidden` or `space` leaves out, as only blocks keep their
-/// space, is in [`Selection::spaceless`].
-pub fn select(
-    db: &dyn Db,
-    manifest: &Manifest,
-    variant: Option<&Name>,
-    props: &Properties,
-    root: &Element,
-    node: &StyledNode,
-    sample: u32,
-) -> Selection {
-    let handout = is_handout(props, node);
-    select_in(db, manifest, variant, props, root, node, sample, handout)
-}
-
-/// Selects what a variant shows of an element of a document that is not
-/// its root, as [`select`] does: a sampled state of an animation (SPEC
-/// §10.3), in a build that is a handout or not, as its root says.
-#[allow(clippy::too_many_arguments)]
-pub fn select_in(
-    db: &dyn Db,
-    manifest: &Manifest,
-    variant: Option<&Name>,
-    props: &Properties,
-    root: &Element,
-    node: &StyledNode,
-    sample: u32,
-    handout: bool,
-) -> Selection {
-    select_ghosts(
-        db,
-        manifest,
-        variant,
-        props,
-        root,
-        node,
-        sample,
-        handout,
-        Unseen::None,
-        None,
-        None,
-        None,
-    )
-}
-
-/// Selects what a variant shows of an element as [`select_in`] does, or
-/// with `ghosts`, for an editor that shows what the variant hides (SPEC
+/// Selects what a variant shows of an element (SPEC §6.2, §6.3): `root` is
+/// the `doc` element of the document tree, or a sampled state of an
+/// animation (§10.3), `node` its styled node, in a build that is a handout
+/// or not, as `handout` says. Of each live region and input, it keeps the
+/// rendering at `sample`, 0 for the defaults, where it has one, and else
+/// its rendering at the defaults (§10.6). Reports variant conditions that
+/// name no declared variant; inline content that `hidden` or `space` leaves
+/// out, as only blocks keep their space, is in [`Selection::spaceless`].
+///
+/// With `ghosts`, for an editor that shows what the variant hides (SPEC
 /// §12.4, D-153-1): an element that `display: none` leaves out, whose
 /// content `display: hidden` or `display: space` leaves out, or
 /// that a variant condition (`#in-variant`, `#except-variant`) does not

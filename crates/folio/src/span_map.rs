@@ -4,8 +4,8 @@
 //! Every glyph of a page names the source node its text came from and the
 //! bytes of the node's text it shows; every shape and fragment names the
 //! node it is drawn for, and every object the element it is the box of.
-//! [`locate_glyph`], [`locate_fragment`], [`locate_object`] and
-//! [`locate_node`] resolve those to a file, a byte range and lines and
+//! [`locate_glyph`], [`locate_fragment`] and [`locate_node`] resolve those
+//! to a file, a byte range and lines and
 //! columns, against the files of the same revision. [`find`] goes the other
 //! way, from a place in a file to the parts of pages that show it, which is
 //! how a preview follows an editor's cursor and marks diagnostics on the
@@ -43,7 +43,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use ecow::EcoString;
-use folio_component::{Fragment, FragmentItem, Glyph, GlyphRun, ObjectBox, Point, Size, SourceRef};
+use folio_component::{Fragment, FragmentItem, Glyph, GlyphRun, Point, Size, SourceRef};
 use folio_syntax::{DiagSpan, FileId, LinkedNode, Source, SyntaxKind};
 
 pub use folio_core::span_map::{NodeMap, source_ref, span, text_range};
@@ -71,12 +71,6 @@ pub fn locate_glyph(files: &dyn Files, glyph: &Glyph) -> Option<Location> {
 /// node, such as an element's call or markup.
 pub fn locate_fragment(files: &dyn Files, fragment: &Fragment) -> Option<Location> {
     locate(files, span(fragment.source).into())
-}
-
-/// Where the element that an object is the box of is written, as for a
-/// fragment: the whole element's call or markup.
-pub fn locate_object(files: &dyn Files, object: &ObjectBox) -> Option<Location> {
-    locate(files, span(object.location.source).into())
 }
 
 /// Where the node that a glyph, shape, fragment or object names is

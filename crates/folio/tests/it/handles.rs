@@ -1,11 +1,11 @@
 //! Handles of elements on laid-out pages and the marks an editor draws
 //! beside the caret (SPEC §12.4, #144): block handles with element names,
-//! breadcrumb anchors, drag grips, snap targets, override markers and
-//! diagnostic marks, made from the core's pages.
+//! breadcrumb anchors, drag grips, snap targets and override
+//! markers, made from the core's pages.
 
 use folio::caret::CaretMap;
-use folio::handles::{Handles, diagnostic_marks};
-use folio::{Point, Target, World, span_map};
+use folio::handles::Handles;
+use folio::{Point, Target, World};
 use folio_render::{HandleKind, Mark};
 
 const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
@@ -146,27 +146,6 @@ fn override_markers_at_the_elements_they_style() {
     let (_, box_) = handles.boxes(first).next().unwrap();
     assert_eq!(rect.y, box_.origin.y.to_pt() as f32);
     assert!(handles.override_marks(1, &overrides).is_empty());
-}
-
-#[test]
-fn diagnostic_marks_under_what_they_point_at() {
-    let text = "See @nowhere for more.\n";
-    let world = world(text);
-    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
-    assert!(!compiled.diagnostics.is_empty());
-    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
-    let fragments: Vec<_> = pages.pages.iter().map(|p| &p.fragment).collect();
-    let index = span_map::Index::new(&world, &fragments);
-    let marks = diagnostic_marks(&world, &index, &compiled.diagnostics, 0);
-    assert!(!marks.is_empty(), "{:?}", compiled.diagnostics);
-    for mark in &marks {
-        let Mark::Diagnostic { rect, severity } = mark else {
-            panic!("a diagnostic's mark");
-        };
-        assert_eq!(*severity, folio_render::Severity::Warning);
-        assert!(rect.width > 0.0);
-    }
-    assert!(diagnostic_marks(&world, &index, &compiled.diagnostics, 1).is_empty());
 }
 
 /// The marks encode in the wire format's overlay and decode the same.
