@@ -228,6 +228,10 @@ export class EditorSession {
   selects = 0;
   /** Where the selection starts; the caret alone when equal to `focus`. */
   anchor: Position | null = null;
+  /** The word a double click selected, as of edit `seq`: a drag on from it keeps it and selects by words. */
+  private wordFrom: { path: string; start: number; end: number; seq: number } | null = null;
+  /** Counts the calls that select words, so that a drag's move waiting behind a later one is dropped. */
+  private wordCalls = 0;
   /** The place across the page that vertical moves keep, in points. */
   private goalX: number | null = null;
   composition: Composition | null = null;
@@ -1013,21 +1017,9 @@ export class EditorSession {
         map = this.map;
         seq = this.mapSeq;
       }
-      let best: { path: string; start: number } | null = null;
-      // A line that holds the point goes before one just above or below it.
-      let near = [Infinity, Infinity];
-      for (const s of map.segments) {
-        const line = map.lines[s.line]!;
-        if (line.page !== page) continue;
-        const off = Math.max(line.top - y, y - line.bottom, 0);
-        const away = Math.max(s.left - x, x - s.right, 0);
-        const path = map.paths[s.file];
-        if (path === undefined || off > 2 || away > 4) continue;
-        if (off > near[0]! || (off === near[0] && away >= near[1]!)) continue;
-        near = [off, away];
-        best = { path, start: s.start };
-      }
-      return best && { path: best.path, offset: this.through(best.path, best.start, seq) };
+      const best = map.glyphAt(page, x, y);
+      const path = best && map.paths[best.file]!;
+      return best && path !== null ? { path, offset: this.through(path, best.start, seq) } : null;
     }) ?? null;
   }
 
@@ -1080,6 +1072,75 @@ export class EditorSession {
         await this.reach();
         this.emit({ kind: "selection" });
       }
+    }).then(() => undefined);
+  }
+
+  /**
+   * Selects the word at a point of a page, in points, as a double click
+   * does, the caret at its end (`CaretMap.word`); where there is none, the
+   * caret stays where the click put it. With `extend`, as a drag on from a
+   * double click does, selects from the word it selected to the one at the
+   * point, both whole.
+   */
+  clickWord(page: number, x: number, y: number, extend = false): Promise<void> {
+    // As a click's, the point is on the pages shown now.
+    let map = this.map;
+    let seq = this.mapSeq;
+    const call = ++this.wordCalls;
+    return this.run(async () => {
+      if (!extend) this.wordFrom = null;
+      else if (call !== this.wordCalls) return;
+      await this.endComposition();
+      if (!map.has(page)) {
+        if (!this.map.has(page)) await this.fetch({ pages: [page] });
+        map = this.map;
+        seq = this.mapSeq;
+      }
+      const hit = map.hit(page, x, y);
+      const path = hit === null ? null : map.path(hit);
+      if (hit === null || path === null) return;
+      // On a word, or just above or below it; a drag goes by the nearest.
+      let glyph = map.glyphAt(page, x, y, (line) => (line.bottom - line.top) / 4);
+      if (extend) glyph ??= map.glyphNear(hit, x);
+      if (glyph && map.paths[glyph.file] !== path) glyph = null;
+      await this.ensureOpen(path);
+      const beside = this.current(map, seq, hit);
+      const at = glyph && { start: this.through(path, glyph.start, seq), end: this.through(path, glyph.end, seq, Infinity, "before") };
+      await this.fresh();
+      let word: { start: number; end: number } | null = null;
+      if (at && at.end > at.start && !this.stale) {
+        // A word may go on over the end of its page.
+        await this.fetch({ at: { path, offset: at.start } });
+        const near = this.map.near(path, at.start);
+        if (near !== null) await this.neighbours(this.map.stops[near]!.page);
+        word = this.map.word(path, this.texts.get(path) ?? "", at, beside);
+      }
+      const from = this.wordFrom;
+      let anchor: number;
+      let focus: number;
+      if (from) {
+        if (from.path !== path) return;
+        const [start, end] = [this.through(path, from.start, from.seq), this.through(path, from.end, from.seq)];
+        const to = word ?? { start: beside, end: beside };
+        [anchor, focus] = to.start < start ? [end, to.start] : [start, Math.max(end, to.end)];
+      } else if (extend) {
+        // The double click was on no word: the drag selects as any does.
+        if (!this.anchor) return;
+        [anchor, focus] = [this.anchor.offset, beside];
+        if (this.anchor.path !== path) return;
+      } else {
+        if (!word) return;
+        this.wordFrom = { path, ...word, seq: this.edits.length + this.editsDropped };
+        [anchor, focus] = [word.start, word.end];
+      }
+      this.anchor = { path, offset: anchor };
+      this.focus = { path, offset: focus };
+      // Of text the pages show twice, as a table's header, the copy clicked.
+      this.hint = this.stale ? null : this.map.copyAt(path, focus, page, y);
+      this.goalX = null;
+      this.typing = null;
+      await this.reach();
+      this.emit({ kind: "selection" });
     }).then(() => undefined);
   }
 

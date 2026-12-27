@@ -240,6 +240,60 @@ test("typing English, Polish and pinyin through EditContext reaches the core", {
   }
 });
 
+test("a double click selects the word, and the browser selects nothing (#2118)", { skip: !chromium }, async () => {
+  const server = serveFiles();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch();
+  try {
+    const tab = await browser.newPage();
+    await tab.goto(`http://127.0.0.1:${server.address().port}/`);
+    // Text around the editor, which a selection of the browser's would take in.
+    await tab.evaluate(async () => {
+      await window.ready;
+      document.getElementById("e").before("Before");
+      document.getElementById("e").after("After");
+    });
+    await tab.evaluate(() => window.settled());
+    const box = await tab.locator("#e").boundingBox();
+    // The page is drawn 2 px a point: a column of the second line, "Second line".
+    const at = (column) => [box.x + 2 * (10 + 6 * column), box.y + 2 * 31];
+    const state = () => tab.evaluate(async () => {
+      const { core } = await window.settled();
+      const native = getSelection();
+      return { core, selected: document.getElementById("e").session.selectedText(),
+        native: native.isCollapsed ? "" : native.toString() || native.type, focused: document.activeElement?.id };
+    });
+    await tab.mouse.dblclick(...at(2.5));
+    assert.deepEqual(await state(), { core: "Folio\n\nSecond line\n", selected: "Second", native: "", focused: "e" });
+    // The hand moves a little before the button is let go, then on to the next word.
+    await tab.mouse.move(...at(8.5));
+    await tab.mouse.click(...at(8.5));
+    await tab.mouse.down({ clickCount: 2 });
+    await tab.mouse.move(at(8.5)[0] + 2, at(8.5)[1] + 1);
+    assert.equal((await state()).selected, "line");
+    await tab.mouse.move(...at(3), { steps: 3 });
+    assert.equal((await state()).selected, "Second line");
+    await tab.mouse.move(...at(9), { steps: 3 });
+    await tab.mouse.up();
+    assert.equal((await state()).selected, "line");
+    await tab.keyboard.type("word");
+    assert.equal((await state()).core, "Folio\n\nSecond word\n");
+    // A third press keeps the word; a click alone places the caret.
+    await tab.mouse.click(...at(2.5), { clickCount: 3 });
+    assert.equal((await state()).selected, "Second");
+    assert.equal((await state()).native, "");
+    await tab.mouse.click(...at(9));
+    assert.equal((await state()).selected, "");
+    await tab.mouse.down();
+    await tab.mouse.move(...at(11), { steps: 3 });
+    await tab.mouse.up();
+    assert.equal((await state()).selected, "rd", "a plain drag selects by letters");
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
 test("a layout leaves the caret's line where it stands in a window that scrolls as a whole (#2103)", { skip: !chromium }, async () => {
   const server = serveFiles();
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
