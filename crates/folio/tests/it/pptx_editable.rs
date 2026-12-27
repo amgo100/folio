@@ -494,3 +494,43 @@ fn a_step_that_changes_one_part_repeats_no_other() {
     let all: Vec<usize> = own[1..].iter().flat_map(|slide| items(slide)).collect();
     assert_eq!(all, (1..=40).collect::<Vec<_>>());
 }
+
+/// A step that changes the title changes it on the first part: the others
+/// have it as the step leaves it, each once.
+#[test]
+fn a_title_that_changes_is_not_played_on_every_part() {
+    let mut text = String::from("#slide[\n= Many #uncover(\"2-\")[things]\n\n");
+    for n in 1..=40 {
+        text.push_str(&format!("- Item {n} of it.\n"));
+    }
+    text.push_str("]\n");
+    let own = slides("", &text);
+    let hides = |slide: &String| slide.contains("<a:noFill/>");
+    assert!(hides(&own[0]) && !own[1..].iter().any(hides));
+    let all: Vec<usize> = own[1..].iter().flat_map(|slide| items(slide)).collect();
+    assert_eq!(all, (1..=40).collect::<Vec<_>>());
+}
+
+/// Text that comes on a later step of a slide without a title is not there
+/// before its click, and text of a later part that goes is there until its
+/// own.
+#[test]
+fn what_comes_and_goes_on_a_split_slide_has_its_clicks() {
+    let mut body = String::new();
+    for n in 1..=40 {
+        body.push_str(&format!("- Item {n} of it.\n"));
+    }
+    let own = slides("", &format!("#slide[\n#uncover(\"2-\")[\n{body}\n]\n]\n"));
+    assert!(own.len() > 1);
+    assert_eq!(clicks(&own[0]), 1);
+    assert!(own[1..].iter().all(|slide| clicks(slide) == 0));
+
+    let own = slides(
+        "",
+        &format!(
+            "#slide[\n= Many\n\n#alert(\"3\")[Now.]\n\n{body}\n#uncover(\"1-2\")[Going.]\n]\n"
+        ),
+    );
+    let last = own.last().expect("a slide");
+    assert!(last.contains("Going.") && clicks(last) == 1, "{last}");
+}

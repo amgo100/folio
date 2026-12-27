@@ -762,8 +762,8 @@ fn walk<'a>(cx: &mut Cx<'a>, of: &Of<'a, '_>, source: Source<'_>) -> Raw {
     }
 }
 
-/// What a slide shows first and last ([`parts::Part::looks`]).
-type Looks = Option<(DeckSlide, DeckSlide)>;
+/// What a slide shows first and last ([`parts::Part::first`]).
+type Looks = [Option<DeckSlide>; 2];
 
 /// Makes the slides of one of the document's.
 struct Maker<'m, 'a, 'b> {
@@ -1010,12 +1010,17 @@ impl<'a> Maker<'_, 'a, '_> {
                     self.shrunk = Some(*own);
                 }
             }
-            let (slides, looks, own) = self.page(cx, page, full, &walks, paged.then_some(n));
+            let (slides, [first, last], own) =
+                self.page(cx, page, full, &walks, paged.then_some(n));
             planned.splits.extend(own.splits);
             planned.swaps += own.swaps;
             starts.extend(slides.iter().map(|(_, first)| *first));
             let slides = slides.into_iter().map(|(slide, _)| slide).collect();
-            out.push(parts::Part { slides, looks });
+            out.push(parts::Part {
+                slides,
+                first,
+                last,
+            });
         }
         starts.insert(first);
         // Steps that take several slides go through them one after the other,
@@ -1100,12 +1105,24 @@ impl<'a> Maker<'_, 'a, '_> {
                 *count += 1;
             }
         }
+        let later = part.is_some_and(|n| n > 0);
+        let title = walks.last().and_then(|(_, walk)| walk.title.clone());
+        let title = title.map(|title| TextBody {
+            anchor: None,
+            ..title
+        });
         let mut made: Vec<native::Made> = Vec::new();
         let mut last: Option<DeckSlide> = None;
         for (step, walk) in walks {
-            let own = self.made(cx, (page, layout), full, (*step, walk));
-            if made.is_empty() && part.is_some_and(|n| parts::look(&own.slide, n).is_none()) {
-                continue;
+            let mut own = self.made(cx, (page, layout), full, (*step, walk));
+            if later {
+                if made.is_empty() && parts::blank(&own.slide) {
+                    continue;
+                }
+                // The first has shown its title change; here it stands as the
+                // last step has it.
+                own.slide.title.clone_from(&title);
+                own.title = None;
             }
             // A step that changes nothing here is no click.
             let look = native::plain(&own.slide);
@@ -1143,7 +1160,7 @@ impl<'a> Maker<'_, 'a, '_> {
         };
         let steps: Vec<u32> = made.iter().map(|m| m.step).collect();
         let look = |made: Option<&native::Made>| parts::look(&made?.slide, part.unwrap_or(0));
-        let looks = look(made.first()).zip(look(made.last()));
+        let looks = [look(made.first()), look(made.last())];
         if made.len() < 2 {
             let slides = made.into_iter().zip(steps);
             let slides = slides.map(|(made, step)| {

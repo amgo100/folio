@@ -3058,7 +3058,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         // whose place its slides are found.
         let mut apart: Vec<u32> = step_numbers.iter().skip(1).copied().collect();
         if overflowed && owners_of.len() > 1 && build.sample(db).is_none() {
-            let starts = parts::starts(folio_core::motion::animations(db, build));
+            let starts = parts::starts(db, build);
             let made = fitted.split_off(start);
             let seen = parts::seen(made, &step_numbers, &starts, &cx.provenance);
             apart = seen.iter().skip(1).map(|(_, step)| *step).collect();

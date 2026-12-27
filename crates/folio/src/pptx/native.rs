@@ -643,7 +643,7 @@ pub(super) fn plain(slide: &DeckSlide) -> DeckSlide {
 
 /// Whether a paragraph is in view, and whether only part of it is: the
 /// writer hides what a step hides as text that shows nothing.
-pub(super) fn shown(paragraph: &Paragraph) -> (bool, bool) {
+fn shown(paragraph: &Paragraph) -> (bool, bool) {
     let hidden = paragraph.runs.iter().filter(|r| r.style.hidden).count();
     if paragraph.runs.is_empty() {
         (!paragraph.hidden, false)
