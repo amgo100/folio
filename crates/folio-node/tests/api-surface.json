@@ -1,5 +1,5 @@
 {
-  "api": "0.2.66",
+  "api": "0.2.67",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -87,6 +87,7 @@
       "outline",
       "painted",
       "pause",
+      "picture",
       "pointer",
       "presenter",
       "previous",

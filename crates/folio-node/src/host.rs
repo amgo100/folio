@@ -19,7 +19,7 @@
 //! the project again (its outline, thumbnails, fonts and painted pages)
 //! with an error that asks for the deck to be opened again.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 
 use folio::live::{
@@ -29,8 +29,8 @@ use folio::{
     Abs, BuildKey, Diagnostic, Failed, FileKind, FileRead, FontFile, FontOrigin, Name, Point,
     ProjectPath, Target, World, WorldBuilder,
 };
-use folio_component::{Key, PointerKind, SessionTime, Value, View};
-use folio_render::DisplayList;
+use folio_component::{Image, Key, PointerKind, SessionTime, Value, View};
+use folio_render::{Command, DisplayList};
 use folio_runtime::Session;
 use serde::Serialize;
 
@@ -665,6 +665,45 @@ pub struct Deck {
     /// The `#animate` timelines, which the session is given again when
     /// the deck is opened again.
     timelines: Vec<(folio_runtime::ElementId, folio_runtime::Timeline)>,
+    /// The pictures that lists encoded by [`Naming::Named`] name.
+    pictures: Pictures,
+}
+
+/// Whether an encoded display list holds its pictures' files.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum Naming {
+    /// It does, each time it draws one.
+    Whole,
+    /// It names them by content hash, and [`Deck::picture`] gives the
+    /// files: for a host that sends its windows each picture once (#2121).
+    Named,
+}
+
+impl Naming {
+    /// [`Naming::Named`] where a caller asks for it.
+    pub fn named(named: bool) -> Self {
+        if named { Self::Named } else { Self::Whole }
+    }
+}
+
+/// The pictures a deck's lists have named, by picture id.
+#[derive(Debug, Default)]
+struct Pictures(HashMap<String, Image>);
+
+impl Pictures {
+    /// Encodes a list, keeping the pictures it names.
+    fn encode(&mut self, list: &DisplayList, naming: Naming) -> Vec<u8> {
+        if naming == Naming::Whole {
+            return folio_render::wire::encode(list);
+        }
+        for item in &list.items {
+            if let Command::Image(item) = &item.command {
+                let id = folio_render::wire::picture_id(&item.image);
+                self.0.entry(id).or_insert_with(|| item.image.clone());
+            }
+        }
+        folio_render::wire::encode_with(list, |_| true)
+    }
 }
 
 impl Deck {
@@ -714,8 +753,7 @@ impl Deck {
         // stale still draws what it holds.
         let fonts = std::sync::OnceLock::new();
         let _ = fonts.set(font_table(&world, presentation.variant())?);
-        let mut seen: std::collections::HashMap<folio::NodeId, usize> =
-            std::collections::HashMap::new();
+        let mut seen: HashMap<folio::NodeId, usize> = HashMap::new();
         let nodes = presentation
             .slides()
             .slides
@@ -740,6 +778,7 @@ impl Deck {
             fonts,
             nodes,
             timelines,
+            pictures: Pictures::default(),
         }))
     }
 
@@ -913,6 +952,11 @@ impl Deck {
     /// The display lists of a step of a slide (slides counted from 0,
     /// steps from 1), as the live target lays it out.
     pub fn step(&mut self, slide: usize, step: u32) -> HostResult<StepLists> {
+        self.step_with(slide, step, Naming::Whole)
+    }
+
+    /// [`Self::step`], its lists with their pictures' files or naming them.
+    pub fn step_with(&mut self, slide: usize, step: u32, naming: Naming) -> HostResult<StepLists> {
         let laid = self.laid(slide)?;
         self.check_step(&laid, step)?;
         let layout = laid.at(step);
@@ -926,7 +970,7 @@ impl Deck {
             lists: layout
                 .lists
                 .iter()
-                .map(|l| folio_render::wire::encode(l))
+                .map(|l| self.pictures.encode(l, naming))
                 .collect(),
         })
     }
@@ -1203,6 +1247,18 @@ impl Deck {
     /// [`Deck::regions_due`] says when a change it holds back is due, and
     /// the host paints again then.
     pub fn painted(&mut self) -> HostResult<Option<Vec<u8>>> {
+        self.painted_with(Naming::Whole)
+    }
+
+    /// The file of a picture that a list given with [`Naming::Named`]
+    /// names, by picture id (`folio_render::wire::picture_id`); `None` for
+    /// one no list of the deck has named.
+    pub fn picture(&self, id: &str) -> Option<&[u8]> {
+        self.pictures.0.get(id).map(|image| &**image.bytes())
+    }
+
+    /// [`Self::painted`], its list with its pictures' files or naming them.
+    pub fn painted_with(&mut self, naming: Naming) -> HostResult<Option<Vec<u8>>> {
         let Some(at) = self.position() else {
             return Ok(None);
         };
@@ -1215,8 +1271,10 @@ impl Deck {
         let painted = self
             .paint
             .paint(world, &self.dynamics, &self.session, page, at)?;
-        Ok(painted
-            .map(|page| folio_render::wire::encode(&DisplayList::from_fragment(&page.fragment))))
+        Ok(painted.map(|page| {
+            let list = DisplayList::from_fragment(&page.fragment);
+            self.pictures.encode(&list, naming)
+        }))
     }
 
     /// When a live region of the slide shown holds back a change that is

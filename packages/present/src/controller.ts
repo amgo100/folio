@@ -1,13 +1,14 @@
 // The session controller: runs in the host's core process beside the
 // `folio-node` addon and keeps every window in step (SPEC §12.4).
 
-import type { SlideEffects } from "@folio/viewer";
+import { picturesNamed, type SlideEffects } from "@folio/viewer";
 
 import type {
   AudienceMessage,
   AudienceState,
   Clock,
   Command,
+  Drawn,
   Move,
   Place,
   PresenterMessage,
@@ -24,10 +25,18 @@ import type {
 export interface PresentCore {
   readonly isStale: boolean;
   outline(): unknown;
-  step(slide: number, step: number): StepLists;
+  /** With `named`, the lists may leave out their pictures' files, which `picture` then gives. */
+  step(slide: number, step: number, named?: boolean): StepLists;
   /** What a slide's step changes and its transition play; from host API 0.2.66. */
   effects?(slide: number): SlideEffects;
-  painted(): Uint8Array | null;
+  /** With `named`, as for `step`. */
+  painted(named?: boolean): Uint8Array | null;
+  /**
+   * The file of a picture that a list given with `named` names, by picture
+   * id; from host API 0.2.67. Without it lists are asked for whole, and
+   * those of a host's own wrapper that takes no `named` are whole too.
+   */
+  picture?(id: string): Uint8Array | null;
   goTo(slide: number, step: number, part?: number): boolean;
   /** Moves to the slide a label names; throws for a label on no slide. */
   goToLabel(label: string): boolean;
@@ -82,8 +91,12 @@ interface Channel {
    * draws: its lists, or the slide painted for its elements' views.
    */
   drawnSeq: number;
-  /** The painted slide the window was last sent. */
-  painted: Uint8Array | null;
+  /** The painted slide the window was last sent, undefined before its first state. */
+  painted: Uint8Array | null | undefined;
+  /** The ids of the pictures it has been sent. */
+  readonly pictures: Set<string>;
+  /** Its last state without the time, by which a tick tells whether anything changed. */
+  kept: string;
   listener: (event: { data: unknown }) => void;
 }
 
@@ -136,10 +149,13 @@ class ElapsedClock {
  * Keeps every window of a presentation in step: windows report their input
  * through their channel, the controller hands it to the one session, and
  * after each change sends every window its state, with a sequence number
- * that only goes up. Audience windows get only what the audience sees.
+ * that only goes up. A window is sent each picture's file once. Audience
+ * windows get only what the audience sees.
  */
 export class SessionController {
   readonly #core: PresentCore;
+  /** Whether the core's lists may name their pictures: it must give their files. */
+  readonly #named: boolean;
   readonly #channels = new Set<Channel>();
   #seq = 0;
   #leaks: { hasErrors: boolean; diagnostics: string } | null = null;
@@ -151,6 +167,7 @@ export class SessionController {
 
   constructor(core: PresentCore) {
     this.#core = core;
+    this.#named = typeof core.picture === "function";
   }
 
   /** The sequence number of the last state sent. */
@@ -180,12 +197,15 @@ export class SessionController {
     return detach;
   }
 
-  /** A tick of the host's clock, in microseconds since the session started. */
+  /**
+   * A tick of the host's clock, in microseconds since the session started.
+   * Windows are sent a state only where it changes more than the time.
+   */
   tick(microsSinceStart: number): void {
     this.#core.tick(microsSinceStart);
     // The clock never runs back.
     this.#now = Math.max(this.#now, microsSinceStart);
-    this.#broadcast();
+    this.#broadcast(false);
   }
 
   /**
@@ -248,14 +268,16 @@ export class SessionController {
       next: null,
       effectsOf: null,
       drawnSeq: 0,
-      painted: null,
+      painted: undefined,
+      pictures: new Set(),
+      kept: "",
       listener: (event) => this.#receive(channel, event.data),
     };
     this.#channels.add(channel);
     port.addEventListener("message", channel.listener);
     port.start?.();
     first?.();
-    this.#send(channel, this.#seq);
+    this.#send(channel, this.#seq, this.#core.painted(this.#named), true);
     return () => this.#detach(channel);
   }
 
@@ -364,71 +386,97 @@ export class SessionController {
     return this.#core.presenter()?.place ?? null;
   }
 
-  #broadcast(): void {
-    this.#seq += 1;
-    for (const channel of this.#channels) {
-      this.#send(channel, this.#seq);
-    }
-  }
-
   /**
-   * The painted slide to send a window, noting the state as the last to
-   * change what the window times its paint by where it changes: its lists
-   * or the painted slide, as `<folio-slide>` does (#1467).
+   * Sends every window the state it is in, or with `force` false only the
+   * windows for which more than the clock changed.
    */
-  #painted(channel: Channel, seq: number): Uint8Array | null {
-    const painted = this.#core.painted();
-    if (!sameBytes(painted, channel.painted)) {
-      channel.painted = painted;
-      channel.drawnSeq = seq;
+  #broadcast(force = true): void {
+    if (this.#channels.size === 0) {
+      if (force) this.#seq += 1;
+      return;
     }
-    return painted;
+    const seq = this.#seq + 1;
+    // Painted once for all windows.
+    const painted = this.#core.painted(this.#named);
+    for (const channel of this.#channels) {
+      this.#send(channel, seq, painted, force);
+    }
+    if (force) this.#seq = seq;
   }
 
   /**
    * What a window is sent where the place shown is not the one it has: the
    * step's lists, a presenter's next step's too, the slide's effects where
    * it has another's, and whether the place is the next after the one it
-   * had. Nothing otherwise. The channel is changed once the core has given
-   * all of it: a step that cannot be laid out now is asked for again with
-   * the next state.
+   * had; with the place after, which the channel keeps.
    */
-  #moved(channel: Channel, seq: number, place: Place): Move & { nextStep?: StepLists | null } {
-    const at = key(place);
-    if (channel.has === at) return {};
+  #moved(channel: Channel, place: Place): { move: Move & { nextStep?: StepLists | null }; next: string | null } {
     const core = this.#core;
     const move: Move & { nextStep?: StepLists | null } = {
-      step: core.step(place.slide, place.step), forward: channel.next === at,
+      step: core.step(place.slide, place.step, this.#named), forward: channel.next === key(place),
     };
     if (channel.effectsOf !== place.slide) move.effects = core.effects?.(place.slide) ?? null;
     const next = core.presenter()?.next ?? null;
-    if (channel.role === "presenter") move.nextStep = next ? core.step(next.slide, next.step) : null;
-    channel.has = at;
-    channel.next = next && key(next);
-    channel.effectsOf = place.slide;
-    channel.drawnSeq = seq;
-    return move;
+    if (channel.role === "presenter") move.nextStep = next ? core.step(next.slide, next.step, this.#named) : null;
+    return { move, next: next && key(next) };
   }
 
-  #send(channel: Channel, seq: number): void {
-    const core = this.#core;
-    if (channel.role === "audience") {
-      const state = core.audience();
-      if (!state) return;
-      const painted = this.#painted(channel, seq);
-      const move = this.#moved(channel, seq, state.place);
-      const message: AudienceMessage = { type: "state", seq, state, screen: this.screen, painted, ...move };
-      channel.port.postMessage(message);
-    } else {
-      const state = core.presenter();
-      if (!state) return;
-      const painted = this.#painted(channel, seq);
-      const move = this.#moved(channel, seq, state.place);
-      const message: PresenterMessage = {
-        type: "state", seq, state, screen: this.screen, clock: this.clock, painted, ...move,
-      };
-      channel.port.postMessage(message);
+  /** The files of the pictures `lists` name that a window has not been sent. */
+  #pictures(channel: Channel, lists: Uint8Array[]): Record<string, Uint8Array> | null {
+    const files: Record<string, Uint8Array> = {};
+    for (const id of new Set(lists.flatMap(picturesNamed))) {
+      if (channel.pictures.has(id)) continue;
+      const file = this.#core.picture?.(id);
+      if (file) files[id] = file;
     }
+    return Object.keys(files).length > 0 ? files : null;
+  }
+
+  /**
+   * Sends a window its state, with what it draws where that is new to it:
+   * the lists of a place it has not got, a painted page other than its
+   * last, and the pictures these name that it was never sent. Without
+   * `force`, nothing where only the clock changed since its last state; a
+   * presenter's clock that runs is sent once a second. The channel is
+   * changed once the core has given all of it: a step that cannot be laid
+   * out now is asked for again with the next state.
+   */
+  #send(channel: Channel, seq: number, painted: Uint8Array | null, force: boolean): void {
+    const core = this.#core;
+    const presenter = channel.role === "presenter";
+    const state = presenter ? core.presenter() : core.audience();
+    if (!state) return;
+    const clock = this.clock;
+    const kept = JSON.stringify([
+      { ...state, now: 0 }, this.screen, presenter && [clock.running, Math.floor(clock.elapsed / 1_000_000)],
+    ]);
+    const at = key(state.place);
+    const moves = channel.has !== at;
+    const repainted = channel.painted === undefined || !sameBytes(painted, channel.painted);
+    if (!force && !moves && !repainted && kept === channel.kept) return;
+
+    const moved = moves ? this.#moved(channel, state.place) : null;
+    const lists = [moved?.move.step, moved?.move.nextStep].flatMap((step) => step?.lists ?? []);
+    if (repainted && painted) lists.push(painted);
+    const pictures = this.#pictures(channel, lists);
+
+    if (moved) {
+      channel.has = at;
+      channel.next = moved.next;
+      channel.effectsOf = state.place.slide;
+    }
+    if (repainted) channel.painted = painted;
+    // A window times its paint from the state that last changed what it
+    // draws, as `<folio-slide>` does (#1467).
+    if (moved || repainted) channel.drawnSeq = seq;
+    channel.kept = kept;
+    for (const id of Object.keys(pictures ?? {})) channel.pictures.add(id);
+    this.#seq = seq;
+    const drawn: Drawn = { ...(repainted && { painted }), ...(pictures && { pictures }) };
+    const message = {
+      type: "state", seq, state, screen: this.screen, ...(presenter && { clock }), ...drawn, ...moved?.move,
+    } as AudienceMessage | PresenterMessage;
+    channel.port.postMessage(message);
   }
 }
 

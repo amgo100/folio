@@ -24,6 +24,27 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.67
+
+`PresentSession.step(slide, step, named?)` and `painted(named?)` take
+`named`: with it their lists name their pictures by content hash instead of
+holding the files, and `PresentSession.picture(id)` gives the file of one, by
+the id `picturesNamed(list)` of `@folio/viewer` reads
+(`<content hash>/<format>`; SPEC §12.4, D-2121-1, #2121). Without it they
+answer as before. Breaks nothing in the addon.
+
+`@folio/present` of this version changes what its windows are sent:
+`SessionController` sends a window the file of each picture once, in a
+state's `pictures`, `painted` only where the painted page is another than the
+window's last, and no state for a tick that changes only the time (a
+presenter's running clock comes once a second). `PresentWindow` keeps what
+came (`pictures`, `paintedList`), and `<folio-slide>` draws from it. A host
+that draws the lists itself decodes them with `decode(list,
+window.pictures)` and reads `window.paintedList` instead of a state's
+`painted`. A host that hands the controller a wrapper of the session passes
+`named` on and offers `picture`; one that does not sends whole lists, as
+before.
+
 ## 0.2.66
 
 Adds `PresentSession.effects(slide)`: the slide's transition, its step

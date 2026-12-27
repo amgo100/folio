@@ -151,19 +151,27 @@ for (const file of walk(renderer).filter((f) => f.endsWith(".js") && !f.startsWi
 // (presentation mode, #154), which Node cannot load as TypeScript, is
 // copied beside the core with its types stripped, and the core's import
 // of it pointed there. Its own imports are relative, so they are kept,
-// renamed to `.js`.
+// renamed to `.js`, except that of @folio/viewer, whose compiled modules
+// are copied beside it: the controller reads which pictures a list names.
 const presentSrc = join(repo, "packages", "present", "src");
 const presentOut = join(dist, "core", "lib", "present");
+const viewerDist = join(repo, "packages", "viewer", "dist");
+const viewerOut = join(dist, "core", "lib", "viewer");
 mkdirSync(presentOut, { recursive: true });
 for (const name of ["index.ts", "controller.ts", "window.ts", "protocol.ts"]) {
   const text = strip(readFileSync(join(presentSrc, name), "utf8"), name)
     .replace(IMPORT, (whole, head, q, spec) => {
+      if (spec === "@folio/viewer") return `${head}${q}../viewer/index.js${q}`;
       if (!spec.startsWith(".")) throw new Error(`packages/present/src/${name}: the core cannot import "${spec}"`);
       return `${head}${q}${jsName(spec)}${q}`;
     });
   writeFileSync(join(presentOut, jsName(name)), text);
 }
-for (const file of walk(join(dist, "core")).filter((f) => f.endsWith(".js") && !f.startsWith(presentOut))) {
+mkdirSync(viewerOut, { recursive: true });
+for (const name of readdirSync(viewerDist).filter((f) => f.endsWith(".js"))) {
+  copyFileSync(join(viewerDist, name), join(viewerOut, name));
+}
+for (const file of walk(join(dist, "core")).filter((f) => f.endsWith(".js") && !f.startsWith(join(dist, "core", "lib")))) {
   const text = readFileSync(file, "utf8").replace(IMPORT, (whole, head, q, spec) =>
     (spec === "@folio/present" ? `${head}${q}${relative(dirname(file), join(presentOut, "index.js")).split(sep).join("/").replace(/^(?!\.)/, "./")}${q}` : whole));
   writeFileSync(file, text);

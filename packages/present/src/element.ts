@@ -6,7 +6,7 @@
 // the rest of the package (`index.ts`) runs in Node too.
 
 import {
-  contentHash, decode, type DisplayList, EffectPlayer, type EffectReport, type FigureLoader, type GlyphRequest, type Painted,
+  decode, type DisplayList, EffectPlayer, type EffectReport, type FigureLoader, type GlyphRequest, type Painted, type Pictures,
 } from "@folio/viewer";
 import { defineFolioPage, type FolioPageElement, PAINTED_EVENT } from "@folio/viewer/element";
 
@@ -74,7 +74,6 @@ export class FolioSlideElement extends HTMLElement {
   // The move whose effects start when the page shows its place.
   #move: (() => boolean) | null = null;
   #painted: Uint8Array | null = null;
-  #paintedKey: string | null = null;
   #shown: { from: object; part: number; list: DisplayList } | null = null;
   #screen: Screen = { blank: false, laser: null };
   #seq = -1;
@@ -134,8 +133,7 @@ export class FolioSlideElement extends HTMLElement {
     this.#seq = -1;
     this.#step = window?.step ?? null;
     this.#nextStep = window?.nextStep ?? null;
-    this.#painted = null;
-    this.#paintedKey = null;
+    this.#painted = window?.paintedList ?? null;
     this.#place = null;
     this.#visible = null;
     this.#showAtOnce();
@@ -179,14 +177,8 @@ export class FolioSlideElement extends HTMLElement {
     this.#place = message.state.place;
     this.#part = message.state.place.part ?? 0;
     this.#nextPart = "next" in message.state ? message.state.next?.part ?? 0 : 0;
-    // A painted slide comes with every state, copied: it is the one shown
-    // while its bytes are the same.
-    const painted = message.painted ?? null;
-    const key = painted ? `${painted.length}/${contentHash(painted)}` : null;
-    if (key !== this.#paintedKey) {
-      this.#painted = painted;
-      this.#paintedKey = key;
-    }
+    // Only a painted page other than the last comes with a state.
+    if (message.painted !== undefined) this.#painted = message.painted;
     this.#screen = message.screen ?? { blank: false, laser: null };
     this.#update();
     if (!message.step) return;
@@ -223,6 +215,7 @@ export class FolioSlideElement extends HTMLElement {
     const effects = this.#window?.effects;
     const to = this.#place;
     const toStep = this.#step;
+    const pictures = this.#window?.pictures;
     if (this.show === "next" || !effects || !from || !to || !fromStep || !toStep) return null;
     if (from.slide !== to.slide) {
       // From what is on screen, which is a slide before that one's where
@@ -238,9 +231,9 @@ export class FolioSlideElement extends HTMLElement {
     const part = to.part ?? 0;
     const shown = (from.part ?? 0) === part ? fromShown : null;
     return () => {
-      const list = pageOf(toStep, part);
+      const list = pageOf(toStep, part, pictures);
       if (!list) return false;
-      const old = pageOf(fromStep, part) ?? { ...list, items: [] };
+      const old = pageOf(fromStep, part, pictures) ?? { ...list, items: [] };
       return this.#effects.playStep(effects, part,
         { step: from.step, list: old, shown }, { step: to.step, list, shown: this.#shown?.list });
     };
@@ -254,7 +247,9 @@ export class FolioSlideElement extends HTMLElement {
     const from: Uint8Array | StepLists | null = !next && this.#painted ? this.#painted : step;
     const part = next ? this.#nextPart : this.#part;
     if (this.#shown?.from !== from || this.#shown?.part !== part) {
-      const list = !from ? null : from instanceof Uint8Array ? listOf(from) : pageOf(from, part);
+      const pictures = this.#window?.pictures;
+      const list = !from ? null
+        : from instanceof Uint8Array ? listOf(from, pictures) : pageOf(from, part, pictures);
       if (list && from) {
         this.#shown = { from, part, list };
         // Its paint is timed from the state that brought it.
@@ -322,8 +317,8 @@ export class FolioSlideElement extends HTMLElement {
   }
 }
 
-function listOf(bytes: Uint8Array): DisplayList | null {
-  const message = decode(bytes);
+function listOf(bytes: Uint8Array, pictures?: Pictures): DisplayList | null {
+  const message = decode(bytes, pictures);
   return message.kind === "list" ? message.list : null;
 }
 
@@ -331,10 +326,10 @@ function listOf(bytes: Uint8Array): DisplayList | null {
 const decoded = new WeakMap<StepLists, (DisplayList | null)[]>();
 
 /** A page of a step as the core laid it out, decoded once. */
-function pageOf(step: StepLists, part: number): DisplayList | null {
+function pageOf(step: StepLists, part: number, pictures?: Pictures): DisplayList | null {
   let pages = decoded.get(step);
   if (!pages) decoded.set(step, pages = []);
-  if (pages[part] === undefined) pages[part] = step.lists[part] ? listOf(step.lists[part]) : null;
+  if (pages[part] === undefined) pages[part] = step.lists[part] ? listOf(step.lists[part], pictures) : null;
   return pages[part];
 }
 
