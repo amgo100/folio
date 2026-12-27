@@ -7551,9 +7551,16 @@ impl Builder<'_> {
             return;
         }
         for event in self.pending.iter_mut().rev() {
-            // Those after a layout container that ends the content.
+            // Those after a layout container or a hidden block that ends the
+            // content, but for what padding or a border there holds.
             if let Event::Parts(parts) = event {
-                parts.retain(|part| !matches!(part, Part::Space(_)));
+                for part in parts.iter_mut().rev() {
+                    match part {
+                        Part::Solid(h) if *h != Abs::zero() => break,
+                        Part::Space(h) => *h = Abs::zero(),
+                        _ => {}
+                    }
+                }
             }
             let Event::Close(block) = event else { break };
             let bottom = block.inset().bottom;
