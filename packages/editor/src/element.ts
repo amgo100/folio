@@ -1,6 +1,7 @@
 // `<folio-editor>`: a framework-free web component that shows the pages of
 // a build with @folio/viewer's `<folio-page>` and edits them: a click places
-// the caret, a drag selects, and the keyboard and input methods type
+// the caret, a double click selects the word (and a drag on from it by
+// words), a drag selects, and the keyboard and input methods type
 // through EditContext (`input.ts`) into an `EditorSession`. The host gives
 // it a session, or a core and the path of the file to edit, and themes it
 // by CSS custom properties:
@@ -68,6 +69,10 @@ export class FolioEditorElement extends HTMLElement {
   private unsubscribe: (() => void) | null = null;
   private frame = 0;
   private dragging = false;
+  // The press the caret was just placed for, until its `mousedown` tells whether it is a double click's.
+  private placedAt: { page: number; x: number; y: number } | null = null;
+  // A double click's button is held: a drag selects by words.
+  private byWords = false;
   /** Counts pointer actions, so that an element chosen by an earlier one is dropped. */
   private pointerSeq = 0;
   private pressedAt: { x: number; y: number } | null = null;
@@ -109,6 +114,7 @@ export class FolioEditorElement extends HTMLElement {
     this.pagesEl.setAttribute("part", "pages");
     root.append(style, this.pagesEl);
     this.addEventListener("pointerdown", (e) => this.pointer(e, false));
+    this.addEventListener("mousedown", (e) => this.pressed(e));
     this.addEventListener("pointermove", (e) => {
       // A press in the margin that moves is no click: it adds no note.
       const from = this.pressedAt;
@@ -337,9 +343,29 @@ export class FolioEditorElement extends HTMLElement {
     if (at) void this.handles?.drag(at.page, at.x, at.y);
   }
 
+  /**
+   * The `mousedown` that follows a press the caret was placed for, which
+   * counts the presses as the system's double-click time and distance have
+   * them (`pointerdown` does not): the second selects the word, and the
+   * browser selects nothing of its own and leaves the focus where it is.
+   */
+  private pressed(e: MouseEvent): void {
+    const at = this.placedAt;
+    this.placedAt = null;
+    if (e.button > 0 || !this.current || !at) return;
+    e.preventDefault();
+    if (e.detail < 2 || e.shiftKey) return;
+    this.byWords = true;
+    void this.current.clickWord(at.page, at.x, at.y);
+  }
+
   private pointer(e: PointerEvent, extend: boolean): void {
     const session = this.current;
     if (!session || e.button > 0) return;
+    if (!extend) {
+      this.byWords = false;
+      this.placedAt = null;
+    }
     const point = this.pointOf(e);
     if (!point) return;
     const index = point.page;
@@ -359,7 +385,7 @@ export class FolioEditorElement extends HTMLElement {
       return;
     }
     const handles = this.handles;
-    if (!extend && !e.shiftKey && !e.altKey && e.detail <= 1 && handles && handles.hovered === null
+    if (!extend && !e.shiftKey && !e.altKey && handles && handles.hovered === null
       && handles.inMargin(index, at.x, at.y)) {
       // A click in the margin column, beside no note: a sidenote is added
       // at the end of the body line beside it, with the caret in it, once
@@ -396,7 +422,11 @@ export class FolioEditorElement extends HTMLElement {
     if (!extend) {
       this.dragging = true;
       this.focus({ preventScroll: true });
-      e.preventDefault();
+      this.placedAt = point;
+    }
+    if (extend && this.byWords) {
+      void session.clickWord(index, at.x, at.y, true);
+      return;
     }
     const clicked = session.click(index, at.x, at.y, extend || e.shiftKey);
     if (choosing) void Promise.all([asked, clicked]).then(([found]) => chosen(found));

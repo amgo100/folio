@@ -23,6 +23,7 @@ Click in the text and type. The rest works on the place you clicked:
 
 | To | Do this |
 | --- | --- |
+| Select a word, or several | Double-click it, and drag on for more |
 | Make text strong or emphasised | *Ctrl+B*, *Ctrl+I* |
 | Turn a paragraph into a heading or a list | *Format* menu |
 | Insert a question, part, figure or other element | The toolbar at the caret, *Insert…* |
