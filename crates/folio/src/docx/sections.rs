@@ -865,7 +865,7 @@ pub(super) fn make(
                 || right.backdrop != left.backdrop
         });
 
-    let numberings = numbers(cx, styled, &plans);
+    let numberings = numbers(cx, styled, &plans, mirrored);
     // Whether the document shows the numbers of pages in its text.
     let refers = resolve_counters(cx.db, cx.build)
         .as_ref()
@@ -1600,8 +1600,9 @@ fn opening_pages(cx: &Cx<'_>, plans: &[Plan]) -> Vec<Option<usize>> {
 /// numbering is another than the one before it: at the number Folio's
 /// layout gives the page, which is 1 unless the numbering goes on after
 /// pages of another. A first page of its own numbering counts as page 0 of
-/// its section where other pages follow it there, so that the next is 1.
-fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan]) -> Numberings {
+/// its section, so that the page after it is 1, unless it is alone there in
+/// a two-sided (`mirrored`) document.
+fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan], mirrored: bool) -> Numberings {
     let props = &*styled.properties;
     let of = |style: &MasterStyle| page_numbering(props, style);
     let patterns: Vec<Option<EcoString>> = plans
@@ -1657,14 +1658,19 @@ fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan]) -> Numberings {
         true => Vec::new(),
         false => opening_pages(cx, plans),
     };
-    // A first page of its own numbering that is alone in its section needs
-    // no number of Word's: the next section on a new page says where it
-    // starts. So it stays the right-hand page 1, with its margins.
+    // Word takes page 0 for a left-hand page. A first page of its own
+    // numbering that is alone in its section needs no such number, as the
+    // next section on a new page says where it starts, so in a two-sided
+    // document it stays the right-hand page 1, with its margins.
     let next = (plans.iter().enumerate().skip(1))
         .find(|(_, plan)| plan.start != SectionStart::Continuous)
         .map(|(at, _)| at);
-    let end = next.and_then(|at| opens.get(at).copied().flatten());
-    let alone = patterns.first().is_some_and(|p| *p != first)
+    let end = match next {
+        Some(at) => opens.get(at).copied().flatten(),
+        None => Some(usize::MAX),
+    };
+    let alone = mirrored
+        && patterns.first().is_some_and(|p| *p != first)
         && end.is_some_and(|end| pages.iter().filter(|(at, _)| *at < end).count() == 1);
     let after_cover = next.filter(|_| alone);
     let sections = (patterns.iter().enumerate())

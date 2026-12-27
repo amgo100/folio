@@ -999,7 +999,7 @@ fn blank_pages_leave_the_numbers_of_sections() {
         .map(|s| s.split("w:start=\"").nth(1).map_or("", |s| &s[..1]))
         .collect();
     // One is page 1, blank page 2, Two page 3, and the text after the data 4.
-    assert_eq!(starts, ["", "1", "", "1", "4"], "{found:?}");
+    assert_eq!(starts, ["0", "", "", "1", "4"], "{found:?}");
     let footer = printed(referenced(&parts, found[4], "footerReference", "default"));
     assert_eq!(footer, "Page {PAGE}1 of 4");
 }
@@ -1069,27 +1069,35 @@ fn a_lowercase_footer_has_small_numbers() {
 /// and the next section says where it starts; one that shares its section
 /// is page 0.
 #[test]
-fn a_cover_alone_in_its_section_is_a_right_hand_page() {
-    let styles = "page { sides: two; }\npage:first { page-numbering: none; }\n\
+fn a_two_sided_cover_alone_in_its_section_is_a_right_hand_page() {
+    let styles = "page:first { page-numbering: none; }\n\
                   page.wide { margin-inner: 30mm; }\n\
                   page.front { page-numbering: \"i\"; }\n\
                   section.front { break-before: page(front); }\n\
                   section.wide { break-before: page(wide); }\n\
                   section.next { break-before: page; }\n\
                   section.odd { break-before: odd-page; }\n";
-    for (class, starts) in [
-        ("front", vec!["", "1"]),
-        ("wide", vec!["", "1"]),
-        ("odd", vec!["", "1"]),
-        ("next", vec!["0"]),
+    for (sides, class, starts) in [
+        ("two", "front", vec!["", "1"]),
+        ("two", "wide", vec!["", "1"]),
+        ("two", "odd", vec!["", "1"]),
+        ("two", "next", vec!["0"]),
+        ("two", "", vec![""]),
+        ("one", "front", vec!["0", "1"]),
+        ("one", "wide", vec!["0", ""]),
+        ("one", "", vec!["0"]),
     ] {
-        let text = format!("Cover.\n\n#section(class: \"{class}\")[\n= Next\n\nText.\n]\n");
-        let (parts, _) = compile(&world(styles, &text));
+        let next = match class {
+            "" => String::new(),
+            _ => format!("#section(class: \"{class}\")[\n= Next\n\nText.\n]\n"),
+        };
+        let styles = format!("page {{ sides: {sides}; }}\n{styles}");
+        let (parts, _) = compile(&world(&styles, &format!("Cover.\n\n{next}")));
         let found: Vec<&str> = sections(part(&parts, "word/document.xml"))
             .iter()
             .map(|s| s.split("w:start=\"").nth(1).map_or("", |s| &s[..1]))
             .collect();
-        assert_eq!(found, starts, "{class}");
+        assert_eq!(found, starts, "{sides} {class}");
     }
 }
 
