@@ -1681,195 +1681,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             Some((lines, folio_core::text::text(db, pass).as_ref()?))
         });
         set.map_or_else(HashMap::new, |(lines, text)| {
-            // How each face shares PowerPoint's single spacing, read once.
-            let drops = std::cell::RefCell::new(HashMap::<usize, Option<f64>>::new());
-            let set = |(owner, (index, block)): (&Location, &(usize, &TextBlock))| {
-                let length = |name: &str| match block.style.value(props, props.builtin(name)) {
-                    Some(Value::Length(l)) => *l,
-                    _ => Abs::zero(),
-                };
-                let laid = lines;
-                let mut lines = Cow::Borrowed(&laid.paragraphs.get(*index)?.lines[..]);
-                let size = length("font-size");
-                let paragraph = text.paragraphs.get(*index)?;
-                let mut input = folio_core::layout::input(paragraph, props, cx.render.fonts);
-                input.objects = laid.maths.metrics(&paragraph.objects);
-                // The marker that PowerPoint sets as a bullet or a number is
-                // not on its line, but in the room beside the line.
-                let starts =
-                    |m: &&EcoString| paragraph.shaped.paragraph.text.starts_with(m.as_str());
-                let marker = cx.markers.get(owner).filter(starts).map_or(0, |m| m.len());
-                let led = |range: &std::ops::Range<usize>| range.end <= marker;
-                let more = without_marker(&mut lines, &paragraph.shaped, &input, led);
-                let lines = &*lines;
-                let of_style =
-                    folio_core::layout::text_line_box(cx.render.fonts, &paragraph.style, props);
-                // Its text on the line, not raised, and no objects, which
-                // have no face.
-                let ranges = paragraph.shaped.paragraph.segments.iter();
-                let segments = paragraph.segments.iter().zip(&input.segments);
-                let mut texts: Vec<_> = ranges
-                    .zip(segments)
-                    .filter(|(_, (_, m))| m.shift == Abs::zero())
-                    .filter_map(|(t, (s, m))| {
-                        let drop = *drops.borrow_mut().entry(s.face?).or_insert_with(|| {
-                            let font = cx.render.fonts.faces().get(s.face?)?.font()?;
-                            let spacing = font.office_spacing();
-                            (spacing > 0.0).then(|| 1.0 - font.office_descent() / spacing)
-                        });
-                        // A marker beside the line is as large as the text there.
-                        let share = match led(&t.range) && m.size > size {
-                            true => size.to_pt() / m.size.to_pt(),
-                            false => 1.0,
-                        };
-                        let own = m.size * share;
-                        // A `line-height` sets how far its line reaches,
-                        // whatever its font does.
-                        let (ascent, descent) = match &input.style.strut {
-                            Some(strut) => strut.text(&input.style, own),
-                            None => (m.ascent * share, m.descent * share),
-                        };
-                        Some((&t.range, TextLine::of(own, ascent, descent, drop)))
-                    })
-                    .collect();
-                // A line is its text's, where its marker is no larger.
-                texts.sort_by_key(|(range, _)| led(range));
-                let texts = || texts.iter().copied();
-                // The largest text on a line is what PowerPoint spaces it by.
-                let on = |line: &folio_core::layout::Line| {
-                    texts()
-                        .filter(|(range, _)| {
-                            range.start < line.content_end && range.end > line.range.start
-                        })
-                        .map(|(_, text)| text)
-                        .reduce(|a, b| if b.size > a.size { b } else { a })
-                };
-                let own = texts()
-                    .map(|(_, text)| text)
-                    .find(|t| t.size == size.to_pt());
-                let mut set = LineSet::of(lines, on, own, size, of_style, scale)?;
-                set.marker = more;
-                // A template spaces its lines itself, and the percentage would
-                // widen a line that holds a tall formula by more than
-                // layout's leading: a block without a second line does not
-                // need it.
-                let mut wraps = false;
-                let mut tall = false;
-                for child in &block.children {
-                    let TextFlow::Paragraph(index) = child else {
-                        continue;
-                    };
-                    wraps |= laid.paragraphs.get(*index)?.lines.len() > 1;
-                    tall |= holds_tall(text.paragraphs.get(*index)?, &laid.maths, size);
-                }
-                if on_template || (tall && !wraps) {
-                    set.percent = SINGLE;
-                    set.single = true;
-                }
-                // Cambria Math sets the parts of a fraction further apart.
-                let formulas = collected.paragraphs.get(*index)?.objects.iter();
-                let mut formulas = formulas
-                    .filter_map(|o| collected.maths.get(o.math.as_ref()?.formula))
-                    .map(|math| &math.formula);
-                if !on_template
-                    && tall
-                    && !wraps
-                    && texts().next().is_some()
-                    && formulas.any(folio_ooxml::omml::has_fraction)
-                {
-                    let single = set.first.single(set.scale).1;
-                    let reach = FRACTION * set.first.size / set.scale;
-                    set.grown = (reach - set.raised - single).max(0.0);
-                }
-                if tall && wraps {
-                    let first = lines.first()?;
-                    let objects = collected.paragraphs.get(*index)?.objects.iter();
-                    let mut maths = objects
-                        .filter(|o| first.range.contains(&o.at))
-                        .filter_map(|o| collected.maths.get(o.math.as_ref()?.formula))
-                        .map(|math| &math.formula);
-                    let above = set.raised + set.first.single(set.scale).1;
-                    let reach = FRACTION * set.first.size / set.scale;
-                    set.grows = Some(match maths.any(folio_ooxml::omml::has_fraction) {
-                        true => (reach - above).max(0.0),
-                        false => 0.0,
-                    });
-                }
-                // One line of a formula alone, which has no face.
-                let alone = collected.paragraphs.get(*index)?.objects.iter();
-                let mut alone = alone.filter(|o| o.math.is_some()).peekable();
-                if let [line] = lines
-                    && texts().next().is_none()
-                    && alone.peek().is_some()
-                    && let Some(font) =
-                        crate::office_shapes::text_font(props, &block.style, cx.render.fonts)
-                    && font.office_spacing() > 0.0
-                {
-                    let drop = 1.0 - font.office_descent() / font.office_spacing();
-                    let text = TextLine::of(size, line.ascent, line.descent, Some(drop));
-                    let (single, drop) = text.single(set.scale);
-                    // The line is as tall as text (SPEC §8.2), which has its room
-                    // in PowerPoint's own spacing.
-                    let sizes = || input.objects.iter();
-                    let above = sizes().map(|m| m.ascent.to_pt()).fold(drop, f64::max);
-                    let below = (sizes().map(|m| m.descent.to_pt())).fold(single - drop, f64::max);
-                    let mut maths = alone.filter_map(|o| {
-                        let math = collected.maths.get(o.math.as_ref()?.formula)?;
-                        Some(&math.formula)
-                    });
-                    let fraction = match maths.any(folio_ooxml::omml::has_fraction) {
-                        true => FRACTION * text.size / set.scale,
-                        false => 0.0,
-                    };
-                    set.lone = Some((above.max(fraction), below));
-                }
-                // The lines of a block of several paragraphs are not known
-                // by its first.
-                let paragraphs = block.children.iter();
-                let paragraphs = paragraphs.filter(|c| matches!(c, TextFlow::Paragraph(_)));
-                if paragraphs.count() == 1 {
-                    set.pieces = folio_core::layout::pieces(&input);
-                }
-                let gutter = input.style.hang.map_or(0.0, |hang| hang.gutter.to_pt());
-                set.gutter = gutter;
-                set.slot = laid.slots.get(*index)?.width.to_pt();
-                set.stretches = stretches(&collected.paragraphs.get(*index)?.paragraph.text, lines);
-                // Of all its paragraphs, such as those around a list in it.
-                let own = block.children.iter().filter_map(|child| match child {
-                    TextFlow::Paragraph(index) => Some(*index),
-                    TextFlow::Block(_) => None,
-                });
-                set.whole = Whole::most(own.filter_map(|i| {
-                    Whole::of(
-                        collected.paragraphs.get(i)?,
-                        &text.paragraphs.get(i)?.shaped.breaks,
-                        &laid.paragraphs.get(i)?.lines,
-                        laid.slots.get(i)?.width,
-                    )
-                }));
-                // An image on its first line leaves the text, whose line is
-                // no taller for it, as it is for a formula.
-                let first = lines.first()?.range.clone();
-                let objects = collected.paragraphs.get(*index)?.objects.iter();
-                let mut objects = objects.filter(|o| first.contains(&o.at)).peekable();
-                if objects.peek().is_some() && objects.all(|o| o.image.is_some()) {
-                    set.raised = 0.0;
-                }
-                // Nor is its last line deeper for one that hangs below it.
-                let last = lines.last()?.range.clone();
-                let objects = collected.paragraphs.get(*index)?.objects.iter();
-                let mut objects = objects.filter(|o| last.contains(&o.at)).peekable();
-                if objects.peek().is_some() && objects.all(|o| o.image.is_some()) {
-                    set.lowered = 0.0;
-                }
-                let objects = &collected.paragraphs.get(*index)?.objects;
-                set.set_heights(lines, on, |line| {
-                    let mut objects = objects.iter().filter(|o| line.range.contains(&o.at));
-                    objects.any(|o| o.image.is_none())
-                });
-                Some((*owner, set))
-            };
-            cx.first_paragraphs.iter().filter_map(set).collect()
+            line_sets_of(&cx, (lines, text), scale, on_template)
         })
     };
     // PowerPoint sets text in a placeholder across it, but for the padding
@@ -2508,15 +2320,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 if !overflowing.insert(span) {
                     continue;
                 }
-                diag::report(
-                    db,
-                    Diagnostic::warning(
-                        span,
-                        "this grid is taller than its slide, so its shapes on the PowerPoint \
-                         slide overlap where the PDF slide continues on another page",
-                    )
-                    .with_code("pptx-grid-overflow"),
-                );
+                grid_overflows(db, span);
             }
             if !on_template {
                 for item in &mut free {
@@ -4148,6 +3952,215 @@ impl Fitting {
             least: MIN_AUTO_SCALE,
         }
     }
+}
+
+/// How the lines of each block stand in a layout pass's `lines` of `text`,
+/// by the block's first paragraph.
+fn line_sets_of(
+    cx: &Cx<'_>,
+    (lines, text): (&folio_core::layout::Lines, &folio_core::text::Text),
+    scale: (f64, f64),
+    on_template: bool,
+) -> HashMap<Location, LineSet> {
+    let (props, collected) = (cx.props, cx.collected);
+    // How each face shares PowerPoint's single spacing, read once.
+    let drops = std::cell::RefCell::new(HashMap::<usize, Option<f64>>::new());
+    let set = |(owner, (index, block)): (&Location, &(usize, &TextBlock))| {
+        let length = |name: &str| match block.style.value(props, props.builtin(name)) {
+            Some(Value::Length(l)) => *l,
+            _ => Abs::zero(),
+        };
+        let laid = lines;
+        let mut lines = Cow::Borrowed(&laid.paragraphs.get(*index)?.lines[..]);
+        let size = length("font-size");
+        let paragraph = text.paragraphs.get(*index)?;
+        let mut input = folio_core::layout::input(paragraph, props, cx.render.fonts);
+        input.objects = laid.maths.metrics(&paragraph.objects);
+        // The marker that PowerPoint sets as a bullet or a number is
+        // not on its line, but in the room beside the line.
+        let starts = |m: &&EcoString| paragraph.shaped.paragraph.text.starts_with(m.as_str());
+        let marker = cx.markers.get(owner).filter(starts).map_or(0, |m| m.len());
+        let led = |range: &std::ops::Range<usize>| range.end <= marker;
+        let more = without_marker(&mut lines, &paragraph.shaped, &input, led);
+        let lines = &*lines;
+        let of_style = folio_core::layout::text_line_box(cx.render.fonts, &paragraph.style, props);
+        // Its text on the line, not raised, and no objects, which
+        // have no face.
+        let ranges = paragraph.shaped.paragraph.segments.iter();
+        let segments = paragraph.segments.iter().zip(&input.segments);
+        let mut texts: Vec<_> = ranges
+            .zip(segments)
+            .filter(|(_, (_, m))| m.shift == Abs::zero())
+            .filter_map(|(t, (s, m))| {
+                let drop = *drops.borrow_mut().entry(s.face?).or_insert_with(|| {
+                    let font = cx.render.fonts.faces().get(s.face?)?.font()?;
+                    let spacing = font.office_spacing();
+                    (spacing > 0.0).then(|| 1.0 - font.office_descent() / spacing)
+                });
+                // A marker beside the line is as large as the text there.
+                let share = match led(&t.range) && m.size > size {
+                    true => size.to_pt() / m.size.to_pt(),
+                    false => 1.0,
+                };
+                let own = m.size * share;
+                // A `line-height` sets how far its line reaches,
+                // whatever its font does.
+                let (ascent, descent) = match &input.style.strut {
+                    Some(strut) => strut.text(&input.style, own),
+                    None => (m.ascent * share, m.descent * share),
+                };
+                Some((&t.range, TextLine::of(own, ascent, descent, drop)))
+            })
+            .collect();
+        // A line is its text's, where its marker is no larger.
+        texts.sort_by_key(|(range, _)| led(range));
+        let texts = || texts.iter().copied();
+        // The largest text on a line is what PowerPoint spaces it by.
+        let on = |line: &folio_core::layout::Line| {
+            texts()
+                .filter(|(range, _)| range.start < line.content_end && range.end > line.range.start)
+                .map(|(_, text)| text)
+                .reduce(|a, b| if b.size > a.size { b } else { a })
+        };
+        let own = texts()
+            .map(|(_, text)| text)
+            .find(|t| t.size == size.to_pt());
+        let mut set = LineSet::of(lines, on, own, size, of_style, scale)?;
+        set.marker = more;
+        // A template spaces its lines itself, and the percentage would
+        // widen a line that holds a tall formula by more than
+        // layout's leading: a block without a second line does not
+        // need it.
+        let mut wraps = false;
+        let mut tall = false;
+        for child in &block.children {
+            let TextFlow::Paragraph(index) = child else {
+                continue;
+            };
+            wraps |= laid.paragraphs.get(*index)?.lines.len() > 1;
+            tall |= holds_tall(text.paragraphs.get(*index)?, &laid.maths, size);
+        }
+        if on_template || (tall && !wraps) {
+            set.percent = SINGLE;
+            set.single = true;
+        }
+        // Cambria Math sets the parts of a fraction further apart.
+        let formulas = collected.paragraphs.get(*index)?.objects.iter();
+        let mut formulas = formulas
+            .filter_map(|o| collected.maths.get(o.math.as_ref()?.formula))
+            .map(|math| &math.formula);
+        if !on_template
+            && tall
+            && !wraps
+            && texts().next().is_some()
+            && formulas.any(folio_ooxml::omml::has_fraction)
+        {
+            let single = set.first.single(set.scale).1;
+            let reach = FRACTION * set.first.size / set.scale;
+            set.grown = (reach - set.raised - single).max(0.0);
+        }
+        if tall && wraps {
+            let first = lines.first()?;
+            let objects = collected.paragraphs.get(*index)?.objects.iter();
+            let mut maths = objects
+                .filter(|o| first.range.contains(&o.at))
+                .filter_map(|o| collected.maths.get(o.math.as_ref()?.formula))
+                .map(|math| &math.formula);
+            let above = set.raised + set.first.single(set.scale).1;
+            let reach = FRACTION * set.first.size / set.scale;
+            set.grows = Some(match maths.any(folio_ooxml::omml::has_fraction) {
+                true => (reach - above).max(0.0),
+                false => 0.0,
+            });
+        }
+        // One line of a formula alone, which has no face.
+        let alone = collected.paragraphs.get(*index)?.objects.iter();
+        let mut alone = alone.filter(|o| o.math.is_some()).peekable();
+        if let [line] = lines
+            && texts().next().is_none()
+            && alone.peek().is_some()
+            && let Some(font) =
+                crate::office_shapes::text_font(props, &block.style, cx.render.fonts)
+            && font.office_spacing() > 0.0
+        {
+            let drop = 1.0 - font.office_descent() / font.office_spacing();
+            let text = TextLine::of(size, line.ascent, line.descent, Some(drop));
+            let (single, drop) = text.single(set.scale);
+            // The line is as tall as text (SPEC §8.2), which has its room
+            // in PowerPoint's own spacing.
+            let sizes = || input.objects.iter();
+            let above = sizes().map(|m| m.ascent.to_pt()).fold(drop, f64::max);
+            let below = (sizes().map(|m| m.descent.to_pt())).fold(single - drop, f64::max);
+            let mut maths = alone.filter_map(|o| {
+                let math = collected.maths.get(o.math.as_ref()?.formula)?;
+                Some(&math.formula)
+            });
+            let fraction = match maths.any(folio_ooxml::omml::has_fraction) {
+                true => FRACTION * text.size / set.scale,
+                false => 0.0,
+            };
+            set.lone = Some((above.max(fraction), below));
+        }
+        // The lines of a block of several paragraphs are not known
+        // by its first.
+        let paragraphs = block.children.iter();
+        let paragraphs = paragraphs.filter(|c| matches!(c, TextFlow::Paragraph(_)));
+        if paragraphs.count() == 1 {
+            set.pieces = folio_core::layout::pieces(&input);
+        }
+        let gutter = input.style.hang.map_or(0.0, |hang| hang.gutter.to_pt());
+        set.gutter = gutter;
+        set.slot = laid.slots.get(*index)?.width.to_pt();
+        set.stretches = stretches(&collected.paragraphs.get(*index)?.paragraph.text, lines);
+        // Of all its paragraphs, such as those around a list in it.
+        let own = block.children.iter().filter_map(|child| match child {
+            TextFlow::Paragraph(index) => Some(*index),
+            TextFlow::Block(_) => None,
+        });
+        set.whole = Whole::most(own.filter_map(|i| {
+            Whole::of(
+                collected.paragraphs.get(i)?,
+                &text.paragraphs.get(i)?.shaped.breaks,
+                &laid.paragraphs.get(i)?.lines,
+                laid.slots.get(i)?.width,
+            )
+        }));
+        // An image on its first line leaves the text, whose line is
+        // no taller for it, as it is for a formula.
+        let first = lines.first()?.range.clone();
+        let objects = collected.paragraphs.get(*index)?.objects.iter();
+        let mut objects = objects.filter(|o| first.contains(&o.at)).peekable();
+        if objects.peek().is_some() && objects.all(|o| o.image.is_some()) {
+            set.raised = 0.0;
+        }
+        // Nor is its last line deeper for one that hangs below it.
+        let last = lines.last()?.range.clone();
+        let objects = collected.paragraphs.get(*index)?.objects.iter();
+        let mut objects = objects.filter(|o| last.contains(&o.at)).peekable();
+        if objects.peek().is_some() && objects.all(|o| o.image.is_some()) {
+            set.lowered = 0.0;
+        }
+        let objects = &collected.paragraphs.get(*index)?.objects;
+        set.set_heights(lines, on, |line| {
+            let mut objects = objects.iter().filter(|o| line.range.contains(&o.at));
+            objects.any(|o| o.image.is_none())
+        });
+        Some((*owner, set))
+    };
+    cx.first_paragraphs.iter().filter_map(set).collect()
+}
+
+/// Warns of a grid written as shapes that layout breaks across pages.
+fn grid_overflows(db: &dyn Db, span: Span) {
+    diag::report(
+        db,
+        Diagnostic::warning(
+            span,
+            "this grid is taller than its slide, so its shapes on the PowerPoint \
+             slide overlap where the PDF slide continues on another page",
+        )
+        .with_code("pptx-grid-overflow"),
+    );
 }
 
 /// The leading of a block's lines, in EMU.
@@ -8665,6 +8678,16 @@ impl Free {
         }
     }
 
+    /// The texts of the cells or the group it is, with the block each
+    /// paragraph is of.
+    fn texts_mut(&mut self) -> Vec<(&mut TextBody, &[Location])> {
+        match &mut self.kind {
+            FreeKind::Cells(cells) => cells.texts_mut().collect(),
+            FreeKind::Group(group) => vec![(&mut group.text.body, &group.text.owners[..])],
+            _ => Vec::new(),
+        }
+    }
+
     /// Whether it is a shape behind the text, which then stands where
     /// layout sets it (SPEC §7.2, §11.3).
     fn under_text(&self) -> bool {
@@ -10676,10 +10699,7 @@ impl<'a> Cx<'a> {
     ) {
         // A part's own grid: a slide sets the text of an element's parts
         // together, and no shape stands behind one alone.
-        if block.part.is_some()
-            && block.backdrop.is_some()
-            && self.hiding == 0
-            && self.plain.is_none()
+        if block.part.is_some() && block.backdrop.is_some() && self.hiding == 0 && !self.is_plain()
         {
             self.backdrop_left_out(block);
         }
@@ -10945,7 +10965,7 @@ impl<'a> Cx<'a> {
         // An element shown with a template of a header and a body: grouped
         // shapes (SPEC §5.3).
         if block.part.is_none()
-            && self.plain.is_none()
+            && !self.is_plain()
             // Only on the slide: in a table cell, which holds text only,
             // and inside another group, its text.
             && self.owners.is_some()
@@ -10972,11 +10992,11 @@ impl<'a> Cx<'a> {
         // text box that holds its text (SPEC §11.3).
         // So is the box it draws itself.
         let under = self.under;
-        let on_slide = block.part.is_none() && self.owners.is_some() && self.plain.is_none();
+        let on_slide = block.part.is_none() && self.owners.is_some() && !self.is_plain();
         // And the ruled lines of its answer space (SPEC §6.3), its parts'
         // with them.
         let ruled = match block.part {
-            None if self.plain.is_none() => self.ruled(block),
+            None if !self.is_plain() => self.ruled(block),
             _ => Vec::new(),
         };
         let draws_lines = on_slide && !ruled.is_empty();
@@ -11030,7 +11050,7 @@ impl<'a> Cx<'a> {
             && self.owners.is_none()
             && self.hiding == 0
             && block.backdrop.is_some()
-            && self.plain.is_none()
+            && !self.is_plain()
         {
             // In a table's cell, inside a grouped element or in the
             // title, where its text is the cell's, the group's or the
@@ -11039,7 +11059,7 @@ impl<'a> Cx<'a> {
         } else {
             self.box_left_out(block);
         }
-        if self.plain.is_none() {
+        if !self.is_plain() {
             self.room_waits(block);
         }
         // A grouped element draws the lines of what it holds behind its
