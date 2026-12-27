@@ -32,7 +32,7 @@ use std::collections::HashMap;
 
 use ecow::{EcoString, eco_format};
 use folio_component::{Abs, Location, Value};
-use folio_core::layout::{Extend, PageMaster, PageNumber, Pages, Region};
+use folio_core::layout::{Extend, Page, PageMaster, Pages, Region};
 use folio_core::pipeline::resolve_counters;
 use folio_core::resolve::PagePattern;
 use folio_core::style::{
@@ -344,7 +344,7 @@ fn set_now(cx: &Cx<'_>) -> Option<Option<Columns>> {
 }
 
 /// The master a block that breaks to a named master's page names.
-fn named<'v>(props: &'v folio_core::style::Properties, block: &'v TextBlock) -> Option<&'v str> {
+fn named<'v>(props: &'v Properties, block: &'v TextBlock) -> Option<&'v str> {
     match block.style.value(props, props.builtin("break-before")) {
         Some(Value::Call(name, args)) if name.as_str() == "page" => match args.first() {
             Some(Value::Keyword(master)) => Some(master.as_str()),
@@ -1595,17 +1595,16 @@ fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan]) -> Numberings {
     // blank pages that pad the document, which Word puts in itself and
     // counts in no section: needed only where they differ from their
     // places, and for letters past z.
-    let pages: Vec<(usize, PageNumber)> = match one && !lettered(&first) {
+    let pages: Vec<(usize, &Page)> = match one && !lettered(&first) {
         true => Vec::new(),
         false => settled_pages(cx).map_or_else(Vec::new, |pages| {
             (pages.pages.iter().enumerate())
                 .filter(|(_, page)| page.master_name.as_deref() != Some("blank"))
-                .map(|(at, page)| (at, page.number.clone()))
                 .collect()
         }),
     };
     let last = |pattern: &Option<EcoString>| {
-        (pages.iter().map(|(_, n)| n))
+        (pages.iter().map(|(_, page)| &page.number))
             .filter(|n| n.numbering == *pattern)
             .map(|n| n.count as u64)
             .max()
@@ -1621,35 +1620,29 @@ fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan]) -> Numberings {
             _ => Count::Fixed(last(pattern)),
         }
     };
-    // The first page of each run of pages with one numbering, after the
-    // pages of the first section. A first page of its own numbering is a
-    // run, whatever follows it.
-    let apart = usize::from(patterns.first().is_some_and(|p| *p != first)).min(pages.len());
-    let runs: Vec<&(usize, PageNumber)> = pages[apart..]
-        .chunk_by(|(_, a), (_, b)| a.numbering == b.numbering)
-        .filter_map(|run| run.first())
-        .collect();
-    let mut next = match (patterns.first(), runs.first()) {
-        (Some(own), Some((_, page))) if page.numbering == *own => 1,
-        _ => 0,
-    };
+    // The pages of each run of sections on one master.
+    let mut runs = pages.chunk_by(|(_, a), (_, b)| a.master_name == b.master_name);
+    let mut run: &[(usize, &Page)] = runs.next().unwrap_or_default();
     let sections = (patterns.iter().enumerate())
         .map(|(at, pattern)| {
             let changes = at > 0 && patterns[at - 1] != *pattern;
+            if at > 0 && plans[at - 1].master != plans[at].master {
+                run = (runs.by_ref())
+                    .find(|run| run[0].1.master_name == plans[at].master)
+                    .unwrap_or_default();
+            }
             // Its first number, and the place of the page.
             let start = match at {
                 0 => (*pattern != first && pattern.is_some()).then_some((0, 1)),
                 _ if !changes => None,
                 _ => {
-                    // Past runs of no section, such as left-hand pages of a
-                    // numbering of their own.
-                    let run = (runs.iter().enumerate().skip(next))
-                        .find(|(_, (_, page))| page.numbering == *pattern);
-                    if let Some((found, _)) = run {
-                        next = found + 1;
-                    }
-                    let start = run.map_or((1, 1), |(_, (at, page))| {
-                        (u32::try_from(page.count).unwrap_or(1), at + 1)
+                    // Its first page but for left-hand ones of a numbering
+                    // of their own.
+                    let page = run
+                        .iter()
+                        .find(|(_, page)| page.number.numbering == *pattern);
+                    let start = page.map_or((1, 1), |(at, page)| {
+                        (u32::try_from(page.number.count).unwrap_or(1), at + 1)
                     });
                     pattern.is_some().then_some(start)
                 }
@@ -1996,6 +1989,12 @@ fn write_furniture(
                     };
                     let count = function == "page-count";
                     let format = word_format(pattern.symbol);
+                    // Small letters, by the field's own switch.
+                    let small = match format.filter(|_| lowered) {
+                        Some(PageNumberFormat::UpperRoman) => Some(PageNumberFormat::LowerRoman),
+                        Some(PageNumberFormat::UpperLetter) => Some(PageNumberFormat::LowerLetter),
+                        _ => None,
+                    };
                     let (instruction, number) = match (count, &page.count) {
                         (false, _) if page.fixed => (None, u64::from(page.page)),
                         (false, _) => (Some("PAGE"), u64::from(page.page)),
@@ -2019,8 +2018,13 @@ fn write_furniture(
                     }
                     match instruction {
                         Some(instruction) => {
-                            let switch = format.and_then(PageNumberFormat::switch);
-                            let instruction = match switch.filter(|_| count) {
+                            let switch = (small.or(format).and_then(PageNumberFormat::switch))
+                                .filter(|_| count || small.is_some());
+                            let shown = match small {
+                                Some(_) => shown.to_lowercase(),
+                                None => shown,
+                            };
+                            let instruction = match switch {
                                 Some(switch) => format!("{instruction} {switch}"),
                                 None => instruction.to_owned(),
                             };

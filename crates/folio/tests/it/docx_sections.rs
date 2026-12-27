@@ -1046,6 +1046,36 @@ fn blank_pages_leave_the_numbers_of_sections() {
     assert_eq!(footer, "Page {PAGE}1 of 4");
 }
 
+/// Left-hand pages of a numbering of their own are no section's start.
+#[test]
+fn left_hand_pages_start_no_section() {
+    let world = world(
+        "page:left, page.plates { page-numbering: none; }\n\
+         section.plates { break-before: page(plates); }\n\
+         heading { break-before: page; }\n",
+        "= One\n\n= Two\n\n= Three\n\n\
+         #section(class: \"plates\")[\nText.\n]\n\nMore.\n",
+    );
+    let (parts, _) = compile(&world);
+    let found = sections(part(&parts, "word/document.xml"));
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert!(found[2].contains(r#"w:start="3""#), "{}", found[2]);
+}
+
+/// A number's capital letters follow `text-transform`.
+#[test]
+fn a_lowercase_footer_has_small_numbers() {
+    let world = world(
+        "page { page-numbering: \"I\"; }\n\
+         page footer { text-transform: lowercase; content: \"Page \" page-number() \"/\" page-count(); }\n",
+        BODY,
+    );
+    let (parts, _) = compile(&world);
+    let found = sections(part(&parts, "word/document.xml"));
+    let footer = printed(referenced(&parts, found[0], "footerReference", "default"));
+    assert_eq!(footer, r"page {PAGE \* roman}i/{NUMPAGES \* roman}i");
+}
+
 /// Letters past *aa* are others in Word.
 #[test]
 fn letters_past_aa_are_in_the_report() {
