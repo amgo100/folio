@@ -1,7 +1,7 @@
 // A window's end of its channel: sends its input to the controller and
 // hands on only the latest state it receives.
 
-import type { SlideEffects } from "@folio/viewer";
+import type { Pictures, SlideEffects } from "@folio/viewer";
 
 import type { PortLike } from "./controller.ts";
 import type {
@@ -26,6 +26,8 @@ export class PresentWindow<M extends Message = Message> {
   #step: StepLists | null = null;
   #nextStep: StepLists | null = null;
   #effects: SlideEffects | null = null;
+  #painted: Uint8Array | null = null;
+  readonly #pictures = new Map<string, Uint8Array>();
   readonly #listeners = new Set<(message: M) => void>();
 
   constructor(port: PortLike) {
@@ -52,6 +54,19 @@ export class PresentWindow<M extends Message = Message> {
   /** The effects of the slide the latest state shows, or null where the core gives none. */
   get effects(): SlideEffects | null {
     return this.#effects;
+  }
+
+  /** The page shown painted for its elements' views, or null where the step's own list stands. */
+  get paintedList(): Uint8Array | null {
+    return this.#painted;
+  }
+
+  /**
+   * The files of the pictures the window was sent, by picture id, for
+   * `decode` of `@folio/viewer`: its lists name them without their bytes.
+   */
+  get pictures(): Pictures {
+    return this.#pictures;
   }
 
   /** Calls `listener` with each message it keeps: newer states, the outline, errors. */
@@ -119,10 +134,13 @@ export class PresentWindow<M extends Message = Message> {
   #receive(message: M): void {
     if (message.type === "state") {
       const state = message as State;
+      // Each comes once, so none is left out with a state that is.
+      for (const [id, file] of Object.entries(state.pictures ?? {})) this.#pictures.set(id, file);
       if (state.seq < this.#seq) return;
       this.#seq = state.seq;
       this.#state = state as Extract<M, { type: "state" }>;
       if (state.step) this.#step = state.step;
+      if (state.painted !== undefined) this.#painted = state.painted;
       if (state.effects !== undefined) this.#effects = state.effects;
       if ("nextStep" in state && state.nextStep !== undefined) this.#nextStep = state.nextStep;
     }

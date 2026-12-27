@@ -807,6 +807,7 @@
     <w:next w:val="TermsItem"/>
     <w:qFormat/>
     <w:pPr>
+      <w:keepNext/>
       <w:spacing w:after="0" w:before="0"/>
       <w:ind w:left="270"/>
     </w:pPr>
@@ -823,6 +824,7 @@
     <w:next w:val="TermsItem2"/>
     <w:qFormat/>
     <w:pPr>
+      <w:keepNext w:val="0"/>
       <w:spacing w:after="80" w:before="36"/>
     </w:pPr>
     <w:rPr>

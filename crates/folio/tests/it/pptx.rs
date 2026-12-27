@@ -1126,8 +1126,9 @@ fn overflow_as_an_error() {
 
 #[test]
 fn a_slide_of_steps_splits_part_by_part() {
-    // 40 items, the second half after a pause: two steps, split into
-    // parts of which each is a slide per step.
+    // 40 items, the second half after a pause: each part comes once, with
+    // the first step that shows it, and again only for a step that changes
+    // it (#2128).
     let mut text = String::from("#slide[\n  == Many\n\n");
     for i in 1..=40 {
         if i == 21 {
@@ -1139,21 +1140,82 @@ fn a_slide_of_steps_splits_part_by_part() {
     let (parts, messages) = compile(&world(MASTER, &text));
     assert!(messages.is_empty(), "{messages:?}");
     let count = slide_count(&parts);
-    assert!(count >= 4 && count.is_multiple_of(2), "{count} slides");
-    // Slides 2k-1 and 2k are the two steps of part k: the same items,
-    // and every item in one part only.
-    let items_of = |n: usize| -> Vec<usize> {
-        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
-        (1..=40)
-            .filter(|i| slide.contains(&format!(">Item number {i} of the list.<")))
-            .collect()
-    };
-    let mut seen = Vec::new();
-    for k in 1..=count / 2 {
-        assert_eq!(items_of(2 * k - 1), items_of(2 * k), "part {k}");
-        seen.extend(items_of(2 * k));
-    }
+    // The items each slide shows, and those it only keeps room for.
+    let slides: Vec<(Vec<usize>, Vec<usize>)> = (1..=count)
+        .map(|n| items_on(part(&parts, &format!("ppt/slides/slide{n}.xml"))))
+        .collect();
+    assert!(
+        slides.iter().all(|(shown, _)| !shown.is_empty()),
+        "{slides:?}"
+    );
+    // The one part the pause divides has a slide for each step.
+    let again = slides.iter().filter(|(_, hidden)| !hidden.is_empty());
+    assert!(again.count() <= 1, "{slides:?}");
+    let full = slides.iter().filter(|(_, hidden)| hidden.is_empty());
+    let seen: Vec<usize> = full.flat_map(|(shown, _)| shown.clone()).collect();
     assert_eq!(seen, (1..=40).collect::<Vec<_>>());
+}
+
+/// The numbers of the items a slide shows and of those it hides.
+fn items_on(slide: &str) -> (Vec<usize>, Vec<usize>) {
+    let (mut shown, mut hidden) = (Vec::new(), Vec::new());
+    for run in slide.split("<a:r>").skip(1) {
+        let run = run.split("</a:r>").next().unwrap_or_default();
+        let number = run.split_once("Item number ").and_then(|(_, rest)| {
+            let number = rest.split(' ').next()?;
+            number.parse().ok()
+        });
+        match (number, run.contains("<a:noFill/>")) {
+            (Some(number), false) => shown.push(number),
+            (Some(number), true) => hidden.push(number),
+            (None, _) => {}
+        }
+    }
+    (shown, hidden)
+}
+
+/// The slides of a long slide that starts with `first`, by the items they
+/// show, and whether a motion path plays on each.
+fn long_slide(first: &str, last: &str) -> Vec<(String, Vec<usize>, bool)> {
+    let mut text = format!("#slide[\n  == Many\n\n{first}\n\n");
+    for i in 1..=40 {
+        text.push_str(&format!("  - Item number {i} of the list.\n"));
+    }
+    text.push_str(&format!("\n{last}\n]\n"));
+    let (parts, _) = compile(&world(MASTER, &text));
+    (1..=slide_count(&parts))
+        .map(|n| {
+            let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+            let shown = items_on(slide).0;
+            (slide.to_owned(), shown, slide.contains("<p:animMotion"))
+        })
+        .collect()
+}
+
+#[test]
+fn a_step_that_changes_one_part_repeats_no_other() {
+    let first = "  #only(\"1\")[Before.]\n\n  #only(\"2-\")[Afterwards.]";
+    let slides = long_slide(first, "");
+    // The first part at both steps, then the others once.
+    assert!(slides[0].0.contains("Before.") && slides[1].0.contains("Afterwards."));
+    assert_eq!(slides[0].1, slides[1].1);
+    let seen: Vec<usize> = slides[1..].iter().flat_map(|s| s.1.clone()).collect();
+    assert_eq!(seen, (1..=40).collect::<Vec<_>>());
+}
+
+#[test]
+fn an_animation_keeps_the_slide_of_its_start_step_on_a_split_slide() {
+    let first = "  #animate(from: 0s, to: 2s, start: on-step(2), t => [\n    \
+                 #draw(unit: 1cm, alt: \"A ball\")[\n      #path((0, 0), (8, 0))\n      \
+                 #shape(circle((t / 1s * 3 + 1, 1), 0.3))\n    ]\n  ])";
+    let slides = long_slide(first, "  #uncover(\"3-\")[The end.]");
+    // Its first part looks alike on every step, and plays on the second.
+    assert_eq!(slides[0].1, slides[1].1);
+    let playing: Vec<bool> = slides.iter().map(|s| s.2).collect();
+    assert_eq!(playing.iter().filter(|p| **p).count(), 1, "{playing:?}");
+    assert!(playing[1], "{playing:?}");
+    let seen: Vec<usize> = slides[1..].iter().flat_map(|s| s.1.clone()).collect();
+    assert_eq!(seen[..39], (1..=39).collect::<Vec<_>>());
 }
 
 #[test]

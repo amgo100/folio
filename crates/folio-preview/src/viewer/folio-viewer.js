@@ -117,8 +117,42 @@ class Reader {
         this.pos += n;
     }
 }
-/** Decodes a message of the wire format. */
-function decode(bytes) {
+/** The id of a picture in `Pictures`. */
+const pictureId = (key, format) => `${key}/${format}`;
+/**
+ * The ids of the pictures a list names without their bytes, each once: none
+ * for bytes that are no list. It reads no other item, so a sender can call
+ * it for every list it sends.
+ */
+function picturesNamed(bytes) {
+    const magic = [0x46, 0x44, 0x4c];
+    if (bytes.length < 5 || magic.some((b, i) => bytes[i] !== b) || bytes[4] !== 0)
+        return [];
+    const r = new Reader(bytes);
+    r.skip(5 + 8); // The header, the width and the height.
+    r.span();
+    const ids = new Set();
+    for (let i = r.count(2); i > 0; i--) {
+        const tag = r.uint();
+        const len = r.uint();
+        const end = r.pos + len;
+        if (tag === TAG_IMAGE) {
+            const body = new Reader(bytes.subarray(r.pos, end));
+            body.span();
+            const item = command(tag, body);
+            if (item.kind === "image" && item.known && item.key !== null)
+                ids.add(pictureId(item.key, item.format));
+        }
+        r.skip(len);
+    }
+    return [...ids];
+}
+/**
+ * Decodes a message of the wire format. The pictures a list names without
+ * their bytes get them from `pictures`; one it does not hold stays `known`,
+ * for an `ImageCache` that has seen it before.
+ */
+function decode(bytes, pictures) {
     const r = new Reader(bytes);
     if (r.u8() !== 0x46 || r.u8() !== 0x44 || r.u8() !== 0x4c) {
         throw new DecodeError("not a display list");
@@ -151,7 +185,15 @@ function decode(bytes) {
         tags[i] = tag;
         const body = new Reader(bytes.subarray(r.pos, end));
         body.span();
-        items.push(command(tag, body));
+        const item = command(tag, body);
+        if (item.kind === "image" && item.known && item.key !== null) {
+            const file = pictures?.get(pictureId(item.key, item.format));
+            if (file) {
+                item.bytes = file;
+                item.known = false;
+            }
+        }
+        items.push(item);
         r.pos = end; // Fields a later version appends are skipped.
     }
     if (r.left() !== 0)
@@ -177,6 +219,8 @@ function spansMessage(r) {
         throw new DecodeError("bytes follow the span map");
     return { span, items };
 }
+/** The tag of an image item. */
+const TAG_IMAGE = 4;
 const TEXT = new TextDecoder("utf-8", { fatal: true });
 const HANDLE_KINDS = ["block", "breadcrumb", "drag", "snap"];
 const SEVERITIES = ["error", "warning", "info"];
@@ -373,7 +417,7 @@ function command(tag, r) {
         }
         case 2: return { kind: "frame", rect: r.rect() };
         case 3: return { kind: "box", rect: r.rect() }; // Draws nothing.
-        case 4: { // Image
+        case TAG_IMAGE: {
             const rect = r.rect();
             const format = r.u8();
             const n = r.count(1);
@@ -2590,5 +2634,5 @@ function defineFolioPage(name = "folio-page") {
         customElements.define(name, FolioPageElement);
 }
 
-globalThis.FolioViewer = Object.freeze({ ACCENT, COMMENT, COMMENT_CHOSEN, DecodeError, EffectPlayer, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, MISSPELLING, OVERRIDE, OverlayView, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SELECTION, SEVERITY, SHOW_AFTER, areasOf, clipRounded, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawItems, drawList, drawOriented, drawOverlay, drawPath, drawState, drawThumbnail, hitTest, pathBounds, sourceAt, spanMap, withSpans, withoutExif });
+globalThis.FolioViewer = Object.freeze({ ACCENT, COMMENT, COMMENT_CHOSEN, DecodeError, EffectPlayer, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, MISSPELLING, OVERRIDE, OverlayView, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SELECTION, SEVERITY, SHOW_AFTER, areasOf, clipRounded, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawItems, drawList, drawOriented, drawOverlay, drawPath, drawState, drawThumbnail, hitTest, pathBounds, picturesNamed, sourceAt, spanMap, withSpans, withoutExif });
 })();

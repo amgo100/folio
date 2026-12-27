@@ -152,6 +152,25 @@ fn a_packages_states_play_at_their_times() {
 }
 
 #[test]
+fn a_timer_plays_on_the_slide_of_its_start_step_on_a_split_slide() {
+    let items: String = (1..=30).map(|n| format!("  - Item {n}.\n")).collect();
+    let text = slide(&format!(
+        "  #timer(1min, start: on-step(2))\n\n{items}\n  #uncover(\"3-\")[The end.]"
+    ));
+    let mut world = world(&text);
+    let styles = format!("{DECK}\ndoc {{ slide-overflow: split; }}\n");
+    world.set_source("deck.fsty", &styles).unwrap();
+    let slides = slides(&world);
+    // The first part looks alike on every step, and plays on the second.
+    let playing: Vec<bool> = slides.iter().map(|s| !effects(s).is_empty()).collect();
+    assert!(slides.len() > 2, "{playing:?}");
+    assert!(playing[1], "{playing:?}");
+    assert_eq!(playing.iter().filter(|p| **p).count(), 1, "{playing:?}");
+    let last = slides.iter().filter(|s| s.contains("Item 30.")).count();
+    assert!(last <= 2, "{last}");
+}
+
+#[test]
 fn a_click_starts_a_timer_after_the_slides_steps() {
     let world = world(&slide("  First.\n\n  #pause\n\n  Then.\n\n  #timer(1min)"));
     let slides = slides(&world);

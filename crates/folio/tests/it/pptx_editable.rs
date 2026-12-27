@@ -440,3 +440,97 @@ fn a_formulas_number_follows_the_master() {
         "{number}"
     );
 }
+
+/// A slide of 40 items that starts with `first` and has a pause before each
+/// of `pauses`.
+fn long(first: &str, pauses: &[usize]) -> Vec<String> {
+    let mut text = format!("#slide[\n= Many\n\n{first}\n\n");
+    for n in 1..=40 {
+        if pauses.contains(&n) {
+            text.push_str("#pause\n");
+        }
+        text.push_str(&format!("- Item {n} of it.\n"));
+    }
+    text.push_str("]\n");
+    slides("", &text)
+}
+
+/// How many clicks a slide has.
+fn clicks(slide: &str) -> usize {
+    slide.matches("nodeType=\"clickEffect\"").count()
+}
+
+/// The items of a slide, in order.
+fn items(slide: &str) -> Vec<usize> {
+    let after = slide.split(">Item ").skip(1);
+    after
+        .filter_map(|rest| rest.split(' ').next()?.parse().ok())
+        .collect()
+}
+
+/// The parts of a split slide have clicks only for what comes in on them:
+/// what a step before brought in is there when they come (#2128).
+#[test]
+fn the_parts_of_a_split_slide_start_with_what_has_come() {
+    let own = long("", &[3, 39]);
+    assert!(own.len() > 2, "{}", own.len());
+    let counts: Vec<usize> = own.iter().map(|slide| clicks(slide)).collect();
+    let mut expected = vec![0; own.len()];
+    expected[0] = 1;
+    // The last part, where the last pause leaves some of it to come.
+    let last = own.last().map(|slide| items(slide)).unwrap_or_default();
+    expected[own.len() - 1] = usize::from(last[0] < 39);
+    assert_eq!(counts, expected);
+    let all: Vec<usize> = own.iter().flat_map(|slide| items(slide)).collect();
+    assert_eq!(all, (1..=40).collect::<Vec<_>>());
+}
+
+/// Where a step puts other text on one part, that part alone comes again.
+#[test]
+fn a_step_that_changes_one_part_repeats_no_other() {
+    let own = long("#only(\"1\")[Before.]\n\n#only(\"2-\")[Afterwards.]", &[]);
+    assert!(own[0].contains("Before.") && own[1].contains("Afterwards."));
+    assert_eq!(items(&own[0]), items(&own[1]));
+    let all: Vec<usize> = own[1..].iter().flat_map(|slide| items(slide)).collect();
+    assert_eq!(all, (1..=40).collect::<Vec<_>>());
+}
+
+/// A step that changes the title changes it on the first part: the others
+/// have it as the step leaves it, each once.
+#[test]
+fn a_title_that_changes_is_not_played_on_every_part() {
+    let mut text = String::from("#slide[\n= Many #uncover(\"2-\")[things]\n\n");
+    for n in 1..=40 {
+        text.push_str(&format!("- Item {n} of it.\n"));
+    }
+    text.push_str("]\n");
+    let own = slides("", &text);
+    let hides = |slide: &String| slide.contains("<a:noFill/>");
+    assert!(hides(&own[0]) && !own[1..].iter().any(hides));
+    let all: Vec<usize> = own[1..].iter().flat_map(|slide| items(slide)).collect();
+    assert_eq!(all, (1..=40).collect::<Vec<_>>());
+}
+
+/// Text that comes on a later step of a slide without a title is not there
+/// before its click, and text of a later part that goes is there until its
+/// own.
+#[test]
+fn what_comes_and_goes_on_a_split_slide_has_its_clicks() {
+    let mut body = String::new();
+    for n in 1..=40 {
+        body.push_str(&format!("- Item {n} of it.\n"));
+    }
+    let own = slides("", &format!("#slide[\n#uncover(\"2-\")[\n{body}\n]\n]\n"));
+    assert!(own.len() > 1);
+    assert_eq!(clicks(&own[0]), 1);
+    assert!(own[1..].iter().all(|slide| clicks(slide) == 0));
+
+    let own = slides(
+        "",
+        &format!(
+            "#slide[\n= Many\n\n#alert(\"3\")[Now.]\n\n{body}\n#uncover(\"1-2\")[Going.]\n]\n"
+        ),
+    );
+    let last = own.last().expect("a slide");
+    assert!(last.contains("Going.") && clicks(last) == 1, "{last}");
+}

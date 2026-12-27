@@ -259,6 +259,11 @@ pub(crate) const DRAWN_BASELINE: &str = "drawn-baseline";
 /// [`DRAWN_FROM`] is.
 pub(crate) const DRAWN_FILL: &str = "drawn-fill";
 
+/// The field that says that a generated primitive is drawn over the
+/// drawing's others (`GraphicItem::on_top`). It is the core's own, as
+/// [`DRAWN_FROM`] is.
+pub(crate) const DRAWN_ON_TOP: &str = "drawn-on-top";
+
 /// Whether a field is one the core keeps on a drawn element for itself, which
 /// lists of an element's fields leave out.
 pub fn is_core_field(name: &str) -> bool {
@@ -269,6 +274,7 @@ pub fn is_core_field(name: &str) -> bool {
             | DRAWN_CENTER
             | DRAWN_BASELINE
             | DRAWN_FILL
+            | DRAWN_ON_TOP
             | SHOWN_IN
             | HELD_BACK
             | super::dynamic::SUBJECT
@@ -628,6 +634,9 @@ impl Vm<'_> {
                     let own = inner.within.and_then(|i| children.get(i));
                     let inner_from = own.map(|(l, _)| *l).or(from);
                     let at = own.map_or(span, |(_, s)| *s);
+                    // What a group on top holds is on top.
+                    let raised = (item.on_top && !inner.on_top).then(|| inner.clone().on_top());
+                    let inner = raised.as_ref().unwrap_or(inner);
                     body.extend(self.primitive(
                         inner,
                         namespace,
@@ -709,6 +718,14 @@ impl Vm<'_> {
             && let Some(element) = content.last_element_mut()
         {
             element.fields.insert(DRAWN_FILL.into(), Value::Bool(true));
+        }
+        if item.on_top
+            && name != "group"
+            && let Some(element) = content.last_element_mut()
+        {
+            element
+                .fields
+                .insert(DRAWN_ON_TOP.into(), Value::Bool(true));
         }
         let Some(wrapper) = &item.element else {
             return Ok(content);

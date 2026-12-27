@@ -1719,6 +1719,15 @@ struct Whole {
     pieced: bool,
 }
 
+/// Whether the last of `enclosing`, blocks inside each other, is a term
+/// whose `keep-with-next` Word is not told of (SPEC §7.2, D-1219-1): one
+/// without a description, kept with nothing, and one in a table's cell
+/// (`in_cell`), where Word would keep the whole row with the next.
+pub(super) fn loose_term(enclosing: &[&TextBlock], in_cell: bool) -> bool {
+    matches!(enclosing, [.., item, term]
+        if term.is_term() && (in_cell || item.is_lone_term()))
+}
+
 /// The blocks around a paragraph of the body, `enclosing` outermost
 /// first, of which the one at `source` gives its style (none for
 /// `Normal`), in the Word table cell `cell` (0 outside tables) whose blocks
@@ -1735,8 +1744,10 @@ pub(super) fn flow(
     let mut master = None;
     let blocks = enclosing
         .iter()
-        .map(|block| {
+        .enumerate()
+        .map(|(i, block)| {
             let format = paragraph_format(props, &block.style);
+            let loose = loose_term(&enclosing[..=i], cell != 0);
             let starts = match block.style.value(props, props.builtin("break-before")) {
                 Some(Value::Keyword(k)) if k.as_str() == "page" => Starts::Page,
                 Some(Value::Keyword(k)) if matches!(k.as_str(), "odd-page" | "even-page") => {
@@ -1758,7 +1769,7 @@ pub(super) fn flow(
                 inset: (twips(inset.top), twips(inset.bottom)),
                 space_before: format.space_before.unwrap_or(0),
                 space_after: format.space_after.unwrap_or(0),
-                keep_next: format.keep_next.unwrap_or(false),
+                keep_next: !loose && format.keep_next.unwrap_or(false),
                 keep_together: format.keep_lines.unwrap_or(false),
                 starts,
             }

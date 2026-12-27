@@ -985,7 +985,7 @@ fn in_third(x: Abs, i: usize) -> bool {
 /// balances them on the last page.
 #[test]
 fn a_glossary_set_wholly_in_three_columns_balances_on_its_last_page() {
-    let world = world_with(&glossary(120), PAGE_SHEET);
+    let world = world_with(&glossary(126), PAGE_SHEET);
     let pages = pages(&world);
     assert!(pages.pages.len() >= 2, "{} pages", pages.pages.len());
     for (i, page) in pages.pages.iter().enumerate() {
@@ -1021,7 +1021,7 @@ fn a_glossary_set_wholly_in_three_columns_balances_on_its_last_page() {
     );
     // Every term once.
     let all: String = pages.pages.iter().map(page_text).collect();
-    for e in 0..120 {
+    for e in 0..126 {
         assert_eq!(all.matches(&format!("Entry {e}.")).count(), 1, "{e}");
     }
 }

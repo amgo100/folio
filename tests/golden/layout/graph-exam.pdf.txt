@@ -42,14 +42,6 @@ page 1 595.28 × 841.89, 7 line(s)
               shape (0.00, 330.20) M(391.35, -308.86) L(458.93, -308.86) L(458.93, -290.52) L(391.35, -290.52) Z fill #ffffffff EvenOdd main.fol:16:4
               shape (0.00, 330.20) M(391.35, -308.86) L(458.93, -308.86) L(458.93, -290.52) L(391.35, -290.52) Z stroke #b0b0b0ff 0.40 Butt Miter main.fol:16:4
               shape (0.00, 330.20) M(401.85, -301.19) L(404.85, -298.19) M(401.85, -298.19) L(404.85, -301.19) stroke #1f5fa8ff 0.60 Butt Miter main.fol:17:6
-              shape (0.00, 330.20) M(14.90, -20.16) L(17.90, -17.16) M(14.90, -17.16) L(17.90, -20.16) stroke #1f5fa8ff 0.60 Butt Miter main.fol:17:6
-              shape (0.00, 330.20) M(67.79, -49.78) L(70.79, -46.78) M(67.79, -46.78) L(70.79, -49.78) stroke #1f5fa8ff 0.60 Butt Miter main.fol:17:6
-              shape (0.00, 330.20) M(120.68, -89.27) L(123.68, -86.27) M(120.68, -86.27) L(123.68, -89.27) stroke #1f5fa8ff 0.60 Butt Miter main.fol:17:6
-              shape (0.00, 330.20) M(173.58, -118.89) L(176.58, -115.89) M(173.58, -115.89) L(176.58, -118.89) stroke #1f5fa8ff 0.60 Butt Miter main.fol:17:6
-              shape (0.00, 330.20) M(226.47, -156.98) L(229.47, -153.98) M(226.47, -153.98) L(229.47, -156.98) stroke #1f5fa8ff 0.60 Butt Miter main.fol:17:6
-              shape (0.00, 330.20) M(279.36, -186.60) L(282.36, -183.60) M(279.36, -183.60) L(282.36, -186.60) stroke #1f5fa8ff 0.60 Butt Miter main.fol:17:6
-              shape (0.00, 330.20) M(332.26, -226.09) L(335.26, -223.09) M(332.26, -223.09) L(335.26, -226.09) stroke #1f5fa8ff 0.60 Butt Miter main.fol:17:6
-              shape (0.00, 330.20) M(385.15, -257.12) L(388.15, -254.12) M(385.15, -254.12) L(388.15, -257.12) stroke #1f5fa8ff 0.60 Butt Miter main.fol:17:6
               shape (0.00, 330.20) M(16.40, -15.84) L(16.40, -22.89) stroke #1f5fa8ff 1.00 Butt Round main.fol:17:6
               shape (0.00, 330.20) M(19.15, -22.89) L(13.65, -22.89) stroke #1f5fa8ff 1.00 Butt Miter main.fol:17:6
               shape (0.00, 330.20) M(69.29, -44.05) L(69.29, -52.51) stroke #1f5fa8ff 1.00 Butt Round main.fol:17:6
@@ -73,6 +65,14 @@ page 1 595.28 × 841.89, 7 line(s)
               shape (0.00, 330.20) M(386.65, -248.57) L(386.65, -262.67) stroke #1f5fa8ff 1.00 Butt Round main.fol:17:6
               shape (0.00, 330.20) M(389.40, -262.67) L(383.90, -262.67) stroke #1f5fa8ff 1.00 Butt Miter main.fol:17:6
               shape (0.00, 330.20) M(383.90, -248.57) L(389.40, -248.57) stroke #1f5fa8ff 1.00 Butt Miter main.fol:17:6
+              shape (0.00, 330.20) M(14.90, -20.16) L(17.90, -17.16) M(14.90, -17.16) L(17.90, -20.16) stroke #1f5fa8ff 0.60 Butt Miter main.fol:17:6
+              shape (0.00, 330.20) M(67.79, -49.78) L(70.79, -46.78) M(67.79, -46.78) L(70.79, -49.78) stroke #1f5fa8ff 0.60 Butt Miter main.fol:17:6
+              shape (0.00, 330.20) M(120.68, -89.27) L(123.68, -86.27) M(120.68, -86.27) L(123.68, -89.27) stroke #1f5fa8ff 0.60 Butt Miter main.fol:17:6
+              shape (0.00, 330.20) M(173.58, -118.89) L(176.58, -115.89) M(173.58, -115.89) L(176.58, -118.89) stroke #1f5fa8ff 0.60 Butt Miter main.fol:17:6
+              shape (0.00, 330.20) M(226.47, -156.98) L(229.47, -153.98) M(226.47, -153.98) L(229.47, -156.98) stroke #1f5fa8ff 0.60 Butt Miter main.fol:17:6
+              shape (0.00, 330.20) M(279.36, -186.60) L(282.36, -183.60) M(279.36, -183.60) L(282.36, -186.60) stroke #1f5fa8ff 0.60 Butt Miter main.fol:17:6
+              shape (0.00, 330.20) M(332.26, -226.09) L(335.26, -223.09) M(332.26, -223.09) L(335.26, -226.09) stroke #1f5fa8ff 0.60 Butt Miter main.fol:17:6
+              shape (0.00, 330.20) M(385.15, -257.12) L(388.15, -254.12) M(385.15, -254.12) L(388.15, -257.12) stroke #1f5fa8ff 0.60 Butt Miter main.fol:17:6
               box (14.15, 317.86) 4.50 × 12.34 main.fol:16:4 baselines 9.32..9.32
                 text (0.00, 9.32) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "0"
               box (63.44, 317.86) 11.70 × 12.34 main.fol:16:4 baselines 9.32..9.32

@@ -724,12 +724,15 @@ fn draw_at(plot: &Instance, cx: &mut dyn GraphicCx, squared: bool) -> Option<Gra
                             smooth: false,
                         })
                         .wrapped(point.clone())
-                        .within(i),
+                        .within(i)
+                        .on_top(),
                     );
                 }
                 // The points first, so that they are the first elements
                 // of the series and `point:nth(n)` is its n-th point;
                 // then the error bars and the line, in the series' colour.
+                // They are drawn on top, so that no line of the plot
+                // crosses a symbol with a fill of its own.
                 for item in marks.into_iter().chain(bars) {
                     out.push(item);
                 }
