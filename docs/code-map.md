@@ -21,6 +21,7 @@ moves or renames what a section describes corrects that section.
 
 - `folio-component` holds the interface types shared with layout and rendering, the component registry (which keeps each component, so the core can call its lints and aggregates), the component conformance suite (`conformance`: `Suite`, `Sample`, `Probe`, `Host`, with checks of declarations, determinism across worlds, strategies and a child process, totality on every target and element, calls rerun only when their views change, the layout-container rules (`Check::Containers`: each declared container driven per trigger value through four region shapes with a stand-in `LayoutCx`, checking progress, `Done` and `NoFit`, purity, state positions, locations, parts placed unchanged, finite regions and termination, with eleven faulty containers each failing a rule) and runtime replay (`Check::Replay`: each dynamic element driven through a scripted event log on two copies of the component and twice on one, its views checked against its signature; `check_replay`, #1297), which every first-party component (plot, multicol, inputs, physics, citations, units) runs through `folio_testkit::conformance::FolioHost` in its integration tests, its sample using every element on every target, with golden PDF pages of its own (`tests/golden/<sample>-<variant>.pdf.txt`), multicol's over floats and spanning blocks in a column set, #118) and the element, property, default-stylesheet, template, lint and aggregate extension points, with `InstanceTree` views of a component's instances, `LintDiagnostic`s, the fields a lint reads (`LintReads`) `AggregateDecl`s and `ComputedFieldDecl`s, the fields a component computes per instance (`Component::compute`), which templates read with `field(..)` (D-477-1)
 - every declaration struct is non-exhaustive and built with constructors, and so are the layout types `ObjectBox` and `ImageBox`, with `FragmentItem` non-exhaustive
+- what the core, the writers and components must do alike (#2163): `suggest` and `edit_distance` ("did you mean"), `roman` and `MAX_ROMAN` (numerals to 3999, digits above), `Stroke::from_border` (a border's value as a line)
 
 ### Extension points
 
@@ -166,7 +167,7 @@ moves or renames what a section describes corrects that section.
 
 ## `folio-text`
 
-- `folio-text` holds what does not need the database: languages and their rules (quotation marks, hyphenation patterns via `hypher`, the Polish single-letter and hyphen rules), script itemisation, bidi levels and line reordering (`unicode-bidi`), break opportunities (`icu_segmenter`), shaping (`harfrust`) and the paragraph cache, and it depends on no other workspace crate, so that `folio-component` may depend on it
+- `folio-text` holds what does not need the database: languages and their rules (quotation marks, hyphenation patterns via `hypher`, the Polish single-letter and hyphen rules), script itemisation, bidi levels and line reordering (`unicode-bidi`), break opportunities (`icu_segmenter`), shaping (`harfrust`) the paragraph cache and `is_combining_mark`, and it depends on no other workspace crate, so that `folio-component` may depend on it
 
 ## `folio-draw`
 
