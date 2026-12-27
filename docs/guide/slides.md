@@ -844,28 +844,31 @@ once everything on the slide has ended.
 
 ## Known limits at present
 
-- **Few effects play yet.** The PDF plays no `entrance` or `exit`, and
-  PowerPoint plays them only on whole paragraphs, pictures and shapes
-  (not on drawings written as shapes). Neither plays the `grow` and
-  `pulse` of `emphasis-effect`. PowerPoint gets no `transition` yet; the
-  PDF does.
-- **Inline formulas in PowerPoint** are written as their reading, in
-  italics, with a warning; display formulas are pictures. PowerPoint
-  gets editable equations later. A quantity or number alone (`#qty`,
-  `#num`, a control's value) is plain text there, with no warning, and
-  a unit's powers are PowerPoint superscripts.
+- **Not every effect plays everywhere.** The PDF plays a slide's
+  `transition`, but no `entrance` or `exit`. PowerPoint plays those only
+  where a step shows or hides whole paragraphs, pictures or shapes. The
+  `grow` and `pulse` of `emphasis-effect` show nothing in the PDF, and
+  PowerPoint plays them only with `office = "match-pdf"`: an easy-to-edit
+  deck makes the text bold instead.
+- **Quantities in PowerPoint** that stand alone (`#qty`, `#num`, a
+  control's value) are plain text and not equations, with a unit's powers
+  as superscripts.
 - **PDF slides do not fit their text.** Text too long for a slide goes on
   to another page of its master, with a `page-overflow` warning.
-- **PDF slides do not use the layouts' areas.** The PDF sets the title
-  and body down the slide, and a picture in the body's place. The areas
-  place things in PowerPoint only.
+- **PDF slides do not always use the layout's areas.** On a layout with no
+  more than `title`, `body` and `picture`, the PDF sets the title, the text
+  and a picture one below the other in the box around those areas, and only
+  PowerPoint puts each in its own. The PDF does so too where the layout has
+  an area of your own naming, where its `align-areas` places areas in a row,
+  or where a block of the slide names an area with `slide-area`
+  ([above](#masters-layouts-and-roles)).
 - **The master's `footer` is not on the PDF slides.** It is in
   PowerPoint, and the PDF warns that it is not shown.
-- **`reserve` is checked, not kept.** Layout does not yet keep a dynamic
-  element's or region's reserved box: the PDF shows the fallback at its
-  natural size.
-- **Word is for handouts.** A deck written to Word is only its slides'
-  text, one paragraph after another; write a handout to Word instead.
+- **A live region's `reserve` is checked, not kept.** The PDF sets what
+  follows a `#live` right below what it shows, and not below the height
+  that `reserve` gives it. Timers and controls do keep theirs.
+- **Word is for handouts.** A deck written to Word is its slides' text and
+  pictures, one after another; write a handout to Word instead.
 - **Hiding the document's title** (`doc > title { display: none; }`)
-  makes the PDF lose its PDF/UA-1 claim without a warning (#937). Give
-  the title `slide-role: title` instead, as the examples do.
+  makes the PDF lose its PDF/UA-1 claim, with a warning. Give the title
+  `slide-role: title` instead, as the examples do.
