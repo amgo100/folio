@@ -36,7 +36,7 @@ mod animate;
 mod dynamic;
 mod effects;
 mod package;
-mod places;
+pub(crate) mod places;
 mod region;
 pub(crate) mod sent;
 

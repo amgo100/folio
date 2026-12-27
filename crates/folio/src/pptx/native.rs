@@ -634,7 +634,7 @@ fn emphasises(from: Option<&Emph>, to: Option<&Emph>) -> bool {
 
 /// A step's slide with the provenance of what it writes left out, so that
 /// steps that show the same compare alike.
-fn plain(slide: &DeckSlide) -> DeckSlide {
+pub(super) fn plain(slide: &DeckSlide) -> DeckSlide {
     let mut slide = slide.clone();
     slide.provenances_mut(&mut |p| *p = ProvenanceId(0));
     slide.notes = None;

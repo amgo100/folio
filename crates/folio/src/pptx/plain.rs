@@ -239,13 +239,15 @@ pub(super) fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>)
             controls: controls(slide),
             shrunk: None,
         };
+        let mut runs = Vec::new();
         for (n, steps) in segments(slide, last).into_iter().enumerate() {
             if n > 0 {
                 let split = (*steps.start(), SplitReason::Moved, None);
                 maker.planned.splits.push(split);
             }
-            out.slides.extend(maker.segment(cx, steps));
+            runs.extend(maker.segment(cx, steps));
         }
+        out.slides.extend(parts::woven(runs));
         if let Some(shrunk) = maker.shrunk {
             report_shrunk(cx.db, shrunk, slide.span);
         }
@@ -260,7 +262,6 @@ pub(super) fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>)
         out.plannings.push(coverage::Recorded {
             group: source.index,
             planning,
-            fitted: range.len() as u32,
             samples: 0,
         });
         out.groups.push((source.index, range, last as usize));
@@ -278,7 +279,6 @@ pub(super) fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>)
         out.plannings.push(coverage::Recorded {
             group: last,
             planning: coverage::Planning::One,
-            fitted: 1,
             samples: 0,
         });
     }
@@ -762,6 +762,9 @@ fn walk<'a>(cx: &mut Cx<'a>, of: &Of<'a, '_>, source: Source<'_>) -> Raw {
     }
 }
 
+/// What a slide shows first and last ([`parts::Part::first`]).
+type Looks = [Option<DeckSlide>; 2];
+
 /// Makes the slides of one of the document's.
 struct Maker<'m, 'a, 'b> {
     of: &'m Of<'a, 'b>,
@@ -946,8 +949,12 @@ impl<'a> Maker<'_, 'a, '_> {
     }
 
     /// The slides of steps that one arrangement shows, and where it cannot,
-    /// of shorter runs of them.
-    fn segment(&mut self, cx: &mut Cx<'a>, steps: std::ops::RangeInclusive<u32>) -> Vec<DeckSlide> {
+    /// of shorter runs of them: each run the parts it takes.
+    fn segment(
+        &mut self,
+        cx: &mut Cx<'a>,
+        steps: std::ops::RangeInclusive<u32>,
+    ) -> Vec<Vec<parts::Part>> {
         let single = steps.start() == steps.end();
         let first = *steps.start();
         let mut walks: Vec<(u32, Walked)> = Vec::new();
@@ -992,7 +999,8 @@ impl<'a> Maker<'_, 'a, '_> {
         let mut out = Vec::new();
         let mut starts = BTreeSet::new();
         let mut planned = native::Planned::default();
-        for page in &arranged.pages {
+        let paged = arranged.pages.len() > 1;
+        for (n, page) in arranged.pages.iter().enumerate() {
             for slot in &page.slots {
                 if let What::Text {
                     shrink: Some(own), ..
@@ -1002,16 +1010,22 @@ impl<'a> Maker<'_, 'a, '_> {
                     self.shrunk = Some(*own);
                 }
             }
-            let (slides, own) = self.page(cx, page, full, &walks);
+            let (slides, [first, last], own) =
+                self.page(cx, page, full, &walks, paged.then_some(n));
             planned.splits.extend(own.splits);
             planned.swaps += own.swaps;
-            for (slide, first) in slides {
-                starts.insert(first);
-                out.push(slide);
-            }
+            starts.extend(slides.iter().map(|(_, first)| *first));
+            let slides = slides.into_iter().map(|(slide, _)| slide).collect();
+            out.push(parts::Part {
+                slides,
+                first,
+                last,
+            });
         }
         starts.insert(first);
-        if starts.len() > 1 && !single {
+        // Steps that take several slides go through them one after the other,
+        // not through all of them for each run of steps (D-2128-1).
+        if starts.len() > 1 && !single && !paged {
             let starts: Vec<u32> = starts.into_iter().collect();
             let ends = starts.iter().skip(1).map(|s| s - 1).chain([*steps.end()]);
             let parts: Vec<_> = starts.iter().zip(ends).map(|(s, e)| *s..=e).collect();
@@ -1019,7 +1033,10 @@ impl<'a> Maker<'_, 'a, '_> {
             return self.apart_joined(cx, parts);
         }
         self.planned.swaps += planned.swaps;
-        out
+        if paged {
+            self.planned.splits.extend(planned.splits);
+        }
+        vec![out]
     }
 
     /// The slides of runs of steps that no one slide shows.
@@ -1027,7 +1044,7 @@ impl<'a> Maker<'_, 'a, '_> {
         &mut self,
         cx: &mut Cx<'a>,
         parts: Vec<std::ops::RangeInclusive<u32>>,
-    ) -> Vec<DeckSlide> {
+    ) -> Vec<Vec<parts::Part>> {
         for part in parts.iter().skip(1) {
             let split = (*part.start(), SplitReason::Partial, None);
             self.planned.splits.push(split);
@@ -1040,7 +1057,7 @@ impl<'a> Maker<'_, 'a, '_> {
         &mut self,
         cx: &mut Cx<'a>,
         parts: Vec<std::ops::RangeInclusive<u32>>,
-    ) -> Vec<DeckSlide> {
+    ) -> Vec<Vec<parts::Part>> {
         let parts = parts.into_iter();
         parts.flat_map(|part| self.segment(cx, part)).collect()
     }
@@ -1055,14 +1072,17 @@ impl<'a> Maker<'_, 'a, '_> {
 
     /// The slides of a page of the arrangement, each with the step it shows
     /// first: one, with a click for each step that changes it, where
-    /// PowerPoint can show them so.
+    /// PowerPoint can show them so; with what it shows first and last. One of
+    /// several, by its place `part`, starts with the first step that shows
+    /// something on it.
     fn page(
         &mut self,
         cx: &mut Cx<'a>,
         page: &Page,
         full: &Walked,
         walks: &[(u32, Walked)],
-    ) -> (Vec<(DeckSlide, u32)>, native::Planned) {
+        part: Option<usize>,
+    ) -> (Vec<(DeckSlide, u32)>, Looks, native::Planned) {
         let needed: Vec<_> = page
             .slots
             .iter()
@@ -1085,15 +1105,29 @@ impl<'a> Maker<'_, 'a, '_> {
                 *count += 1;
             }
         }
+        let later = part.is_some_and(|n| n > 0);
+        let title = walks.last().and_then(|(_, walk)| walk.title.clone());
+        let title = title.map(|title| TextBody {
+            anchor: None,
+            ..title
+        });
         let mut made: Vec<native::Made> = Vec::new();
         let mut last: Option<DeckSlide> = None;
         for (step, walk) in walks {
-            let own = self.made(cx, (page, layout), full, (*step, walk));
+            let mut own = self.made(cx, (page, layout), full, (*step, walk));
+            if later {
+                if made.is_empty() && parts::blank(&own.slide) {
+                    continue;
+                }
+                // The first has shown its title change; here it stands as the
+                // last step has it.
+                own.slide.title.clone_from(&title);
+                own.title = None;
+            }
             // A step that changes nothing here is no click.
-            let mut bare = own.slide.clone();
-            bare.provenances_mut(&mut |id| id.0 = 0);
-            if last.as_ref() != Some(&bare) {
-                last = Some(bare);
+            let look = native::plain(&own.slide);
+            if last.as_ref() != Some(&look) {
+                last = Some(look);
                 made.push(own);
             }
         }
@@ -1125,6 +1159,8 @@ impl<'a> Maker<'_, 'a, '_> {
             }
         };
         let steps: Vec<u32> = made.iter().map(|m| m.step).collect();
+        let look = |made: Option<&native::Made>| parts::look(&made?.slide, part.unwrap_or(0));
+        let looks = [look(made.first()), look(made.last())];
         if made.len() < 2 {
             let slides = made.into_iter().zip(steps);
             let slides = slides.map(|(made, step)| {
@@ -1132,7 +1168,7 @@ impl<'a> Maker<'_, 'a, '_> {
                 fill(&mut slide);
                 (slide, step)
             });
-            return (slides.collect(), native::Planned::default());
+            return (slides.collect(), looks, native::Planned::default());
         }
         let body = self.master().body.color;
         let text = match self.of.template {
@@ -1152,14 +1188,20 @@ impl<'a> Maker<'_, 'a, '_> {
             causes: &[],
             plays: &none,
         };
-        let joined = native::join(made, &moments, &controls);
+        let mut joined = native::join(made, &moments, &controls);
+        // The planner counts the steps it is given, from 1.
+        let of = |step: u32| {
+            let at = (step as usize).saturating_sub(1);
+            steps.get(at).copied().unwrap_or(steps[0])
+        };
+        for (step, ..) in &mut joined.planned.splits {
+            *step = of(*step);
+        }
         let slides = joined.slides.into_iter().map(|(mut slide, shown)| {
             fill(&mut slide);
-            // The planner counts the steps it is given, from 1.
-            let first = (*shown.start() as usize).saturating_sub(1);
-            (slide, steps.get(first).copied().unwrap_or(steps[0]))
+            (slide, of(*shown.start()))
         });
-        (slides.collect(), joined.planned)
+        (slides.collect(), looks, joined.planned)
     }
 
     /// How a caption is aligned, which its placeholder on a layout of the
