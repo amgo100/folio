@@ -50,6 +50,7 @@ mod image;
 mod list;
 mod overlay;
 mod raster;
+mod serve;
 mod svg;
 pub mod wire;
 
@@ -67,6 +68,9 @@ pub use self::overlay::{
 pub use self::raster::{
     FontBytes, Fonts, GlyphBitmap, Image, MAX_SIDE, Options, Outlines, RenderError,
     rasterize_glyph, render, render_overlay,
+};
+pub use self::serve::{
+    GlyphsRefused, MAX_GLYPH_SIZE, MAX_GLYPHS, figure_hash, figure_svg, glyph_message, parse_glyph,
 };
 pub use self::svg::{svg, svg_with_overlay};
 /// The font database of [`Fonts::svg_fonts`], as `usvg` reads it.

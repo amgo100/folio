@@ -46,15 +46,12 @@ const slides = new Map();
 // Where the deck is, and whether the audience's screen is blank.
 let at = { slide: 0, step: 1, part: 0 };
 let blank = false;
-let socket = null;
 // Each slide's title and speaker notes, and the deck's sections.
 let outline = { slides: [], sections: [] };
 // The clock, which starts with the first move: the time it had counted
 // when it was last heard of, in
 // milliseconds, when that was, by `performance.now()`, and whether it runs.
 let clock = { elapsed: 0, since: 0, running: false };
-// Why a slide could not be laid out, and which: `{ slide, text }` or null.
-let failure = null;
 // The views of the slide shown, as the dynamic elements' session last
 // told of them: `{ slide, step, part, page, painted, list }` or null, `list`
 // the step's page painted for them once it arrives. The current step
@@ -388,21 +385,6 @@ document.addEventListener("click", (event) => {
   if (button && event.detail > 0) button.blur();
 });
 
-// The number of this window's last message, and that of its last message
-// that moved the place shown: a state that acknowledges less than that has
-// been overtaken by the window's later message.
-let seq = 0;
-let placeSeq = 0;
-
-// Sends a message, numbered; returns whether it was sent.
-function send(message) {
-  if (!socket || socket.readyState !== WebSocket.OPEN) return false;
-  seq += 1;
-  if (movesPlace(message)) placeSeq = seq;
-  socket.send(JSON.stringify({ ...message, seq }));
-  return true;
-}
-
 // A slide number typed before Enter.
 let typed = "";
 
@@ -441,31 +423,32 @@ window.addEventListener("resize", () => {
 // ---------------------------------------------------------------------
 // The websocket.
 
-function connect() {
-  const ws = new WebSocket(`ws://${location.host}/ws?token=${encodeURIComponent(token)}`);
-  ws.binaryType = "arraybuffer";
-  socket = ws;
-  ws.onmessage = (event) => {
-    if (typeof event.data !== "string") {
-      // A step's page painted for its dynamic elements.
-      if (event.data.byteLength >= 12 && new DataView(event.data).getUint32(4, true) === 0xffffffff) {
-        runtimePage(event.data);
-        return;
-      }
-      const s = receivePage(event.data);
-      if (s < 0) return;
-      const next = nextPlace();
-      if (s === at.slide || (next && s === next.slide)) show();
-      warm();
-      return;
-    }
-    const message = JSON.parse(event.data);
-    if (message.type === "deck") {
-      steps = message.steps || [];
-      // Without a number, so that it is no change of this window's.
-      ws.send(JSON.stringify({ type: "presenter" }));
-      buildNavigator();
-    } else if (message.type === "notes") {
+// What this view makes of the server's messages (`connect` in `nav.js`).
+const view = {
+  opened() {},
+  closed() {
+    placeEl.textContent = "Disconnected: is `folio present` still running?";
+  },
+  deck() {
+    // Without a number, so that it is no change of this window's.
+    socket.send(JSON.stringify({ type: "presenter" }));
+    buildNavigator();
+  },
+  state(message) {
+    at = settled(message);
+    blank = message.blank;
+    show();
+  },
+  arrived(slide) {
+    const next = nextPlace();
+    if (slide === at.slide || (next && slide === next.slide)) show();
+  },
+  // A step's page painted for its dynamic elements.
+  painted: runtimePage,
+  // It draws no animations, and asks for none.
+  frame() {},
+  message(message) {
+    if (message.type === "notes") {
       outline = { slides: message.slides || [], sections: message.sections || [] };
       notesShown = null;
       buildNavigator();
@@ -473,49 +456,15 @@ function connect() {
     } else if (message.type === "clock") {
       clock = { elapsed: message.elapsed, since: performance.now(), running: message.running };
       showClock();
-    } else if (message.type === "slide") {
-      const incoming = {
-        steps: message.steps, pages: message.pages, places: message.places,
-        lists: message.pages.map((n) => new Array(n).fill(null)),
-        left: message.pages.reduce((a, b) => a + b, 0), complete: false,
-        // What `effects.js` plays on its step changes and as it is entered.
-        effects: message.effects || null,
-      };
-      slides.set(message.slide, incoming);
-      warmed.delete(message.slide);
-      if (incoming.left === 0) incoming.complete = true;
-      if (message.slide === at.slide) at = settled(at);
     } else if (message.type === "views") {
       // The slide shown has dynamic elements: the start and pause keys
       // reach them, and the current step shows their views.
       showRuntime(message);
       runtimeViews(message);
-    } else if (message.type === "state") {
-      if ((message.ack || 0) < placeSeq) return;
-      failure = message.error
-        ? {
-          slide: message.slide,
-          text: `Cannot lay out slide ${message.slide + 1}: ${message.error}. Moving to it again tries again.`,
-        }
-        : null;
-      at = settled(message);
-      blank = message.blank;
-      show();
-      warm();
     }
-  };
-  ws.onopen = () => {
-    // A connection numbers its messages from 1 again, before it sends any.
-    seq = 0;
-    placeSeq = 0;
-  };
-  ws.onclose = () => {
-    socket = null;
-    placeEl.textContent = "Disconnected: is `folio present` still running?";
-    setTimeout(connect, 1000);
-  };
-}
+  },
+};
 
 showClock();
 // Once `effects.js`, loaded after this one, has run, as in `present.js`.
-document.addEventListener("DOMContentLoaded", connect);
+document.addEventListener("DOMContentLoaded", () => connect(view));

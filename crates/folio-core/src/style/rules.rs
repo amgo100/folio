@@ -62,6 +62,24 @@ pub enum Origin {
     Local,
 }
 
+impl Origin {
+    /// Its name in the styles editors show: the language server's
+    /// `folio/styles` and `folio-node`'s `Project.styles`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Base => "base",
+            Self::ComponentDefault => "component",
+            Self::Theme => "theme",
+            Self::Project => "project",
+            Self::Variant => "variant",
+            Self::Target => "target",
+            Self::Overrides => "overrides",
+            Self::Local => "local",
+        }
+    }
+}
+
 /// A rule's place in the cascade: origin, then specificity, then source
 /// order. A rule with a higher priority wins.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]

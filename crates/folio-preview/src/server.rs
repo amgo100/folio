@@ -105,24 +105,35 @@ pub(crate) fn start(
     });
     let thread = thread::Builder::new()
         .name("folio-preview-server".into())
-        .spawn(move || runtime.block_on(serve(listener, shared)))
+        .spawn(move || {
+            let stop = shared.stop.clone();
+            runtime.block_on(serve(listener, stop, |stream| {
+                connection(stream, shared.clone())
+            }));
+        })
         .map_err(|e| Error(format!("cannot start the preview server: {e}")))?;
     Ok((Handle(stop_tx), addr, thread))
 }
 
-/// Accepts connections until the server stops.
-async fn serve(listener: StdListener, shared: Arc<Shared>) {
+/// Accepts connections until `stop` changes, each served by `connection` as
+/// a task of its own.
+pub(crate) async fn serve<F>(
+    listener: StdListener,
+    mut stop: watch::Receiver<bool>,
+    connection: impl Fn(TcpStream) -> F,
+) where
+    F: Future<Output = ()> + Send + 'static,
+{
     let Ok(listener) = TcpListener::from_std(listener) else {
         return;
     };
-    let mut stop = shared.stop.clone();
     let mut tasks = tokio::task::JoinSet::new();
     loop {
         tokio::select! {
             accepted = listener.accept() => {
                 if let Ok((stream, _)) = accepted {
                     let _ = stream.set_nodelay(true);
-                    tasks.spawn(connection(stream, shared.clone()));
+                    tasks.spawn(connection(stream));
                 }
             }
             _ = stop.changed() => break,
@@ -289,11 +300,14 @@ const FIGURE_POLICY: &str = "default-src 'none'; img-src data:; style-src 'unsaf
 /// figure. Its root does not keep the aspect ratio, so that a client may
 /// stretch it to any other box, as the figure is stretched to its box.
 async fn figure(shared: &Shared, hash: &str) -> Vec<u8> {
-    let Some(hash) = figure_hash(hash) else {
+    let Some(hash) = folio_render::figure_hash(hash) else {
         return http::error("404 Not Found");
     };
     let published = shared.published.borrow().clone();
-    let found = find_figure(published.pages.iter().map(|entry| &*entry.list), hash);
+    let found = published
+        .pages
+        .iter()
+        .find_map(|entry| entry.list.figure(hash).cloned());
     let Some(image) = found else {
         return http::error("404 Not Found");
     };
@@ -338,35 +352,6 @@ async fn figure(shared: &Shared, hash: &str) -> Vec<u8> {
     figure_response(&svg)
 }
 
-/// The content hash that `/figure/` names, as 16 hexadecimal digits.
-pub(crate) fn figure_hash(hash: &str) -> Option<u64> {
-    let digits = |s: &str| s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-    (hash.len() == 16 && digits(hash))
-        .then(|| u64::from_str_radix(hash, 16).ok())
-        .flatten()
-}
-
-/// The first SVG or PDF figure of some display lists with a content hash.
-pub(crate) fn find_figure<'a>(
-    lists: impl IntoIterator<Item = &'a folio_render::DisplayList>,
-    hash: u64,
-) -> Option<folio_render::ImageItem> {
-    lists.into_iter().find_map(|list| {
-        list.items.iter().find_map(|item| match &item.command {
-            folio_render::Command::Image(image)
-                if image.image.content_hash() == hash
-                    && matches!(
-                        image.image.format(),
-                        folio_component::ImageFormat::Svg | folio_component::ImageFormat::Pdf
-                    ) =>
-            {
-                Some(image.clone())
-            }
-            _ => None,
-        })
-    })
-}
-
 /// A figure's SVG as `/figure/` answers it.
 pub(crate) fn figure_response(svg: &str) -> Vec<u8> {
     http::response(
@@ -377,40 +362,14 @@ pub(crate) fn figure_response(svg: &str) -> Vec<u8> {
     )
 }
 
-/// A figure as SVG, as `folio-render`'s SVG output draws it at the size of
-/// its box, without keeping its aspect ratio; `None` when converting it
-/// failed.
+/// A figure as SVG (`folio_render::figure_svg`), converted off the server's
+/// thread; `None` when converting it failed.
 pub(crate) async fn convert_figure(
     image: folio_render::ImageItem,
     fonts: Arc<FontTable>,
 ) -> Option<Arc<str>> {
-    let converted = tokio::task::spawn_blocking(move || {
-        // A cropped figure converted whole: the viewer clips it.
-        let rect = folio_render::Rect {
-            x: 0.0,
-            y: 0.0,
-            ..image.clip.map_or(image.rect, |clip| clip.view)
-        };
-        let list = folio_render::DisplayList {
-            width: rect.width,
-            height: rect.height,
-            span: folio_render::Span::DETACHED,
-            items: vec![folio_render::Item {
-                command: folio_render::Command::Image(folio_render::ImageItem {
-                    rect,
-                    clip: None,
-                    ..image
-                }),
-                span: folio_render::Span::DETACHED,
-            }],
-        };
-        let svg = folio_render::svg(&list, &*fonts, &mut folio_render::Outlines::new());
-        match svg.strip_prefix("<svg ") {
-            Some(rest) => format!("<svg preserveAspectRatio=\"none\" {rest}"),
-            None => svg,
-        }
-    })
-    .await;
+    let converted =
+        tokio::task::spawn_blocking(move || folio_render::figure_svg(image, &*fonts)).await;
     converted.ok().map(Arc::from)
 }
 
@@ -428,87 +387,35 @@ pub(crate) fn font(fonts: &FontTable, n: &str) -> Vec<u8> {
     )
 }
 
-/// The largest size in pixels that `/glyphs/` rasterises glyphs at.
-const MAX_GLYPH_SIZE: f32 = 2048.0;
-
-/// The most glyphs one `/glyphs/` request may ask for.
-const MAX_GLYPHS: usize = 4096;
-
-/// The most bytes of coverage one `/glyphs/` answer holds: the glyphs past
-/// it are left out, and the client asks for them again.
-const MAX_GLYPH_BYTES: usize = 32 << 20;
-
 /// Glyphs of a font rasterised at a size, for clients that draw display
 /// lists themselves (SPEC §12.4): `/glyphs/<font>?size=<px>&g=<id>.<sub>,..`,
 /// where `sub` (0 to 3) places the glyph's origin that many quarters of a
 /// pixel right of a pixel's edge.
 pub(crate) async fn glyphs(fonts: Arc<FontTable>, n: &str, request: &Request) -> Vec<u8> {
     let font = n.parse::<u32>().ok();
-    let size = request
-        .param("size")
-        .and_then(|s| s.parse::<f32>().ok())
-        .filter(|s| s.is_finite() && *s > 0.0 && *s <= MAX_GLYPH_SIZE);
+    let size = request.param("size").and_then(|s| s.parse::<f32>().ok());
     let wanted: Option<Vec<(u16, u8)>> = request.param("g").and_then(|list| {
         list.split(',')
             .filter(|g| !g.is_empty())
-            .map(|g| {
-                let (id, sub) = g.split_once('.').unwrap_or((g, "0"));
-                let sub = sub.parse::<u8>().ok().filter(|s| *s < 4)?;
-                Some((id.parse::<u16>().ok()?, sub))
-            })
+            .map(folio_render::parse_glyph)
             .collect()
     });
     let (Some(font), Some(size), Some(wanted)) = (font, size, wanted) else {
         return http::error("400 Bad Request");
     };
-    if wanted.len() > MAX_GLYPHS || fonts.get(font as usize).is_none() {
-        return http::error(match wanted.len() > MAX_GLYPHS {
-            true => "400 Bad Request",
-            false => "404 Not Found",
-        });
-    }
     let rendered = tokio::task::spawn_blocking(move || {
-        let mut outlines = folio_render::Outlines::new();
-        let mut out = vec![0; 4];
-        let mut count = 0u32;
-        for (id, sub) in wanted {
-            if out.len() > MAX_GLYPH_BYTES {
-                break;
-            }
-            count += 1;
-            let bitmap = folio_render::rasterize_glyph(
-                &*fonts,
-                &mut outlines,
-                folio_component::FontId(font),
-                id,
-                size,
-                f32::from(sub) / 4.0,
-            );
-            out.extend_from_slice(&id.to_le_bytes());
-            out.push(sub);
-            out.push(0);
-            match bitmap {
-                Some(b) => {
-                    out.extend_from_slice(&b.left.to_le_bytes());
-                    out.extend_from_slice(&b.top.to_le_bytes());
-                    out.extend_from_slice(&b.width.to_le_bytes());
-                    out.extend_from_slice(&b.height.to_le_bytes());
-                    out.extend_from_slice(&b.coverage);
-                }
-                None => out.extend_from_slice(&[0; 16]),
-            }
-        }
-        out[..4].copy_from_slice(&count.to_le_bytes());
-        out
+        folio_render::glyph_message(&*fonts, folio_component::FontId(font), size, &wanted)
     })
     .await;
     match rendered {
-        Ok(bytes) => http::response(
+        Ok(Ok(Some(bytes))) => http::response(
             "200 OK",
             "application/octet-stream",
             &[("Cache-Control", "no-store")],
             &bytes,
         ),
+        Ok(Ok(None)) => http::error("404 Not Found"),
+        Ok(Err(_)) => http::error("400 Bad Request"),
         Err(_) => http::error("500 Internal Server Error"),
     }
 }
