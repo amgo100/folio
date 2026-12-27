@@ -3,7 +3,9 @@
 //! diagnostics, can tell that the output leaves something out. Each
 //! warning goes with the work that implements its feature.
 
-use folio::{Compiled, Severity, Target, World, diag};
+use folio::{Compiled, Severity, Target, World};
+
+use super::support::{self, located};
 
 const MANIFEST: &str = r#"
 [project]
@@ -17,29 +19,11 @@ plot = {}
 "#;
 
 fn world(style: &str, text: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("styles/main.fsty", style).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(MANIFEST, &[("styles/main.fsty", style), ("main.fol", text)])
 }
 
 fn compile(world: &World, target: Target) -> Compiled {
     folio::compile(world, target, None).unwrap()
-}
-
-/// Each diagnostic's severity, message and the source text it points at.
-fn located(world: &World, compiled: &Compiled) -> Vec<(Severity, String, String)> {
-    compiled
-        .diagnostics
-        .iter()
-        .map(|d| {
-            let at = diag::locate(world, d.span).map_or(String::new(), |l| {
-                let source = world.source(&l.path).unwrap();
-                source.text()[l.bytes].to_string()
-            });
-            (d.severity, d.message.to_string(), at)
-        })
-        .collect()
 }
 
 fn warning(message: &str, at: &str) -> (Severity, String, String) {

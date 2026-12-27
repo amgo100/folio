@@ -4,15 +4,13 @@
 //! `counter-reset` names a component's counter unqualified.
 
 use ecow::EcoVec;
-use folio::{Name, Registry, Target, World};
+use folio::{Registry, Target, World};
 use folio_component::{
     Body, Component, ComponentManifest, ComponentName, ContentKind, CounterDecl, Declarations,
     ElementKind, ElementSchema, LocaleString, QualifiedName, Within,
 };
 
-fn name(text: &str) -> Name {
-    Name::new(text).unwrap()
-}
+use super::support::{self, messages, name, references};
 
 /// A stand-in for the exam component: questions count through the paper,
 /// and parts are scoped to questions and to parts, so they nest.
@@ -97,29 +95,6 @@ fn numbers(world: &World) -> Vec<(String, String)> {
             let number = n.number.as_deref().unwrap_or("-");
             (n.counter.to_string(), number.to_string())
         })
-        .collect()
-}
-
-/// The text of each reference, with no-break spaces written `~`.
-fn references(world: &World) -> Vec<String> {
-    folio::resolve(world, Target::Pdf, None)
-        .unwrap()
-        .unwrap()
-        .references
-        .iter()
-        .map(|r| r.text.as_str().replace('\u{a0}', "~"))
-        .collect()
-}
-
-/// Every diagnostic's message, except those for what Folio does not lay
-/// out yet.
-fn messages(world: &World) -> Vec<String> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .iter()
-        .map(|d| d.message.to_string())
-        .filter(|m| !m.contains("not laid out") && !m.contains("not implemented"))
         .collect()
 }
 
@@ -244,15 +219,16 @@ fn a_shared_footnote_counter_restarted_per_page_is_warned_about() {
                     [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
                     shared-counters = [\"footnote\"]\n";
     let with = |style: &str| {
-        let mut world = World::new(manifest).unwrap();
-        world.set_source("main.fsty", style).unwrap();
-        world
-            .set_source(
-                "main.fol",
-                "One#footnote[A note.] and two#footnote[Another.].\n",
-            )
-            .unwrap();
-        world
+        support::world(
+            manifest,
+            &[
+                ("main.fsty", style),
+                (
+                    "main.fol",
+                    "One#footnote[A note.] and two#footnote[Another.].\n",
+                ),
+            ],
+        )
     };
     let warnings = |world: &World| -> Vec<folio::Diagnostic> {
         folio::compile(world, Target::Pdf, Some(&name("exam")))

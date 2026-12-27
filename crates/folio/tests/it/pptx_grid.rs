@@ -7,6 +7,8 @@ use std::io::{Cursor, Read};
 use folio::{BuildKey, Name, Target, World};
 use folio_ooxml::report::ReportItem;
 
+use super::support;
+
 const STYLES: &str = r#"
 doc { font: "Source Serif 4"; font-size: 11pt; }
 slide-master "Lesson" {
@@ -26,11 +28,8 @@ fn world(styles: &str, slide: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source("main.fsty", &format!("{STYLES}{styles}"))
-        .unwrap();
+    let mut world =
+        support::match_pdf_world(manifest, &[("main.fsty", &format!("{STYLES}{styles}"))]);
     let text = format!("#slide[\n  == Grids\n\n{slide}\n]\n");
     world.set_source("main.fol", &text).unwrap();
     world

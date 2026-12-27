@@ -7,17 +7,12 @@
 use folio::eval::{Content, Node, Value};
 use folio::{Target, World, diag};
 
-const MANIFEST: &str = "\
-[project]
-entry = \"main.fol\"
-edition = \"2027\"
-compiler = \"0.0.0\"
-";
+use super::support::{self, error, errors_in, manifest};
+
+const MANIFEST: &str = manifest!("");
 
 fn world(main: &str) -> World {
-    let mut world = World::builder().build(MANIFEST, None).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fol", main)])
 }
 
 /// The formulas of the equations in `main`, in order, with `display` for a
@@ -62,30 +57,8 @@ fn tree(main: &str) -> String {
     formulas.remove(0)
 }
 
-/// The errors of a build, each with the source text its span points at.
-fn errors_in(world: &World) -> Vec<(String, String)> {
-    let compiled = folio::compile(world, Target::Pdf, None).unwrap();
-    let main = world.source("main.fol").unwrap();
-    compiled
-        .diagnostics
-        .iter()
-        .filter(|d| d.severity == folio::Severity::Error)
-        .map(|d| {
-            let at = diag::locate(world, d.span)
-                .map(|location| main.text()[location.bytes].to_string())
-                .unwrap_or_default();
-            (d.message.to_string(), at)
-        })
-        .collect()
-}
-
 fn errors(main: &str) -> Vec<(String, String)> {
     errors_in(&world(main))
-}
-
-/// An error and the source its span points at.
-fn error(message: &str, at: &str) -> (String, String) {
-    (message.to_string(), at.to_string())
 }
 
 /// Asserts that a LaTeX formula and a native one give the same tree, and

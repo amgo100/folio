@@ -2,16 +2,15 @@
 //! page and the body's lines that are off it.
 
 use std::fs;
-use std::path::Path;
 
-use folio::{Abs, Fragment, FragmentItem, Page, Pages, Target, World, grid_overlay};
+use folio::{Abs, Fragment, FragmentItem, Page, Target, World, grid_overlay};
+
+use super::support::{self, manifest, pages};
 
 /// A world of the corpus project `name`, whose sources are `main.fol`
 /// and its stylesheets in `styles/`.
 fn corpus(name: &str) -> World {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/corpus")
-        .join(name);
+    let root = support::corpus_dir().join(name);
     let read = |path: &str| fs::read_to_string(root.join(path)).unwrap();
     let mut world = World::new(&read("folio.toml")).unwrap();
     world.set_source("main.fol", &read("main.fol")).unwrap();
@@ -21,10 +20,6 @@ fn corpus(name: &str) -> World {
         world.set_source(&path, &read(&path)).unwrap();
     }
     world
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
 }
 
 /// The baseline (from the page's top) and text of every glyph run.
@@ -91,8 +86,7 @@ fn the_grid_and_the_lines_off_it() {
 /// them, off the grid; without a grid there is no overlay.
 #[test]
 fn lines_that_do_not_snap_are_off_the_grid() {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n");
     let style = "page { page-size: A5; margin-top: 20mm; baseline-grid: 18pt; }\n\
                  doc { font: \"Source Serif 4\"; font-size: 10pt; leading: 3pt; }\n\
                  paragraph { grid-snap: none; }\n";
@@ -100,9 +94,7 @@ fn lines_that_do_not_snap_are_off_the_grid() {
                 mass displacement energy charge velocity time momentum wave acceleration force \
                 field particle displacement energy charge mass time momentum wave velocity force \
                 field particle acceleration energy charge mass displacement momentum wave.\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_source("main.fsty", style).unwrap();
-    world.set_source("main.fol", text).unwrap();
+    let mut world = support::world(manifest, &[("main.fsty", style), ("main.fol", text)]);
     let pages = pages(&world);
     let page = &pages.pages[0];
     let overlay = grid_overlay(page).unwrap();

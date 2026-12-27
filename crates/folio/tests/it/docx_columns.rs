@@ -6,9 +6,9 @@
 //! continuous section; and what Word cannot express in the export
 //! report.
 
-use std::io::{Cursor, Read};
-
 use folio::{BuildKey, Name, ReportItem, Target, World};
+
+use super::support::{self, sections};
 
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
@@ -42,22 +42,7 @@ fn document(world: &World) -> String {
         .collect();
     assert!(errors.is_empty(), "{errors:?}");
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut file = archive.by_name("word/document.xml").unwrap();
-    let mut text = String::new();
-    file.read_to_string(&mut text).unwrap();
-    text
-}
-
-/// The `w:sectPr` elements of the document, in order.
-fn sections(document: &str) -> Vec<&str> {
-    document
-        .match_indices("<w:sectPr>")
-        .map(|(at, _)| {
-            let end = document[at..].find("</w:sectPr>").unwrap() + at;
-            &document[at..end]
-        })
-        .collect()
+    support::read_part(&bytes, "word/document.xml")
 }
 
 /// A section's start and its `w:cols`, if any.

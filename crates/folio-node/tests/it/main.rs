@@ -8,6 +8,7 @@ mod compat;
 mod docx_outline;
 mod drag;
 mod edit;
+mod editor_rules;
 mod float;
 mod ghosts;
 mod graphic;

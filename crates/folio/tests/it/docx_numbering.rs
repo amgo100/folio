@@ -11,6 +11,8 @@ use std::io::{Cursor, Read};
 
 use folio::{Name, Target, World};
 
+use super::support;
+
 const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                         lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                         [variants.exam]\ntargets = [\"docx\"]\n\n\
@@ -24,13 +26,13 @@ const STYLES: &str = "heading { numbering: \"1.\"; }\n\
                       @variant markscheme { .scheme { display: auto; } }\n";
 
 fn world(styles: &str, text: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source("styles/main.fsty", &format!("{STYLES}{styles}"))
-        .unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::match_pdf_world(
+        MANIFEST,
+        &[
+            ("styles/main.fsty", &format!("{STYLES}{styles}")),
+            ("main.fol", text),
+        ],
+    )
 }
 
 /// The document, numbering and styles parts of a variant's file.

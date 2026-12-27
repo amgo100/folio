@@ -9,6 +9,8 @@ use std::io::{Cursor, Read};
 use crate::pptx_layouts::with_layout_frames;
 use folio::{BuildKey, Name, ReportItem, Target, World};
 
+use super::support;
+
 const ELEMENTS: &str = "#element pill() {\n  kind: inline\n  body: inline\n}\n\
                         #element mark-src() {\n  kind: inline\n  body: inline\n}\n\n";
 
@@ -24,13 +26,13 @@ fn world(target: &str, text: &str) -> World {
          [variants.a]\ntargets = [\"{target}\"]\n\n[variants.b]\ntargets = [\"{target}\"]\n\n\
          [numbering-groups.both]\nvariants = [\"a\", \"b\"]\n"
     );
-    let mut world = World::new(&manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world.set_source("styles/main.fsty", SHEET).unwrap();
-    world
-        .set_source("main.fol", &format!("{ELEMENTS}{text}"))
-        .unwrap();
-    world
+    support::match_pdf_world(
+        &manifest,
+        &[
+            ("styles/main.fsty", SHEET),
+            ("main.fol", &format!("{ELEMENTS}{text}")),
+        ],
+    )
 }
 
 /// The parts of the compiled file whose names start with `prefix`,

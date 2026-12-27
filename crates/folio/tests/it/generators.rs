@@ -12,13 +12,11 @@ use folio::{FragmentItem, Target, World, WorldBuilder};
 use folio_component::{
     AxisTitle, AxisTitleForm, Body, Color, Component, ComponentManifest, ComponentName,
     ContentKind, Declarations, ElementKind, ElementSchema, FieldDecl, FieldType, GeneratorDecl,
-    Geometry, Graphic, GraphicCx, GraphicItem, Instance, LabelSide, LabelText, Name, Paint,
-    Primitive, PropertyDecl, PropertyType, QualifiedName, Target as ComponentTarget, Value,
+    Geometry, Graphic, GraphicCx, GraphicItem, Instance, LabelSide, LabelText, Paint, Primitive,
+    PropertyDecl, PropertyType, QualifiedName, Target as ComponentTarget, Value,
 };
 
-fn name(text: &str) -> Name {
-    Name::new(text).unwrap()
-}
+use super::support::name;
 
 /// A component whose element `diagram` draws one of each primitive: a bar
 /// inside each `slab` child, a circle, an ellipse, a polygon, a polyline,

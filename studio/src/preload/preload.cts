@@ -56,6 +56,8 @@ contextBridge.exposeInMainWorld("studio", Object.freeze({
   /** Presents a variant's slides in presentation mode (#154). */
   present: (variant: string | null, start?: { slide: number; step: number } | null) =>
     ipcRenderer.send("studio:present", variant, start ?? null),
+  /** The presentation this window started has ended. */
+  onPresentationEnded: listen("studio:presentation-ended"),
   /** Ends the presentation, from one of its windows. */
   endPresentation: () => ipcRenderer.send("studio:present-end"),
   /**

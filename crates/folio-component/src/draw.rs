@@ -8,6 +8,7 @@
 use ecow::EcoVec;
 
 use crate::geom::{Abs, Point, Ratio};
+use crate::value::Value;
 
 /// An sRGB colour with straight alpha, eight bits per channel.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
@@ -116,6 +117,72 @@ impl Stroke {
             dash: None,
         }
     }
+
+    /// A line from the value of a border: a thickness, a style keyword
+    /// (`solid`, `dashed`, `dotted`, `none`) and a colour, in any order and
+    /// each optional (`1.5pt solid $accent`). A thickness alone is solid
+    /// black; a colour or style alone is a point thick. A thickness in ems
+    /// is taken at `font_size`, and not read without one. `None` for no
+    /// line.
+    pub fn from_border(value: &Value, font_size: Option<Abs>) -> Option<Self> {
+        let items: &[Value] = match value {
+            Value::Array(items) => items,
+            Value::None | Value::Auto => return None,
+            single => std::slice::from_ref(single),
+        };
+        let mut thickness = None;
+        let mut color = None;
+        let mut style = "solid";
+        for item in items {
+            // Content writes the style as a string (SPEC §4.2).
+            let word = match item {
+                Value::Keyword(k) => k.as_str(),
+                Value::Str(s) => s.as_str(),
+                Value::Length(l) => {
+                    thickness = Some(*l);
+                    continue;
+                }
+                Value::Em(ems) => {
+                    thickness = font_size.map(|size| ems.at(size)).or(thickness);
+                    continue;
+                }
+                Value::Color(c) => {
+                    color = Some(*c);
+                    continue;
+                }
+                Value::None => return None,
+                _ => continue,
+            };
+            match word {
+                "none" | "hidden" => return None,
+                "dashed" => style = "dashed",
+                "dotted" => style = "dotted",
+                _ => style = "solid",
+            }
+        }
+        let thickness = thickness.unwrap_or(Abs::pt(1.0));
+        if thickness <= Abs::zero() {
+            return None;
+        }
+        let mut stroke = Self::solid(color.unwrap_or(Color::BLACK), thickness);
+        match style {
+            "dashed" => {
+                stroke.dash = Some(Dash {
+                    array: [thickness * 3.0, thickness * 2.0].into_iter().collect(),
+                    phase: Abs::zero(),
+                });
+            }
+            "dotted" => {
+                stroke.cap = LineCap::Round;
+                stroke.dash = Some(Dash {
+                    array: [Abs::zero(), thickness * 2.0].into_iter().collect(),
+                    phase: Abs::zero(),
+                });
+            }
+            _ => {}
+        }
+        Some(stroke)
+    }
 }
 
 /// One segment of a path.
@@ -215,5 +282,45 @@ impl Shape {
             fill_rule: FillRule::default(),
             stroke: Some(stroke),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::Em;
+    use crate::names::Name;
+
+    #[test]
+    fn borders_from_values() {
+        let kw = |w: &str| Value::Keyword(Name::new(w).unwrap());
+        let border = |value: Value| Stroke::from_border(&value, None);
+        let red = Color::rgb(255, 0, 0);
+        let s = border(Value::Array(EcoVec::from([
+            Value::Length(Abs::pt(1.5)),
+            kw("dashed"),
+            Value::Color(red),
+        ])))
+        .unwrap();
+        assert_eq!(s.thickness, Abs::pt(1.5));
+        assert_eq!(s.paint, Paint::Solid(red));
+        assert!(s.dash.is_some());
+        let s = border(Value::Str("dotted".into())).unwrap();
+        assert_eq!((s.thickness, s.cap), (Abs::pt(1.0), LineCap::Round));
+        assert_eq!(
+            border(Value::Length(Abs::pt(2.0))),
+            Some(Stroke::solid(Color::BLACK, Abs::pt(2.0)))
+        );
+        assert_eq!(border(kw("none")), None);
+        assert_eq!(border(Value::None), None);
+        assert_eq!(border(Value::Length(Abs::zero())), None);
+    }
+
+    #[test]
+    fn a_borders_ems_are_taken_at_the_font_size() {
+        let value = Value::Em(Em::new(0.2));
+        let thickness = |size| Stroke::from_border(&value, size).unwrap().thickness;
+        assert_eq!(thickness(Some(Abs::pt(10.0))), Abs::pt(2.0));
+        assert_eq!(thickness(None), Abs::pt(1.0));
     }
 }

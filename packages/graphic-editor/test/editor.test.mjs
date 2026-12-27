@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { fromPage, GraphicEditor, mapOffset, partAt, pointAt, snap, toPage } from "../src/index.ts";
+import { fromPage, GraphicEditor, partAt, pointAt, snap, toPage } from "../src/index.ts";
 
 const graphic = JSON.parse(readFileSync(new URL("fixture.json", import.meta.url), "utf8"));
 const [block, reaction, weight] = graphic.parts;
@@ -173,8 +173,10 @@ test("the drawing's place follows edits made elsewhere", async () => {
   editor.sourceChanged({ ...event, path: "other.fol" });
   await editor.refresh();
   assert.equal(asked.at(-1), graphic.call.start + 1 + 11, "eleven bytes inserted before it");
-  assert.equal(mapOffset(5, [[{ start: 2, end: 8, text: "x" }]]), 2, "inside a replaced range: its start");
-  assert.equal(mapOffset(9, [[{ start: 2, end: 8, text: "x" }], [{ start: 0, end: 1, text: "" }]]), 3);
+  await editor.open(graphic.call.start + 1);
+  editor.sourceChanged({ path: "main.fol", changes: [[{ start: graphic.call.start, end: graphic.call.end, text: "#draw[]" }]], state: {} });
+  await editor.refresh();
+  assert.equal(asked.at(-1), graphic.call.start, "inside a replaced range: its start");
 });
 
 test("tools draw new primitives, snapped, and Delete takes one away", async () => {

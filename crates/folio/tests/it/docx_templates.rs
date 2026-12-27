@@ -7,8 +7,6 @@
 //! fall back to a picture are described by their `alt`, and a component's
 //! paragraph that shows nothing is not written.
 
-use std::io::{Cursor, Read};
-
 use ecow::EcoVec;
 use folio::{Name, Registry, Target, World};
 use folio_component::{
@@ -17,39 +15,20 @@ use folio_component::{
     MappingDecl,
 };
 
-fn name(text: &str) -> Name {
-    Name::new(text).unwrap()
-}
+use super::support::{self, name, notes_world as world};
 
 /// The templates corpus, which `tests/corpus/templates` builds as notes
 /// for PDF and DOCX.
 fn corpus() -> World {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/templates");
     let read = |path: &str| std::fs::read_to_string(dir.join(path)).unwrap();
-    let mut world = World::new(&read("folio.toml")).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world.set_source("main.fol", &read("main.fol")).unwrap();
-    world
-        .set_source("styles/templates.fsty", &read("styles/templates.fsty"))
-        .unwrap();
-    world
-}
-
-/// A world of the templates corpus's stylesheet and more, and `text`.
-fn world(styles: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
-                    [variants.notes]\ntargets = [\"docx\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source(
-            "styles/main.fsty",
-            &format!("doc {{ font: \"Source Serif 4\"; font-size: 11pt; }}\n{styles}"),
-        )
-        .unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::match_pdf_world(
+        &read("folio.toml"),
+        &[
+            ("main.fol", &read("main.fol")),
+            ("styles/templates.fsty", &read("styles/templates.fsty")),
+        ],
+    )
 }
 
 /// The document and styles parts of the compiled file, and the build's
@@ -64,13 +43,7 @@ fn compile(world: &World) -> (String, String, Vec<String>) {
         .map(|d| format!("{}: {}", d.code.as_deref().unwrap_or("-"), d.message))
         .collect();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut read = |name: &str| {
-        let mut file = archive.by_name(name).unwrap();
-        let mut text = String::new();
-        file.read_to_string(&mut text).unwrap();
-        text
-    };
+    let read = |name: &str| support::read_part(&bytes, name);
     (read("word/document.xml"), read("word/styles.xml"), messages)
 }
 

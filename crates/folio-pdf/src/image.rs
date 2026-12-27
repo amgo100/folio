@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use ecow::{EcoString, eco_format};
 use folio_component::{Image, ImageFormat, Orientation};
+use folio_render::{Rgba, gif_frame};
 use krilla::Data;
 use krilla::geom::{Size, Transform};
 use krilla::image::Image as KImage;
@@ -265,10 +266,6 @@ pub(crate) fn draw(surface: &mut Surface<'_>, drawable: &Drawable, x: f32, y: f3
     surface.pop();
 }
 
-/// The most pixels a GIF is decoded with, as `folio_render` and the core
-/// decode it (`folio_core::image::MAX_PIXELS`).
-const MAX_GIF_PIXELS: u64 = 8_192 * 8_192;
-
 /// A GIF's first frame on a canvas the size of the GIF's screen, for
 /// krilla: its colours and, unless every pixel is opaque, its alpha, as
 /// krilla splits a GIF itself. It hashes its size with its pixels, as
@@ -308,59 +305,19 @@ impl krilla::image::CustomImage for GifCanvas {
     }
 }
 
-/// A GIF's first frame placed at its offset on a transparent canvas the
-/// size of the GIF's screen, as `folio_render` draws it (#775), or why it
-/// cannot be decoded within [`MAX_GIF_PIXELS`].
+/// A GIF's first frame as page images show it ([`gif_frame`], #775), for
+/// krilla, or why it cannot be decoded.
 pub(crate) fn gif_canvas(bytes: &[u8]) -> Result<GifCanvas, String> {
-    let mut options = gif::DecodeOptions::new();
-    options.set_color_output(gif::ColorOutput::RGBA);
-    options.set_memory_limit(gif::MemoryLimit::Bytes(
-        std::num::NonZeroU64::new(MAX_GIF_PIXELS * 4).expect("not zero"),
-    ));
-    let mut decoder = options
-        .read_info(std::io::Cursor::new(bytes))
-        .map_err(|e| e.to_string())?;
-    let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
-    if width == 0 || height == 0 {
-        return Err("its screen has no pixels".into());
-    }
-    if u64::from(width) * u64::from(height) > MAX_GIF_PIXELS {
-        return Err(format!(
-            "its screen of {width} × {height} pixels is larger than Folio draws"
-        ));
-    }
-    let frame = decoder
-        .read_next_frame()
-        .map_err(|e| e.to_string())?
-        .ok_or("it has no frames")?;
-    let (w, h) = (width as usize, height as usize);
-    let mut canvas = vec![0; w * h * 4];
-    let (fw, fh) = (usize::from(frame.width), usize::from(frame.height));
-    let (left, top) = (usize::from(frame.left), usize::from(frame.top));
-    for row in 0..fh {
-        let y = top + row;
-        if y >= h {
-            break;
-        }
-        for col in 0..fw {
-            let x = left + col;
-            if x >= w {
-                break;
-            }
-            let from = (row * fw + col) * 4;
-            let to = (y * w + x) * 4;
-            if let (Some(src), Some(dst)) =
-                (frame.buffer.get(from..from + 4), canvas.get_mut(to..to + 4))
-            {
-                dst.copy_from_slice(src);
-            }
-        }
-    }
-    let rgb: Vec<u8> = canvas
+    let Rgba {
+        width,
+        height,
+        data,
+    } = gif_frame(bytes)?;
+    let rgb: Vec<u8> = data
         .chunks_exact(4)
         .flat_map(|p| [p[0], p[1], p[2]])
         .collect();
-    let alpha: Vec<u8> = canvas.chunks_exact(4).map(|p| p[3]).collect();
+    let alpha: Vec<u8> = data.chunks_exact(4).map(|p| p[3]).collect();
     let opaque = alpha.iter().all(|&a| a == 255);
     Ok(GifCanvas {
         width,

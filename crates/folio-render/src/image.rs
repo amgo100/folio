@@ -15,6 +15,8 @@ use std::sync::Arc;
 use folio_component::{Image, ImageFormat, Orientation};
 use tiny_skia as sk;
 
+use crate::figure::{Rgba, gif_frame, select_svg_font};
+
 /// An image ready to draw.
 pub(crate) enum Decoded {
     /// Pixels, premultiplied.
@@ -40,7 +42,7 @@ pub(crate) fn decode(image: &Image, fonts: Option<Arc<usvg::fontdb::Database>>) 
         ImageFormat::Png => pixels(png_rgba(bytes)?),
         ImageFormat::Jpeg => pixels(turned(jpeg_rgba(bytes)?, image.orientation())?),
         ImageFormat::Webp => pixels(webp_rgba(bytes)?),
-        ImageFormat::Gif => pixels(gif_rgba(bytes)?),
+        ImageFormat::Gif => pixels(gif_frame(bytes).ok()?),
         ImageFormat::Svg => svg_tree(bytes, fonts).map(Decoded::Vector),
         // A converted PDF figure draws its text as outlines.
         ImageFormat::Pdf => svg_tree(pdf_svg(image)?.as_bytes(), None).map(Decoded::Vector),
@@ -56,18 +58,11 @@ pub(crate) fn decode(image: &Image, fonts: Option<Arc<usvg::fontdb::Database>>) 
 /// decodes no more than that for one page. The patched resvg decodes the
 /// rasters SVG figures embed within the same limit (its own `MAX_PIXELS`,
 /// #766); keep the two in step.
-const MAX_PIXELS: u64 = 8_192 * 8_192;
+pub(crate) const MAX_PIXELS: u64 = 8_192 * 8_192;
 
 /// Whether an image of a size may be decoded.
-fn fits(width: u32, height: u32) -> bool {
+pub(crate) fn fits(width: u32, height: u32) -> bool {
     u64::from(width) * u64::from(height) <= MAX_PIXELS
-}
-
-/// Straight RGBA pixels and their size.
-struct Rgba {
-    width: u32,
-    height: u32,
-    data: Vec<u8>,
 }
 
 fn pixels(rgba: Rgba) -> Option<Decoded> {
@@ -185,48 +180,6 @@ fn webp_rgba(bytes: &[u8]) -> Option<Rgba> {
             .flat_map(|c| [c[0], c[1], c[2], 255])
             .collect()
     };
-    Some(Rgba {
-        width,
-        height,
-        data,
-    })
-}
-
-fn gif_rgba(bytes: &[u8]) -> Option<Rgba> {
-    let mut options = gif::DecodeOptions::new();
-    options.set_color_output(gif::ColorOutput::RGBA);
-    options.set_memory_limit(gif::MemoryLimit::Bytes(
-        std::num::NonZeroU64::new(MAX_PIXELS * 4).expect("not zero"),
-    ));
-    let mut decoder = options.read_info(std::io::Cursor::new(bytes)).ok()?;
-    let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
-    if !fits(width, height) {
-        return None;
-    }
-    let frame = decoder.read_next_frame().ok()??;
-    // The first frame, on a transparent canvas of the image's size.
-    let mut data = vec![0; width as usize * height as usize * 4];
-    let (fw, fh) = (usize::from(frame.width), usize::from(frame.height));
-    let (left, top) = (usize::from(frame.left), usize::from(frame.top));
-    for row in 0..fh {
-        let y = top + row;
-        if y >= height as usize {
-            break;
-        }
-        for col in 0..fw {
-            let x = left + col;
-            if x >= width as usize {
-                break;
-            }
-            let from = (row * fw + col) * 4;
-            let to = (y * width as usize + x) * 4;
-            if let (Some(src), Some(dst)) =
-                (frame.buffer.get(from..from + 4), data.get_mut(to..to + 4))
-            {
-                dst.copy_from_slice(src);
-            }
-        }
-    }
     Some(Rgba {
         width,
         height,
@@ -560,83 +513,16 @@ fn svg_options(fonts: Option<Arc<usvg::fontdb::Database>>) -> usvg::Options<'sta
     if let Some(fonts) = fonts {
         options.font_family = fonts.family_name(&usvg::fontdb::Family::Serif).to_owned();
         options.fontdb = fonts;
-        options.font_resolver.select_font = Box::new(|font, db| select_font(font, db));
+        options.font_resolver.select_font = Box::new(|font, db| select_svg_font(font, db));
     }
     options
-}
-
-/// A family name folded as font lookup folds it: trimmed and in lower
-/// case.
-fn fold(name: &str) -> String {
-    name.trim().to_lowercase()
-}
-
-/// The face `usvg` sets a span of text in, as its default selector
-/// chooses it, but with the families a drawing names compared with the
-/// faces' names as font lookup compares them, without regard to case or
-/// the spaces around them (#682): each family folded, which every face
-/// answers to as well (the PDF writer's `SvgFonts` gives the faces those
-/// names), so that the closest weight, style
-/// and stretch is chosen among all the faces of the family however their
-/// names are spelt, then as the drawing writes it; the document's font
-/// follows them all. A copy of the PDF writer's selector, kept alike, so
-/// that the preview shows what the PDF shows.
-fn select_font(font: &usvg::Font, db: &Arc<usvg::fontdb::Database>) -> Option<usvg::fontdb::ID> {
-    // The folded names of the drawing's families, in order.
-    let folded: Vec<String> = font
-        .families()
-        .iter()
-        .map(|family| match family {
-            usvg::FontFamily::Named(name) => fold(name),
-            _ => String::new(),
-        })
-        .collect();
-    let mut families: Vec<usvg::fontdb::Family<'_>> = Vec::new();
-    for (family, folded) in font.families().iter().zip(&folded) {
-        match family {
-            usvg::FontFamily::Serif => families.push(usvg::fontdb::Family::Serif),
-            usvg::FontFamily::SansSerif => families.push(usvg::fontdb::Family::SansSerif),
-            usvg::FontFamily::Cursive => families.push(usvg::fontdb::Family::Cursive),
-            usvg::FontFamily::Fantasy => families.push(usvg::fontdb::Family::Fantasy),
-            usvg::FontFamily::Monospace => families.push(usvg::fontdb::Family::Monospace),
-            usvg::FontFamily::Named(name) => {
-                families.push(usvg::fontdb::Family::Name(folded));
-                if name != folded {
-                    families.push(usvg::fontdb::Family::Name(name));
-                }
-            }
-        }
-    }
-    families.push(usvg::fontdb::Family::Serif);
-    let stretch = match font.stretch() {
-        usvg::FontStretch::UltraCondensed => usvg::fontdb::Stretch::UltraCondensed,
-        usvg::FontStretch::ExtraCondensed => usvg::fontdb::Stretch::ExtraCondensed,
-        usvg::FontStretch::Condensed => usvg::fontdb::Stretch::Condensed,
-        usvg::FontStretch::SemiCondensed => usvg::fontdb::Stretch::SemiCondensed,
-        usvg::FontStretch::Normal => usvg::fontdb::Stretch::Normal,
-        usvg::FontStretch::SemiExpanded => usvg::fontdb::Stretch::SemiExpanded,
-        usvg::FontStretch::Expanded => usvg::fontdb::Stretch::Expanded,
-        usvg::FontStretch::ExtraExpanded => usvg::fontdb::Stretch::ExtraExpanded,
-        usvg::FontStretch::UltraExpanded => usvg::fontdb::Stretch::UltraExpanded,
-    };
-    let style = match font.style() {
-        usvg::FontStyle::Normal => usvg::fontdb::Style::Normal,
-        usvg::FontStyle::Italic => usvg::fontdb::Style::Italic,
-        usvg::FontStyle::Oblique => usvg::fontdb::Style::Oblique,
-    };
-    db.query(&usvg::fontdb::Query {
-        families: &families,
-        weight: usvg::fontdb::Weight(font.weight()),
-        stretch,
-        style,
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
-    use super::{Decoded, base64, decode, fit_radii, gif_rgba};
+    use super::{Decoded, base64, decode, fit_radii, gif_frame};
     use folio_component::{Image, ImageFormat};
 
     /// Radii layout fitted are kept, a corner larger than half the box's
@@ -928,7 +814,7 @@ mod tests {
         let mut gif = b"GIF89a".to_vec();
         gif.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00]);
         gif.extend_from_slice(b",\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0;");
-        assert!(gif_rgba(&gif).is_none());
+        assert!(gif_frame(&gif).is_err());
     }
 
     /// A PDF figure whose form XObject draws itself, twice, is drawn

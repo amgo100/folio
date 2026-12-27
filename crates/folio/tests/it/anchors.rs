@@ -6,6 +6,8 @@
 use folio::typing::{Slow, Typist};
 use folio::{Fragment, FragmentItem, Target, World};
 
+use super::support;
+
 const SHEET: &str = "page { page-size: (105mm, 400mm); margin-top: 10mm; margin-inner: 10mm; \
                      margin-outer: 45mm; margin-column: outer, width 30mm, gap 5mm; }\n\
                      doc { font: \"New Computer Modern\"; font-size: 10pt; justify: true; \
@@ -14,16 +16,16 @@ const SHEET: &str = "page { page-size: (105mm, 400mm); margin-top: 10mm; margin-
                      figure { placement: float; float-placement: bottom; }\n";
 
 fn world(lang: &str, sheet: &str, text: &str) -> World {
-    let mut world = World::new(&format!(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    support::world(
+        &format!(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"{lang}\"\nstyles = [\"main.fsty\"]\n"
-    ))
-    .unwrap();
-    world
-        .set_source("main.fsty", &format!("{SHEET}{sheet}"))
-        .unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+        ),
+        &[
+            ("main.fsty", &format!("{SHEET}{sheet}")),
+            ("main.fol", text),
+        ],
+    )
 }
 
 /// The glyphs of the first page, each with what it shows, its place and
@@ -249,10 +251,7 @@ fn word_has_one_space_around_an_anchor() {
     let text = "A line #sidenote[Note.] and on.\n\n#sidenote[Note.] Start.\n";
     let compiled = folio::compile(&world("en", "", text), Target::Docx, None).unwrap();
     let output = compiled.output.expect("a file");
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(output.to_vec())).unwrap();
-    let mut xml = String::new();
-    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
-        .unwrap();
+    let xml = support::read_part(&output, "word/document.xml");
     assert!(xml.contains("and on"), "{xml}");
     assert!(!xml.contains("> and on"), "{xml}");
     assert!(!xml.contains("> Start"), "{xml}");

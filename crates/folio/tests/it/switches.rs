@@ -5,10 +5,11 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use folio::{Diagnostic, Event, Name, Severity, Target, World};
+use folio::{Diagnostic, Event, Severity, Target, World};
 
-const PROJECT: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                       lang = \"en\"\nstyles = [\"main.fsty\"]\n\n";
+use super::support::{self, manifest, name};
+
+const PROJECT: &str = manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n\n");
 
 const SWITCHES: &str = "[switches]\naudience = [\"student\", \"teacher\"]\n\
                         answers = [\"none\", \"overlay\", \"appendix\"]\n\n";
@@ -29,14 +30,7 @@ fn world(style: &str, text: &str) -> World {
 }
 
 fn world_of(manifest: &str, style: &str, text: &str) -> World {
-    let mut world = World::new(manifest).unwrap();
-    world.set_source("main.fsty", style).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
-}
-
-fn name(variant: &str) -> Name {
-    Name::new(variant).unwrap()
+    support::world(manifest, &[("main.fsty", style), ("main.fol", text)])
 }
 
 fn paragraphs(world: &World, variant: Option<&str>) -> Vec<String> {

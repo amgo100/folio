@@ -112,6 +112,36 @@ impl Value {
         }
     }
 
+    /// The content the value is or its lists hold, in order, each list it
+    /// shares looked at once: `a = (a, a)` forty times is a list of 2^40
+    /// items (#491).
+    pub(crate) fn contents(&self) -> Vec<&Content> {
+        self.contents_unseen(&mut HashSet::new())
+    }
+
+    /// [`Value::contents`], but for the lists of `seen`, by their storage
+    /// and length, which it adds those it looks at to.
+    pub(crate) fn contents_unseen(&self, seen: &mut HashSet<(usize, usize)>) -> Vec<&Content> {
+        fn add<'v>(
+            value: &'v Value,
+            seen: &mut HashSet<(usize, usize)>,
+            out: &mut Vec<&'v Content>,
+        ) {
+            match value {
+                Value::Content(content) => out.push(content),
+                Value::Array(items) if seen.insert((items.storage(), items.len())) => {
+                    for item in items.iter() {
+                        add(item, seen, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        add(self, seen, &mut out);
+        out
+    }
+
     /// The value as source code would write it, where it can be written:
     /// `"text"`, `(1, 2)`, `12pt`.
     pub fn repr(&self) -> EcoString {

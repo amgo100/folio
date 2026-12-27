@@ -75,6 +75,7 @@
 //!
 //! [`span_map`]: crate::span_map
 
+use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
@@ -840,7 +841,9 @@ impl CaretMap {
             .or_else(|| {
                 segments()
                     .filter(|s| s.bytes.end <= offset)
-                    .max_by_key(|s| (s.bytes.end, s.right))
+                    // The first of equals, as above: a formula made more
+                    // than once has the caret in its first copy.
+                    .min_by_key(|s| Reverse((s.bytes.end, s.right)))
                     .map(|s| (s, s.right))
             })
             .or_else(|| {

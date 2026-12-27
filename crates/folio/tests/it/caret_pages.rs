@@ -3,18 +3,17 @@
 //! request asks for are those the whole map would lead it to.
 
 use std::collections::BTreeSet;
-use std::path::Path;
 use std::sync::Arc;
 
 use folio::caret::{Bodies, CaretMap, CaretPages, CaretPlace, CaretRange, CaretRequest};
 use folio::loader::Loader;
 use folio::{Fragment, Target, World, span_map};
 
+use super::support;
+
 /// The whole caret map and the pages' maps of every variant of a corpus project.
 fn maps(project: &str) -> Vec<(CaretMap, CaretPages, usize)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/corpus")
-        .join(project);
+    let dir = support::corpus_dir().join(project);
     let mut loader = Loader::new(&dir).unwrap();
     let mut world = loader.world(World::builder()).unwrap();
     loader.load(&mut world, &mut Vec::new()).unwrap();
@@ -168,4 +167,39 @@ fn a_request_finds_the_pages_the_whole_map_leads_to() {
             assert_eq!(wanted(none), Vec::<usize>::new());
         }
     }
+}
+
+/// The caret of a pipe row's empty cell stands after the first of its
+/// spaces, past the cell's node: a request for it finds the cell's page,
+/// not that of the text after it.
+#[test]
+fn a_request_finds_the_page_of_an_empty_cell() {
+    let text =
+        "#grid(column-tracks: (1fr, 1fr))[\n  | a |  |\n]\n\n#section(class: \"next\")[After.]\n";
+    let mut world = World::new(
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         styles = [\"main.fsty\"]\n",
+    )
+    .unwrap();
+    world
+        .set_source("main.fsty", "section.next { break-before: page; }\n")
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(pages.pages.len(), 2);
+    let fragments: Vec<&Fragment> = pages.pages.iter().map(|p| &p.fragment).collect();
+    let index = Arc::new(span_map::Index::new(&world, &fragments));
+    let kept = Arc::new(pages.pages.iter().map(|p| p.fragment.clone()).collect());
+    let fonts = folio::fonts(&world).unwrap();
+    let carets = CaretPages::new(kept, index, fonts, Bodies::default());
+    let offset = text.find("|  |").unwrap() + 2;
+    assert!(carets.page(0).unwrap().at("main.fol", offset).is_some());
+    let wanted = carets.wanted(&CaretRequest {
+        at: Some(CaretPlace {
+            path: "main.fol".into(),
+            offset,
+        }),
+        ..CaretRequest::default()
+    });
+    assert_eq!(wanted, [0]);
 }

@@ -4,7 +4,11 @@
 //! columns and in a block that takes in the margin column, each sized and
 //! placed in the width there is on its page (#1649).
 
-use folio::{Abs, Diagnostic, Fragment, FragmentItem, Page, Point, Target, World};
+use folio::{Abs, Fragment, FragmentItem, Point, Target, World};
+
+use super::support::{
+    self, diagnostics, first_page, read_part as zip_part, shape_extents as shapes,
+};
 
 /// A5 with 15mm margins: a body of 118mm, from 15mm.
 const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
@@ -17,52 +21,13 @@ const DECLS: &str = "#element chip() {\n  kind: block\n  body: inline\n}\n\n\
 fn world(style: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n[components]\nmulticol = {}\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
-        .unwrap();
-    world
-        .set_source("main.fol", &format!("{DECLS}{text}"))
-        .unwrap();
-    world
-}
-
-fn first_page(world: &World) -> Page {
-    let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
-    pages.pages[0].clone()
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
-}
-
-/// The left edge and width of each shape of a fragment and its
-/// descendants, in page coordinates.
-fn shapes(fragment: &Fragment, at: Point, out: &mut Vec<(Abs, Abs)>) {
-    for (pos, item) in &fragment.items {
-        let here = Point::new(at.x + pos.x, at.y + pos.y);
-        match item {
-            FragmentItem::Group(group) => shapes(group, here, out),
-            FragmentItem::Shape { shape, .. } => {
-                // The crate's path types are not re-exported: read the
-                // points from their debug form (`x: 12.5pt`).
-                let debug = format!("{:?}", shape.path);
-                let xs: Vec<f64> = debug
-                    .split("x: ")
-                    .skip(1)
-                    .map(|rest| rest[..rest.find("pt").unwrap()].parse().unwrap())
-                    .collect();
-                let max = xs.iter().copied().fold(f64::MIN, f64::max);
-                let min = xs.iter().copied().fold(f64::MAX, f64::min);
-                out.push((here.x + Abs::pt(min), Abs::pt(max - min)));
-            }
-            _ => {}
-        }
-    }
+    support::match_pdf_world(
+        manifest,
+        &[
+            ("styles/main.fsty", &format!("{PAGE}{style}")),
+            ("main.fol", &format!("{DECLS}{text}")),
+        ],
+    )
 }
 
 /// The boxes of the backgrounds on the first page, top to bottom.
@@ -470,16 +435,6 @@ fn a_grid_in_a_sized_block_in_a_block_widened_to_the_left_moves_with_it() {
     assert!(close(wide_in, body_in), "{wide_in:?} {body_in:?}");
 }
 
-/// The text of a part of a zip package.
-fn zip_part(bytes: &[u8], name: &str) -> String {
-    use std::io::Read;
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
-    let mut file = archive.by_name(name).unwrap();
-    let mut text = String::new();
-    file.read_to_string(&mut text).unwrap();
-    text
-}
-
 /// Word's document part of a build.
 fn document(style: &str, text: &str) -> String {
     let w = world(style, text);
@@ -634,21 +589,17 @@ fn word_indents_fitted_blocks_only_where_it_measures_them() {
         .and_then(|v| v.parse().ok())
         .expect("a start indent");
     assert!(left < 720, "{ind}");
-    let mut world = World::new(
+    let world = support::match_pdf_world(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n[components]\nmulticol = {}\n",
-    )
-    .unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source(
-            "styles/main.fsty",
-            &format!("{PAGE}{style}doc {{ columns: 2; }}\n"),
-        )
-        .unwrap();
-    world
-        .set_source("main.fol", &format!("{DECLS}#chip[Kinetic energy]\n"))
-        .unwrap();
+        &[
+            (
+                "styles/main.fsty",
+                &format!("{PAGE}{style}doc {{ columns: 2; }}\n"),
+            ),
+            ("main.fol", &format!("{DECLS}#chip[Kinetic energy]\n")),
+        ],
+    );
     let docx = folio::compile(&world, Target::Docx, None).unwrap();
     let columns = zip_part(&docx.output.expect("a DOCX file"), "word/document.xml");
     assert!(columns.contains("<w:cols "), "{columns}");

@@ -22,8 +22,8 @@ use clap::{Args, Subcommand};
 use folio::diag::TextFiles;
 use folio::{Diagnostic, FontCache, FontHash, FontOrigin, Pin, World};
 
-use super::build::{error, print, replace};
-use super::project::{self, LOCKFILE, MANIFEST};
+use super::build::{error, print, refuse, replace};
+use super::project::{self, LOCKFILE, Opened};
 use super::{Color, FAILURE};
 
 /// The arguments of `folio fonts`.
@@ -91,37 +91,14 @@ fn lock(args: &LockArgs) -> ExitCode {
         print(&TextFiles::new(), &[error(message)], color);
         ExitCode::from(FAILURE)
     };
-    let root = match project::find_root(args.root.as_deref()) {
-        Ok(root) => root,
-        Err(message) => return fail(message),
-    };
-    let manifest = match fs::read_to_string(root.join(MANIFEST)) {
-        Ok(text) => text,
-        Err(e) => return fail(format!("cannot read {MANIFEST}: {e}")),
-    };
-    let lockfile = match project::read_lockfile(&root) {
-        Ok(text) => text,
-        Err(e) => return fail(format!("cannot read {LOCKFILE}: {e}")),
-    };
-    let entry = match project::entry(&root, args.entry.as_deref()) {
-        Ok(entry) => entry,
-        Err(message) => return fail(message),
-    };
-    let mut world = match World::builder()
-        .entry(entry)
-        .build(&manifest, lockfile.as_deref())
-    {
-        Ok(world) => world,
-        Err(errors) => {
-            let mut files = TextFiles::new();
-            files.insert(World::MANIFEST, MANIFEST, manifest);
-            if let Some(lockfile) = lockfile {
-                files.insert(World::LOCKFILE, LOCKFILE, lockfile);
-            }
-            let errors: Vec<Diagnostic> = errors.into_iter().map(Diagnostic::from).collect();
-            print(&files, &errors, color);
-            return ExitCode::from(FAILURE);
-        }
+    let opened = project::open(
+        args.root.as_deref(),
+        args.entry.as_deref(),
+        World::builder(),
+    );
+    let mut project = match opened {
+        Ok(project) => project,
+        Err(errors) => return refuse(&errors, color),
     };
     let Some(cache) = FontCache::default_dir().map(FontCache::new) else {
         return fail(
@@ -129,13 +106,13 @@ fn lock(args: &LockArgs) -> ExitCode {
         );
     };
     let mut warnings = Vec::new();
-    if let Err(message) = project::load(&root, &mut world, &mut warnings) {
-        return fail(message);
+    if let Err(errors) = project
+        .load(&mut warnings)
+        .and_then(|()| project.load_fonts(Some(&cache)))
+    {
+        return refuse(&errors, color);
     }
-    if let Err(e) = world.load_fonts(&root, Some(&cache)) {
-        return fail(format!("cannot read the project's fonts: {e}"));
-    }
-    world.set_system_fonts(folio::system_fonts());
+    let Opened { root, world, .. } = project;
     print(&world, &warnings, color);
 
     let fonts = match folio::fonts(&world) {
