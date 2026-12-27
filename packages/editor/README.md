@@ -38,7 +38,8 @@ Three layers:
   before are made without waiting for a layout (`drained`).
 - `<folio-editor>` (`./element`): the pages drawn by @folio/viewer's
   `<folio-page>`, with the caret, the selection and the composition's
-  underline over them; a click places the caret and a drag selects.
+  underline over them; a click places the caret, a drag selects, and a
+  double click selects the word (`clickWord`), a drag on from it by words.
   Hovering a block shows its block handle (`BlockHandles`, where the core
   has `blockAt`, `handles` and `dropBlock`, folio-node API 0.2.19): its
   outline with its element's name and a grip; dragging the grip shows the
