@@ -151,6 +151,14 @@ Spell checking's tests load the repository's `dictionaries/`, as a host
 loads them (SPEC §12.4, D-1587-1); Studio's smoke and end-to-end tests
 name the folder in `FOLIO_DICTIONARIES`.
 
+`cargo test -p folio-node --all-features --test it editor_rules::` compares
+the rules that the editor has twice, in Rust and in the TypeScript packages:
+the caret's moves, clicks and selections, the moves in a formula, and the
+grid and hits of a drawing. It asks the core questions about the acceptance
+exam and other documents, and `crates/folio-node/tests/editor-rules.mjs`
+answers them with the packages (#2168). A rule changed on one side is changed
+on the other; one added to both gets a question there.
+
 `cargo test -p folio-testkit --test it roundtrip::` is the editor core's
 exit check (SPEC §12.4, §15; #149), the same per PR and in full: 1,000
 random edits made through the editor's transactions (typed text, split

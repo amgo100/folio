@@ -363,8 +363,9 @@ impl Index {
 
     /// Where the pages may show text of the file at `path`: each page with
     /// the bytes of a node whose text it shows, or of an empty table cell
-    /// or body. A node may come several times, and boxes that are neither
-    /// may be among them.
+    /// or body and the byte after it, so that its caret's place is in them.
+    /// A node may come several times, and boxes that are neither may be
+    /// among them.
     pub(crate) fn shown<'a>(
         &'a self,
         path: &str,
@@ -393,7 +394,9 @@ impl Index {
                 text.get(b.whole.clone())
                     .is_some_and(|t| t.starts_with("cell") || t.trim().is_empty() || empty(t))
             })
-            .map(|b| (b.page, b.whole.clone()));
+            // Typing in a pipe row's empty cell goes after the first of its
+            // spaces, which are the row's and not in the node.
+            .map(|b| (b.page, b.whole.start..b.whole.end + 1));
         glyphs.chain(cells)
     }
 

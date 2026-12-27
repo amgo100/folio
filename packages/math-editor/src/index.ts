@@ -19,7 +19,7 @@ export type {
 } from "./types.ts";
 export { addonMathCore } from "./core.ts";
 export type { AddonEditor, MathCore } from "./core.ts";
-export { down, exit, exitBefore, next, nextSlot, prev, prevSlot, sameCaret, slotOf, stopAt, up } from "./navigate.ts";
+export { down, exit, next, nextSlot, prev, prevSlot, sameCaret, slotOf, stopAt, up } from "./navigate.ts";
 export { mathCaretAt, mathHit } from "./caret.ts";
 export type { CaretMapData, DrawnCaret } from "./caret.ts";
 export { applyChanges, mapOffset, MathEditor } from "./editor.ts";
