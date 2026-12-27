@@ -27,6 +27,7 @@ use folio_component::{
 };
 use folio_text::{Lang, Paragraph, Segment, SegmentKind};
 
+use super::track::{self, Track};
 use super::{Seen, contents, plain_pieces};
 use crate::db::{Build, Db, component_host};
 use crate::eval::{Element, Node, Value};
@@ -94,6 +95,8 @@ pub struct Site {
     /// made: each as written in the document, with what its generator was
     /// given, which a view draws again.
     pub(super) drawings: EcoVec<(Element, crate::style::GeneratedDrawing)>,
+    /// The track a live presentation draws for it, where it is a slider.
+    pub(super) track: Option<Track>,
 }
 
 /// The dynamic elements that a build's variant shows on its slides, in
@@ -143,12 +146,13 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
         let Some(decl) = component.runtime_decl(element.name.name.as_str()) else {
             return;
         };
-        if component.runtime(element.name.name.as_str()).is_none() {
+        let Some(behaviour) = component.runtime(element.name.name.as_str()) else {
             return;
-        }
+        };
         let Some(slide) = slide else {
             return;
         };
+        let fields = crate::eval::instance_view(element);
         let mut held = EcoVec::new();
         if let Some(node) = styled.and_then(|s| find_styled(&s.root, element.location)) {
             holds(node, &mut held);
@@ -174,7 +178,11 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
                 parts
             },
             element: element.clone(),
-            fields: crate::eval::instance_view(element),
+            track: decl
+                .input
+                .then(|| Track::of(&behaviour.signature(&fields)))
+                .flatten(),
+            fields,
             held,
             input: decl.input,
             // A start condition is a value of the field `start`; an element
@@ -428,7 +436,11 @@ fn grow(area: &mut Option<Rect>, rect: Rect) {
 /// The glyphs of a run that come from the element, as one
 /// range: from the first to the last of them, a glyph of no instance of
 /// its own coming from `around`, the instance of the box around the run.
-fn own_glyphs(run: &GlyphRun, held: &HashSet<Location>, around: Location) -> Option<Range<usize>> {
+pub(super) fn own_glyphs(
+    run: &GlyphRun,
+    held: &HashSet<Location>,
+    around: Location,
+) -> Option<Range<usize>> {
     let own = |i: &usize| held.contains(&glyph_location(run, *i, around));
     let first = (0..run.glyphs.len()).find(own)?;
     let last = (0..run.glyphs.len()).rev().find(own)?;
@@ -436,7 +448,7 @@ fn own_glyphs(run: &GlyphRun, held: &HashSet<Location>, around: Location) -> Opt
 }
 
 /// The width of some of a run's glyphs.
-fn advance(run: &GlyphRun, glyphs: Range<usize>) -> Abs {
+pub(super) fn advance(run: &GlyphRun, glyphs: Range<usize>) -> Abs {
     run.glyphs[glyphs]
         .iter()
         .fold(Abs::zero(), |w, g| w + g.x_advance.at(run.size))
@@ -452,7 +464,8 @@ fn advance(run: &GlyphRun, glyphs: Range<usize>) -> Abs {
 /// fits the box. `step` is the step of slide `slide` (counted from 0) the
 /// fragment shows, whose `:step` rules hold under those of the states (from 1). Where an element
 /// shows other text than its defaults' (a stylesheet's `fallback`), or that
-/// text is set in more than one run, its text is left as laid out. What a
+/// text is set in more than one run, its text is left as laid out. A slider
+/// gets its track, with the thumb where its value stands (D-2027-1). What a
 /// generator drew of an element is drawn again for its view first, and a
 /// drawing of another element that the rules restyle with the look they
 /// give its primitives. What `visibility: hidden` hides in the states is
@@ -529,6 +542,13 @@ pub fn paint(
             if let Some(changed) = retext(base, &held, location, &old, &new, &shape) {
                 out = Some(changed);
             }
+        }
+    }
+    // The tracks of sliders, in the colours of their captions now.
+    for (site, view) in views {
+        let base = out.as_ref().unwrap_or(fragment);
+        if let Some(drawn) = track::draw(fragment, base, site, view) {
+            out = Some(drawn);
         }
     }
     // What the states hide and show.

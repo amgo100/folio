@@ -5,7 +5,8 @@
 // `onPainted()`: a move forward one step on a slide plays what the step
 // changes, and a move forward from a slide's last step to the next slide
 // plays that slide's `transition`. Going back, and any other move, shows
-// the place at once, as a presentation program does. So does the next page
+// the place at once, as a presentation program does, with what `grow` holds
+// enlarged on that step. So does the next page
 // of a slide longer than its page (SPEC §11.4, D-2044-1); a step that shows
 // another page than the one before it plays what changes on the page it
 // shows.
@@ -49,7 +50,8 @@ let lastShown = null;
 // The list last on screen, which the page keeps while a new one waits for
 // its glyphs and images (`render.js`).
 let onPage = null;
-// Starts the effects of the last move, once the page shows its place.
+// Starts the effects of the last move, or holds what `grow` enlarged, once
+// the page shows its place.
 let startMove = null;
 
 const plainShow = show;
@@ -65,7 +67,10 @@ show = function showWithEffects() {
   if (!before || !lastShown || !samePlace(before, place)) {
     startMove = before && lastShown ? moveEffects(before, place, list) : null;
     // What played before goes on until the page shows the new place.
-    if (!startMove) effectPlayer.stop();
+    if (!startMove) {
+      effectPlayer.stop();
+      if (lastShown) startMove = () => holdPlace(place);
+    }
   }
   // The same place drawn again (a resize, a status): the effects go on.
   followPage();
@@ -84,6 +89,14 @@ function followPage() {
   effectPlayer.refresh();
 }
 
+// Holds what `grow` enlarged on a place shown at once; whether anything.
+function holdPlace(place) {
+  const { effects } = slides.get(place.slide) || {};
+  const list = layoutAt(place);
+  return !!effects && !!list
+    && effectPlayer.hold(effects, place.part, { step: place.step, list, shown: shownPage.list });
+}
+
 // How to play the effects of the move from `before`, whose list was
 // `list`, to `place`; null where it plays none.
 function moveEffects(before, place, list) {
@@ -93,7 +106,8 @@ function moveEffects(before, place, list) {
     // From what is on screen, which is a slide before that one's where the
     // moves outran the glyphs.
     const from = onPage;
-    return from && (() => effectPlayer.playTransition(effects, from, shownPage.list));
+    return from && (() => effectPlayer.playTransition(effects, place.part, from,
+      { step: place.step, list: layoutAt(place), shown: shownPage.list }));
   }
   if (before.step === place.step) return null;
   // What a step changes is told by the same page on the step before, as the

@@ -6,9 +6,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use folio_component::{
-    Component, ComponentManifest, ComponentName, Control, Declarations, Event, Instance, Location,
-    PointerKind, PublishedValue, QualifiedName, RuntimeBehaviour, RuntimeSignature, SessionTime,
-    StateBlob, StaticFallback, Target, Trigger, Value, ValueKind, View,
+    Abs, Component, ComponentManifest, ComponentName, Control, Declarations, Event, Instance,
+    Location, Point, PointerKind, PublishedValue, QualifiedName, RuntimeBehaviour,
+    RuntimeSignature, SessionTime, StateBlob, StaticFallback, Target, Trigger, Value, ValueKind,
+    View,
 };
 use folio_runtime::{
     Behaviour, ElementId, Entry, Placement, Retrigger, Session, Slide, Standing, Start, Timeline,
@@ -787,6 +788,43 @@ fn a_held_timeline_keeps_its_slide_paused_where_an_edit_moves_it() {
 }
 
 #[test]
+fn a_slide_paused_ahead_stays_paused_when_an_edit_moves_it() {
+    let timeline = |slide| {
+        let second = Duration::from_secs(1);
+        let to = rect(0., 0., 100., 100.);
+        Timeline::new(slide, to, Duration::ZERO, second, second, Start::Manual)
+    };
+    let mut session = Session::new([Slide::new(1)]);
+    session.set_timelines([(ElementId(5), timeline(0))]);
+    session.start();
+    session.pause_key();
+    assert!(session.is_paused(0));
+    session.recompile([Slide::new(1); 2], [], Some(1));
+    session.set_timelines([(ElementId(5), timeline(1))]);
+    assert!(session.is_paused(1));
+    // Without its animation there is nothing to pause.
+    session.set_timelines([]);
+    assert!(!session.is_paused(1));
+}
+
+#[test]
+fn a_press_on_a_track_is_on_its_own_element() {
+    let mut session = Session::new([Slide::new(1)]);
+    // The second box reaches up into the first one's track.
+    let above = Placement::new(0, rect(0., 0., 50., 20.)).track(Abs::pt(6.));
+    add(&mut session, 1, "button", above);
+    let below = Placement::new(0, rect(0., 12., 50., 20.));
+    add(&mut session, 2, "button", below);
+    session.start();
+    for (y, id) in [(5., 1), (13., 2), (15., 1), (21., 2)] {
+        let at = Point::new(Abs::pt(10.), Abs::pt(y));
+        session.pointer(PointerKind::Down, at);
+        session.pointer(PointerKind::Up, at);
+        assert_eq!(session.focus(), Some(ElementId(id)), "{y}");
+    }
+}
+
+#[test]
 fn a_jump_forward_enters_the_steps_it_passes() {
     let mut session = Session::new([Slide::new(1), Slide::new(3)]);
     add(&mut session, 1, "run", at(1, 0.).start(Start::Step(2)));
@@ -968,4 +1006,89 @@ fn what_breaks_across_pages_takes_input_on_each() {
         session.timeline_run(ElementId(9)),
         Some(TimelineRun::Waiting)
     );
+}
+
+#[test]
+fn the_pause_is_offered_only_while_there_is_something_to_pause() {
+    let mut session = Session::new([Slide::new(1), Slide::new(1)]);
+    add(&mut session, 1, "run", at(0, 0.).start(Start::Manual));
+    add(&mut session, 2, "button", at(1, 0.));
+    session.start();
+    // Before it starts the slide can be paused ahead, while it runs it can
+    // be paused, and paused it can go on.
+    assert!(session.is_pausable(0));
+    session.start_key();
+    assert!(session.is_pausable(0) && !session.is_held(0));
+    session.pause_key();
+    assert!(session.is_pausable(0) && session.is_held(0));
+    session.pause_key();
+    run_to(&mut session, 1000);
+    log(&mut session);
+
+    // Ended, there is nothing to pause: neither key does anything.
+    assert!(!session.is_pausable(0));
+    session.pause_key();
+    session.start_key();
+    assert!(!session.is_held(0) && !session.is_paused(0));
+    assert_eq!(triggers(&mut session), []);
+
+    // Nor is there on a slide with a control alone.
+    session.forward();
+    assert!(!session.is_pausable(1));
+    session.pause_key();
+    assert!(!session.is_held(1));
+}
+
+#[test]
+fn a_pause_ends_with_what_it_held() {
+    let mut session = Session::new([Slide::new(1)]);
+    add(&mut session, 1, "run", at(0, 0.).start(Start::Click));
+    session.start();
+    click(&mut session, 0.);
+    session.pause_key();
+    assert!(session.is_held(0));
+    // Something else lets it go on, as a click on a countdown does, and it
+    // runs out: the slide is no longer paused, and a click starts it again,
+    // running.
+    session.deliver(ElementId(1), Event::Control(Control::Resume));
+    run_to(&mut session, 1000);
+    assert!(!session.is_pausable(0));
+    assert!(!session.is_held(0) && !session.is_paused(0));
+    assert!(!session.is_active(ElementId(1)));
+    log(&mut session);
+    click(&mut session, 0.);
+    assert_eq!(
+        triggers(&mut session),
+        [(1, Event::Triggered(Trigger::Click))]
+    );
+}
+
+#[test]
+fn an_animation_that_has_ended_leaves_nothing_to_pause() {
+    let mut session = Session::new([Slide::new(1)]);
+    session.set_timelines([(
+        ElementId(1),
+        Timeline::new(
+            0,
+            rect(0., 0., 100., 100.),
+            Duration::ZERO,
+            Duration::from_secs(1),
+            Duration::from_secs(2),
+            Start::Manual,
+        ),
+    )]);
+    session.start();
+    assert!(session.is_pausable(0));
+    assert_eq!(session.next_end(0), None);
+    session.start_key();
+    assert_eq!(session.next_end(0), Some(ms(2000)));
+    session.advance_to(ms(500));
+    session.pause_key();
+    assert_eq!(session.next_end(0), None);
+    session.advance_to(ms(1000));
+    session.pause_key();
+    assert_eq!(session.next_end(0), Some(ms(2500)));
+    session.advance_to(ms(2500));
+    assert_eq!(session.next_end(0), None);
+    assert!(!session.is_pausable(0) && !session.is_held(0));
 }

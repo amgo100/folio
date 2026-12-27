@@ -502,21 +502,10 @@ pub fn write_picture_graphic(
 }
 
 /// Writes a text box's `a:graphic`: a Word shape (`wps:wsp`) `width` by
-/// `height` EMU, without a fill, outline or inner margins, that grows to
-/// fit its content, written by `content` inside `w:txbxContent`.
-pub fn write_text_box_graphic(
-    w: &mut XmlWriter,
-    width: i64,
-    height: i64,
-    content: impl FnOnce(&mut XmlWriter),
-) {
-    write_framed_text_box_graphic(w, width, height, None, content);
-}
-
-/// Writes a text box's `a:graphic` as [`write_text_box_graphic`] does,
-/// framed as `look` says where it gives a frame: filled, outlined inside
-/// its edges, its corners rounded, and its text inset by the frame's
-/// margins.
+/// `height` EMU that grows to fit its content, written by `content` inside
+/// `w:txbxContent`. It has no fill, outline or inner margins unless `look`
+/// gives it a frame: filled, outlined inside its edges, its corners
+/// rounded, and its text inset by the frame's margins.
 pub fn write_framed_text_box_graphic(
     w: &mut XmlWriter,
     width: i64,
