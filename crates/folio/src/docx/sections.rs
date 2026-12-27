@@ -1048,6 +1048,8 @@ pub(super) fn make(
         if lent {
             if index == 0 && numberings.first != numberings.sections[0].pattern {
                 omit(cx, "page-numbering", &label(":first"));
+                // The template's would print 0.
+                section.numbering.start = None;
             }
             if fresh && numberings.sections[index].pattern.is_none() {
                 omit(cx, "page-numbering", &label(""));
