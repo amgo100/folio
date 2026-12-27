@@ -48,7 +48,10 @@ export interface AudienceElement {
 /** What an audience window is sent: nothing the audience does not see. */
 export interface AudienceState {
   place: Place;
-  /** The session's time in microseconds. */
+  /**
+   * The session's time in microseconds when the state was sent: a tick that
+   * changes nothing else sends none.
+   */
   now: number;
   elements: AudienceElement[];
 }
@@ -97,15 +100,39 @@ export interface Screen {
  * the first move through the deck, as `folio present`'s does.
  */
 export interface Clock {
+  /** While it runs, sent at least once a second. */
   elapsed: number;
   running: boolean;
 }
 
-/** A step's display lists in `folio-render`'s wire format. */
+/**
+ * A step's display lists in `folio-render`'s wire format. They name their
+ * pictures by content hash; `decode(list, window.pictures)` of
+ * `@folio/viewer` finds the files.
+ */
 export interface StepLists {
   width: number;
   height: number;
   lists: Uint8Array[];
+}
+
+/**
+ * What a window draws that comes with a state only where it is new to that
+ * window (#2121).
+ */
+export interface Drawn {
+  /**
+   * The page shown painted for its elements' views, which stands for the
+   * step's own list, or null where that list stands. Left out where it is
+   * the one the window was last sent.
+   */
+  painted?: Uint8Array | null;
+  /**
+   * The files of the pictures that the lists sent name and the window has
+   * not been sent, by picture id: a window is sent each once and keeps it
+   * (`PresentWindow.pictures`).
+   */
+  pictures?: Record<string, Uint8Array>;
 }
 
 /** What comes with a state that changes the place shown. */
@@ -157,19 +184,17 @@ export type Command =
 
 /** What the controller sends an audience window. */
 export type AudienceMessage =
-  | Move & {
+  | Move & Drawn & {
       type: "state";
       seq: number;
       state: AudienceState;
       screen: Screen;
-      /** The page shown painted for its elements' views, where they change it. */
-      painted?: Uint8Array | null;
     }
   | { type: "error"; message: string };
 
 /** What the controller sends a presenter window. */
 export type PresenterMessage =
-  | Move & {
+  | Move & Drawn & {
       type: "state";
       seq: number;
       state: PresenterState;
@@ -177,7 +202,6 @@ export type PresenterMessage =
       clock: Clock;
       /** The lists of the next place's step, sent with the step shown's; `state.next.part` is the page. */
       nextStep?: StepLists | null;
-      painted?: Uint8Array | null;
     }
   | {
       type: "outline";

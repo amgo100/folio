@@ -94,6 +94,14 @@ fn format_byte(format: ImageFormat) -> u8 {
     }
 }
 
+/// The id by which a viewer finds the file of an image that a list names
+/// alone: its content hash as 16 hexadecimal digits and its format byte,
+/// as `<hash>/<format>` (`Pictures` in `@folio/viewer`).
+pub fn picture_id(image: &Image) -> String {
+    let format = format_byte(image.format());
+    format!("{:016x}/{format}", image.content_hash())
+}
+
 /// The magic bytes every message starts with.
 pub const MAGIC: [u8; 3] = *b"FDL";
 

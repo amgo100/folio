@@ -198,20 +198,20 @@ fn node_drives_two_windows_in_step() {
             String::from_utf8_lossy(&output.stderr)
         );
     };
-    // The window tests draw with @folio/viewer's compiled modules, which
+    // The controller and the windows need @folio/viewer's compiled modules, which
     // `scripts/check.sh` builds (`npm run check`) before the cargo tests.
     let viewer = package.join("../viewer/dist/index.js");
     if !viewer.exists() {
         eprintln!(
             "packages/viewer/dist is not built (run `npm run --silent check` or \
-             scripts/check.sh): the @folio/present window tests are skipped"
+             scripts/check.sh): the @folio/present tests are skipped"
         );
+        return;
     }
     let tests: Vec<_> = std::fs::read_dir(package.join("test"))
         .expect("the tests")
         .map(|e| e.expect("a test").path())
         .filter(|p| p.to_string_lossy().ends_with(".test.mjs"))
-        .filter(|p| viewer.exists() || !p.to_string_lossy().ends_with("element.test.mjs"))
         .collect();
     run(Command::new("node").arg("--test").args(&tests));
     let Some(addon) = crate::node::addon() else {
@@ -226,12 +226,12 @@ fn node_drives_two_windows_in_step() {
         .arg(&copy)
         .arg(lesson_dir()));
     // The lesson's effects in two windows in Chromium (#2119).
-    if viewer.exists() {
-        run(Command::new("node")
-            .arg("test/effects.mjs")
-            .arg(&copy)
-            .arg(lesson_dir()));
-    }
+    run(Command::new("node")
+        .arg("test/effects.mjs")
+        .arg(&copy)
+        .arg(lesson_dir()));
+    // A large picture beside a slider reaches each window once (#2121).
+    run(Command::new("node").arg("test/pictures.mjs").arg(&copy));
 }
 
 #[test]
