@@ -3550,8 +3550,9 @@ fn build_pages(
         maths: &lines.maths,
     };
     // The leaves of layout containers' child flows whose running marks a
-    // page has set, by the container's leaf (#1120).
-    let mut child_marked: HashSet<(usize, usize)> = HashSet::new();
+    // page has set, by the container's leaf (#1120) and, for a container
+    // nested in others, its leaves of their child flows (#1207).
+    let mut child_marked: HashSet<Vec<usize>> = HashSet::new();
     // The page style of each master, which may open a layout container for
     // the body (SPEC §3.3, #1120): a later page's, on the right.
     let mut page_styles: Vec<(Option<EcoString>, ComputedStyle)> =
@@ -4018,30 +4019,34 @@ fn build_pages(
         let to = state.item + out.next.item + usize::from(ends_inside);
         let lo = flow.marks.partition_point(|(i, _)| *i < from);
         let hi = flow.marks.partition_point(|(i, _)| *i < to);
-        let mut set: Vec<Mark> = flow.marks[lo..hi.max(lo)]
+        let mut placed_marks: Vec<(Vec<usize>, &Mark)> = flow.marks[lo..hi.max(lo)]
             .iter()
-            .map(|(_, m)| m.clone())
+            .map(|(i, m)| (vec![*i], m))
             .collect();
         // And those of the leaves of a layout container's child flow it
-        // sets, each once, at the first page that sets it (#1120).
+        // sets, each once, at the first page that sets it (#1120), at any
+        // depth of containers nested in one another (#1207).
         for (path, children) in &out.inner {
-            let [k] = path.as_slice() else {
-                continue;
-            };
-            let item = state.item + k;
-            let Some(super::flow::Leaf::Container(leaf)) = flow.items.get(item).map(|i| &i.leaf)
-            else {
+            let mut path = path.to_vec();
+            path[0] += state.item;
+            let Some(leaf) = container_at(flow, &path) else {
                 continue;
             };
             for &c in children {
-                if !child_marked.insert((item, c)) {
+                let mut at = path.clone();
+                at.push(c);
+                if !child_marked.insert(at.clone()) {
                     continue;
                 }
                 let lo = leaf.flow.marks.partition_point(|(i, _)| *i < c);
                 let hi = leaf.flow.marks.partition_point(|(i, _)| *i <= c);
-                set.extend(leaf.flow.marks[lo..hi].iter().map(|(_, m)| m.clone()));
+                placed_marks.extend(leaf.flow.marks[lo..hi].iter().map(|(_, m)| (at.clone(), m)));
             }
         }
+        // In document order: a leaf's own marks before those of the child
+        // flow it holds, and those before the marks of the leaves after it.
+        placed_marks.sort_by(|(a, _), (b, _)| a.cmp(b));
+        let set: Vec<Mark> = placed_marks.into_iter().map(|(_, m)| m.clone()).collect();
         // Whether the page is the last with content, and the elements it
         // breaks: those the leaf it ends in, or the last it places and the
         // first of the next page, are in (SPEC §3.2, §7.8).
@@ -4694,6 +4699,20 @@ pub(super) enum Unplaced {
     /// It is a margin figure taller than its page's whole margin column,
     /// which is this tall (D-852-1).
     TooTall(Abs),
+}
+
+/// The layout container at `path` in `flow`: its leaf and, for one nested
+/// in others, the leaves of their child flows that lead to it.
+fn container_at<'f>(flow: &'f Flow, path: &[usize]) -> Option<&'f super::container::ContainerLeaf> {
+    let (&last, outer) = path.split_last()?;
+    let flow = match outer {
+        [] => flow,
+        _ => &container_at(flow, outer)?.flow,
+    };
+    match &flow.items.get(last)?.leaf {
+        super::flow::Leaf::Container(leaf) => Some(leaf),
+        _ => None,
+    }
 }
 
 /// What furniture functions see of page `number`: the marks `carried`
