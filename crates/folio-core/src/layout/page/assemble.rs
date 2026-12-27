@@ -118,6 +118,9 @@ pub(super) struct Assembler {
     /// Where the outermost box ends at the least, from the top of the
     /// body: the foot of a cell's row (SPEC §7.4); else zero.
     floor: Abs,
+    /// Whether the outermost box goes on past the page, though its content
+    /// ends on it: a cell's, whose row goes on.
+    goes_on: bool,
     /// The sidenotes anchored in the lines laid, each with its anchor
     /// line's baseline from the top of the body (SPEC §7.6).
     pub(super) margin: Vec<(Arc<Note>, Level)>,
@@ -291,17 +294,26 @@ impl Assembler {
         let Some(mut open) = self.open.pop() else {
             return;
         };
-        let y = if self.open.is_empty() {
+        // The lines of a cell that has ended do not go on with its box.
+        let ruled = continues.then_some(if self.open.is_empty() {
             y.max(self.floor)
         } else {
             y
+        });
+        let (y, continues) = if self.open.is_empty() {
+            (y.max(self.floor), continues || self.goes_on)
+        } else if continues {
+            // A box inside a cell goes on to the foot of the cell's.
+            (y.max(self.floor), true)
+        } else {
+            (y, false)
         };
         let block = &open.block;
         let top = open.top;
         // The next leaf over its ruled lines is on another page: it draws
         // those down to the foot of this one itself, such as beside what a
         // block in it with a `min-height` leaves empty.
-        if continues
+        if let Some(foot) = ruled
             && let Some(grid) = block.lines()
             && let Some(stroke) = block.rules.as_ref().and_then(|r| r.stroke.as_ref())
         {
@@ -311,7 +323,7 @@ impl Assembler {
             let first = (!open.continued).then(|| top + block.inset().top + grid.step);
             let mut next = open.next_rule.or(open.rough_rule).or(first);
             while let Some(line) = next
-                && (line - y).to_pt() <= 1e-6
+                && (line - foot).to_pt() <= 1e-6
                 && open.rules.len() < MAX_RULE_LINES
             {
                 open.rules.push((
@@ -539,6 +551,7 @@ pub(super) fn assemble(
         baselines: None,
         widen: page.width - run.body,
         floor: Abs::zero(),
+        goes_on: false,
         margin: Vec::new(),
         extent: None,
         keepouts: Vec::new(),
@@ -1062,6 +1075,50 @@ fn float_level(y: Abs, height: Abs, first: Abs) -> Level {
     }
 }
 
+/// Whether a cell that ends in the same row as `cell` goes on after `piece`,
+/// so that the row does, and the box of `cell` reaches the part's foot.
+fn row_goes_on(piece: &Piece, cell: &super::super::flow::BandCell) -> bool {
+    (piece.band.cells.iter().zip(&piece.kept).zip(&piece.total)).any(|((other, kept), total)| {
+        kept < total && (other.bottom - cell.bottom).to_pt().abs() <= super::EPSILON
+    })
+}
+
+/// Where the last row of `cell` ends in `piece`, the rest of a band, from
+/// the top of the part, while a cell of that row has content in it: at the
+/// foot of the part where the row goes on, or else where the next row
+/// starts. `pages` are its cells' ([`Run::band_pages`]), and `height` is how tall the part is.
+fn row_foot(
+    pages: &[super::run::PageRequest<'_>],
+    piece: &Piece,
+    height: Abs,
+    cell: &super::super::flow::BandCell,
+) -> Option<Abs> {
+    let level = |a: Abs, b: Abs| (a - b).to_pt().abs() <= super::EPSILON;
+    let cells = || piece.band.cells.iter().zip(&piece.starts);
+    if row_goes_on(piece, cell) {
+        return Some(height);
+    }
+    let mut row = (0..piece.band.cells.len())
+        .filter(|&c| piece.total[c] > 0 && level(piece.band.cells[c].bottom, cell.bottom))
+        .peekable();
+    row.peek()?;
+    let next = cells()
+        .filter(|(below, at)| level(below.top, cell.bottom) && at.state == State::START)
+        .map(|(_, at)| at.wait.min(height))
+        .reduce(Abs::min);
+    // Where only spanning cells hold the next row, as tall as its cells.
+    next.or_else(|| {
+        row.filter_map(|c| {
+            let start = &piece.starts[c];
+            let page = pages.get(c).unwrap_or(&pages[0]);
+            let flow = &piece.band.cells[c].flow;
+            let mut run = Run::new(page, flow, start.state.clone(), false);
+            start.wait_heights(&mut run).last().copied()
+        })
+        .reduce(Abs::max)
+    })
+}
+
 /// Draws the cells of a read of a band through `piece`, its last part on
 /// the page, from `top` (SPEC §7.4): each cell's leaves placed, in its box,
 /// which reaches the foot of the band's part where the cell continues or
@@ -1078,7 +1135,12 @@ pub(super) fn draw_band(
     asm: &mut Assembler,
 ) {
     let pages = run.band_pages(&piece.band);
-    let height = piece.to;
+    // A band in a cell that goes on reaches the foot of that cell's part.
+    let height = if piece.ends {
+        piece.to
+    } else {
+        piece.to.max(asm.floor - top)
+    };
     // The areas of a slide lie on its page, wherever its flow stands
     // (SPEC §11.3, D-1640-1).
     let top = match &piece.band.areas {
@@ -1091,12 +1153,19 @@ pub(super) fn draw_band(
         if kept == 0 {
             // A cell with nothing on this part of a band that it spans
             // still shows its box: one that finished on an earlier page in
-            // the band's last row, or one whose next leaf does not fit.
+            // the band's last row, or in a row that has content on this
+            // one, or one whose next leaf does not fit.
             let finished = piece.total[c] == 0;
+            let foot = if cell.last || !finished {
+                Some(height)
+            } else {
+                row_foot(&pages, piece, height, cell)
+            };
+            let ended = finished && (piece.ends || !cell.last && !row_goes_on(piece, cell));
             let started = start.state != State::START;
             if !piece.fresh
                 && started
-                && (cell.last || !finished)
+                && let Some(foot) = foot
                 && let Some((block, location)) =
                     cell.flow.items.first().and_then(|i| i.stack.first())
             {
@@ -1121,7 +1190,8 @@ pub(super) fn draw_band(
                     items: Vec::new(),
                     baselines: None,
                     widen: Abs::zero(),
-                    floor: top + height,
+                    floor: top + foot,
+                    goes_on: false,
                     margin: Vec::new(),
                     extent: None,
                     keepouts: Vec::new(),
@@ -1132,7 +1202,7 @@ pub(super) fn draw_band(
                     sought: false,
                     point: None,
                 };
-                sub.close(top + height, !(finished && piece.ends));
+                sub.close(top + foot, !ended);
                 for (pos, item) in sub.items {
                     asm.add(pos, item);
                 }
@@ -1157,12 +1227,12 @@ pub(super) fn draw_band(
         let floor = if piece.band.areas.is_some() {
             // An area's content is as tall as it is, wherever the area ends.
             Abs::zero()
-        } else if !complete || (cell.last && !piece.fresh) {
+        } else if !complete || (cell.last && !piece.fresh) || row_goes_on(piece, cell) {
             top + height
         } else if piece.fresh {
             top + cell.bottom.min(height)
         } else {
-            Abs::zero()
+            row_foot(&pages, piece, height, cell).map_or(Abs::zero(), |foot| top + foot)
         };
         let mut sub = Assembler {
             open: Vec::new(),
@@ -1172,6 +1242,7 @@ pub(super) fn draw_band(
             // page's width.
             widen: Abs::zero(),
             floor,
+            goes_on: row_goes_on(piece, cell) || cell.last && !piece.ends,
             margin: Vec::new(),
             extent: None,
             keepouts: Vec::new(),

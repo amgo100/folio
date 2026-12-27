@@ -123,6 +123,10 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// SPEC §13.2): in the regions of a layout container, not where the
     /// core sets a container's flow as one column itself.
     pub(in crate::layout) column_breaks: bool,
+    /// Whether the rows of grids break at the page breaks asked for inside
+    /// their cells: not in a cell of a row that may not break itself, which
+    /// makes no such break (SPEC §7.4, #593).
+    pub(in crate::layout) row_breaks: bool,
     /// For a region of a layout container, the leaf of the flow it ends
     /// before at the latest, even where that leaf would fit
     /// (`LayoutCx::flow_into_before`, SPEC §3.3, D-1126-1).
@@ -653,6 +657,9 @@ pub(in crate::layout) struct Piece {
     pub(super) starts: EcoVec<CellAt>,
     /// Whether the read starts at the band's top.
     pub(super) fresh: bool,
+    /// Whether it is the first part of such a read. A part after it may
+    /// start at the top too, where the first has no height.
+    first: bool,
     /// Whether the part is the read's last, which ends the band.
     pub(super) ends: bool,
     /// Which read of the run it is part of: the index of its first part.
@@ -743,7 +750,7 @@ impl Piece {
 
     /// Whether it starts its band, or sets a header band again.
     fn starts(&self) -> bool {
-        self.fresh && self.from == Abs::zero()
+        self.first
     }
 }
 
@@ -1153,6 +1160,7 @@ impl<'a> Run<'a> {
             drops_start: false,
             container_floats: None,
             column_breaks: false,
+            row_breaks: true,
             until: None,
             end: None,
             taller: None,
@@ -1170,12 +1178,16 @@ impl<'a> Run<'a> {
     /// lines stand on the page's grid as it runs from the area's top (SPEC
     /// §7.3, §11.3).
     pub(super) fn band_pages(&self, band: &Band) -> Vec<PageRequest<'a>> {
+        let page = || PageRequest {
+            row_breaks: self.page.row_breaks && band.breakable,
+            ..self.cell_page()
+        };
         let Some((_, areas)) = band.areas.as_ref() else {
-            return vec![self.cell_page()];
+            return vec![page()];
         };
         let area_page = || PageRequest {
             drops_start: true,
-            ..self.cell_page()
+            ..page()
         };
         let Some(grid) = self.page.grid else {
             return vec![area_page()];
@@ -1242,7 +1254,7 @@ impl<'a> Run<'a> {
         repeat: bool,
     ) {
         let fresh = starts.is_none();
-        let starts = starts.unwrap_or_else(|| {
+        let mut starts = starts.unwrap_or_else(|| {
             band.cells
                 .iter()
                 .map(|c| CellAt {
@@ -1267,12 +1279,30 @@ impl<'a> Run<'a> {
             })
             .collect();
         // How tall each cell is through each of its leaves, from the top
-        // of the read.
-        let heights: Vec<Vec<Abs>> = runs
-            .iter_mut()
-            .zip(&starts)
-            .map(|(run, at)| at.wait_heights(run))
-            .collect();
+        // of the read. In the rest of a band, a cell of a later row that has
+        // not started stands below what is left of the cells above it.
+        let mut heights: Vec<Vec<Abs>> = vec![Vec::new(); runs.len()];
+        let mut order: Vec<usize> = (0..runs.len()).collect();
+        order.sort_by(|&a, &b| {
+            let top = |c: usize| band.cells[c].top.to_pt();
+            top(a).total_cmp(&top(b))
+        });
+        // How far the rows are lowered for that, and the rows below them.
+        let mut lowered = Abs::zero();
+        for c in order {
+            if !fresh && starts[c].state == State::START {
+                let at = starts[c].wait + lowered;
+                let above = (band.cells.iter().zip(&heights))
+                    .filter(|(above, _)| above.above(&band.cells[c]))
+                    .filter_map(|(_, h)| h.last().copied())
+                    .fold(at, Abs::max);
+                lowered += above - at;
+                if above > starts[c].wait {
+                    starts.make_mut()[c].wait = above;
+                }
+            }
+            heights[c] = starts[c].wait_heights(&mut runs[c]);
+        }
         let floor = if fresh { band.height } else { Abs::zero() };
         // The areas of a slide take no room in its flow (SPEC §11.3,
         // D-1640-1); [`align_areas`] places their content once the page's
@@ -1301,40 +1331,26 @@ impl<'a> Run<'a> {
             }
             None => full,
         };
-        let mut cuts: Vec<Abs> = if repeat || band.areas.is_some() {
-            Vec::new()
-        } else {
-            heights
-                .iter()
-                .flatten()
-                .copied()
-                .filter(|&c| c.to_pt() > EPSILON && c.to_pt() < full.to_pt() - EPSILON)
-                .collect()
-        };
         // A cell whose grid continues sets its header bands again, and the
         // band's first part takes the leaf after them, as a page does
         // (SPEC §7.4): a part that ended among or right after them would
         // leave the cell where it started, and every page would repeat
         // them (#833). A cell's run always holds the band after its
-        // headers. A page break a cell asks for (below) is raised to it
-        // rather than left out, so that the part still ends that cell at
-        // its break, unless that would make it the band's last part, which
-        // keeps every leaf: then it stays where the cell breaks, and that
-        // part moves the cell on past its break.
+        // headers. The part that ends at a page break a cell asks for
+        // (below) is as tall as that too.
         let least = runs
             .iter()
             .zip(&heights)
             .filter(|(run, _)| run.fixed > 0)
             .filter_map(|(run, h)| h.get(run.fixed).copied())
             .fold(Abs::zero(), Abs::max);
-        cuts.retain(|&c| c.to_pt() >= least.to_pt() - EPSILON);
-        // Where each cell asks for a page break inside it (#593): the read
-        // keeps nothing of the cell past it in a part, and a cut stands at
-        // it, so that the break is the part's end even after a leaf that
-        // adds no height.
+        // Where each cell asks for a page break inside it (#593): the parts
+        // through the one that ends the page keep nothing of the cell past
+        // it, even after a leaf that adds no height.
         // And a column break, in a layout container's region (#1185).
         let columns = self.page.column_breaks;
-        let forced: Vec<Option<usize>> = if band.breakable && !repeat {
+        let breaks = band.breakable && self.page.row_breaks && !repeat;
+        let mut forced: Vec<Option<usize>> = if breaks {
             runs.iter()
                 .zip(&heights)
                 .map(|(run, h)| {
@@ -1347,19 +1363,69 @@ impl<'a> Run<'a> {
         } else {
             vec![None; runs.len()]
         };
-        for (m, h) in forced.iter().zip(&heights) {
-            if let Some(m) = *m {
-                let raised = h[m - 1].max(least);
-                cuts.push(if raised.to_pt() < full.to_pt() - EPSILON {
-                    raised
-                } else {
-                    h[m - 1]
-                });
-            }
+        // A cell of a row below such a cell, which a spanning cell joins to
+        // it, waits for the rest of it on the next page.
+        let waits: Vec<bool> = (band.cells.iter())
+            .map(|cell| {
+                (band.cells.iter().zip(&forced)).any(|(above, m)| m.is_some() && above.above(cell))
+            })
+            .collect();
+        for (m, _) in forced.iter_mut().zip(&waits).filter(|(_, waits)| **waits) {
+            *m = Some(0);
         }
+        // Where the first of them stands, below which the rows after it keep
+        // their places.
+        let waiting = (starts.iter().zip(&waits))
+            .filter(|(_, waits)| **waits)
+            .map(|(at, _)| at.wait)
+            .reduce(Abs::min)
+            .unwrap_or_default();
+        // The other cells go on beside such a break as far as the page has
+        // room, to their ends or their own breaks (D-1206-1): the part that
+        // ends the page there is as tall as the tallest cell is by then.
+        let end = forced.iter().any(Option::is_some).then(|| {
+            forced
+                .iter()
+                .zip(&heights)
+                .filter_map(|(m, h)| match *m {
+                    Some(m) => m.checked_sub(1).map(|last| h[last]),
+                    None => h.last().copied(),
+                })
+                .fold(least, Abs::max)
+        });
+        // Where the band may break: at the foot of a leaf. Through `end`,
+        // only of those that a part before it may hold, or a part would be
+        // taller than what stands in it.
+        let mut cuts: Vec<Abs> = if repeat || band.areas.is_some() {
+            Vec::new()
+        } else {
+            let past = |c: Abs| end.is_none_or(|end| c.to_pt() > end.to_pt() + EPSILON);
+            heights
+                .iter()
+                .zip(&forced)
+                .flat_map(|(h, m)| {
+                    let m = m.unwrap_or(h.len());
+                    (h.iter().enumerate())
+                        .filter(move |(i, c)| *i < m || past(**c))
+                        .map(|(_, c)| *c)
+                })
+                .filter(|&c| c.to_pt() > EPSILON && c.to_pt() < full.to_pt() - EPSILON)
+                .filter(|&c| c.to_pt() >= least.to_pt() - EPSILON)
+                .collect()
+        };
+        cuts.extend(end);
         cuts.push(full);
         cuts.sort_by(|a, b| a.to_pt().total_cmp(&b.to_pt()));
         cuts.dedup_by(|a, b| (a.to_pt() - b.to_pt()).abs() <= EPSILON);
+        let stop = end.and_then(|end| {
+            cuts.iter()
+                .position(|&c| c.to_pt() >= end.to_pt() - EPSILON)
+        });
+        // The band's last part keeps every leaf, so the part that ends the
+        // page is never the last, even where it is as tall as the band.
+        if stop.is_some_and(|stop| stop + 1 == cuts.len()) {
+            cuts.push(full);
+        }
 
         let item = &self.flow.items[k];
         let read = self.leaves.len();
@@ -1381,7 +1447,7 @@ impl<'a> Run<'a> {
                         h.partition_point(|&y| y.to_pt() <= cut.to_pt() + EPSILON)
                     };
                     match forced[c] {
-                        Some(m) if !last && kept_before[c] < m && all > m => m,
+                        Some(m) if stop.is_some_and(|stop| index <= stop) => all.min(m),
                         _ => all,
                     }
                 })
@@ -1441,6 +1507,7 @@ impl<'a> Run<'a> {
                     band: band.clone(),
                     starts: starts.clone(),
                     fresh,
+                    first: fresh && index == 0,
                     ends: last,
                     read,
                     from,
@@ -1482,23 +1549,38 @@ impl<'a> Run<'a> {
                 at[c] = if m == 0 {
                     CellAt {
                         state: start.state.clone(),
-                        wait: (start.wait - cut).max(Abs::zero()),
+                        // Those that wait start right below what is left
+                        // of the cells above them, where that is read, or
+                        // of the height the grid gives their rows.
+                        wait: if waits[c] && stop.is_some_and(|s| index <= s) {
+                            start.wait - waiting + (waiting - cut).max(Abs::zero())
+                        } else {
+                            (start.wait - cut).max(Abs::zero())
+                        },
                     }
                 } else {
                     if m < total[c] {
                         let b = run.boundary(m);
-                        next.penalty += b.penalty;
-                        next.spreads += b.spreads;
-                        next.soft += b.soft;
-                        next.constraints.extend(b.constraints.iter().copied());
+                        // A cell that waits at its own page break costs
+                        // nothing there: the break is made wherever the
+                        // band breaks.
+                        let held = forced[c] == Some(m) && stop.is_some_and(|s| index <= s);
+                        if !held {
+                            next.penalty += b.penalty;
+                            next.spreads += b.spreads;
+                            next.soft += b.soft;
+                            next.constraints.extend(b.constraints.iter().copied());
+                        }
                         // A page break a block inside a cell asks for
-                        // breaks the row there, where it may break
-                        // (#593); `layout_page` reports one it may not.
-                        if b.forced && band.breakable {
+                        // breaks the row, where it may break (#593), once
+                        // the other cells have ended too (D-1206-1);
+                        // `layout_page` reports one it may not.
+                        let ends = stop == Some(index);
+                        if b.forced && ends {
                             next.forced = true;
                             next.parity = next.parity.or(b.parity);
                         }
-                        if b.column && columns && band.breakable {
+                        if b.column && columns && ends {
                             next.column = true;
                         }
                     }
@@ -1712,17 +1794,14 @@ impl<'a> Run<'a> {
                 ..
             }) => State {
                 item: *item,
-                band: if piece.fresh && piece.from == Abs::zero() {
+                band: if piece.starts() {
                     EcoVec::new()
                 } else {
                     piece.at.clone()
                 },
                 // The width of the band, which goes on at it.
                 width: match &self.flow.items[*item].leaf {
-                    Leaf::Band(band)
-                        if !band.others.is_empty()
-                            && !(piece.fresh && piece.from == Abs::zero()) =>
-                    {
+                    Leaf::Band(band) if !band.others.is_empty() && !piece.starts() => {
                         piece.band.width
                     }
                     _ => Abs::zero(),
