@@ -279,6 +279,12 @@ test("moves that outrun the paints, or draw nothing new, play", { skip }, () => 
     const reports = [];
     el.addEventListener(window.EFFECT_EVENT, (e) =>
       reports.push({ phase: e.detail.phase, effects: e.detail.effects, seen: window.colours(overlay, 25) }));
+    // Long enough that a slow browser draws a frame in each half.
+    const ms = 400;
+    const ended = async () => {
+      const deadline = performance.now() + 10_000;
+      while (reports.at(-1)?.phase !== "end" && performance.now() < deadline) await window.frames(1);
+    };
     let listener;
     let seq = 0;
     el.source = { glyphs: async () => null };
@@ -291,10 +297,10 @@ test("moves that outrun the paints, or draw nothing new, play", { skip }, () => 
       state: { place: { slide, step, part: 0 }, now: 0, elements: [] },
       step: { width: 100, height: 50, lists: [bytes(name)] }, ...more,
     } });
-    const fade = { name: "fade", args: [], ms: 60 };
+    const fade = { name: "fade", args: [], ms };
     const effects = {
       transition: fade, chains: [[], [0]], layouts: [1, 1], holders: [[[1]], [[1]]],
-      controls: [{ kind: "alert", steps: [[2, null]], entrance: null, exit: null, emphasis: { name: "pulse", args: [], ms: 60 } }],
+      controls: [{ kind: "alert", steps: [[2, null]], entrance: null, exit: null, emphasis: { name: "pulse", args: [], ms } }],
     };
     state(0, 1, "red", { effects, forward: false });
     await window.frames(3);
@@ -302,17 +308,17 @@ test("moves that outrun the paints, or draw nothing new, play", { skip }, () => 
     // Two slides on before the page is painted: the red one was on screen.
     state(1, 1, "blue", { effects, forward: true });
     state(2, 1, "green", { effects, forward: true, painted: bytes("green") });
-    await new Promise((done) => setTimeout(done, 300));
+    await ended();
     const transition = reports.splice(0);
     // A step whose painted page is the one on screen.
     state(2, 2, "green", { forward: true, painted: bytes("green") });
-    await new Promise((done) => setTimeout(done, 300));
+    await ended();
     const step = reports.splice(0);
     // The deck opened again after an edit, on the same place: `grow` holds.
     effects.controls[0].emphasis.name = "grow";
     state(2, 1, "green", { forward: false });
     state(2, 2, "green", { effects, forward: true });
-    await new Promise((done) => setTimeout(done, 300));
+    await ended();
     state(2, 2, "blue", { effects, forward: false });
     await window.frames(3);
     const held = [!overlay.hidden, ...window.colours(overlay, 25)];
