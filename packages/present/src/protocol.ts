@@ -88,6 +88,12 @@ export interface PresenterState {
   pausable?: boolean;
   missed_count: number;
   missed: { at: number; took: number | null }[];
+  /**
+   * How many times elements that bind each other's values set each other
+   * off without an end and were stopped. Absent from a core before host
+   * API 0.2.69.
+   */
+  cut_cascades?: number;
 }
 
 /**

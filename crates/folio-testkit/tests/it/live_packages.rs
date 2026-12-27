@@ -196,7 +196,7 @@ fn a_light_goes_round_and_a_stopwatch_adds_up_its_runs() {
 fn replaying_a_session_gives_the_same_views() {
     let (world, variant) = deck();
     let dynamics = dynamics(&world, &variant);
-    let mut session = dynamics.session();
+    let mut session = dynamics.recorded_session();
     session.start();
     play(&mut session, 0.0, 2.0);
     session.go_to(2, 1);

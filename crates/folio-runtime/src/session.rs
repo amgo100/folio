@@ -319,10 +319,12 @@ pub struct Delivery {
 ///   page of step `n` than the one shown first waits until its page is
 ///   shown, or until the presentation moves on to a later step.
 ///
-/// Every delivery is recorded in order ([`Session::deliveries`]) until the
-/// host takes the log ([`Session::take_deliveries`]), which a long
-/// session does from time to time. What the host reports is recorded too
-/// ([`Session::log`]), so that the session can be replayed exactly.
+/// Every delivery is recorded in order ([`Session::deliveries`]), and so is
+/// what the host reports ([`Session::log`]), so that the session can be
+/// replayed exactly. Both records grow with every tick, so a host that
+/// replays nothing makes its session with [`Session::unrecorded`], and one
+/// that records a long session takes them from time to time
+/// ([`Session::take_deliveries`], [`Session::take_log`]).
 #[derive(Debug, Clone)]
 pub struct Session {
     runtime: Runtime,
@@ -344,10 +346,13 @@ pub struct Session {
     cut: u64,
     triggers: Triggers,
     log: EventLog,
+    /// Whether the deliveries and the host's reports are recorded.
+    recorded: bool,
 }
 
 impl Session {
-    /// A session of slides, with no elements, not yet started.
+    /// A session of slides, with no elements, not yet started, that
+    /// records its deliveries and what the host reports, for a replay.
     pub fn new(slides: impl IntoIterator<Item = Slide>) -> Self {
         let slides: Vec<Slide> = slides.into_iter().collect();
         Self {
@@ -370,6 +375,31 @@ impl Session {
             deliveries: Vec::new(),
             cut: 0,
             triggers: Triggers::default(),
+            recorded: true,
+        }
+    }
+
+    /// The same session, that records nothing: its memory does not grow
+    /// with its length, and [`Session::deliveries`] and [`Session::log`]
+    /// stay empty.
+    pub fn unrecorded(slides: impl IntoIterator<Item = Slide>) -> Self {
+        Self {
+            recorded: false,
+            ..Self::new(slides)
+        }
+    }
+
+    /// Records what the host reported, where the session is recorded.
+    fn record(&mut self, input: impl FnOnce() -> HostInput) {
+        if self.recorded {
+            self.log.inputs.push(input());
+        }
+    }
+
+    /// Records a delivery, where the session is recorded.
+    fn log_delivery(&mut self, element: ElementId, event: Event) {
+        if self.recorded {
+            self.deliveries.push(Delivery { element, event });
         }
     }
 
@@ -392,7 +422,7 @@ impl Session {
         fields: Instance,
         placement: Placement,
     ) {
-        self.log.inputs.push(HostInput::Add {
+        self.record(|| HostInput::Add {
             id,
             behaviour: behaviour.clone(),
             fields: fields.clone(),
@@ -479,7 +509,7 @@ impl Session {
     ) {
         let slides: Vec<Slide> = slides.into_iter().collect();
         let elements: Vec<Entry> = elements.into_iter().collect();
-        self.log.inputs.push(HostInput::Recompile {
+        self.record(|| HostInput::Recompile {
             slides: slides.clone(),
             elements: elements.clone(),
             shown,
@@ -715,7 +745,8 @@ impl Session {
         self.capture
     }
 
-    /// Every delivery so far, in order.
+    /// Every delivery so far, in order; none in a session that is not
+    /// recorded.
     pub fn deliveries(&self) -> &[Delivery] {
         &self.deliveries
     }
@@ -733,7 +764,8 @@ impl Session {
 
     /// The log of everything the host reported to the session since it
     /// was made or the log was last taken, from which [`EventLog::replay`]
-    /// makes the same session again.
+    /// makes the same session again. It is empty in a session that is not
+    /// recorded ([`Session::unrecorded`]).
     pub fn log(&self) -> &EventLog {
         &self.log
     }
@@ -753,7 +785,7 @@ impl Session {
 
     /// Starts the presentation at the first step of the first slide.
     pub fn start(&mut self) {
-        self.log.inputs.push(HostInput::Start);
+        self.record(|| HostInput::Start);
         self.start_here();
     }
 
@@ -774,7 +806,7 @@ impl Session {
     /// host knows how many pages a step has, and the session takes the page
     /// as it is given. A slide or step that does not exist moves nowhere.
     pub fn go_to_part(&mut self, slide: usize, step: u32, part: usize) -> bool {
-        self.log.inputs.push(HostInput::GoTo { slide, step, part });
+        self.record(|| HostInput::GoTo { slide, step, part });
         self.move_to(slide, step, part)
     }
 
@@ -873,7 +905,7 @@ impl Session {
     /// pages works out the next one itself and moves with
     /// [`Session::go_to_part`].
     pub fn forward(&mut self) -> bool {
-        self.log.inputs.push(HostInput::Forward);
+        self.record(|| HostInput::Forward);
         match self.current {
             None => {
                 self.start_here();
@@ -889,7 +921,7 @@ impl Session {
     /// Moves to the first page of the step before, or of the last step of the
     /// slide before; whether it moved.
     pub fn back(&mut self) -> bool {
-        self.log.inputs.push(HostInput::Back);
+        self.record(|| HostInput::Back);
         match self.current {
             Some((slide, step)) if step > 1 => self.move_to(slide, step - 1, 0),
             Some((slide, _)) if slide > 0 => {
@@ -901,7 +933,7 @@ impl Session {
 
     /// Pointer input at a point of the current slide.
     pub fn pointer(&mut self, kind: PointerKind, pos: Point) {
-        self.log.inputs.push(HostInput::Pointer { kind, pos });
+        self.record(|| HostInput::Pointer { kind, pos });
         let hit = self.hit(pos);
         let mut events = VecDeque::new();
         // Whether a click is one of what is under it: a drag that ends
@@ -944,7 +976,7 @@ impl Session {
 
     /// A key, delivered to the focused element if there is one.
     pub fn key(&mut self, key: Key) {
-        self.log.inputs.push(HostInput::Key(key));
+        self.record(|| HostInput::Key(key));
         if let Some(id) = self.focus {
             self.cascade(VecDeque::from([(id, Event::Key(key))]));
         }
@@ -953,7 +985,7 @@ impl Session {
     /// Moves the focus to the next element of the current slide (Tab), or
     /// the one before (Shift+Tab), round from the last to the first.
     pub fn tab(&mut self, backwards: bool) {
-        self.log.inputs.push(HostInput::Tab { backwards });
+        self.record(|| HostInput::Tab { backwards });
         let Some((slide, step)) = self.current else {
             return;
         };
@@ -984,7 +1016,7 @@ impl Session {
     /// `Focus(false)`, as Escape does in `folio present`; nothing where no
     /// element has it.
     pub fn blur(&mut self) {
-        self.log.inputs.push(HostInput::Blur);
+        self.record(|| HostInput::Blur);
         let mut events = VecDeque::new();
         self.move_focus(None, &mut events);
         self.cascade(events);
@@ -1009,7 +1041,7 @@ impl Session {
     /// Moves the session clock to a time, unless it is earlier than the
     /// clock's, and delivers the ticks that are due by then.
     pub fn advance_to(&mut self, time: SessionTime) {
-        self.log.inputs.push(HostInput::AdvanceTo(time));
+        self.record(|| HostInput::AdvanceTo(time));
         let now = self.runtime.advance_to(time);
         let due: Vec<(ElementId, SessionTime, Duration)> = self
             .ticks
@@ -1049,7 +1081,7 @@ impl Session {
     /// here holds or releases the element but leaves its slide's paused
     /// flag as it is.
     pub fn deliver(&mut self, id: ElementId, event: Event) {
-        self.log.inputs.push(HostInput::Deliver {
+        self.record(|| HostInput::Deliver {
             id,
             event: event.clone(),
         });
@@ -1228,12 +1260,12 @@ impl Session {
             sent += 1;
             if self.note_delivery(id, &event) {
                 // A timeline, which the session runs itself.
-                self.deliveries.push(Delivery { element: id, event });
+                self.log_delivery(id, event);
                 continue;
             }
             let changed = self.runtime.deliver(id, &event);
             self.note_running(id);
-            self.deliveries.push(Delivery { element: id, event });
+            self.log_delivery(id, event);
             if changed != Some(true) {
                 continue;
             }

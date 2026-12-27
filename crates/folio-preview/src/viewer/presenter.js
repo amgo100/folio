@@ -346,6 +346,62 @@ blankButton.addEventListener("click", () => setBlank(!blank));
 // present` runs dynamic elements (#1303).
 q("start").addEventListener("click", () => send({ type: "start" }));
 
+// How long the presenter is warned of an update that came late.
+const LATE_WARNING = 10000;
+// The counts of the last `views` (`null` before the first: what was missed
+// before this view opened is no news), what they warn of, and the timer
+// that ends the warning.
+let counted = null;
+let late = "";
+let lateTimer = 0;
+
+// Takes the counts of late updates and of elements that were stopped
+// setting each other off (SPEC §10.5): one that went up is warned of for a
+// while. The words stay the same while more come, so that a screen reader
+// says them once.
+function countLate(views) {
+  const now = { missed: views.missed || 0, cut: views.cut || 0 };
+  const was = counted || now;
+  counted = now;
+  if (now.cut > was.cut) {
+    late = "Elements of this slide set each other off without an end, and were stopped";
+  } else if (now.missed > was.missed) {
+    late = "This slide is slow: what changes on it may come late";
+  } else {
+    return;
+  }
+  clearTimeout(lateTimer);
+  lateTimer = setTimeout(() => {
+    late = "";
+    showWarning();
+  }, LATE_WARNING);
+}
+
+// What the presenter is warned of in the slide shown, the worst first.
+function warningOf(views) {
+  // A live region rendered taller than its reserved box, which the
+  // overflow check missed: the audience sees it clipped (SPEC §10.6).
+  const clipped = (views.regions || []).find((r) => r.overflow != null);
+  if (clipped) {
+    const cm = (pt) => (pt / 72 * 2.54).toFixed(1);
+    return `A live region is clipped: it is ${cm(clipped.overflow)} cm tall, ` +
+      `its box ${cm(clipped.rect[3])} cm`;
+  }
+  // An element whose package could not answer an event shows what it did
+  // before it (SPEC §10.5).
+  const stuck = (views.elements || []).find((e) => e.problem);
+  return stuck ? stuck.problem : late;
+}
+
+let lastViews = {};
+
+function showWarning() {
+  const text = warningOf(lastViews);
+  const warning = q("overflow");
+  warning.hidden = !text;
+  if (warning.textContent !== text) warning.textContent = text;
+}
+
 // Shows the start and pause buttons while the slide shown has dynamic
 // elements: Start while some wait for the start key, Pause or Resume as
 // the presenter left the slide, while there is something to pause.
@@ -356,25 +412,9 @@ function showRuntime(views) {
   q("start").disabled = !views.waiting;
   q("pause").disabled = !views.pausable;
   q("pause").textContent = views.paused ? "Resume" : "Pause";
-  // A live region rendered taller than its reserved box, which the
-  // overflow check missed: the audience sees it clipped (SPEC §10.6).
-  const clipped = (views.regions || []).filter((r) => r.overflow != null);
-  const warning = q("overflow");
-  warning.hidden = clipped.length === 0;
-  if (clipped.length > 0) {
-    const cm = (pt) => (pt / 72 * 2.54).toFixed(1);
-    const r = clipped[0];
-    warning.textContent = `A live region is clipped: it is ${cm(r.overflow)} cm tall, ` +
-      `its box ${cm(r.rect[3])} cm`;
-    return;
-  }
-  // An element whose package could not answer an event shows what it did
-  // before it (SPEC §10.5).
-  const stuck = (views.elements || []).find((e) => e.problem);
-  if (stuck) {
-    warning.hidden = false;
-    warning.textContent = stuck.problem;
-  }
+  lastViews = views;
+  countLate(views);
+  showWarning();
 }
 q("pause").addEventListener("click", () => send({ type: "pause" }));
 

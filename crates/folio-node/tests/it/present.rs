@@ -176,6 +176,7 @@ fn the_host_clock_and_paint_times_reach_the_session() {
     assert_eq!(presenter.missed_count, 2);
     assert_eq!(presenter.missed[0].took, Some(40_000));
     assert_eq!(presenter.missed[1].took, None);
+    assert_eq!(presenter.cut_cascades, 0);
     // The start and pause keys: the presenter's data follows them.
     present.pause();
     present.start();

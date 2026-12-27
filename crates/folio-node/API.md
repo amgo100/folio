@@ -24,6 +24,14 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.69
+
+A presenter state of `PresentSession` has `cut_cascades`: how many times
+elements that bind each other's values set each other off without an end and
+were stopped, which a presenter window can warn of beside `missed_count`
+(SPEC §10.5, #2166). A session no longer keeps a record of every tick and
+input, so its memory does not grow while it runs. Breaks nothing.
+
 ## 0.2.68
 
 A presenter state of `PresentSession` has `pausable`: whether the pause key

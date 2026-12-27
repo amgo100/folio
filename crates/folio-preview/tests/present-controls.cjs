@@ -155,6 +155,23 @@ async function main() {
       }, first, { timeout: TIMEOUT }).catch(() => {
         throw new Error('timed out waiting for the presenter view to show the countdown counting down');
       });
+      // #2166: an update that missed its frame warns the presenter, as do
+      // elements stopped setting each other off; what was missed before the
+      // view opened does not, nor the same count again.
+      const warnings = await presenter.evaluate(() => {
+        const element = document.getElementById('overflow');
+        const views = (missed, cut) => {
+          showRuntime({ ...lastViews, missed, cut });
+          return element.hidden ? '' : element.textContent;
+        };
+        counted = null;
+        late = '';
+        return [views(3, 0), views(3, 0), views(4, 0), views(4, 0), views(4, 1)];
+      });
+      const [opened, same, slow, still, stopped] = warnings;
+      if (opened || same || !/late/.test(slow) || still !== slow || !/stopped/.test(stopped)) {
+        throw new Error(`the presenter view's warnings of late updates: ${JSON.stringify(warnings)}`);
+      }
     }
     if (problems.length) throw new Error(problems.join('\n'));
   } finally {

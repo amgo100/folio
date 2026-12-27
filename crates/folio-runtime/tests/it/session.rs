@@ -921,6 +921,45 @@ fn replaying_the_log_reproduces_the_session() {
 }
 
 #[test]
+fn an_unrecorded_session_keeps_nothing_and_stands_where_a_recorded_one_does() {
+    let present = |mut session: Session| {
+        let ticker = Placement::new(0, rect(0., 0., 10., 10.));
+        add(&mut session, 1, "ticker", ticker);
+        let knob = Placement::new(0, rect(0., 50., 100., 20.));
+        add(&mut session, 2, "knob", knob);
+        session.set_timelines(Vec::new());
+        session.start();
+        session.start_key();
+        session.pause_key();
+        session.pause_key();
+        // An hour of ticks at the ticker's rate, with input among them.
+        for tick in 0..36_000 {
+            session.advance_to(SessionTime::from_millis(tick * 100));
+            session.pointer(PointerKind::Move, pt(3., 53.));
+        }
+        session.tab(false);
+        session.key(Key::Up);
+        session.blur();
+        session.forward();
+        session.back();
+        session.deliver(ElementId(1), Event::Triggered(Trigger::Presenter));
+        session
+    };
+    let slides = [Slide::new(2)];
+    let kept = present(Session::new(slides));
+    let mut bare = present(Session::unrecorded(slides));
+    assert!(kept.deliveries().len() > 36_000);
+    assert!(kept.log().inputs.len() > 72_000);
+    assert!(bare.deliveries().is_empty());
+    assert!(bare.log().inputs.is_empty());
+    assert_eq!(render(&bare), render(&kept));
+    assert_eq!(bare.current(), kept.current());
+    // A recompile is not kept either.
+    bare.recompile(slides, [], Some(0));
+    assert!(bare.log().inputs.is_empty());
+}
+
+#[test]
 fn a_log_taken_in_parts_replays_whole() {
     let mut session = Session::new([Slide::new(1)]);
     add(
