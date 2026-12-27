@@ -1,5 +1,5 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
-master 419.53 × 595.28, 2 page(s)
+master 419.53 × 595.28, 3 page(s)
 page 1 419.53 × 595.28, 13 line(s)
   box (51.02, 51.02) 317.48 × 493.23 main.fol:1:2 baselines 19.83..442.13
     box (0.00, 0.00) 317.48 × 445.48 main.fol:1:2 baselines 19.83..442.13
@@ -105,10 +105,10 @@ page 1 419.53 × 595.28, 13 line(s)
               box (4.00, 0.00) 298.48 × 16.96 main.fol:40:3 baselines 13.61..13.61
                 text (-4.00, 13.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "2.\u{a0}"
                 text (6.33, 13.61) SourceSerif4-Regular 10.00 w 74.23 17 glyph(s) "So does this one."
-page 2 419.53 × 595.28, 17 line(s)
-  box (51.02, 51.02) 317.48 × 493.23 main.fol:1:2 baselines 14.50..475.00
-    box (0.00, 0.00) 317.48 × 483.35 main.fol:1:2 baselines 14.50..475.00
-      box (0.00, 0.00) 317.48 × 483.35 main.fol:43:1 baselines 14.50..475.00
+page 2 419.53 × 595.28, 16 line(s)
+  box (51.02, 51.02) 317.48 × 493.23 main.fol:1:2 baselines 14.50..446.79
+    box (0.00, 0.00) 317.48 × 450.14 main.fol:1:2 baselines 14.50..446.79
+      box (0.00, 0.00) 317.48 × 450.14 main.fol:43:1 baselines 14.50..446.79
         box (0.00, 0.00) 317.48 × 22.44 main.fol:43:1 baselines 14.50..14.50 keep penalty 10000
           text (0.00, 14.50) SourceSerif4-Bold 14.00 w 65.35 11 glyph(s) "Text set in"
         box (0.00, 29.44) 317.48 × 40.42 main.fol:45:1 baselines 13.61..33.82
@@ -176,10 +176,16 @@ page 2 419.53 × 595.28, 17 line(s)
           shape (0.00, 0.00) M(317.11, 0.00) L(317.11, 43.71) stroke #1f5fa8ff 0.75 Butt Miter main.fol:67:2
           box (6.75, 11.75) 303.98 × 20.21 main.fol:67:7 baselines 13.61..13.61
             text (0.00, 13.61) SourceSerif4-Regular 10.00 w 90.38 20 glyph(s) "A box at the margin."
-        box (0.00, 423.18) 317.48 × 60.17 main.fol:69:2 baselines 23.61..51.82
-          shape (0.00, 0.00) M(0.00, 0.00) L(317.48, 0.00) L(317.48, 60.17) L(0.00, 60.17) Z fill #eeeeeeff NonZero main.fol:69:2
-          box (5.00, 10.00) 307.48 × 20.21 main.fol:70:1 baselines 13.61..13.61
+        box (0.00, 423.18) 317.48 × 26.96 main.fol:69:2 baselines 23.61..23.61
+          shape (0.00, 0.00) M(0.00, 0.00) L(317.48, 0.00) L(317.48, 26.96) L(0.00, 26.96) Z fill #eeeeeeff NonZero main.fol:69:2
+          box (5.00, 10.00) 307.48 × 16.96 main.fol:70:1 baselines 13.61..13.61
             text (0.00, 13.61) SourceSerif4-Regular 10.00 w 56.70 13 glyph(s) "A filled note."
-          box (5.00, 38.21) 307.48 × 16.96 main.fol:72:2 baselines 13.61..13.61
-            box (30.00, 0.00) 257.48 × 16.96 main.fol:72:8 baselines 13.61..13.61
-              text (0.00, 13.61) SourceSerif4-Regular 10.00 w 98.92 24 glyph(s) "Set in, inside the note."
+page 3 419.53 × 595.28, 1 line(s)
+  box (51.02, 51.02) 317.48 × 493.23 main.fol:1:2 baselines 10.36..10.36
+    box (0.00, 0.00) 317.48 × 29.96 main.fol:1:2 baselines 10.36..10.36
+      box (0.00, 0.00) 317.48 × 29.96 main.fol:43:1 baselines 10.36..10.36
+        box (0.00, 0.00) 317.48 × 29.96 main.fol:69:2 baselines 10.36..10.36
+          shape (0.00, 0.00) M(0.00, 0.00) L(317.48, 0.00) L(317.48, 29.96) L(0.00, 29.96) Z fill #eeeeeeff NonZero main.fol:69:2
+          box (5.00, 0.00) 307.48 × 16.96 main.fol:72:2 baselines 10.36..10.36
+            box (30.00, 0.00) 257.48 × 16.96 main.fol:72:8 baselines 10.36..10.36
+              text (0.00, 10.36) SourceSerif4-Regular 10.00 w 98.92 24 glyph(s) "Set in, inside the note."

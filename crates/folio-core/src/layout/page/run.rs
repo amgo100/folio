@@ -3989,10 +3989,20 @@ fn align_slide(
     if left <= Abs::zero() || moved.to_pt() <= EPSILON {
         moved = Abs::zero();
     } else {
-        run.leaves[start]
-            .before
-            .parts
-            .insert(at, Part::Solid(moved));
+        let parts = &mut run.leaves[start].before.parts;
+        // The page's top drops the spaces and leading of the content, which
+        // the space moving it down is not to hold there.
+        let held = |p: &Part| matches!(p, Part::Solid(h) if *h != Abs::zero());
+        if start == 0 && !first && !parts[..at].iter().any(held) {
+            for part in parts.make_mut()[at..].iter_mut() {
+                match part {
+                    Part::Space(h) | Part::Lead(h) => *h = Abs::zero(),
+                    part if held(part) => break,
+                    _ => {}
+                }
+            }
+        }
+        parts.insert(at, Part::Solid(moved));
         // Spaces that collapsed across the place of the space add up around
         // it: it gives way to them.
         let (stands, _) = measure(run);

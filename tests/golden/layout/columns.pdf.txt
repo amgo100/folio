@@ -77,7 +77,7 @@ page 2 419.53 × 595.28, 16 line(s)
   box (51.02, 51.02) 317.48 × 493.23 main.fol:1:2 baselines 14.00..224.00
     box (0.00, 0.00) 317.48 × 227.35 main.fol:1:2 baselines 14.00..224.00
       box (0.00, 0.00) 317.48 × 227.35 main.fol:3:1 baselines 14.00..224.00
-        box (0.00, 0.00) 317.48 × 31.35 main.fol:7:2 baselines 14.00..28.00
+        box (0.00, 0.00) 317.48 × 32.85 main.fol:7:2 baselines 14.00..28.00
           box (0.00, 0.00) 317.48 × 31.35 main.fol:7:2 baselines 14.00..28.00
             box (0.00, 0.00) 151.65 × 31.35 baselines 14.00..28.00
               box (0.00, 0.00) 151.65 × 31.35 baselines 14.00..28.00
@@ -92,11 +92,11 @@ page 2 419.53 × 595.28, 16 line(s)
                     text (0.00, 14.00) SourceSerif4-Regular 10.00 w 148.53 33 glyph(s) "shorter than the simple model pre"
                     text (148.53, 14.00) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
                     text (0.00, 28.00) SourceSerif4-Regular 10.00 w 23.92 6 glyph(s) "dicts."
-        box (0.00, 37.35) 317.48 × 37.50 main.fol:22:1 baselines 18.65..32.65
-          text (0.00, 18.65) SourceSerif4-Regular 10.00 w 314.36 70 glyph(s) "Between the sets the body’s lines continue on the grid as before, what"
-          text (314.36, 18.65) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
-          text (0.00, 32.65) SourceSerif4-Regular 10.00 w 143.34 34 glyph(s) "ever the height the first set took."
-        box (0.00, 80.85) 317.48 × 118.66 main.fol:24:2 baselines 17.15..73.15
+        box (0.00, 38.85) 317.48 × 36.00 main.fol:22:1 baselines 17.15..31.15
+          text (0.00, 17.15) SourceSerif4-Regular 10.00 w 314.36 70 glyph(s) "Between the sets the body’s lines continue on the grid as before, what"
+          text (314.36, 17.15) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 31.15) SourceSerif4-Regular 10.00 w 143.34 34 glyph(s) "ever the height the first set took."
+        box (0.00, 80.85) 317.48 × 120.16 main.fol:24:2 baselines 17.15..73.15
           box (0.00, 1.50) 317.48 × 117.16 main.fol:24:2 baselines 15.65..71.65
             box (0.00, 0.00) 151.65 × 117.16 baselines 15.65..71.65
               box (0.00, 0.00) 151.65 × 117.16 baselines 15.65..71.65
@@ -132,5 +132,5 @@ page 2 419.53 × 595.28, 16 line(s)
                         text (0.00, 8.55) SourceSerif4-Regular 7.00 w 5.13 2 glyph(s) "2\u{a0}"
                         text (5.13, 11.00) SourceSerif4-Regular 8.00 w 118.36 31 glyph(s) "A note under the second column."
                 shape (0.00, 92.16) M(0.00, 0.00) L(50.55, 0.00) stroke #000000ff 0.50 Butt Miter
-        box (0.00, 205.51) 317.48 × 21.84 main.fol:31:1 baselines 18.49..18.49
-          text (0.00, 18.49) SourceSerif4-Regular 10.00 w 273.62 63 glyph(s) "After the second set the body’s text goes on, again on the grid."
+        box (0.00, 207.01) 317.48 × 20.34 main.fol:31:1 baselines 16.99..16.99
+          text (0.00, 16.99) SourceSerif4-Regular 10.00 w 273.62 63 glyph(s) "After the second set the body’s text goes on, again on the grid."

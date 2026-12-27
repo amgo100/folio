@@ -2827,9 +2827,11 @@ fn a_title_that_holds_blocks_stands_on_layouts_baseline() {
     // By its first paragraph, where it holds several.
     let several = of(&make("blocks", "#banner[\n    Named\n\n    Second\n  ]"));
     close(several[1], inline[1]);
-    // And below what stands above that in the element.
+    // And below what stands above that in the element: its padding, which
+    // holds half the leading of the line, 0.65em of 11pt, at the top of the
+    // area too (D-1166-1).
     let padded = of(&make("blocks", "#banner(class: \"low\")[Named]"));
-    close(padded[1], inline[1] + 6.0);
+    close(padded[1], inline[1] + 6.0 + 3.6);
 }
 
 /// A slide whose title is a `banner` that holds blocks, 20pt high.
@@ -3257,4 +3259,52 @@ fn the_text_after_a_tall_shape_starts_under_a_title_in_its_area() {
     let [top, tall] = stretch(later);
     assert!(top + 3.6 >= title[1] + title[3] - 3.6, "{top} {title:?}");
     assert!(top < 80.0 && tall > 150.0, "{top} {tall}");
+}
+
+/// Text after a column set set as one column, whose last block has padding
+/// on one side only or a background, stands as far below it as layout sets it
+/// (#1166).
+#[test]
+fn text_after_a_set_stands_as_far_down_as_layout_sets_it() {
+    let text = "  = Title\n\n  #card(class: \"two\")[\n    Left\n\n    \
+                #card(class: \"last\")[Right]\n  ]\n\n  After\n";
+    for last in [
+        "",
+        "padding: 6pt 0pt 0pt 0pt;",
+        "padding: 0pt 0pt 6pt 0pt;",
+        "background: #eeeeee;",
+    ] {
+        let styles = format!(
+            "paragraph {{ leading: 9pt; space-before: 0pt; space-after: 0pt; }}\n\
+             .two {{ columns: 2; column-min-lines: 9; }}\n.last {{ {last} }}\n"
+        );
+        let mut world = World::new(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+             lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+             [components]\nmulticol = {}\n\n[variants.a]\ntargets = [\"pptx\"]\n",
+        )
+        .unwrap();
+        world.set_office_mode(folio::OfficeMode::MatchPdf);
+        world
+            .set_source("styles/main.fsty", &format!("{STYLES}{styles}"))
+            .unwrap();
+        world
+            .set_source("main.fol", &format!("{ELEMENTS}#slide[\n{text}\n]\n"))
+            .unwrap();
+        let slide = slides(&world).remove(0);
+        let body = shape(&slide, "After");
+        assert!(body.contains("Right"), "{last}: {body}");
+        // Exact lines behind a box, else a share of PowerPoint's own.
+        let after = body.split("<a:p>").find(|p| p.contains("After")).unwrap();
+        let line = match after.split("<a:lnSpc><a:spcPts val=\"").nth(1) {
+            Some(exact) => exact.split('"').next().unwrap().parse::<f64>().unwrap() / 100.0,
+            None => 13.2 * spacing(&world, body, "After"),
+        };
+        let room = f64::from(space_before(body, "After").unwrap_or(0)) / 100.0;
+        let laid = baseline(&world, "After") - baseline(&world, "Right");
+        assert!(
+            (line + room - laid).abs() < 0.3,
+            "{last:?}: {line} + {room}, not {laid}"
+        );
+    }
 }

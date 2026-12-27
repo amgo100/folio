@@ -15,16 +15,16 @@ page 1 960.00 × 540.00, 8 line(s)
             text (0.00, 20.72) SourceSerif4-Regular 20.00 w 404.98 46 glyph(s) "A uniform beam rests on a pivot at its middle."
           box (0.00, 43.92) 537.60 × 33.92 main.fol:34:3 baselines 27.22..27.22
             text (0.00, 27.22) SourceSerif4-Regular 20.00 w 469.18 51 glyph(s) "Where must a 6 N weight hang to balance 4 N at 3 m?"
-        box (576.00, 124.20) 268.80 × 79.55 baselines 27.91..62.85
-          box (0.00, 0.00) 268.80 × 79.55 main.fol:32:4 baselines 27.91..62.85
-            shape (0.00, 0.00) M(0.00, 0.00) L(268.80, 0.00) L(268.80, 79.55) L(0.00, 79.55) Z fill #f4f1eaff NonZero main.fol:32:4
-            box (11.34, 11.34) 246.12 × 56.87 main.fol:32:10 baselines 16.58..51.51
-              text (0.00, 16.58) SourceSerif4-Regular 16.00 w 246.12 32 glyph(s) "Take moments about the pivot, so"
-              text (0.00, 51.51) SourceSerif4-Regular 16.00 w 130.40 19 glyph(s) "its force has none."
-        box (633.60, 20.77) 211.20 × 61.07 baselines 40.35..40.35
-          box (0.00, 0.00) 211.20 × 61.07 main.fol:28:4 baselines 40.35..40.35
-            shape (0.00, 0.00) M(0.00, 0.00) L(211.20, 0.00) L(211.20, 61.07) L(0.00, 61.07) Z fill #e8eef7ff NonZero main.fol:28:4
-            text (70.07, 40.35) SourceSerif4-Regular 28.00 w 71.06 5 glyph(s) "5 min"
+        box (576.00, 124.20) 268.80 × 108.55 baselines 42.41..77.35
+          box (0.00, 0.00) 268.80 × 108.55 main.fol:32:4 baselines 42.41..77.35
+            shape (0.00, 0.00) M(0.00, 0.00) L(268.80, 0.00) L(268.80, 108.55) L(0.00, 108.55) Z fill #f4f1eaff NonZero main.fol:32:4
+            box (11.34, 19.34) 246.12 × 69.87 main.fol:32:10 baselines 23.08..58.01
+              text (0.00, 23.08) SourceSerif4-Regular 16.00 w 246.12 32 glyph(s) "Take moments about the pivot, so"
+              text (0.00, 58.01) SourceSerif4-Regular 16.00 w 130.40 19 glyph(s) "its force has none."
+        box (633.60, 14.27) 211.20 × 74.07 baselines 46.85..46.85
+          box (0.00, 0.00) 211.20 × 74.07 main.fol:28:4 baselines 46.85..46.85
+            shape (0.00, 0.00) M(0.00, 0.00) L(211.20, 0.00) L(211.20, 74.07) L(0.00, 74.07) Z fill #e8eef7ff NonZero main.fol:28:4
+            text (70.07, 46.85) SourceSerif4-Regular 28.00 w 71.06 5 glyph(s) "5 min"
         box (0.00, 474.95) 844.80 × 16.45 baselines 12.43..12.43
           box (0.00, 0.00) 844.80 × 16.45 main.fol:36:4 baselines 12.43..12.43
             text (0.00, 12.43) SourceSerif4-Regular 12.00 w 147.13 27 glyph(s) "Problem sheet 2, question 4"
@@ -51,17 +51,17 @@ page 3 960.00 × 540.00, 6 line(s)
           box (0.00, 43.92) 537.60 × 0.00 main.fol:50:4
           box (0.00, 53.92) 537.60 × 33.92 main.fol:52:3 baselines 27.22..27.22
             text (0.00, 27.22) SourceSerif4-Regular 20.00 w 249.66 27 glyph(s) "Then the anticlockwise one."
-        box (576.00, 231.63) 268.80 × 87.55 baselines 27.91..70.85
-          box (0.00, 0.00) 268.80 × 87.55 main.fol:54:4 baselines 27.91..70.85
-            shape (0.00, 0.00) M(0.00, 0.00) L(268.80, 0.00) L(268.80, 87.55) L(0.00, 87.55) Z fill #f4f1eaff NonZero main.fol:54:4
-            box (11.34, 11.34) 246.12 × 28.44 main.fol:55:5 baselines 16.58..16.58
-              text (0.00, 16.58) SourceSerif4-Regular 16.00 w 109.87 15 glyph(s) "They are equal."
-            box (11.34, 47.77) 246.12 × 28.44 main.fol:57:6 baselines 23.08..23.08
+        box (576.00, 217.13) 268.80 × 116.55 baselines 42.41..85.35
+          box (0.00, 0.00) 268.80 × 116.55 main.fol:54:4 baselines 42.41..85.35
+            shape (0.00, 0.00) M(0.00, 0.00) L(268.80, 0.00) L(268.80, 116.55) L(0.00, 116.55) Z fill #f4f1eaff NonZero main.fol:54:4
+            box (11.34, 19.34) 246.12 × 34.94 main.fol:55:5 baselines 23.08..23.08
+              text (0.00, 23.08) SourceSerif4-Regular 16.00 w 109.87 15 glyph(s) "They are equal."
+            box (11.34, 62.27) 246.12 × 34.94 main.fol:57:6 baselines 23.08..23.08
               text (0.00, 23.08) SourceSerif4-Regular 16.00 w 157.98 21 glyph(s) "So the beam balances."
-        box (633.60, 20.77) 211.20 × 61.07 baselines 40.35..40.35
-          box (0.00, 0.00) 211.20 × 61.07 main.fol:60:16 baselines 40.35..40.35
-            shape (0.00, 0.00) M(0.00, 0.00) L(211.20, 0.00) L(211.20, 61.07) L(0.00, 61.07) Z fill #e8eef7ff NonZero main.fol:60:16
-            text (70.07, 40.35) SourceSerif4-Regular 28.00 w 71.06 5 glyph(s) "2 min"
+        box (633.60, 14.27) 211.20 × 74.07 baselines 46.85..46.85
+          box (0.00, 0.00) 211.20 × 74.07 main.fol:60:16 baselines 46.85..46.85
+            shape (0.00, 0.00) M(0.00, 0.00) L(211.20, 0.00) L(211.20, 74.07) L(0.00, 74.07) Z fill #e8eef7ff NonZero main.fol:60:16
+            text (70.07, 46.85) SourceSerif4-Regular 28.00 w 71.06 5 glyph(s) "2 min"
 page 4 960.00 × 540.00, 8 line(s)
   box (57.60, 27.00) 844.80 × 491.40 main.fol:1:2 baselines 67.80..153.15
     box (0.00, 0.00) 844.80 × 491.40 main.fol:1:2 baselines 67.80..153.15
@@ -111,9 +111,9 @@ page 5 960.00 × 540.00, 3 line(s)
             box (0.00, 0.00) 844.80 × 33.92 main.fol:86:28 baselines 27.22..27.22
               text (224.21, 27.22) SourceSerif4-Regular 20.00 w 396.38 45 glyph(s) "A figure that names an area this layout lacks."
 page 6 960.00 × 540.00, 4 line(s)
-  box (57.60, 64.80) 844.80 × 432.00 main.fol:1:2 baselines 30.00..114.31
-    box (0.00, 0.00) 844.80 × 432.00 main.fol:1:2 baselines 30.00..114.31
-      box (0.00, 0.00) 844.80 × 432.00 main.fol:89:2 baselines 30.00..114.31
+  box (57.60, 64.80) 844.80 × 432.00 main.fol:1:2 baselines 30.00..128.81
+    box (0.00, 0.00) 844.80 × 432.00 main.fol:1:2 baselines 30.00..128.81
+      box (0.00, 0.00) 844.80 × 432.00 main.fol:89:2 baselines 30.00..128.81
         box (0.00, 0.00) 844.80 × 39.78 baselines 30.00..30.00
           box (0.00, 0.00) 844.80 × 39.78 main.fol:90:3 baselines 30.00..30.00 keep penalty 10000
             text (0.00, 30.00) SourceSans3-Bold 30.00 w 332.43 24 glyph(s) "Two columns side by side"
@@ -121,8 +121,8 @@ page 6 960.00 × 540.00, 4 line(s)
           box (0.00, 0.00) 403.20 × 67.84 main.fol:92:3 baselines 20.72..61.14
             text (0.00, 20.72) SourceSerif4-Regular 20.00 w 403.20 50 glyph(s) "Its title is level with the one before, on a slide"
             text (0.00, 61.14) SourceSerif4-Regular 20.00 w 92.44 10 glyph(s) "that flows."
-        box (441.60, 86.40) 403.20 × 44.61 baselines 27.91..27.91
-          box (0.00, 0.00) 403.20 × 44.61 main.fol:94:4 baselines 27.91..27.91
-            shape (0.00, 0.00) M(0.00, 0.00) L(403.20, 0.00) L(403.20, 44.61) L(0.00, 44.61) Z fill #f4f1eaff NonZero main.fol:94:4
-            box (11.34, 11.34) 380.52 × 21.94 main.fol:94:10 baselines 16.58..16.58
-              text (0.00, 16.58) SourceSerif4-Regular 16.00 w 144.64 18 glyph(s) "The second column."
+        box (441.60, 86.40) 403.20 × 73.61 baselines 42.41..42.41
+          box (0.00, 0.00) 403.20 × 73.61 main.fol:94:4 baselines 42.41..42.41
+            shape (0.00, 0.00) M(0.00, 0.00) L(403.20, 0.00) L(403.20, 73.61) L(0.00, 73.61) Z fill #f4f1eaff NonZero main.fol:94:4
+            box (11.34, 19.34) 380.52 × 34.94 main.fol:94:10 baselines 23.08..23.08
+              text (0.00, 23.08) SourceSerif4-Regular 16.00 w 144.64 18 glyph(s) "The second column."
