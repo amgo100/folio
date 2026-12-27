@@ -10,8 +10,9 @@ use folio_ooxml::docx::numbering::NumRef;
 use folio_ooxml::docx::{Align, BuiltinStyle, Inline, LineHeight, ParagraphFormat, Run, RunFormat};
 use folio_ooxml::omml::PositionTab;
 
-use super::super::body::{Draft, Item, RunContext, math_run, omml};
+use super::super::body::{Draft, Item, math_run, omml};
 use super::super::numbering::{self, LIST_INDENT, Start};
+use super::super::runs::RunContext;
 use super::super::styles::plain::Use;
 use super::super::styles::{self, Mask, StyleSource, block_style, complete_run, twips};
 use super::super::{Cx, fields, notes};
