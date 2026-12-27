@@ -2131,7 +2131,7 @@ impl<'a> Values<'a> {
             .map(|s| s.key.as_str())
             .collect();
         let error = EvalError::new(at, eco_format!("no word `{key}`"));
-        Err(match crate::project::suggest(key.as_str(), &known) {
+        Err(match folio_component::suggest(key.as_str(), &known) {
             Some(close) => error.with_hint(eco_format!("did you mean `{close}`?")),
             None => error.with_hint(
                 "a package gives its words in `[words.<key>]` of its manifest, and an \
