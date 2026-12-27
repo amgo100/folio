@@ -41,7 +41,12 @@ pub(super) fn line_sets_of(
         // The marker that PowerPoint sets as a bullet or a number is
         // not on its line, but in the room beside the line.
         let starts = |m: &&EcoString| paragraph.shaped.paragraph.text.starts_with(m.as_str());
-        let marker = cx.markers.get(owner).filter(starts).map_or(0, |m| m.len());
+        let marker = cx
+            .measuring
+            .markers
+            .get(owner)
+            .filter(starts)
+            .map_or(0, |m| m.len());
         let led = |range: &std::ops::Range<usize>| range.end <= marker;
         let more = without_marker(&mut lines, &paragraph.shaped, &input, led);
         let lines = &*lines;
@@ -210,7 +215,7 @@ pub(super) fn line_sets_of(
         });
         Some((*owner, set))
     };
-    cx.first_paragraphs.iter().filter_map(set).collect()
+    cx.matched.first_paragraphs.iter().filter_map(set).collect()
 }
 
 /// The leading of a block's lines, in EMU.

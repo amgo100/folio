@@ -49,7 +49,7 @@ impl<'a> Cx<'a> {
     /// Whether it has them on some step of its slide, so that it is written
     /// the same way on all of them.
     pub(super) fn ruled_ever(&self, block: &TextBlock) -> bool {
-        let restyled = block.part.is_none() && self.ruled_steps.contains(&block.location);
+        let restyled = block.part.is_none() && self.matched.ruled_steps.contains(&block.location);
         (restyled || has_lines(self.props, &block.style, block.span))
             && self.space_of(block) != Some(SpaceKind::Hidden)
             || self.is_ruled(block)
@@ -78,7 +78,8 @@ impl<'a> Cx<'a> {
     /// where layout has them.
     pub(super) fn draws_lines(&mut self, blocks: &[Ruled]) {
         for block in blocks {
-            self.lines_drawn
+            self.report
+                .lines_drawn
                 .entry(block.id())
                 .or_insert_with(|| (block.name.clone(), block.id));
         }
@@ -89,10 +90,11 @@ impl<'a> Cx<'a> {
     /// they go with.
     pub(super) fn unsupported(&mut self) -> Vec<(&'static str, String, ProvenanceId)> {
         let mut missing: Vec<_> = self
+            .report
             .lines_drawn
             .drain()
-            .filter(|(id, _)| !self.render.ruled.contains(id) || self.lines_cut.contains(id))
-            .filter(|(id, _)| self.lines_left_out.insert(id.clone()))
+            .filter(|(id, _)| !self.render.ruled.contains(id) || self.report.lines_cut.contains(id))
+            .filter(|(id, _)| self.report.lines_left_out.insert(id.clone()))
             .map(|(_, (element, at))| ("rule-lines", element, at))
             .collect();
         missing.sort_by_key(|(.., at)| *at);
@@ -115,7 +117,7 @@ impl<'a> Cx<'a> {
     }
 
     fn add_ruled(&mut self, block: &TextBlock, out: &mut Vec<Ruled>) {
-        let title = self.title_part.is_some_and(|t| std::ptr::eq(t, block));
+        let title = self.title.part.is_some_and(|t| std::ptr::eq(t, block));
         if title {
             return;
         }
@@ -139,7 +141,7 @@ impl<'a> Cx<'a> {
             if let TextFlow::Block(b) = child
                 && b.part.is_some()
                 && (!matches!(b.table, Some(TableRole::Grid { .. }))
-                    || (self.grouping && is_row(b)))
+                    || (self.grouping.on && is_row(b)))
             {
                 self.add_ruled(b, out);
             }

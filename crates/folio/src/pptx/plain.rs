@@ -328,7 +328,7 @@ fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>) -> Built {
         let slide = source.slide;
         let last = slide.last_step().max(1);
         let notes = cx.notes(of.note_elements, notes, of.notes_font);
-        cx.changed = changed(cx, &of, *source);
+        cx.slide.changed = changed(cx, &of, *source);
         let start = out.slides.len();
         let mut maker = Maker {
             of: &of,
@@ -366,7 +366,7 @@ fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>) -> Built {
         });
         out.groups.push((source.index, range, last as usize));
     }
-    cx.step = None;
+    cx.slide.step = None;
     // Where no slide holds anything, the speaker notes have one of their own.
     if out.slides.is_empty()
         && !carried.is_empty()
@@ -459,8 +459,8 @@ fn measure<'a>(
     // The steps that change a drawing, with what they place.
     let mut changing: Vec<(usize, u32, HashSet<Location>)> = Vec::new();
     for (source, _) in sources {
-        cx.step = None;
-        cx.changed = changed(cx, of, *source);
+        cx.slide.step = None;
+        cx.slide.changed = changed(cx, of, *source);
         let (own, drawn, measured) = placed_by(cx, of, *source);
         wanted.extend(own.iter().copied());
         natives.extend(drawn);
@@ -469,16 +469,16 @@ fn measure<'a>(
         if last < 2 {
             continue;
         }
-        cx.changes = false;
+        cx.slide.changes = false;
         for step in 1..=last {
-            cx.step = Some(view(of, *source, step));
+            cx.slide.step = Some(view(of, *source, step));
             placed_by(cx, of, *source);
         }
-        if std::mem::take(&mut cx.changes) {
+        if std::mem::take(&mut cx.slide.changes) {
             changing.extend((1..=last).map(|step| (source.index, step, own.clone())));
         }
     }
-    cx.step = None;
+    cx.slide.step = None;
     let mut out = Measures::default();
     let (db, build) = (cx.db, cx.build);
     if wanted.is_empty() {
@@ -490,7 +490,7 @@ fn measure<'a>(
         return out;
     };
     let mut marks = Marks {
-        markers: &cx.markers,
+        markers: &cx.measuring.markers,
         led: HashSet::new(),
         footed: HashSet::new(),
         columned: HashSet::new(),
@@ -648,7 +648,7 @@ fn report_areas(cx: &mut Cx<'_>, of: &Of<'_, '_>, source: Source<'_>) {
         let span = cx.blocks.get(block).map_or(source.slide.span, |b| b.span);
         let element = cx.element_name(*block).unwrap_or_default();
         let at = cx.id(span, *block);
-        cx.direct.push(folio_ooxml::docx::Direct {
+        cx.report.direct.push(folio_ooxml::docx::Direct {
             property: "slide-area".to_owned(),
             element,
             reason: folio_ooxml::report::DirectReason::FixedPlace,
@@ -694,7 +694,8 @@ struct Raw {
     foot: Vec<Item>,
 }
 
-/// The items of a slide on the step [`Cx::step`] shows.
+/// The items of a slide on the step that
+/// [`OnSlide::step`](super::cx::OnSlide::step) shows.
 fn walk<'a>(cx: &mut Cx<'a>, of: &Of<'a, '_>, source: Source<'_>) -> Raw {
     let Source { slide, .. } = source;
     let props = cx.props;
@@ -703,14 +704,14 @@ fn walk<'a>(cx: &mut Cx<'a>, of: &Of<'a, '_>, source: Source<'_>) -> Raw {
         k => &of.others[k - 1].1,
     };
     let background = slide.background.map(rgb_color).or(style.background);
-    cx.under = match background {
+    cx.slide.under = match background {
         Some(Color::Rgb(rgb)) => rgb,
         _ => Rgb(0xff, 0xff, 0xff),
     };
-    cx.cell_base = of.template.is_none().then(|| style.body.clone());
+    cx.slide.cell_base = of.template.is_none().then(|| style.body.clone());
     cx.plain_state().color = style.body.color;
-    cx.skip.clear();
-    cx.pictures.clear();
+    cx.slide.skip.clear();
+    cx.slide.pictures.clear();
     let sheet_layout = of.sheet_layout(slide);
     // A template's placeholders are where its layout has them.
     let template_areas = of.template_areas(source);
@@ -733,7 +734,7 @@ fn walk<'a>(cx: &mut Cx<'a>, of: &Of<'a, '_>, source: Source<'_>) -> Raw {
         let first = blocks.find(|(l, a)| *a == at && !slide.pictures.contains(l))?;
         Some(first.0)
     });
-    cx.title_part = None;
+    cx.title.part = None;
     let mut title_block = title.and_then(|title| cx.blocks.get(&title).copied());
     let mut part = None;
     if title.is_none() {
@@ -756,16 +757,16 @@ fn walk<'a>(cx: &mut Cx<'a>, of: &Of<'a, '_>, source: Source<'_>) -> Raw {
             None => style.title.clone(),
         };
         if part.is_some() {
-            cx.title_font = Some(match of.template {
+            cx.title.font = Some(match of.template {
                 Some(_) => None,
                 None => of.fonts.family(style.title.font.as_ref()),
             });
         }
         let mut body = TextBody::default();
-        let grouped = cx.grouped.replace(Vec::new());
+        let grouped = cx.grouping.owners.replace(Vec::new());
         cx.block(block, &base, of.fonts, 0, &mut body, &mut free, false);
-        cx.grouped = grouped;
-        cx.title_font = None;
+        cx.grouping.owners = grouped;
+        cx.title.font = None;
         if part.is_some() {
             // It takes the master's title look, but for its emphasis.
             for run in body.paragraphs.iter_mut().flat_map(|p| &mut p.runs) {
@@ -784,7 +785,7 @@ fn walk<'a>(cx: &mut Cx<'a>, of: &Of<'a, '_>, source: Source<'_>) -> Raw {
         }
         made_title = (!body.is_empty() || slide.title.is_some()).then_some(body);
     }
-    cx.title_part = part;
+    cx.title.part = part;
     let title_area = title
         .zip(placing)
         .and_then(|(title, areas)| areas.of(title));
@@ -830,10 +831,10 @@ fn walk<'a>(cx: &mut Cx<'a>, of: &Of<'a, '_>, source: Source<'_>) -> Raw {
             });
         }
     };
-    cx.skip.extend(title);
+    cx.slide.skip.extend(title);
     match placing {
         Some(areas) => {
-            cx.skip.extend(areas.blocks.iter().map(|(l, _)| *l));
+            cx.slide.skip.extend(areas.blocks.iter().map(|(l, _)| *l));
             // What stands in an area: not what holds the areas' blocks.
             let mut within = HashMap::new();
             for (block, area) in &areas.blocks {
@@ -894,13 +895,13 @@ fn walk<'a>(cx: &mut Cx<'a>, of: &Of<'a, '_>, source: Source<'_>) -> Raw {
                 let kind = PlaceholderKind::Picture;
                 region(cx, kind, frame, std::slice::from_ref(picture), Vec::new());
             }
-            cx.skip.extend(pictures.iter().copied());
+            cx.slide.skip.extend(pictures.iter().copied());
             let left = slide.blocks.iter().filter(|l| !pictures.contains(l));
             let blocks: Vec<Location> = left.copied().collect();
             region(cx, PlaceholderKind::Body, body_frame, &blocks, free);
         }
     }
-    cx.title_part = None;
+    cx.title.part = None;
     let foot = cx.plain.as_mut().map(|s| std::mem::take(&mut s.foot));
     Raw {
         title: made_title,
@@ -971,7 +972,7 @@ impl<'a> Maker<'_, 'a, '_> {
 
     /// The step shown, its pictures sized as layout has them.
     fn walked(&self, cx: &mut Cx<'a>, view: Option<StepView>, step: Option<u32>) -> Walked {
-        cx.step = view;
+        cx.slide.step = view;
         let raw = walk(cx, self.of, self.source);
         let mut out = Walked {
             title: raw.title,
@@ -1113,7 +1114,7 @@ impl<'a> Maker<'_, 'a, '_> {
         mut held: Vec<Free>,
         step: Option<u32>,
     ) -> Option<Object> {
-        let under = cx.under;
+        let under = cx.slide.under;
         let pad = |at: Location| match cx.blocks.get(&at) {
             Some(block) => Look::of(cx.props, block, under).padding,
             None => [0; 4],
@@ -1121,7 +1122,7 @@ impl<'a> Maker<'_, 'a, '_> {
         let measures = self.measures;
         let measured = Measured {
             extents: &measures.extents,
-            opened: &cx.opened,
+            opened: &cx.measuring.opened,
             natural: false,
             tighter: &HashMap::new(),
             singles: &HashMap::new(),
@@ -1134,9 +1135,9 @@ impl<'a> Maker<'_, 'a, '_> {
             keep_room: true,
             spaces: None,
             vacated: &HashSet::new(),
-            boxed_in: &cx.boxed_in,
+            boxed_in: &cx.measuring.boxed_in,
             list_insets: &HashMap::new(),
-            fitted: &cx.fitted,
+            fitted: &cx.measuring.fitted,
         };
         let broken = grid::settle(&mut held, measured, self.of.scale, &pad);
         for free in &mut held {
@@ -1584,7 +1585,7 @@ impl<'a> Maker<'_, 'a, '_> {
                 }
             }
         }
-        let alerted = match &cx.step {
+        let alerted = match &cx.slide.step {
             Some(_) => source.slide.state(step).alerted,
             None => Default::default(),
         };
@@ -1664,7 +1665,7 @@ impl<'a> Cx<'a> {
         let (mut body, mut free) = (TextBody::default(), Vec::new());
         self.plain_state().gap = 0;
         let owners = self.text(blocks, title, style, &mut body, &mut free);
-        self.away.clear();
+        self.gathered.away.clear();
         let columns = body.columns.take();
         (self.plain_items(body, owners, free), columns)
     }
@@ -1721,18 +1722,18 @@ impl<'a> Cx<'a> {
         let marks = std::mem::take(&mut state.marks);
         let captions = std::mem::take(&mut state.captions);
         let gap = std::mem::take(&mut state.gap);
-        let owners = self.owners.replace(Vec::new());
-        let columns = std::mem::take(&mut self.owner_columns);
-        let around = self.columns.take();
-        let pending = self.pending.take();
-        let in_cell = std::mem::take(&mut self.in_cell);
+        let owners = self.gathered.owners.replace(Vec::new());
+        let columns = std::mem::take(&mut self.gathered.owner_columns);
+        let around = self.walk.columns.take();
+        let pending = self.walk.pending.take();
+        let in_cell = std::mem::take(&mut self.walk.in_cell);
         let (mut body, mut free) = (TextBody::default(), Vec::new());
         write(self, &mut body, &mut free);
-        self.in_cell = in_cell;
-        self.pending = pending;
-        self.columns = around;
-        self.owner_columns = columns;
-        let own = std::mem::replace(&mut self.owners, owners).unwrap_or_default();
+        self.walk.in_cell = in_cell;
+        self.walk.pending = pending;
+        self.walk.columns = around;
+        self.gathered.owner_columns = columns;
+        let own = std::mem::replace(&mut self.gathered.owners, owners).unwrap_or_default();
         let out = self.plain_items(body, own, free);
         let state = self.plain_state();
         (state.marks, state.captions, state.gap) = (marks, captions, gap);
@@ -1765,7 +1766,7 @@ impl<'a> Cx<'a> {
             Some(Value::Keyword(k)) if matches!(k.as_str(), "end" | "right") => Align::End,
             _ => Align::Start,
         };
-        let on_slide = self.owners.is_some();
+        let on_slide = self.gathered.owners.is_some();
         let at = body.paragraphs.len();
         let state = self.plain_state();
         state.gap = state.gap.max(space);
@@ -1781,7 +1782,7 @@ impl<'a> Cx<'a> {
             Some(Value::Length(size)) => size.to_pt(),
             _ => 0.0,
         };
-        let pitch = pitch_of(self.faces, self.props, block) as f64 / EMU_PER_PT;
+        let pitch = pitch_of(self.doc.faces, self.props, block) as f64 / EMU_PER_PT;
         in_steps(percent_for(pitch, size.max(1.0) * 1.2))
     }
 
@@ -1791,11 +1792,11 @@ impl<'a> Cx<'a> {
         if self.plain.is_none() {
             return paragraph;
         }
-        if let Some(block) = self.enclosing_blocks.last() {
+        if let Some(block) = self.walk.enclosing_blocks.last() {
             paragraph.line_percent = self.plain_percent(block);
         }
         let is_caption = |b: &TextBlock| b.part.as_ref().is_some_and(|p| p.as_str() == "caption");
-        let blocks = &self.enclosing_blocks;
+        let blocks = &self.walk.enclosing_blocks;
         let caption = match blocks.iter().rposition(|b| is_caption(b)) {
             None => Captions::Nothing,
             Some(at) => {
@@ -1806,7 +1807,7 @@ impl<'a> Cx<'a> {
                 }
             }
         };
-        let on_slide = self.owners.is_some();
+        let on_slide = self.gathered.owners.is_some();
         let state = self.plain_state();
         // In a grid's cell layout says how far apart they are.
         if !state.placed {
@@ -1839,7 +1840,7 @@ impl<'a> Cx<'a> {
         self.piece(math.span, math.location, &reading);
         self.piece(Span::detached(), Location::DETACHED, "");
         for mut paragraph in text.paragraphs {
-            if self.hiding > 0 {
+            if self.walk.hiding > 0 {
                 paragraph.hidden = true;
                 for run in &mut paragraph.runs {
                     run.style.hidden = true;
@@ -1858,11 +1859,11 @@ impl<'a> Cx<'a> {
         let state = self.plain_state();
         state.open.push(open);
         let placed = std::mem::take(&mut state.placed);
-        let grouped = self.grouped.take();
+        let grouped = self.grouping.owners.take();
         let items = self.plain_flow(|cx, body, free| {
             cx.block(note, base, fonts, 0, body, free, true);
         });
-        self.grouped = grouped;
+        self.grouping.owners = grouped;
         let state = self.plain_state();
         state.open.pop();
         state.placed = placed;
@@ -1872,7 +1873,7 @@ impl<'a> Cx<'a> {
     /// Whether a picture among words is an icon, no taller than its line,
     /// rather than one the words stand beside.
     pub(super) fn plain_small(&self, object: &folio_core::text::TextObject) -> bool {
-        (self.enclosing_blocks.last()).is_none_or(|block| self.is_icon(object, block))
+        (self.walk.enclosing_blocks.last()).is_none_or(|block| self.is_icon(object, block))
     }
 
     fn is_icon(&self, object: &folio_core::text::TextObject, block: &TextBlock) -> bool {
@@ -1888,7 +1889,9 @@ impl<'a> Cx<'a> {
         };
         let width = match &image.width {
             Value::Length(width) => *width,
-            _ => (self.widths.get(&object.location).copied()).unwrap_or(image.loaded.size.width),
+            _ => {
+                (self.doc.widths.get(&object.location).copied()).unwrap_or(image.loaded.size.width)
+            }
         };
         let natural = image.loaded.size;
         let ratio = natural.height.to_pt() / natural.width.to_pt().max(1.0);
@@ -1928,7 +1931,7 @@ impl<'a> Cx<'a> {
             TextFlow::Block(child) => {
                 matches!(child.table, Some(TableRole::Grid { .. }))
                     || matches!(self.mapping(&child.location), Some(Mapping::Picture))
-                    || self.shaped.contains(&child.location)
+                    || self.doc.shaped.contains(&child.location)
                     || self.plain_apart(child)
             }
         })
@@ -1947,14 +1950,14 @@ impl<'a> Cx<'a> {
         free: &mut Vec<Free>,
     ) -> bool {
         let own = block.part.is_none();
-        if own && self.skip.contains(&block.location) {
+        if own && self.slide.skip.contains(&block.location) {
             return false;
         }
         let id = block_id(block);
         if self.plain_state().open.contains(&id) {
             return false;
         }
-        let on_slide = self.owners.is_some();
+        let on_slide = self.gathered.owners.is_some();
         // In the margin: with the notes.
         if own && block.margin {
             self.plain_note(block, base, fonts);
@@ -1982,12 +1985,13 @@ impl<'a> Cx<'a> {
                 }
             }
             // One in a box stands below it, off its fill.
-            let outside = (self.plain_state().outside).filter(|_| on_slide && self.hiding == 0);
-            let under = self.under;
+            let outside =
+                (self.plain_state().outside).filter(|_| on_slide && self.walk.hiding == 0);
+            let under = self.slide.under;
             let ink = self.plain_state().ink;
             if let Some(outside) = outside {
                 let (fill, light) = (Color::Rgb(under), !dark(Color::Rgb(outside)));
-                self.under = outside;
+                self.slide.under = outside;
                 self.plain_state().ink = ink.or((light && dark(fill)).then_some(fill));
             }
             let written = if asked && on_slide && self.as_shapes(block).is_some() {
@@ -2000,14 +2004,16 @@ impl<'a> Cx<'a> {
                 true
             };
             if outside.is_some() {
-                self.under = under;
+                self.slide.under = under;
                 self.plain_state().ink = ink;
             }
             return written;
         }
         if !placed && matches!(block.table, Some(TableRole::Cell(_))) {
             // Text on a fill of the cell's own keeps its colour.
-            if self.plain_state().ink.is_none() || self.look_of(block, self.under).fill.is_none() {
+            if self.plain_state().ink.is_none()
+                || self.look_of(block, self.slide.under).fill.is_none()
+            {
                 return false;
             }
             let state = self.plain_state();
@@ -2020,8 +2026,8 @@ impl<'a> Cx<'a> {
             return true;
         }
         // An element a package draws stands still.
-        if own && on_slide && self.shaped.contains(&block.location) {
-            if self.hiding == 0 {
+        if own && on_slide && self.doc.shaped.contains(&block.location) {
+            if self.walk.hiding == 0 {
                 let provenance = self.id(block.span, block.location);
                 free.push(Free {
                     location: block.location,
@@ -2037,7 +2043,8 @@ impl<'a> Cx<'a> {
         if placed {
             // Text on a fill drawn in the cell keeps its colour.
             let filled = self.plain_state().ink.is_some()
-                && (block.backdrop.is_some() || self.look_of(block, self.under).fill.is_some());
+                && (block.backdrop.is_some()
+                    || self.look_of(block, self.slide.under).fill.is_some());
             if !filled {
                 return false;
             }
@@ -2050,7 +2057,7 @@ impl<'a> Cx<'a> {
             state.ink = ink;
             return true;
         }
-        if self.hiding == 0 && own && block.backdrop.is_some() {
+        if self.walk.hiding == 0 && own && block.backdrop.is_some() {
             self.leaves_out("backdrop", block);
         }
         self.plain_boxed(block, base, fonts, (depth, lists), body, free)
@@ -2059,15 +2066,18 @@ impl<'a> Cx<'a> {
     /// Writes a grid as shapes, where `pptx-grid` asks for them: each cell
     /// where layout has it, with what stands in it.
     fn plain_shapes(&mut self, block: &'a TextBlock, fonts: &ThemeFonts, body: &TextBody) {
-        let (Some(TableRole::Grid { header_rows }), 0) = (&block.table, self.hiding) else {
+        let (Some(TableRole::Grid { header_rows }), 0) = (&block.table, self.walk.hiding) else {
             return;
         };
         self.plain_state().placed = true;
         // Its cells are no text of what it stands in.
-        let around = (self.marks_in.take(), self.row_cells.take());
+        let around = (
+            self.grouping.marks_in.take(),
+            self.grouping.row_cells.take(),
+        );
         let mut held = Vec::new();
         self.grid_shapes(block, *header_rows, None, fonts, &mut held);
-        (self.marks_in, self.row_cells) = around;
+        (self.grouping.marks_in, self.grouping.row_cells) = around;
         for free in &mut held {
             if let FreeKind::Table(table, _) = &mut free.kind
                 && table.header
@@ -2093,7 +2103,7 @@ impl<'a> Cx<'a> {
         if asked && self.as_shapes(block).is_some() {
             return false;
         }
-        if self.hiding == 0
+        if self.walk.hiding == 0
             && let Some(TableRole::Grid { header_rows }) = &block.table
         {
             let (mut table, cells) = self.table(block, *header_rows, fonts);
@@ -2239,7 +2249,7 @@ impl<'a> Cx<'a> {
             return false;
         }
         let own = block.part.is_none();
-        let mut look = self.look_of(block, self.under);
+        let mut look = self.look_of(block, self.slide.under);
         // One whose template draws the box: around what it holds.
         if own
             && !look.draws()
@@ -2249,16 +2259,16 @@ impl<'a> Cx<'a> {
             && !(part.part.as_ref())
                 .is_some_and(|p| p.as_str() == folio_core::style::HEADER_PART)
         {
-            look = self.look_of(part, self.under);
+            look = self.look_of(part, self.slide.under);
         }
         let whole = look.borders[0].is_some() && look.borders.iter().all(|b| *b == look.borders[0]);
         let shows = look.fill.is_some() || whole;
         let boxed = self.plain_state().boxed;
-        if !own || !shows || boxed > 0 || self.owners.is_none() {
+        if !own || !shows || boxed > 0 || self.gathered.owners.is_none() {
             // Its fill is left out: text that was light on it takes it.
-            let under = Color::Rgb(self.under);
+            let under = Color::Rgb(self.slide.under);
             let dark = look.fill.filter(|fill| dark(*fill) && *fill != under);
-            if dark.is_none() || (own && shows && self.owners.is_none()) {
+            if dark.is_none() || (own && shows && self.gathered.owners.is_none()) {
                 return false;
             }
             let id = block_id(block);
@@ -2277,9 +2287,9 @@ impl<'a> Cx<'a> {
         }
         let filled = match look.fill {
             Some(Color::Rgb(rgb)) => rgb,
-            _ => self.under,
+            _ => self.slide.under,
         };
-        let under = std::mem::replace(&mut self.under, filled);
+        let under = std::mem::replace(&mut self.slide.under, filled);
         let id = block_id(block);
         let state = self.plain_state();
         state.open.push(id);
@@ -2287,14 +2297,14 @@ impl<'a> Cx<'a> {
         let outside = state.outside;
         state.outside.get_or_insert(under);
         let ink = state.ink.take();
-        let drawn = std::mem::replace(&mut self.inner_drawn, HashSet::from([id]));
+        let drawn = std::mem::replace(&mut self.grouping.inner_drawn, HashSet::from([id]));
         let plain = TextStyle::default();
         let items = self.plain_flow(|cx, body, free| {
             cx.block_inner(block, &plain, fonts, 0, body, free, true);
             cx.plain_leaves(block, body, free);
         });
-        self.inner_drawn = drawn;
-        self.under = under;
+        self.grouping.inner_drawn = drawn;
+        self.slide.under = under;
         let state = self.plain_state();
         state.open.pop();
         state.boxed -= 1;
@@ -2308,11 +2318,11 @@ impl<'a> Cx<'a> {
                 item => others.push(item),
             }
         }
-        let hidden = self.hiding > 0;
+        let hidden = self.walk.hiding > 0;
         let at = body.paragraphs.len();
         if text.is_empty() {
             // Nothing for a shape to hold: its content without the box.
-            self.inner_drawn.remove(&id);
+            self.grouping.inner_drawn.remove(&id);
             self.box_left_out(block);
         } else if !hidden {
             if let Some(first) = text.paragraphs.first_mut() {

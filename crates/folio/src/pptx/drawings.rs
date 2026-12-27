@@ -44,7 +44,7 @@ impl<'a> Cx<'a> {
                 location: math.location,
                 line,
             };
-            self.resolution.number(target)?.number.clone()
+            self.doc.resolution.number(target)?.number.clone()
         };
         let inline = |line: Option<usize>, paragraph: bool| InlineMath {
             at: 0,
@@ -155,11 +155,11 @@ impl<'a> Cx<'a> {
         let id = self.id(object.span, object.location);
         // A step restyles the image and not its part: its words keep their
         // own look, as on the PDF's step page.
-        let step = self.step.take();
+        let step = self.slide.step.take();
         let pieces = self
             .label_pieces(placeholder.paragraph, fonts)
             .unwrap_or_default();
-        self.step = step;
+        self.slide.step = step;
         let text = folio_core::layout::BoxText::new(
             self.render.exporter.db,
             self.render.exporter.build,
@@ -190,7 +190,7 @@ impl<'a> Cx<'a> {
     /// being written emphasises or restyles, itself or through what holds
     /// it (SPEC §10.2, §10.4).
     fn restyled_items(&self, drawing: &folio_core::text::TextDrawing) -> HashSet<(Span, Location)> {
-        let Some(step) = &self.step else {
+        let Some(step) = &self.slide.step else {
             return HashSet::new();
         };
         if step.restyled.is_empty() && step.alerted.is_empty() {
@@ -216,7 +216,7 @@ impl<'a> Cx<'a> {
 
     /// Whether the step being written changes a drawing.
     pub(super) fn step_changes(&self, drawing: &folio_core::text::TextDrawing) -> bool {
-        self.step.is_some()
+        self.slide.step.is_some()
             && (!self.unshown(drawing).is_empty()
                 || !self.restyled_items(drawing).is_empty()
                 || self.label_changes(drawing))
@@ -225,7 +225,7 @@ impl<'a> Cx<'a> {
     /// Whether the step being written restyles, emphasises, leaves out or
     /// hides a block, or one inside it, or text in them.
     pub(super) fn step_changes_block(&self, block: &TextBlock) -> bool {
-        let Some(step) = &self.step else {
+        let Some(step) = &self.slide.step else {
             return false;
         };
         let changed = |location: Location| {
@@ -308,9 +308,9 @@ impl<'a> Cx<'a> {
         let mut placed = Vec::new();
         // The formulas the paragraph that holds the drawing has collected
         // so far stay its own.
-        let outer = std::mem::take(&mut self.inline_math);
+        let outer = std::mem::take(&mut self.walk.inline_math);
         let runs = self.runs(paragraph, &TextStyle::default(), fonts, None, &mut placed);
-        let math = std::mem::replace(&mut self.inline_math, outer);
+        let math = std::mem::replace(&mut self.walk.inline_math, outer);
         if !placed.is_empty() {
             return None;
         }

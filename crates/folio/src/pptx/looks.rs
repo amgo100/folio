@@ -551,10 +551,10 @@ impl<'a> Cx<'a> {
         let graphics = folio_core::style::GroupId::GRAPHICS;
         let style = self.step_style(block.location, &block.style);
         let group = style.group(graphics).clone();
-        if !self.step.as_ref().is_some_and(|step| step.moment) {
-            self.graphics.insert(block.location, group);
-        } else if self.graphics.get(&block.location) != Some(&group) {
-            self.redrawn.insert(block.location);
+        if !self.slide.step.as_ref().is_some_and(|step| step.moment) {
+            self.matched.graphics.insert(block.location, group);
+        } else if self.matched.graphics.get(&block.location) != Some(&group) {
+            self.matched.redrawn.insert(block.location);
         }
         Some(self.backdrop_of(block, drawn))
     }
@@ -577,7 +577,7 @@ impl<'a> Cx<'a> {
         // The element's colour, as the step shows it, lies under it, over
         // the slide's.
         let style = self.step_style(block.location, &block.style);
-        let fill = match Look::styled(self.props, style, block.span, self.under).fill {
+        let fill = match Look::styled(self.props, style, block.span, self.slide.under).fill {
             Some(Color::Rgb(rgb)) => Some(rgb),
             _ => None,
         };
@@ -594,10 +594,10 @@ impl<'a> Cx<'a> {
                 Abs::zero(),
             )),
             fill,
-            slots: self.slots.clone(),
+            slots: self.doc.slots.clone(),
             corners: None,
             ruled: Vec::new(),
-            relined: ruled::holds_relined(block, &self.relined),
+            relined: ruled::holds_relined(block, &self.matched.relined),
         }
     }
 
@@ -605,7 +605,7 @@ impl<'a> Cx<'a> {
     /// so that its text is set the same way on all of them.
     pub(super) fn boxed_ever(&self, block: &TextBlock) -> bool {
         self.boxed(block).is_some()
-            || self.boxed_steps.contains(&block.location)
+            || self.matched.boxed_steps.contains(&block.location)
             || self.boxed_in_style(block, &block.style).is_some()
     }
 
@@ -621,7 +621,7 @@ impl<'a> Cx<'a> {
         block: &TextBlock,
         style: &ComputedStyle,
     ) -> Option<&'static str> {
-        let look = Look::styled(self.props, style, block.span, self.under);
+        let look = Look::styled(self.props, style, block.span, self.slide.under);
         match look.fill {
             Some(_) => Some("background"),
             None => look.borders.iter().any(Option::is_some).then_some("border"),
@@ -632,12 +632,12 @@ impl<'a> Cx<'a> {
     /// a template's parts, or of an element whose text a table's cell, a
     /// grouped element or the title holds.
     pub(super) fn box_left_out(&mut self, block: &TextBlock) {
-        let drawn = self.inner_drawn.contains(&block_id(block)) || block.table.is_some();
-        if self.hiding == 0
+        let drawn = self.grouping.inner_drawn.contains(&block_id(block)) || block.table.is_some();
+        if self.walk.hiding == 0
             && !drawn
             && !self.box_of(block).is_slide()
             && let Some(property) = self.boxed(block)
-            && self.boxes_left_out.insert(block.location)
+            && self.report.boxes_left_out.insert(block.location)
         {
             let at = self.id(block.span, block.location);
             // A part of its template by the part's name, as a rule has it.
@@ -655,11 +655,13 @@ impl<'a> Cx<'a> {
         let Some(block) = self.blocks.get(&location).copied() else {
             return;
         };
-        if self.boxes_left_out.insert(location) {
+        if self.report.boxes_left_out.insert(location) {
             // Its ruled lines are reported by themselves.
-            let lines = self.ruled_boxes.get(&location);
+            let lines = self.matched.ruled_boxes.get(&location);
             let ruled = lines.is_some();
-            self.lines_cut.extend(lines.into_iter().flatten().cloned());
+            self.report
+                .lines_cut
+                .extend(lines.into_iter().flatten().cloned());
             let other = (block.backdrop.is_some() || !ruled).then_some("backdrop");
             if let Some(property) = self.boxed(block).or(other) {
                 let at = self.id(block.span, location);

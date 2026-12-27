@@ -216,7 +216,7 @@ pub(super) fn deck<'a>(
     let mut deck_slides = Vec::with_capacity(slides.slides.len());
     // The background of the deck's master, under what has none of its own,
     // and the slide masters other than the deck's already warned of.
-    let master_under = cx.under;
+    let master_under = cx.slide.under;
     let mut master_warned: HashSet<EcoString> = HashSet::new();
     // The speaker notes of slides that are no slides, waiting for one.
     let mut carried: Vec<Location> = Vec::new();
@@ -302,11 +302,11 @@ pub(super) fn deck<'a>(
             None => (&master.title, &master.body, None),
         };
         let slide_background = slide.background.map(rgb_color);
-        cx.under = match slide_background.or(master_background) {
+        cx.slide.under = match slide_background.or(master_background) {
             Some(Color::Rgb(rgb)) => rgb,
             _ => master_under,
         };
-        cx.unders.insert(index, cx.under);
+        cx.matched.unders.insert(index, cx.slide.under);
         // Speaker notes: plain text of the selected tree, which keeps them,
         // the same on every slide a slide's steps split into.
         let notes_of: Vec<Location> = carried
@@ -317,8 +317,8 @@ pub(super) fn deck<'a>(
         // one animated slide (SPEC §10.4).
         let steps = slide.steps.max(1);
         last_slide = deck_slides.len();
-        cx.cell_base = template.is_none().then(|| slide_body.clone());
-        cx.changed = match steps > 1 {
+        cx.slide.cell_base = template.is_none().then(|| slide_body.clone());
+        cx.slide.changed = match steps > 1 {
             true => grid::Changed::new(
                 slide,
                 step_styles.as_ref().and_then(|s| s.slides.get(index)),
@@ -326,7 +326,7 @@ pub(super) fn deck<'a>(
             ),
             false => grid::Changed::default(),
         };
-        cx.ruled_steps = step_styles
+        cx.matched.ruled_steps = step_styles
             .as_ref()
             .and_then(|s| s.slides.get(index))
             .into_iter()
@@ -334,7 +334,7 @@ pub(super) fn deck<'a>(
             .filter(|(_, style)| ruled::has_lines(props, style, slide.span))
             .map(|(location, _)| *location)
             .collect();
-        cx.relined = step_styles
+        cx.matched.relined = step_styles
             .as_ref()
             .and_then(|s| s.slides.get(index))
             .into_iter()
@@ -345,13 +345,13 @@ pub(super) fn deck<'a>(
             })
             .map(|(location, _)| *location)
             .collect();
-        cx.boxed_steps = step_styles
+        cx.matched.boxed_steps = step_styles
             .as_ref()
             .and_then(|s| s.slides.get(index))
             .into_iter()
             .flat_map(|s| s.steps.iter().flat_map(|step| &step.restyled))
             .filter(|(_, style)| {
-                let look = Look::styled(props, style, slide.span, cx.under);
+                let look = Look::styled(props, style, slide.span, cx.slide.under);
                 look.fill.is_some() || look.borders.iter().any(Option::is_some)
             })
             .map(|(location, _)| *location)
@@ -381,10 +381,10 @@ pub(super) fn deck<'a>(
         // The figures of one picture that a placeholder holds on every step
         // that shows them.
         let mut holding: HashMap<Location, bool> = HashMap::new();
-        cx.roomless.clear();
+        cx.matched.roomless.clear();
         let mut loose: HashSet<Location> = HashSet::new();
         for step in (1..=steps).filter(|_| !placeholders.is_empty() && placing.is_none()) {
-            cx.step = step_view(step);
+            cx.slide.step = step_view(step);
             let mut held = 0;
             for location in &figures {
                 let Some(block) = cx.blocks.get(location).copied() else {
@@ -407,7 +407,7 @@ pub(super) fn deck<'a>(
                     let holds = held < placeholders.len();
                     held += usize::from(holds);
                     match holds {
-                        true => cx.roomless.insert(picture),
+                        true => cx.matched.roomless.insert(picture),
                         false => loose.insert(picture),
                     };
                     *holding.entry(*location).or_insert(alone) &= holds;
@@ -417,8 +417,8 @@ pub(super) fn deck<'a>(
         // One that stands where layout sets it on another step keeps its
         // room, and so does one in a line with an image that no placeholder
         // holds.
-        cx.roomless.retain(|l| !loose.contains(l));
-        if !cx.roomless.is_empty() {
+        cx.matched.roomless.retain(|l| !loose.contains(l));
+        if !cx.matched.roomless.is_empty() {
             for location in &figures {
                 if let Some(block) = cx.blocks.get(location).copied() {
                     cx.keep_shared_rooms(block);
@@ -426,7 +426,7 @@ pub(super) fn deck<'a>(
             }
         }
         for step in 1..=steps {
-            cx.step = step_view(step);
+            cx.slide.step = step_view(step);
             let mut out = DeckSlide::new(layout);
             out.background = slide_background;
             out.master = slide_master.map_or(0, |k| k + 1);
@@ -438,14 +438,14 @@ pub(super) fn deck<'a>(
             let mut free = Vec::new();
             let mut pictured = Vec::new();
 
-            cx.skip.clear();
-            cx.pictures.clear();
-            cx.drawn.clear();
-            cx.over.clear();
+            cx.slide.skip.clear();
+            cx.slide.pictures.clear();
+            cx.matched.drawn.clear();
+            cx.matched.over.clear();
             // The title: the element with `slide-role: title`, or where no
             // element has it, the first part of a template that does, such
             // as the exam's question on slides (SPEC §13.1).
-            cx.title_part = None;
+            cx.title.part = None;
             // On a slide set by areas without such an element, the first
             // that names the area `title`.
             let title = slide.title.or_else(|| {
@@ -491,14 +491,14 @@ pub(super) fn deck<'a>(
                                 .and_then(|first| title_part(first, props))
                         })
                     });
-                    cx.title_part = part;
+                    cx.title.part = part;
                     part
                 }
             };
             if let Some(block) = title_block {
                 let mut body = TextBody::default();
                 // The title part itself, which the body leaves out.
-                let part = cx.title_part.take();
+                let part = cx.title.part.take();
                 // On a template, whose master's title look Folio does not
                 // know, the title keeps only what its runs say beyond the
                 // title's own style: its emphasis (D-903-2).
@@ -507,20 +507,21 @@ pub(super) fn deck<'a>(
                     None => slide_title.clone(),
                 };
                 if part.is_some() {
-                    cx.title_font = Some(match &template {
+                    cx.title.font = Some(match &template {
                         Some(_) => None,
                         None => fonts.family(slide_title.font.as_ref()),
                     });
                 }
-                let grouped = cx.grouped.replace(Vec::new());
+                let grouped = cx.grouping.owners.replace(Vec::new());
                 // A template's own title placeholder keeps its indents.
-                cx.title_insets = (part.is_none() && template.is_none()).then(HashMap::new);
+                cx.title.insets = (part.is_none() && template.is_none()).then(HashMap::new);
                 cx.block(block, &title_base, fonts, 0, &mut body, &mut free, false);
-                title_owners = std::mem::replace(&mut cx.grouped, grouped).unwrap_or_default();
-                cx.title_font = None;
+                title_owners =
+                    std::mem::replace(&mut cx.grouping.owners, grouped).unwrap_or_default();
+                cx.title.font = None;
                 // Its text stands inside the padding around it, as in layout
                 // (#2014).
-                let insets = cx.title_insets.take().unwrap_or_default();
+                let insets = cx.title.insets.take().unwrap_or_default();
                 let x = |v: i64| (v as f64 * scale.0).round() as i64;
                 let past = |inset: i64| if inset > TEXT_SLACK { inset } else { 0 };
                 for (paragraph, owner) in body.paragraphs.iter_mut().zip(&title_owners) {
@@ -551,7 +552,7 @@ pub(super) fn deck<'a>(
                         };
                     }
                 }
-                cx.title_part = part;
+                cx.title.part = part;
                 // PowerPoint centres a title in its placeholder; layout sets
                 // one that shares its area, or has another's, at its top.
                 if let Some((_, area, shared)) = titled {
@@ -631,14 +632,14 @@ pub(super) fn deck<'a>(
                     // stays in the text.
                     if mixed {
                         let held = pictures.iter().map(|(l, _)| *l);
-                        vacated.extend(held.filter(|l| cx.roomless.contains(l)));
+                        vacated.extend(held.filter(|l| cx.matched.roomless.contains(l)));
                     }
                     // The boxes of missing images in cells stand over the
                     // table too, as it holds none.
                     if mixed {
                         for object in cx.missing_in(block, &in_cells) {
                             let location = object.location;
-                            cx.over.insert(location);
+                            cx.matched.over.insert(location);
                             let shown = matches!(cx.shown(location), Shown::Visible(_));
                             if let Some(area) = area {
                                 in_areas.push((area, location, shown));
@@ -646,9 +647,9 @@ pub(super) fn deck<'a>(
                             if !shown {
                                 placed.push(location);
                             } else if let Some(missing) = cx.missing(object, fonts) {
-                                cx.drawn.insert(location);
+                                cx.matched.drawn.insert(location);
                                 let around = [None, Some(block.location)];
-                                cx.opened.entry(location).or_insert(around);
+                                cx.measuring.opened.entry(location).or_insert(around);
                                 free.push(Free {
                                     location,
                                     kind: FreeKind::Native(Box::new(missing)),
@@ -663,14 +664,15 @@ pub(super) fn deck<'a>(
                         let place = place.filter(|_| shown && fills);
                         let holds = place.is_some();
                         // One that a step hides keeps its place.
-                        if in_cells.contains(&location) && !cx.roomless.contains(&location) {
-                            cx.over.insert(location);
+                        if in_cells.contains(&location) && !cx.matched.roomless.contains(&location)
+                        {
+                            cx.matched.over.insert(location);
                         }
                         if mixed && !holds && !in_cells.contains(&location) {
                             continue;
                         }
                         if mixed && shown {
-                            cx.drawn.insert(location);
+                            cx.matched.drawn.insert(location);
                         }
                         if let Some(area) = area {
                             in_areas.push((area, location, shown && !holds));
@@ -698,7 +700,7 @@ pub(super) fn deck<'a>(
                         } else {
                             // Its caption stands below it.
                             let around = [None, Some(block.location)];
-                            cx.opened.entry(location).or_insert(around);
+                            cx.measuring.opened.entry(location).or_insert(around);
                             free.push(Free {
                                 location,
                                 kind: FreeKind::Picture(picture, None),
@@ -710,13 +712,13 @@ pub(super) fn deck<'a>(
             // The body: every other block of the slide, each paragraph
             // with the block it is the content of, whose box measures it.
             let mut body = TextBody::default();
-            cx.skip = title
+            cx.slide.skip = title
                 .iter()
                 .chain(&with_images)
                 .chain(placing.iter().flat_map(|a| a.blocks.iter().map(|(l, _)| l)))
                 .copied()
                 .collect();
-            cx.pictures = with_images
+            cx.slide.pictures = with_images
                 .iter()
                 .filter(|l| !captioned.contains(l))
                 .copied()
@@ -739,12 +741,12 @@ pub(super) fn deck<'a>(
                 .filter(|l| !captioned.contains(l))
                 .collect();
             let pictures = free.len();
-            let spacers = (cx.in_text_spacers, cx.behind);
+            let spacers = (cx.matched.spacers, cx.matched.behind);
             let owners = cx.text(&flowing, title, (slide_body, fonts), &mut body, &mut free);
             if !body.is_empty() {
                 out.body = Some(body);
             }
-            let away: Vec<Location> = cx.away.drain(..).collect();
+            let away: Vec<Location> = cx.gathered.away.drain(..).collect();
             // The title leaves the text of its own area, which stands clear
             // of it as of what layout places there.
             let title_in = |area: Option<usize>| match titled {
@@ -761,13 +763,13 @@ pub(super) fn deck<'a>(
                 .map(|f| f.location)
                 .filter(|l| !in_areas.iter().any(|(_, at, _)| at == l))
                 // A picture among words stands on its line (D-1642-3).
-                .filter(|l| !cx.in_text.contains(l))
+                .filter(|l| !cx.matched.in_text.contains(l))
                 // One in the margin stands beside the text, not above it.
-                .filter(|l| !cx.beside.contains(l))
+                .filter(|l| !cx.matched.beside.contains(l))
                 .chain(title_in(None))
                 .collect();
-            let lined =
-                (cx.in_text_spacers, cx.behind) != spacers || free.iter().any(Free::under_text);
+            let lined = (cx.matched.spacers, cx.matched.behind) != spacers
+                || free.iter().any(Free::under_text);
             cx.report_rooms(lined);
             // Each other area's text, in its placeholder.
             let mut parts = Vec::new();
@@ -783,9 +785,9 @@ pub(super) fn deck<'a>(
                 }
                 let mut text = TextBody::default();
                 let before = free.len();
-                let spacers = (cx.in_text_spacers, cx.behind);
+                let spacers = (cx.matched.spacers, cx.matched.behind);
                 let owners = cx.text(&blocks, title, (slide_body, fonts), &mut text, &mut free);
-                let away: Vec<Location> = cx.away.drain(..).collect();
+                let away: Vec<Location> = cx.gathered.away.drain(..).collect();
                 if text.is_empty() {
                     continue;
                 }
@@ -799,12 +801,14 @@ pub(super) fn deck<'a>(
                         own.iter()
                             .filter(|f| !cx.holds_text(f))
                             .map(|f| f.location)
-                            .filter(|l| !cx.in_text.contains(l) && !cx.beside.contains(l)),
+                            .filter(|l| {
+                                !cx.matched.in_text.contains(l) && !cx.matched.beside.contains(l)
+                            }),
                     )
                     .chain(title_in(Some(n)))
                     .collect();
-                let lined =
-                    (cx.in_text_spacers, cx.behind) != spacers || own.iter().any(Free::under_text);
+                let lined = (cx.matched.spacers, cx.matched.behind) != spacers
+                    || own.iter().any(Free::under_text);
                 cx.report_rooms(lined);
                 parts.push(Part {
                     area: n,
@@ -819,7 +823,7 @@ pub(super) fn deck<'a>(
                                 .copied(),
                         )
                         .chain(laid.iter().copied())
-                        .filter(|l| !cx.beside.contains(l))
+                        .filter(|l| !cx.matched.beside.contains(l))
                         .collect(),
                     laid,
                     lined,
@@ -855,7 +859,7 @@ pub(super) fn deck<'a>(
                 .chain(away)
                 .chain(with_images.iter().filter(|l| area_of(l).is_none()).copied())
                 .chain(laid.iter().copied())
-                .filter(|l| !cx.beside.contains(l))
+                .filter(|l| !cx.matched.beside.contains(l))
                 .collect();
             deck_slides.push(Draft {
                 out,
@@ -884,11 +888,11 @@ pub(super) fn deck<'a>(
                 ),
                 span: slide.span,
                 group: index,
-                step: cx.step.as_ref().map_or(0, |step| step.number),
+                step: cx.slide.step.as_ref().map_or(0, |step| step.number),
                 text: body_text(slide_body),
             });
         }
-        cx.step = None;
+        cx.slide.step = None;
         // The placeholder of each area on the slide's layout, or, on a
         // template's that lacks it, a text box where the area is.
         if let Some(areas) = placing {
@@ -919,7 +923,7 @@ pub(super) fn deck<'a>(
                         let span = cx.blocks.get(block).map_or(slide.span, |b| b.span);
                         let element = cx.element_name(*block).unwrap_or_default();
                         let at = cx.id(span, *block);
-                        cx.direct.push(folio_ooxml::docx::Direct {
+                        cx.report.direct.push(folio_ooxml::docx::Direct {
                             property: "slide-area".to_owned(),
                             element,
                             reason: folio_ooxml::report::DirectReason::FixedPlace,
@@ -933,8 +937,8 @@ pub(super) fn deck<'a>(
         // last step sets it (SPEC §11.3, D-1634-1).
         let aligned = slide.steps > 1 && slide.aligns();
         // And of one a step of which restyles ruled lines.
-        let ruled = !cx.relined.is_empty();
-        if std::mem::take(&mut cx.changes) || aligned || ruled {
+        let ruled = !cx.matched.relined.is_empty();
+        if std::mem::take(&mut cx.slide.changes) || aligned || ruled {
             changed.insert(index);
         }
     }
@@ -1044,7 +1048,7 @@ pub(super) fn deck<'a>(
         }
     };
     let mut marks = Marks {
-        markers: &cx.markers,
+        markers: &cx.measuring.markers,
         led: HashSet::new(),
         footed: HashSet::new(),
         columned: HashSet::new(),
@@ -1297,7 +1301,7 @@ pub(super) fn deck<'a>(
         scale,
         (&mut boxes, &mut extents),
         (&mut step_boxes, &mut step_extents),
-        (&cx.in_text, &cx.opened),
+        (&cx.matched.in_text, &cx.measuring.opened),
         (before, in_lines, |text, opens| {
             let block = cx.blocks.get(&text);
             let leading = block.map_or(0, |b| leading_of(cx.render.exporter.fonts, props, b));
@@ -1381,7 +1385,7 @@ pub(super) fn deck<'a>(
         );
         let element = cx.element_name(location).unwrap_or_default();
         let at = cx.id(span, location);
-        cx.direct.push(folio_ooxml::docx::Direct {
+        cx.report.direct.push(folio_ooxml::docx::Direct {
             property: "width".to_owned(),
             element,
             reason: folio_ooxml::report::DirectReason::FittedToSlide,
@@ -1468,11 +1472,11 @@ pub(super) fn deck<'a>(
     let insides: HashMap<Location, Inside> = deck_slides
         .iter()
         .flat_map(|made| made.blocks().copied().chain(made.grouped_owners()))
-        .flat_map(|owner| std::iter::once(owner).chain(cx.boxed_in.get(&owner).copied()))
+        .flat_map(|owner| std::iter::once(owner).chain(cx.measuring.boxed_in.get(&owner).copied()))
         .filter_map(|at| {
             let block = cx.blocks.get(&at)?;
             let pitch = pitch_of(cx.render.exporter.fonts, props, block);
-            let inside = Inside::of(props, block, cx.around.contains(&at), pitch);
+            let inside = Inside::of(props, block, cx.matched.around.contains(&at), pitch);
             Some((at, inside))
         })
         .collect();
@@ -1549,6 +1553,7 @@ pub(super) fn deck<'a>(
     // How far in from its list the text of each block with hanging markers
     // stands: as its box does, and what `inner` leaves out of that.
     let list_insets: HashMap<Location, i64> = cx
+        .matched
         .list_insets
         .iter()
         .filter_map(|(owner, inset)| {
@@ -1568,11 +1573,12 @@ pub(super) fn deck<'a>(
         }
         let x = |v: i64| (v as f64 * scale.0).round() as i64;
         let across = owners.iter().filter_map(|owner| {
-            let around = cx.boxed_in.get(owner).unwrap_or(owner);
+            let around = cx.measuring.boxed_in.get(owner).unwrap_or(owner);
             let (_, f) = inner.get(around)?.first()?;
             // PowerPoint may set a line a little wider than Folio does,
             // which a box as wide as its text would break.
-            let right = match cx.fitted.contains(around) && !aligned_text.contains(owner) {
+            let right = match cx.measuring.fitted.contains(around) && !aligned_text.contains(owner)
+            {
                 true => size.0,
                 false => x(f.x + f.width),
             };
@@ -1596,7 +1602,7 @@ pub(super) fn deck<'a>(
     }
     let measured = Measured {
         extents: &inner,
-        opened: &cx.opened,
+        opened: &cx.measuring.opened,
         natural: on_template,
         tighter: &tighter,
         singles: &singles,
@@ -1609,9 +1615,9 @@ pub(super) fn deck<'a>(
         keep_room: true,
         spaces: (!on_template).then_some(&spaces),
         vacated: &vacated,
-        boxed_in: &cx.boxed_in,
+        boxed_in: &cx.measuring.boxed_in,
         list_insets: &list_insets,
-        fitted: &cx.fitted,
+        fitted: &cx.measuring.fitted,
     };
     // The lines and the paragraphs of a title as far apart as layout sets
     // them (#2014).
@@ -1813,7 +1819,7 @@ pub(super) fn deck<'a>(
                 };
                 let whole = page(item.location);
                 let cut = of.iter().filter(|r| last_page(r.location()) != whole);
-                cx.lines_cut.extend(cut.map(ruled::Ruled::id));
+                cx.report.lines_cut.extend(cut.map(ruled::Ruled::id));
             }
             // Text alone that layout sets on a later page than the title's
             // has no place below it.
@@ -2077,7 +2083,7 @@ pub(super) fn deck<'a>(
         let ruled: HashMap<Location, Option<usize>> = placements
             .iter()
             .flat_map(|placed| placed.behind.iter().flatten())
-            .filter(|location| cx.ruled_boxes.contains_key(location))
+            .filter(|location| cx.matched.ruled_boxes.contains_key(location))
             .map(|location| (*location, within.get(location).copied().or(body_area)))
             .collect();
         let lines = |area: Option<usize>| ruled.values().any(|of| *of == area);
@@ -2321,7 +2327,7 @@ pub(super) fn deck<'a>(
                                 across(text, own) && (on, own.y) >= (page, text.y)
                             })
                 };
-                cx.around.contains(location) && (holds() || below())
+                cx.matched.around.contains(location) && (holds() || below())
             };
             // Whether its ruled lines would stand under other text.
             let crossed = |location: &Location| {
@@ -2350,8 +2356,8 @@ pub(super) fn deck<'a>(
                 });
                 placed.behind = kept;
             }
-            let ids = unlined.iter().filter_map(|l| cx.ruled_boxes.get(l));
-            cx.lines_cut.extend(ids.flatten().cloned());
+            let ids = unlined.iter().filter_map(|l| cx.matched.ruled_boxes.get(l));
+            cx.report.lines_cut.extend(ids.flatten().cloned());
         }
         let source = slides.slides.get(group);
         // The steps PowerPoint can show on one slide are one slide with a
@@ -2400,7 +2406,7 @@ pub(super) fn deck<'a>(
         if overflowed && owners_of.len() > 1 && build.sample(db).is_none() {
             let starts = parts::starts(db, build);
             let made = fitted.split_off(start);
-            let seen = parts::seen(made, &step_numbers, &starts, &cx.provenance);
+            let seen = parts::seen(made, &step_numbers, &starts, &cx.log.provenance);
             apart = seen.iter().skip(1).map(|(_, step)| *step).collect();
             for (slide, step) in seen {
                 shown.insert(fitted.len(), step..=step);
@@ -2467,13 +2473,13 @@ pub(super) fn deck<'a>(
                 for (on, clicks) in joined.clicked {
                     // One that is not among the slide's shapes does not
                     // play (`clock::apply`).
-                    let own = clock::index_of(last, on, &cx.provenance);
+                    let own = clock::index_of(last, on, &cx.log.provenance);
                     last.interactive
                         .extend(own.map(|own| clock::waiting_clicks(own, clicks)));
                 }
             }
             // And the backdrops a moment would draw another way.
-            for at in &cx.redrawn {
+            for at in &cx.matched.redrawn {
                 unplayed.targets.extend(cx.related(*at, &restyled_here));
             }
             for culprit in joined.unplayed {
@@ -2519,7 +2525,7 @@ pub(super) fn deck<'a>(
     }
     for slide in fixed {
         let at = cx.id(slide.span, slide.start);
-        cx.direct.push(folio_ooxml::docx::Direct {
+        cx.report.direct.push(folio_ooxml::docx::Direct {
             property: "align-content".to_owned(),
             element: "slide".to_owned(),
             reason: folio_ooxml::report::DirectReason::FixedPlace,
@@ -2537,7 +2543,7 @@ pub(super) fn deck<'a>(
         &shown,
         (&boxes, size),
         &mut motion::Cx {
-            provenance: &mut cx.provenance,
+            provenance: &mut cx.log.provenance,
             render: &mut cx.render,
         },
     );
@@ -2547,7 +2553,7 @@ pub(super) fn deck<'a>(
         .filter(|((_, step), _)| *step == 0)
         .map(|((location, _), drawing)| (*location, drawing.clone()))
         .collect();
-    let split = flipbook::split(db, build, &fitted, &groups, &shown, &cx.provenance);
+    let split = flipbook::split(db, build, &fitted, &groups, &shown, &cx.log.provenance);
     let dynamics = clock::apply(
         db,
         build,
@@ -2555,8 +2561,8 @@ pub(super) fn deck<'a>(
         &groups,
         &shown,
         &clock::Cx {
-            provenance: &cx.provenance,
-            dynamics: &cx.dynamics,
+            provenance: &cx.log.provenance,
+            dynamics: &cx.log.dynamics,
             boxes: &boxes,
             drawn: &drawn,
             restyled: &restyled,
@@ -2573,7 +2579,7 @@ pub(super) fn deck<'a>(
         &shown,
         &boxes,
         &mut motion::Cx {
-            provenance: &mut cx.provenance,
+            provenance: &mut cx.log.provenance,
             render: &mut cx.render,
         },
     );
@@ -2587,10 +2593,10 @@ pub(super) fn deck<'a>(
         fitted,
         &mut groups,
         &mut samples::Joined {
-            provenance: &mut cx.provenance,
+            provenance: &mut cx.log.provenance,
             exported: &mut cx.render.exporter.exported,
-            pieces: &mut cx.pieces,
-            stepped: &mut cx.stepped,
+            pieces: &mut cx.log.pieces,
+            stepped: &mut cx.log.stepped,
         },
     );
     // The sample slides each slide's live regions added, for the

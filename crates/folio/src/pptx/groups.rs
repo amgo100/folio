@@ -196,7 +196,7 @@ impl<'a> Cx<'a> {
                     TextFlow::Paragraph(_) => false,
                 })
         }
-        self.title_part.is_some_and(|title| holds(block, title))
+        self.title.part.is_some_and(|title| holds(block, title))
     }
 
     /// Whether an element's template draws a box around part of its text
@@ -233,17 +233,17 @@ impl<'a> Cx<'a> {
     ) -> FreeKind {
         // The element's box over the slide's background; its header over
         // the element's box.
-        let grouping = std::mem::replace(&mut self.grouping, true);
+        let grouping = std::mem::replace(&mut self.grouping.on, true);
         let own_lines = self.ruled(block);
-        self.grouping = grouping;
-        if self.hiding == 0 {
+        self.grouping.on = grouping;
+        if self.walk.hiding == 0 {
             self.draws_lines(&own_lines);
         }
-        let group_lines = self.group_lines.replace(own_lines);
-        let body_look = self.look_of(block, self.under);
+        let group_lines = self.grouping.lines.replace(own_lines);
+        let body_look = self.look_of(block, self.slide.under);
         let under = match body_look.fill {
             Some(Color::Rgb(rgb)) => rgb,
-            _ => self.under,
+            _ => self.slide.under,
         };
         let header_look = header.map(|header| self.look_of(header, under));
         // The boxes of the header's own blocks that show (a template's
@@ -263,7 +263,7 @@ impl<'a> Cx<'a> {
         }
         // And those of the blocks of its body (#2061), but where it is
         // written as something else.
-        let export = self.exports.and_then(|e| e.get(&block.location));
+        let export = self.doc.exports.and_then(|e| e.get(&block.location));
         let named = matches!(self.mapping(&block.location), Some(Mapping::Placeholder));
         let mut body_inner = Vec::new();
         if export.is_none() && !named {
@@ -274,19 +274,19 @@ impl<'a> Cx<'a> {
         let boxes = inner.iter().chain(&body_inner).map(|inner| inner.block);
         let own = header.into_iter().chain([block]).map(block_id);
         let drawn: HashSet<BlockId> = boxes.chain(own).collect();
-        let drawn = std::mem::replace(&mut self.inner_drawn, drawn);
+        let drawn = std::mem::replace(&mut self.grouping.inner_drawn, drawn);
         let base = TextStyle::default();
         // The group's paragraphs are not the slide body's, and a list
         // item's marker waits for a paragraph of the body.
-        let owners = self.owners.take();
-        let pending = self.pending.take();
-        let grouping = std::mem::replace(&mut self.grouping, true);
-        let grouped = self.grouped.replace(Vec::new());
+        let owners = self.gathered.owners.take();
+        let pending = self.walk.pending.take();
+        let grouping = std::mem::replace(&mut self.grouping.on, true);
+        let grouped = self.grouping.owners.replace(Vec::new());
         // A row's cells are set apart where the text draws boxes inside it,
         // else its text is on one line.
         let apart = !body_inner.is_empty();
-        let marks_in = std::mem::replace(&mut self.marks_in, apart.then(Vec::new));
-        let row_cells = std::mem::replace(&mut self.row_cells, apart.then(Vec::new));
+        let marks_in = std::mem::replace(&mut self.grouping.marks_in, apart.then(Vec::new));
+        let row_cells = std::mem::replace(&mut self.grouping.row_cells, apart.then(Vec::new));
         let mut head = BoxedText::default();
         let mut body = TextBody::default();
         let mut head_cells = Vec::new();
@@ -302,13 +302,17 @@ impl<'a> Cx<'a> {
             match child {
                 TextFlow::Block(b) if header.is_some_and(|h| std::ptr::eq(b, h)) => {
                     let apart = !inner.is_empty();
-                    let marks = std::mem::replace(&mut self.marks_in, apart.then(Vec::new));
-                    let cells = std::mem::replace(&mut self.row_cells, apart.then(Vec::new));
-                    let before = self.grouped.as_ref().map_or(0, Vec::len);
+                    let marks =
+                        std::mem::replace(&mut self.grouping.marks_in, apart.then(Vec::new));
+                    let cells =
+                        std::mem::replace(&mut self.grouping.row_cells, apart.then(Vec::new));
+                    let before = self.grouping.owners.as_ref().map_or(0, Vec::len);
                     self.block(b, &base, fonts, 0, &mut head.body, free, true);
-                    head.marks = std::mem::replace(&mut self.marks_in, marks).unwrap_or_default();
-                    head_cells = std::mem::replace(&mut self.row_cells, cells).unwrap_or_default();
-                    if let Some(grouped) = &mut self.grouped {
+                    head.marks =
+                        std::mem::replace(&mut self.grouping.marks_in, marks).unwrap_or_default();
+                    head_cells =
+                        std::mem::replace(&mut self.grouping.row_cells, cells).unwrap_or_default();
+                    if let Some(grouped) = &mut self.grouping.owners {
                         head.owners = grouped.split_off(before);
                     }
                 }
@@ -316,7 +320,7 @@ impl<'a> Cx<'a> {
                 TextFlow::Paragraph(index) => {
                     let paragraph = &self.collected.paragraphs[*index];
                     let runs = self.runs(paragraph, &base, fonts, None, free);
-                    let math = std::mem::take(&mut self.inline_math);
+                    let math = std::mem::take(&mut self.walk.inline_math);
                     if !runs.is_empty() || !math.is_empty() {
                         let hidden = runs.iter().all(|r| r.style.hidden)
                             && math.iter().all(|m| m.style.hidden);
@@ -330,14 +334,15 @@ impl<'a> Cx<'a> {
                 }
             }
         }
-        self.owners = owners;
-        self.pending = pending;
-        self.grouping = grouping;
-        let ruled = std::mem::replace(&mut self.group_lines, group_lines).unwrap_or_default();
-        let owners = std::mem::replace(&mut self.grouped, grouped).unwrap_or_default();
-        self.inner_drawn = drawn;
-        let marks = std::mem::replace(&mut self.marks_in, marks_in).unwrap_or_default();
-        let mut cells = std::mem::replace(&mut self.row_cells, row_cells).unwrap_or_default();
+        self.gathered.owners = owners;
+        self.walk.pending = pending;
+        self.grouping.on = grouping;
+        let ruled = std::mem::replace(&mut self.grouping.lines, group_lines).unwrap_or_default();
+        let owners = std::mem::replace(&mut self.grouping.owners, grouped).unwrap_or_default();
+        self.grouping.inner_drawn = drawn;
+        let marks = std::mem::replace(&mut self.grouping.marks_in, marks_in).unwrap_or_default();
+        let mut cells =
+            std::mem::replace(&mut self.grouping.row_cells, row_cells).unwrap_or_default();
         self.find_cells(block, Vec::new(), &mut cells);
         let header = header
             .filter(|_| export.is_none() && !named)
@@ -386,7 +391,7 @@ impl<'a> Cx<'a> {
                 b
             }),
             ruled,
-            slots: self.slots.clone(),
+            slots: self.doc.slots.clone(),
         }))
     }
 
@@ -419,7 +424,11 @@ impl<'a> Cx<'a> {
             let table = matches!(b.table, Some(TableRole::Grid { .. })) && !row;
             let other = (table && !tables)
                 || b.run_in.is_some()
-                || own && self.exports.is_some_and(|e| e.get(&b.location).is_some())
+                || own
+                    && self
+                        .doc
+                        .exports
+                        .is_some_and(|e| e.get(&b.location).is_some())
                 || own
                     && matches!(
                         self.mapping(&b.location),
@@ -437,7 +446,7 @@ impl<'a> Cx<'a> {
                 Some(_) => Shown::Visible(None),
             };
             let away = matches!(shown, Shown::Absent)
-                || (b.part.is_none() && self.skip.contains(&b.location))
+                || (b.part.is_none() && self.slide.skip.contains(&b.location))
                 || space == Some(SpaceKind::Measure);
             if away {
                 continue;
@@ -486,7 +495,7 @@ impl<'a> Cx<'a> {
     fn boxes_at(&self, block: &TextBlock, location: Location) -> usize {
         if block.part.is_none()
             && (matches!(self.shown(block.location), Shown::Absent)
-                || self.skip.contains(&block.location))
+                || self.slide.skip.contains(&block.location))
         {
             return 0;
         }

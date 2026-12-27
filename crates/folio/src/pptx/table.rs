@@ -110,7 +110,7 @@ impl<'a> Cx<'a> {
         let mut covered = false;
         let base = TextStyle::default();
         // A list item's marker waits for a paragraph, not a cell.
-        let pending = self.pending.take();
+        let pending = self.walk.pending.take();
         for (cell, place) in cells.iter().zip(&places) {
             let (row, col) = (place.row, place.column);
             // A cell placed where another already is cannot be merged in
@@ -138,17 +138,17 @@ impl<'a> Cx<'a> {
             };
             let mut free = Vec::new();
             // A cell's paragraphs are not the slide body's.
-            let owners = self.owners.take();
-            let grouped = self.grouped.replace(Vec::new());
-            let grids = self.grids.len();
-            let lines = self.group_lines.take();
+            let owners = self.gathered.owners.take();
+            let grouped = self.grouping.owners.replace(Vec::new());
+            let grids = self.report.grids.len();
+            let lines = self.grouping.lines.take();
             self.block(cell, &base, fonts, 0, &mut body, &mut free, true);
-            self.group_lines = lines;
-            self.owners = owners;
-            let texts = std::mem::replace(&mut self.grouped, grouped).unwrap_or_default();
+            self.grouping.lines = lines;
+            self.gathered.owners = owners;
+            let texts = std::mem::replace(&mut self.grouping.owners, grouped).unwrap_or_default();
             if !free.is_empty() {
                 // With the grids among what is left out.
-                self.grids.truncate(grids);
+                self.report.grids.truncate(grids);
                 self.warn_once(
                     "table-cell-content",
                     cell.span,
@@ -180,7 +180,7 @@ impl<'a> Cx<'a> {
             // The slide's pictures that stand over it (#1797).
             let mut images = HashSet::new();
             self.cell_images(cell, true, &mut images);
-            let over = images.intersection(&self.over).copied().collect();
+            let over = images.intersection(&self.matched.over).copied().collect();
             let boxed =
                 folio_core::layout::BlockBox::for_office(&cell.style, self.props, cell.span);
             let ends = col + place.colspan >= columns;
@@ -215,7 +215,7 @@ impl<'a> Cx<'a> {
                 over,
             });
         }
-        self.pending = pending;
+        self.walk.pending = pending;
         let cells = grid::TableCells {
             places: placed,
             inset: outer.padding.right

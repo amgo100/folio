@@ -18,7 +18,7 @@ use folio_core::text::{Collected, TextBlock, TextFlow, collect_text};
 use folio_ooxml::deck::{Color, FontRef, Frame, Layout, Master, TextStyle};
 use folio_ooxml::theme::{ColorSlot, FontSlot, Rgb, Theme};
 
-use super::cx::{Cx, Render};
+use super::cx::{Cx, Document, OnSlide, Render};
 use super::extents::widths_beside_words;
 use super::finish::mapped_slots;
 use super::grid;
@@ -94,94 +94,49 @@ pub(super) fn setup<'a>(db: &'a dyn Db, build: Build<'a>) -> Option<(Cx<'a>, Set
         build,
         props,
         collected,
-        formulas: Formulas::new(&collected.maths),
-        resolution,
-        provenance: Vec::new(),
-        warned: Default::default(),
         blocks: HashMap::new(),
-        skip: Default::default(),
-        pictures: Default::default(),
-        pending: None,
-        exports: folio_core::mapping::component_exports(db, build).as_ref(),
         render: Render::new(db, build),
-        fallbacks: folio_core::mapping::fallbacks(
-            db,
-            build,
-            folio_core::mapping::target_mappings(db, build).as_ref(),
-            folio_core::mapping::component_exports(db, build).as_ref(),
-        ),
-        mappings: folio_core::mapping::target_mappings(db, build).as_ref(),
-        step: None,
-        redrawn: HashSet::new(),
-        boxed_steps: HashSet::new(),
-        ruled_steps: HashSet::new(),
-        relined: HashSet::new(),
-        ruled_boxes: HashMap::new(),
-        graphics: HashMap::new(),
-        changes: false,
         parents: HashMap::new(),
-        hiding: 0,
-        grouping: false,
-        row_cells: None,
-        marks_in: None,
-        unders: HashMap::new(),
-        inner_drawn: HashSet::new(),
-        in_cell: false,
-        under: Rgb(0xFF, 0xFF, 0xFF),
-        slots: Default::default(),
-        owners: None,
-        columns: None,
-        one_column: crate::one_column::OneColumn::new(db, build),
-        owner_columns: Vec::new(),
-        set_span: None,
-        in_order: false,
-        away: Vec::new(),
-        pieces: Vec::new(),
-        stepped: Vec::new(),
-        opened: HashMap::new(),
-        beside: HashSet::new(),
-        left_out: HashSet::new(),
-        rooms: Vec::new(),
-        around: HashSet::new(),
-        behind: 0,
-        boxed_in: HashMap::new(),
-        list_insets: HashMap::new(),
-        fitted: HashSet::new(),
-        boxes_left_out: HashSet::new(),
-        lines_left_out: HashSet::new(),
-        lines_drawn: HashMap::new(),
-        lines_cut: HashSet::new(),
-        group_lines: None,
-        grouped: None,
-        in_text: HashSet::new(),
-        widths: HashMap::new(),
-        drawn: HashSet::new(),
-        over: HashSet::new(),
-        roomless: HashSet::new(),
-        in_text_spacers: 0,
-        enclosing: Vec::new(),
-        enclosing_blocks: Vec::new(),
-        enclosing_names: Vec::new(),
-        styled_root: &styled.root,
-        names: OnceCell::new(),
-        part_styles: OnceCell::new(),
-        direct: Vec::new(),
-        grids: Vec::new(),
-        grids_seen: HashSet::new(),
-        markers: HashMap::new(),
-        first_paragraphs: HashMap::new(),
-        changed: grid::Changed::default(),
-        cell_base: None,
-        title_part: None,
-        title_font: None,
-        title_insets: None,
         on_template: false,
-        number,
-        faces: folio_core::fonts::fonts(db, build.project(db)),
-        inline_math: Vec::new(),
-        shaped: folio_core::runtime::drawn(db, build),
-        hidden_at_start: folio_core::runtime::hidden_at_start(db, build),
-        dynamics: HashMap::new(),
+        doc: Document {
+            formulas: Formulas::new(&collected.maths),
+            resolution,
+            exports: folio_core::mapping::component_exports(db, build).as_ref(),
+            mappings: folio_core::mapping::target_mappings(db, build).as_ref(),
+            fallbacks: folio_core::mapping::fallbacks(
+                db,
+                build,
+                folio_core::mapping::target_mappings(db, build).as_ref(),
+                folio_core::mapping::component_exports(db, build).as_ref(),
+            ),
+            slots: Default::default(),
+            one_column: crate::one_column::OneColumn::new(db, build),
+            widths: HashMap::new(),
+            styled_root: &styled.root,
+            names: OnceCell::new(),
+            part_styles: OnceCell::new(),
+            number,
+            faces: folio_core::fonts::fonts(db, build.project(db)),
+            shaped: folio_core::runtime::drawn(db, build),
+            hidden_at_start: folio_core::runtime::hidden_at_start(db, build),
+        },
+        log: Default::default(),
+        report: Default::default(),
+        slide: OnSlide {
+            skip: Default::default(),
+            pictures: Default::default(),
+            step: None,
+            changes: false,
+            under: Rgb(0xFF, 0xFF, 0xFF),
+            changed: grid::Changed::default(),
+            cell_base: None,
+        },
+        title: Default::default(),
+        walk: Default::default(),
+        gathered: Default::default(),
+        grouping: Default::default(),
+        measuring: Default::default(),
+        matched: Default::default(),
         plain: None,
     };
     index_blocks(&collected.root, &mut cx.blocks);
@@ -296,7 +251,7 @@ pub(super) fn setup<'a>(db: &'a dyn Db, build: Build<'a>) -> Option<(Cx<'a>, Set
         theme.set_font(FontSlot::Minor, minor);
     }
     let mapped = mapped_slots(exported);
-    cx.slots = mapped.clone().into();
+    cx.doc.slots = mapped.clone().into();
     for (slot, rgb) in &mapped {
         theme.set_color(*slot, *rgb);
     }
@@ -325,7 +280,7 @@ pub(super) fn setup<'a>(db: &'a dyn Db, build: Build<'a>) -> Option<(Cx<'a>, Set
         .filter(|_| template.is_none())
         .and_then(background);
     if let Some(Color::Rgb(rgb)) = slide_background {
-        cx.under = rgb;
+        cx.slide.under = rgb;
     }
     let master = Master {
         name: master_decl
@@ -456,11 +411,11 @@ pub(super) fn setup<'a>(db: &'a dyn Db, build: Build<'a>) -> Option<(Cx<'a>, Set
     if (slides.slides.iter()).any(|s| s.steps > 1 || !s.pictures.is_empty()) {
         cx.parents = folio_core::mapping::parents_of(root);
     }
-    cx.widths = widths_beside_words(db, build, collected, &slides, &cx.parents, |at| {
+    cx.doc.widths = widths_beside_words(db, build, collected, &slides, &cx.parents, |at| {
         let marker = resolution.marker(at)?;
         marker.part.is_none().then(|| marker.text.clone())
     });
-    for width in cx.widths.values_mut() {
+    for width in cx.doc.widths.values_mut() {
         *width = *width * scale.0;
     }
     let setup = Setup {

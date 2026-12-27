@@ -29,7 +29,7 @@ impl<'a> Cx<'a> {
         base: &TextStyle,
         fonts: &ThemeFonts,
     ) -> Option<String> {
-        match &self.title_font {
+        match &self.title.font {
             Some(family) => family.clone(),
             None if self.on_template && diff(style, base).font.is_none() => None,
             None => fonts.family(style.over(base).font.as_ref()),
@@ -103,8 +103,9 @@ impl<'a> Cx<'a> {
     }
 
     /// The runs of a paragraph, formatted as they differ from `base`;
-    /// images go to `free` and inline formulas to [`Cx::inline_math`]. A list
-    /// item's marker, which PowerPoint sets itself, is left out.
+    /// images go to `free` and inline formulas to
+    /// [`Walk::inline_math`](super::cx::Walk::inline_math). A list item's
+    /// marker, which PowerPoint sets itself, is left out.
     pub(super) fn runs(
         &mut self,
         paragraph: &CollectedParagraph,
@@ -181,7 +182,7 @@ impl<'a> Cx<'a> {
                             .image
                             .as_ref()
                             .filter(|_| object.spacer.is_none())
-                            .filter(|_| !self.roomless.contains(&object.location))
+                            .filter(|_| !self.matched.roomless.contains(&object.location))
                             .and_then(|image| self.in_text_width(text, object.location, image))
                             // One too large for a line stands apart in an
                             // easy-to-edit file.
@@ -198,7 +199,7 @@ impl<'a> Cx<'a> {
                             // What a step hides keeps its place, as on the
                             // steps that show it.
                             if shown == Shown::Hidden && object.image.is_some() {
-                                self.away.push(object.location);
+                                self.gathered.away.push(object.location);
                             }
                             continue;
                         }
@@ -234,7 +235,7 @@ impl<'a> Cx<'a> {
                         } else if let Some(image) = &object.image {
                             // One already on the slide, in a placeholder or
                             // over a table's cell, only keeps its room.
-                            let drawn = self.drawn.contains(&object.location);
+                            let drawn = self.matched.drawn.contains(&object.location);
                             let kind = if shown == Shown::Hidden || drawn {
                                 None
                             } else if object.placeholder.is_some() {
@@ -248,8 +249,8 @@ impl<'a> Cx<'a> {
                             };
                             let placed = drawn || kind.is_some();
                             // The cell's text stands clear of it.
-                            if drawn && self.in_cell && in_text.is_none() {
-                                self.away.push(object.location);
+                            if drawn && self.walk.in_cell && in_text.is_none() {
+                                self.gathered.away.push(object.location);
                             }
                             free.extend(kind.map(|kind| Free {
                                 location: object.location,
@@ -263,8 +264,8 @@ impl<'a> Cx<'a> {
                                 // width in the line, as a dynamic element's
                                 // box is kept above.
                                 if let Some(width) = in_text {
-                                    self.in_text.insert(object.location);
-                                    self.in_text_spacers += 1;
+                                    self.matched.in_text.insert(object.location);
+                                    self.matched.spacers += 1;
                                     let computed = self.step_style(object.location, &style.style);
                                     let mut style = fonts.refer(&run_style(self.props, computed));
                                     shown.apply(&mut style);
@@ -361,7 +362,7 @@ impl<'a> Cx<'a> {
                                     &set,
                                 );
                                 let text: String = pieces.iter().map(|(t, _)| t.as_str()).collect();
-                                if self.step.is_some() {
+                                if self.slide.step.is_some() {
                                     self.stepped(&style, &plain, base, &text, math.span, fonts);
                                 }
                                 self.piece(math.span, math.location, &text);
@@ -397,7 +398,7 @@ impl<'a> Cx<'a> {
                                 // colour (SPEC §8.3).
                                 let set = style.over(base);
                                 let bold = self.math_bold(math);
-                                self.inline_math.push(InlineMath {
+                                self.walk.inline_math.push(InlineMath {
                                     at: runs.len(),
                                     math: folio_ooxml::omml::Math {
                                         bold,
@@ -423,7 +424,7 @@ impl<'a> Cx<'a> {
                                     .into(),
                             );
                             style.italic = Some(true);
-                            if self.step.is_some() {
+                            if self.slide.step.is_some() {
                                 let mut plain = fonts.refer(&run_style(self.props, style_of));
                                 plain.italic = Some(true);
                                 self.stepped(&style, &plain, base, &reading, math.span, fonts);
@@ -445,7 +446,7 @@ impl<'a> Cx<'a> {
                             let alt = drawing.alt.as_deref().unwrap_or("").to_owned();
                             // A step that changes it lays its slide out
                             // anew (#1269).
-                            self.changes |= self.step_changes(drawing);
+                            self.slide.changes |= self.step_changes(drawing);
                             let kind = match drawing.native {
                                 true => FreeKind::Native(Box::new(
                                     self.native(object, drawing, provenance, alt, fonts),
@@ -559,7 +560,7 @@ impl<'a> Cx<'a> {
                         if paragraph.hung_from.is_some_and(|at| from <= at && at < to) {
                             let element = self
                                 .element_name(location)
-                                .or_else(|| self.enclosing_names.last().cloned())
+                                .or_else(|| self.walk.enclosing_names.last().cloned())
                                 .unwrap_or_default();
                             self.render
                                 .unsupported
@@ -571,9 +572,9 @@ impl<'a> Cx<'a> {
                         if lowered {
                             let element = self
                                 .element_name(location)
-                                .or_else(|| self.enclosing_names.last().cloned())
+                                .or_else(|| self.walk.enclosing_names.last().cloned())
                                 .unwrap_or_default();
-                            self.direct.push(folio_ooxml::docx::Direct {
+                            self.report.direct.push(folio_ooxml::docx::Direct {
                                 property: "text-transform".to_owned(),
                                 element,
                                 reason: folio_ooxml::report::DirectReason::FixedText,
@@ -589,7 +590,7 @@ impl<'a> Cx<'a> {
                                 }
                                 false => source.within.clone(),
                             };
-                            self.pieces.push(Piece {
+                            self.log.pieces.push(Piece {
                                 source: source.span,
                                 location,
                                 within,
@@ -602,6 +603,7 @@ impl<'a> Cx<'a> {
                         // As the text stage set it, where a step may
                         // set it otherwise.
                         let plain = self
+                            .slide
                             .step
                             .is_some()
                             .then(|| fonts.refer(&run_style(self.props, &style.style)));
@@ -653,7 +655,7 @@ impl<'a> Cx<'a> {
                             segment_style,
                             piece.chars().next(),
                             size,
-                            self.faces,
+                            self.doc.faces,
                         );
                         if let Some(spacing) = spacing {
                             style.spacing = Some((spacing * 100.0).round() as i32);
@@ -680,7 +682,7 @@ impl<'a> Cx<'a> {
                 }
             }
         }
-        self.pieces.push(Piece {
+        self.log.pieces.push(Piece {
             source: Span::detached(),
             location: Location::DETACHED,
             within: 0..0,
@@ -689,7 +691,7 @@ impl<'a> Cx<'a> {
         });
         // The formulas of the paragraph, which stand between its runs: the
         // runs are trimmed only at the paragraph's own start and end.
-        let maths = &mut self.inline_math;
+        let maths = &mut self.walk.inline_math;
         // A paragraph that only spaces are left of, as where the `#only`
         // it held is not there, is no paragraph.
         let blank = |c: char| c.is_whitespace() && c != '\u{a0}';

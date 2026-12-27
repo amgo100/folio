@@ -155,7 +155,8 @@ impl<'a> Cx<'a> {
         location: Location,
         style: &'s ComputedStyle,
     ) -> &'s ComputedStyle {
-        self.step
+        self.slide
+            .step
             .as_ref()
             .and_then(|step| step.restyled.get(&location))
             .unwrap_or(style)
@@ -164,7 +165,8 @@ impl<'a> Cx<'a> {
     /// Whether a formula is bold on the step being written (SPEC §8.2,
     /// D-2056-1): by its style there, in which a bold alert has its weight.
     pub(super) fn math_bold(&self, math: &folio_core::text::TextMath) -> bool {
-        let restyled = (self.step.as_ref()).and_then(|step| step.restyled.get(&math.location));
+        let restyled =
+            (self.slide.step.as_ref()).and_then(|step| step.restyled.get(&math.location));
         restyled.map_or(math.settings.bold, |style| {
             folio_core::text::math_weight(&math.formula, style, self.props)
                 .unwrap_or_else(|| run_style(self.props, style).bold == Some(true))
@@ -175,9 +177,9 @@ impl<'a> Cx<'a> {
     /// `style`, by its place below the element: `None` for its other text,
     /// and where they have the look of its element.
     fn part_of(&self, location: Location, style: &ComputedStyle) -> Option<EcoString> {
-        let parts = self.part_styles.get_or_init(|| {
+        let parts = self.doc.part_styles.get_or_init(|| {
             let mut out = HashMap::new();
-            part_styles(self.styled_root, "", &mut out);
+            part_styles(self.doc.styled_root, "", &mut out);
             out
         });
         let mut parts = parts.get(&location)?.iter();
@@ -190,7 +192,7 @@ impl<'a> Cx<'a> {
     /// style, in the colour the element's states give where it has the
     /// element's.
     pub(super) fn step_text(&self, location: Location, style: &ComputedStyle) -> TextStyle {
-        if let Some(step) = &self.step
+        if let Some(step) = &self.slide.step
             && let Some(path) = self.part_of(location, style)
         {
             // A part's style is its own: the step's where a rule restyles
@@ -199,7 +201,7 @@ impl<'a> Cx<'a> {
             return run_style(self.props, part.unwrap_or(style));
         }
         let now = run_style(self.props, self.step_style(location, style));
-        let moment = self.step.as_ref().is_some_and(|step| step.moment);
+        let moment = self.slide.step.as_ref().is_some_and(|step| step.moment);
         let Some(block) = self.blocks.get(&location).filter(|_| moment) else {
             return now;
         };
@@ -231,7 +233,7 @@ impl<'a> Cx<'a> {
         let italic = style.over(base).italic == Some(true);
         // A title part's run is written in the master's title font,
         // whatever font a step gives it.
-        let font = self.title_font.is_none() && style.font != plain.font;
+        let font = self.title.font.is_none() && style.font != plain.font;
         if !font
             && bold == (plain.over(base).bold == Some(true))
             && italic == (plain.over(base).italic == Some(true))
@@ -244,8 +246,8 @@ impl<'a> Cx<'a> {
         let met = |e: &crate::docx::embed::Extra| {
             e.family == family && e.bold == bold && e.italic == italic
         };
-        if !self.stepped.iter().any(met) {
-            self.stepped.push(crate::docx::embed::Extra {
+        if !self.log.stepped.iter().any(met) {
+            self.log.stepped.push(crate::docx::embed::Extra {
                 family,
                 bold,
                 italic,
@@ -259,12 +261,12 @@ impl<'a> Cx<'a> {
     /// everything, without a step. Text after a pause in its paragraph is
     /// hidden by its place ([`Self::paused_from`]).
     pub(super) fn shown(&self, location: Location) -> Shown {
-        let Some(step) = &self.step else {
+        let Some(step) = &self.slide.step else {
             return Shown::Visible(None);
         };
         let mut alert = None;
         let mut at = Some(location);
-        let mut hidden = self.hiding > 0;
+        let mut hidden = self.walk.hiding > 0;
         // Up the tree: an element is not there, or hidden, with what holds
         // it; the nearest alert emphasises it.
         // A tree, so the walk ends at the root; bounded all the same.
@@ -292,12 +294,12 @@ impl<'a> Cx<'a> {
     /// what follows a pause it has not reached (SPEC §10.1): the place the
     /// text stage recorded for the first such pause in the paragraph.
     pub(super) fn paused_from(&self, paragraph: &CollectedParagraph) -> Option<usize> {
-        after_pauses(paragraph, &self.step.as_ref()?.pauses)
+        after_pauses(paragraph, &self.slide.step.as_ref()?.pauses)
     }
 
     /// Where what follows a pause is not there, not even its space
     /// ([`StepView::cut`]).
     pub(super) fn cut_from(&self, paragraph: &CollectedParagraph) -> Option<usize> {
-        after_pauses(paragraph, &self.step.as_ref()?.cut)
+        after_pauses(paragraph, &self.slide.step.as_ref()?.cut)
     }
 }
