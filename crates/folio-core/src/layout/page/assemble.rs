@@ -295,18 +295,25 @@ impl Assembler {
             return;
         };
         // The lines of a cell that has ended do not go on with its box.
-        let ruled = continues;
+        let ruled = continues.then_some(if self.open.is_empty() {
+            y.max(self.floor)
+        } else {
+            y
+        });
         let (y, continues) = if self.open.is_empty() {
             (y.max(self.floor), continues || self.goes_on)
+        } else if continues {
+            // A box inside a cell goes on to the foot of the cell's.
+            (y.max(self.floor), true)
         } else {
-            (y, continues)
+            (y, false)
         };
         let block = &open.block;
         let top = open.top;
         // The next leaf over its ruled lines is on another page: it draws
         // those down to the foot of this one itself, such as beside what a
         // block in it with a `min-height` leaves empty.
-        if ruled
+        if let Some(foot) = ruled
             && let Some(grid) = block.lines()
             && let Some(stroke) = block.rules.as_ref().and_then(|r| r.stroke.as_ref())
         {
@@ -316,7 +323,7 @@ impl Assembler {
             let first = (!open.continued).then(|| top + block.inset().top + grid.step);
             let mut next = open.next_rule.or(open.rough_rule).or(first);
             while let Some(line) = next
-                && (line - y).to_pt() <= 1e-6
+                && (line - foot).to_pt() <= 1e-6
                 && open.rules.len() < MAX_RULE_LINES
             {
                 open.rules.push((
@@ -1079,19 +1086,19 @@ fn row_goes_on(piece: &Piece, cell: &super::super::flow::BandCell) -> bool {
 /// Where the last row of `cell` ends in `piece`, the rest of a band, from
 /// the top of the part, while a cell of that row has content in it: at the
 /// foot of the part where the row goes on, or else where the next row
-/// starts.
-fn row_foot(piece: &Piece, cell: &super::super::flow::BandCell) -> Option<Abs> {
+/// starts. `height` is how tall the part is.
+fn row_foot(piece: &Piece, height: Abs, cell: &super::super::flow::BandCell) -> Option<Abs> {
     let level = |a: Abs, b: Abs| (a - b).to_pt().abs() <= super::EPSILON;
     let cells = || piece.band.cells.iter().zip(&piece.starts);
     if row_goes_on(piece, cell) {
-        return Some(piece.to);
+        return Some(height);
     }
     (cells().zip(&piece.total))
         .any(|((other, _), total)| *total > 0 && level(other.bottom, cell.bottom))
         .then(|| {
             cells()
                 .filter(|(below, at)| level(below.top, cell.bottom) && at.state == State::START)
-                .map(|(_, at)| at.wait.min(piece.to))
+                .map(|(_, at)| at.wait.min(height))
                 .reduce(Abs::min)
         })
         .flatten()
@@ -1113,7 +1120,12 @@ pub(super) fn draw_band(
     asm: &mut Assembler,
 ) {
     let pages = run.band_pages(&piece.band);
-    let height = piece.to;
+    // A band in a cell that goes on reaches the foot of that cell's part.
+    let height = if piece.ends {
+        piece.to
+    } else {
+        piece.to.max(asm.floor - top)
+    };
     // The areas of a slide lie on its page, wherever its flow stands
     // (SPEC §11.3, D-1640-1).
     let top = match &piece.band.areas {
@@ -1132,7 +1144,7 @@ pub(super) fn draw_band(
             let foot = if cell.last || !finished {
                 Some(height)
             } else {
-                row_foot(piece, cell)
+                row_foot(piece, height, cell)
             };
             let ended = finished && (piece.ends || !cell.last && !row_goes_on(piece, cell));
             let started = start.state != State::START;
@@ -1205,7 +1217,7 @@ pub(super) fn draw_band(
         } else if piece.fresh {
             top + cell.bottom.min(height)
         } else {
-            row_foot(piece, cell).map_or(Abs::zero(), |foot| top + foot)
+            row_foot(piece, height, cell).map_or(Abs::zero(), |foot| top + foot)
         };
         let mut sub = Assembler {
             open: Vec::new(),

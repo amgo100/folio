@@ -1691,6 +1691,37 @@ fn a_box_beside_a_page_break_stays_open_at_the_foot() {
     assert_eq!(ends, breaks);
 }
 
+/// The boxes inside a cell that breaks, of blocks and of the cells of a
+/// grid nested in it, reach the foot of the cell's part (SPEC §7.4, #1206).
+#[test]
+fn boxes_inside_a_cell_that_breaks_reach_its_foot() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 grid { row-breakable: true; }\ncell { padding: 4pt; background: #dddddd; }\n\
+                 .bx { padding: 4pt; background: #eeeeee; }\n";
+    let lines: String = (0..10).map(|i| format!("Line{i}.\n\n")).collect();
+    let broken = "First.\n\n#figure(class: \"pb\")[Moved.]\n\nAfter.";
+    for inner in [
+        format!("#section(class: \"bx\")[{broken}]"),
+        format!("#grid(column-tracks: (1fr, 1fr))[#cell[{broken}] #cell[Inner.]]"),
+    ] {
+        let text =
+            format!("#grid(column-tracks: (1fr, 1fr))[\n#cell[{inner}]\n#cell[{lines}]\n]\n");
+        let laid = pages(&world(style, &text));
+        assert_eq!(page_of(&laid, "Line9."), Some(0));
+        assert_eq!(page_of(&laid, "Moved."), Some(1));
+        let mut boxes = Vec::new();
+        let origin = Point::new(Abs::zero(), Abs::zero());
+        fills(&laid.pages[0].fragment, origin, &mut boxes);
+        assert!(boxes.len() >= 3, "{boxes:?}");
+        assert!(
+            boxes
+                .iter()
+                .all(|(b, _)| (b[3] - boxes[0].0[3]).abs() < 0.01),
+            "{boxes:?}"
+        );
+    }
+}
+
 /// How many shapes a fragment and its descendants draw.
 fn shapes(fragment: &Fragment) -> usize {
     (fragment.items.iter())
