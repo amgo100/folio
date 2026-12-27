@@ -12,7 +12,7 @@ use folio_ooxml::deck::{
 use folio_ooxml::provenance::ProvenanceId;
 use folio_syntax::Span;
 
-use super::{Location, ThemeFonts, merge};
+use super::{Location, ThemeFonts};
 use crate::docx::embed::{Extra, extra, labels};
 
 /// The text of the slides of `deck`, one entry for each family and style,
@@ -133,7 +133,7 @@ impl Written<'_> {
     fn body(&mut self, text: &TextBody, base: &TextStyle) {
         for paragraph in &text.paragraphs {
             for (at, run) in paragraph.runs.iter().enumerate() {
-                let style = merge(&run.style, base);
+                let style = run.style.over(base);
                 let Some(family) = self.fonts.family(style.font.as_ref()) else {
                     continue;
                 };

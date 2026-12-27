@@ -14,7 +14,7 @@ use folio_ooxml::shapes::{
 };
 use folio_syntax::Span;
 
-use crate::office_shapes::{emu, rgba, stroke_line};
+use crate::office_shapes::{emu, emu_pt, rgba, stroke_line};
 
 /// The box of a missing image, with what its writer knows of it before
 /// layout sizes it.
@@ -184,11 +184,6 @@ fn border_line(stroke: &Stroke) -> Line {
         },
         ..stroke_line(stroke)
     }
-}
-
-/// EMU of a length in points.
-fn emu_pt(points: f64) -> i64 {
-    emu(Abs::pt(points))
 }
 
 /// The start of a text that holds the letters of `words`, all a box has

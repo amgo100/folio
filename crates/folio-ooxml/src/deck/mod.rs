@@ -90,6 +90,24 @@ pub struct TextStyle {
     pub caps: Option<bool>,
 }
 
+impl TextStyle {
+    /// This style where it says something, else `base`.
+    pub fn over(&self, base: &Self) -> Self {
+        Self {
+            font: self.font.clone().or_else(|| base.font.clone()),
+            size: self.size.or(base.size),
+            color: self.color.or(base.color),
+            bold: self.bold.or(base.bold),
+            italic: self.italic.or(base.italic),
+            hidden: self.hidden || base.hidden,
+            spacing: self.spacing.or(base.spacing),
+            baseline: self.baseline.or(base.baseline),
+            highlight: self.highlight.or(base.highlight),
+            caps: self.caps.or(base.caps),
+        }
+    }
+}
+
 /// The slide master: its name, background and the text styles of its
 /// placeholders.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -158,7 +176,7 @@ impl Master {
     pub fn title_on(&self, layout: usize) -> TextStyle {
         let base = base_style(&self.title, FontRef::Major);
         match self.layout_title(layout) {
-            Some(own) => merge(&base, &own.style),
+            Some(own) => own.style.over(&base),
             None => base,
         }
     }
@@ -1216,6 +1234,45 @@ pub struct Metadata {
     pub title: Option<String>,
     /// The subject (`dc:subject`).
     pub subject: Option<String>,
+}
+
+impl Metadata {
+    /// Adds the core properties to a document's or a deck's package, where
+    /// there are any.
+    pub(crate) fn write(&self, pkg: &mut Package) -> Result<(), Error> {
+        if self.title.is_some() || self.subject.is_some() {
+            let core = pkg.add_part(
+                "/docProps/core.xml",
+                content_type::CORE_PROPERTIES,
+                self.core_xml(),
+            )?;
+            pkg.relate_package(rel_type::CORE_PROPERTIES, core);
+        }
+        Ok(())
+    }
+
+    /// The core properties: the title and subject, and no date.
+    fn core_xml(&self) -> Vec<u8> {
+        let mut w = XmlWriter::new();
+        w.start(
+            "cp:coreProperties",
+            &[
+                (
+                    "xmlns:cp",
+                    "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
+                ),
+                ("xmlns:dc", "http://purl.org/dc/elements/1.1/"),
+            ],
+        );
+        if let Some(title) = &self.title {
+            w.text_element("dc:title", &[], title);
+        }
+        if let Some(subject) = &self.subject {
+            w.text_element("dc:subject", &[], subject);
+        }
+        w.end("cp:coreProperties");
+        w.finish()
+    }
 }
 
 impl Default for Deck {
@@ -2304,14 +2361,7 @@ impl Deck {
             Vec::new(),
         )?;
         pkg.relate_package(rel_type::OFFICE_DOCUMENT, presentation);
-        if self.metadata.title.is_some() || self.metadata.subject.is_some() {
-            let core = pkg.add_part(
-                "/docProps/core.xml",
-                content_type::CORE_PROPERTIES,
-                self.core_xml(),
-            )?;
-            pkg.relate_package(rel_type::CORE_PROPERTIES, core);
-        }
+        self.metadata.write(&mut pkg)?;
         let mut log = ProvenanceLog::new();
         let (master_rels, theme, layout_parts) = match &self.template {
             Some(template) => {
@@ -2520,29 +2570,6 @@ impl Deck {
             provenance: log,
             report,
         })
-    }
-
-    /// The core properties: the title and subject, and no date.
-    fn core_xml(&self) -> Vec<u8> {
-        let mut w = XmlWriter::new();
-        w.start(
-            "cp:coreProperties",
-            &[
-                (
-                    "xmlns:cp",
-                    "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
-                ),
-                ("xmlns:dc", "http://purl.org/dc/elements/1.1/"),
-            ],
-        );
-        if let Some(title) = &self.metadata.title {
-            w.text_element("dc:title", &[], title);
-        }
-        if let Some(subject) = &self.metadata.subject {
-            w.text_element("dc:subject", &[], subject);
-        }
-        w.end("cp:coreProperties");
-        w.finish()
     }
 
     fn presentation_xml(
@@ -3102,10 +3129,9 @@ impl Deck {
                 let mut title = title.clone();
                 for paragraph in &mut title.paragraphs {
                     for run in &mut paragraph.runs {
-                        run.style = merge(
-                            &base_style(&self.master_of(slide).title, FontRef::Major),
-                            &run.style,
-                        );
+                        run.style = run
+                            .style
+                            .over(&base_style(&self.master_of(slide).title, FontRef::Major));
                     }
                 }
                 self.alternate(&mut w, title.has_math(), &mut |w, fallback| {
@@ -3143,10 +3169,9 @@ impl Deck {
                 let mut body = body.clone();
                 for paragraph in &mut body.paragraphs {
                     for run in &mut paragraph.runs {
-                        run.style = merge(
-                            &base_style(&self.master_of(slide).body, FontRef::Minor),
-                            &run.style,
-                        );
+                        run.style = run
+                            .style
+                            .over(&base_style(&self.master_of(slide).body, FontRef::Minor));
                     }
                 }
                 self.alternate(&mut w, body.has_math(), &mut |w, fallback| {
@@ -3481,7 +3506,7 @@ impl Deck {
             let mut body = area.body.clone();
             let base = base_style(&self.master_of(slide).body, FontRef::Minor);
             for run in body.paragraphs.iter_mut().flat_map(|p| &mut p.runs) {
-                run.style = merge(&base, &run.style);
+                run.style = run.style.over(&base);
             }
             self.alternate(w, body.has_math(), &mut |w, fallback| {
                 self.write_text_box(w, id, area.frame, &body, cx, fallback);
@@ -4136,22 +4161,6 @@ struct SlideCx<'a> {
     log: Log<'a>,
 }
 
-/// `over` where it says something, else `base`.
-fn merge(base: &TextStyle, over: &TextStyle) -> TextStyle {
-    TextStyle {
-        font: over.font.clone().or_else(|| base.font.clone()),
-        size: over.size.or(base.size),
-        color: over.color.or(base.color),
-        bold: over.bold.or(base.bold),
-        italic: over.italic.or(base.italic),
-        hidden: over.hidden || base.hidden,
-        spacing: over.spacing.or(base.spacing),
-        baseline: over.baseline.or(base.baseline),
-        highlight: over.highlight.or(base.highlight),
-        caps: over.caps.or(base.caps),
-    }
-}
-
 /// Whether two steps of a slide have the same layout in PowerPoint's sense
 /// (SPEC §10.4): every box present in both, by its key, has the same
 /// position and size. Boxes present in one step only may appear or leave
@@ -4292,30 +4301,6 @@ fn template_ph(
     }
 }
 
-/// The extension of a template's part, from its file name, or for an image
-/// stored without one, from its first bytes.
-fn media_ext(name: &str, bytes: &[u8]) -> String {
-    let file = name.rsplit('/').next().unwrap_or(name);
-    if let Some((_, ext)) = file.rsplit_once('.')
-        && !ext.is_empty()
-        && ext.bytes().all(|b| b.is_ascii_alphanumeric())
-    {
-        return ext.to_ascii_lowercase();
-    }
-    let sniffed = if bytes.starts_with(b"\x89PNG") {
-        "png"
-    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        "jpeg"
-    } else if bytes.starts_with(b"GIF8") {
-        "gif"
-    } else if bytes.starts_with(b"BM") {
-        "bmp"
-    } else {
-        "bin"
-    };
-    sniffed.to_owned()
-}
-
 /// Writes a template's master, layouts, theme and images into a package
 /// (SPEC §11.3), each under a name of the package's own and with the
 /// relationship ids its markup names, and relates the presentation to the
@@ -4353,7 +4338,7 @@ fn write_template(
     let mut themes = 0;
     let mut images = 0;
     for (name, part) in &template.others {
-        let ext = media_ext(name, &part.bytes);
+        let ext = crate::media::media_ext(name, &part.bytes);
         let named = if name.contains("/theme/") || ext == "xml" {
             themes += 1;
             // The notes master's theme is `theme2.xml`.

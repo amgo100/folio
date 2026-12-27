@@ -597,7 +597,12 @@ pub(crate) fn rgba(paint: &Paint) -> Rgba {
 
 /// EMU of a length, rounded.
 pub(crate) fn emu(length: Abs) -> i64 {
-    (length.to_pt() * EMU_PER_PT as f64).round() as i64
+    emu_pt(length.to_pt())
+}
+
+/// EMU of a number of points, rounded.
+pub(crate) fn emu_pt(points: f64) -> i64 {
+    (points * EMU_PER_PT as f64).round() as i64
 }
 
 /// A drawing with `export-as: native` as shapes (SPEC §9.4), as layout

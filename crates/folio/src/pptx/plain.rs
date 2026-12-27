@@ -422,7 +422,7 @@ fn measure<'a>(
             .iter()
             .filter_map(|at| {
                 let block = cx.blocks.get(at)?;
-                Some((*at, leading_of(cx.render.fonts, cx.props, block)))
+                Some((*at, leading_of(cx.render.exporter.fonts, cx.props, block)))
             })
             .collect();
     }

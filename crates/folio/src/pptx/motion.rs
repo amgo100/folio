@@ -166,7 +166,7 @@ fn moved(
     };
     // A picture a step changes, which its step's pages draw, is left as it
     // is: its parts are not the build's.
-    if cx.render.svg_of(boxed, Some(&alt)).as_ref() != Some(&image) {
+    if cx.render.exporter.svg_of(boxed, Some(&alt)).as_ref() != Some(&image) {
         return 0;
     }
     // The click that brings the drawing into view, if one does: what moves
@@ -225,7 +225,7 @@ fn moved(
     let mut fragment = boxed.clone();
     let replaced = replace(&mut fragment, location, &drawing_items(&still));
     let Some(image) = replaced
-        .then(|| cx.render.export(&fragment, &alt))
+        .then(|| cx.render.exporter.export(&fragment, &alt))
         .flatten()
     else {
         return 0;
@@ -495,7 +495,7 @@ fn mover(
     );
     let first = alone.items.get(*items.first()?)?;
     let alt = String::new();
-    let image = cx.render.export(&fragment, &alt)?;
+    let image = cx.render.exporter.export(&fragment, &alt)?;
     let id = ProvenanceId(u32::try_from(cx.provenance.len()).ok()?);
     cx.provenance
         .push((first.provenance.span, first.provenance.location));

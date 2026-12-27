@@ -43,6 +43,7 @@ use super::backdrop::in_word;
 use super::body::Item;
 use super::drawing::Place;
 use super::styles::{TextLine, twips};
+use crate::office_shapes::emu;
 
 /// The mark of a note Word cannot number: one without a marker.
 const UNMARKED: &str = "*";
@@ -1384,11 +1385,6 @@ fn horizontal(
             },
         ),
     }
-}
-
-/// A length in EMU.
-fn emu(abs: Abs) -> i64 {
-    (abs.to_pt() * folio_ooxml::content::EMU_PER_PT as f64).round() as i64
 }
 
 /// Where layout sets a margin note.
