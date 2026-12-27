@@ -165,6 +165,7 @@ fn deck() -> Deck {
                             bottom: None,
                             left: None,
                             right: None,
+                            fill: None,
                         },
                         TableCell::Covered {
                             horizontal: true,
@@ -178,6 +179,7 @@ fn deck() -> Deck {
                             bottom: None,
                             left: None,
                             right: None,
+                            fill: None,
                         },
                     ],
                 ),
@@ -192,6 +194,7 @@ fn deck() -> Deck {
                             bottom: None,
                             left: None,
                             right: None,
+                            fill: None,
                         },
                         TableCell::Cell {
                             body: body(&["velocity"], 6),
@@ -201,6 +204,7 @@ fn deck() -> Deck {
                             bottom: None,
                             left: None,
                             right: None,
+                            fill: None,
                         },
                         TableCell::Cell {
                             body: body(&["m/s"], 6),
@@ -210,6 +214,7 @@ fn deck() -> Deck {
                             bottom: None,
                             left: None,
                             right: None,
+                            fill: None,
                         },
                     ],
                 ),

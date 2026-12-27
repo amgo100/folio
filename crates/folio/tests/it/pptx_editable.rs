@@ -711,3 +711,172 @@ fn a_shapes_grid_goes_on_whole() {
         assert!(frame(last, &format!("<a:t>{text}</a:t>"))[3] <= 405 * 12_700);
     }
 }
+
+const CELLS: &str = "grid > cell.card { background: #ddeeff; border: 1pt solid #112233; padding: 6pt; }\n\
+                     callout { background: #fff4d6; padding: 6pt; }\n";
+
+/// A grid of cells written without rows is no table (D-2201-1): its cells
+/// stand side by side, a box in one keeps its fill and what comes in on a
+/// step does on a click.
+#[test]
+fn a_layout_grid_is_no_table() {
+    let text = "#grid(column-tracks: (1fr, 1fr))[\n#cell[Above.\n\n#callout[In the box.]]\n\
+                #cell(steps: \"2-\")[Beside it.]\n#cell[Below.]\n]";
+    let slide = slide(CELLS, text);
+    assert!(!slide.contains("<a:tbl>"), "{slide}");
+    let boxed = slide.split("<p:sp>").find(|s| s.contains("In the box."));
+    assert!(boxed.expect("the box").contains("FFF4D6"), "{slide}");
+    // Each cell's text in a placeholder of its own.
+    for text in ["Above.", "Beside it.", "Below."] {
+        let shape = slide.split("<p:sp>").find(|s| s.contains(text));
+        assert!(shape.expect("the cell").contains("<p:ph "), "{slide}");
+    }
+    assert_eq!(shapes(&slide), 5, "{slide}");
+    assert_eq!(clicks(&slide), 1, "{slide}");
+}
+
+/// A layout grid's cells with a fill are boxes, as tall as their row's
+/// tallest.
+#[test]
+fn a_layout_grids_filled_cells_are_level_boxes() {
+    let long = "A text that takes several lines in its narrow box. ".repeat(4);
+    let text = format!(
+        "#grid(column-tracks: (1fr, 1fr))[\n#cell(class: \"card\")[Short.]\n\
+         #cell(class: \"card\")[{long}]\n]"
+    );
+    let slide = slide(CELLS, &text);
+    let boxed = slide.split("<p:sp>").find(|s| s.contains("Short."));
+    assert!(boxed.expect("the box").contains("DDEEFF"), "{slide}");
+    let [short, long] = ["Short.", "A text"].map(|t| frame(&slide, t));
+    assert_eq!((short[1], short[3]), (long[1], long[3]));
+    // They stay level when one is edited; a box alone grows.
+    assert!(!slide.contains("<a:spAutoFit/>"), "{slide}");
+    let alone = self::slide(CELLS, "#grid[\n#cell(class: \"card\")[Short.]\n]");
+    assert!(alone.contains("<a:spAutoFit/>"), "{alone}");
+}
+
+/// Pipe rows, data rows and header rows each make a grid a table, in a
+/// loop too, and a cell that holds only a box takes its fill.
+#[test]
+fn a_grid_with_rows_is_a_table() {
+    for grid in [
+        "#grid(column-tracks: 2)[\n| a | #cell[#callout[In the box.]] |\n]",
+        "#grid(rows: ((\"a\", callout[In the box.]),))",
+        "#grid(column-tracks: 2, header-rows: 1)[\n#cell[a]\n#cell[#callout[In the box.]]\n]",
+        "#grid(column-tracks: 2)[\n#for x in (\"a\",) [\n| #x | #cell[#callout[In the box.]] |\n]\n]",
+    ] {
+        let slide = slide(CELLS, grid);
+        assert_eq!(slide.matches("<a:tbl>").count(), 1, "{grid}: {slide}");
+        let cell = slide.split("<a:tc>").find(|c| c.contains("In the box."));
+        assert!(
+            cell.expect("the cell").contains("FFF4D6"),
+            "{grid}: {slide}"
+        );
+    }
+}
+
+/// Rows in a cell are of the table inside it.
+#[test]
+fn a_table_in_a_layout_grid_is_the_only_table() {
+    let text = "#grid(column-tracks: (1fr, 1fr))[\n#cell[Beside.]\n#cell[\n\
+                #grid(column-tracks: 2)[\n| a | b |\n]\n]\n]";
+    let slide = slide("", text);
+    assert_eq!(slide.matches("<a:tbl>").count(), 1, "{slide}");
+    let table = slide.split("<a:tbl>").nth(1).unwrap();
+    assert!(!table.contains("Beside."), "{slide}");
+}
+
+/// A layout grid of one column is text of what is around it.
+#[test]
+fn a_layout_grid_of_one_column_is_text() {
+    let text = "Before.\n\n#grid[\n#cell[First.]\n#cell[Second.]\n]\n\nAfter.";
+    let slide = slide("", text);
+    // The title and one text.
+    assert_eq!(shapes(&slide), 2, "{slide}");
+    let at = ["Before.", "First.", "Second.", "After."].map(|t| slide.find(t).expect(t));
+    assert!(at.is_sorted());
+}
+
+/// The colours of cells and grids on dark fills.
+const DARK: &str = "callout { background: #112244; color: #ffffff; padding: 6pt; }\n\
+                    grid.dark { background: #112244; color: #ffffff; }\n\
+                    grid > cell.card { background: #ddeeff; }\n";
+
+/// The XML of the run that holds `text`.
+fn run_of<'a>(slide: &'a str, text: &str) -> &'a str {
+    let runs = slide.split("<a:r>").skip(1);
+    let mut own = runs.filter(|r| r.contains(&format!("<a:t>{text}")));
+    own.next().unwrap_or_else(|| panic!("{text}: {slide}"))
+}
+
+/// Text on a dark fill stays readable: light in a box, where a grid of one
+/// column is text of the box, and dark on a slide, where a grid's own fill
+/// is left out.
+#[test]
+fn light_text_of_layout_grids_can_be_read() {
+    let text = "#callout[Top.\n\n#grid[\n#cell[First.]\n#cell[Second.]\n]\n]";
+    let boxed = slide(DARK, text);
+    for text in ["Top.", "First.", "Second."] {
+        assert!(!run_of(&boxed, text).contains("112244"), "{boxed}");
+    }
+    for tracks in ["1", "2"] {
+        let text = format!(
+            "#grid(class: \"dark\", column-tracks: {tracks})[\n#cell[One.]\n#cell[Two.]\n]"
+        );
+        let slide = slide(DARK, &text);
+        for text in ["One.", "Two."] {
+            assert!(run_of(&slide, text).contains("112244"), "{slide}");
+        }
+    }
+}
+
+/// A filled cell comes in on its click, as one without a fill does.
+#[test]
+fn a_filled_cell_of_a_layout_grid_comes_in_on_a_click() {
+    for tracks in ["1", "2"] {
+        let text = format!(
+            "#grid(column-tracks: {tracks})[\n#cell(class: \"card\")[One.]\n\
+             #cell(class: \"card\", steps: \"2-\")[Two.]\n]"
+        );
+        let slide = slide(DARK, &text);
+        assert!(slide.contains("<p:timing>"), "{slide}");
+    }
+}
+
+/// A table's cell takes the fill of a box it shows, and of no other.
+#[test]
+fn a_cell_takes_only_the_fill_of_its_own_box() {
+    let text = "#slide[\n= Title\n\n#grid(column-tracks: 2)[\n\
+                | a | #cell[#callout(steps: \"2-\")[In.]] |\n]\n]\n";
+    let steps = slides(DARK, text);
+    assert_eq!(steps.len(), 2);
+    assert!(!steps[0].contains("112244"), "{}", steps[0]);
+    assert!(steps[1].contains("112244"), "{}", steps[1]);
+    let over = "#grid(column-tracks: 2, header-rows: 1)[\n#cell(row: 1, column: 1)[a]\n\
+                #cell(row: 1, column: 1)[#callout[In.]]\n#cell(row: 2, column: 1)[b]\n]";
+    let slide = slide(DARK, over);
+    assert!(!slide.contains("112244"), "{slide}");
+}
+
+/// Cells of a layout grid placed over each other are all written.
+#[test]
+fn overlapping_cells_of_a_layout_grid_are_all_written() {
+    for (wide, at) in [("colspan: 2", 2), ("colspan: 1", 1)] {
+        let text = format!(
+            "#grid(column-tracks: 2)[\n#cell(row: 1, column: 1, {wide})[Wide.]\n\
+             #cell(row: 1, column: {at})[Over it.]\n#cell(row: 2, column: 2)[Below.]\n]"
+        );
+        let slide = slide(DARK, &text);
+        for text in ["Wide.", "Over it.", "Below."] {
+            run_of(&slide, text);
+        }
+    }
+}
+
+/// A table made again from the fields of another is a table too.
+#[test]
+fn a_grid_of_another_tables_fields_is_a_table() {
+    let text = "#let g = grid(column-tracks: 2)[\n| a | b |\n]\n#grid(..g.fields())";
+    let slide = slide("", text);
+    assert_eq!(slide.matches("<a:tbl>").count(), 1, "{slide}");
+}

@@ -192,7 +192,7 @@ impl<'a> Cx<'a> {
         if in_margin {
             self.matched.beside.insert(block.location);
         }
-        if let Some(TableRole::Grid { header_rows }) = &block.table {
+        if let Some(TableRole::Grid { header_rows, .. }) = &block.table {
             self.grid(block, *header_rows, in_margin, fonts, free);
             return;
         }
@@ -1170,6 +1170,7 @@ impl<'a> Cx<'a> {
                                 bottom: None,
                                 left: None,
                                 right: None,
+                                fill: None,
                             });
                         }
                         table_rows.push((370_840, cells));

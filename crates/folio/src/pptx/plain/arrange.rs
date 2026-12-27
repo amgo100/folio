@@ -60,6 +60,9 @@ pub(super) struct Slot {
     pub what: What,
     /// Whether a picture fills it, however small it is itself.
     pub fills: bool,
+    /// Whether it is a box as tall as others beside it, which keeps its
+    /// height as its text is edited.
+    pub level: bool,
 }
 
 /// One slide.
@@ -184,6 +187,7 @@ pub(super) fn pages(
                     columns: None,
                 },
                 fills: false,
+                level: false,
             }],
         );
     }
@@ -461,6 +465,7 @@ impl Stacker<'_> {
                             columns: None,
                         },
                         fills: false,
+                        level: false,
                     });
                 }
                 Node::Object(key) => {
@@ -478,13 +483,30 @@ impl Stacker<'_> {
                         },
                         what: What::Object(*key, sort),
                         fills: filling == Some(n),
+                        level: false,
                     });
                 }
                 Node::Row(columns) => {
+                    let tallest = self.need(node, at.width, scale).min(at.height);
+                    let mut boxes = Vec::new();
                     for (at, column) in across(columns, at) {
                         let nodes: Vec<&Node> = column.iter().collect();
-                        if !nodes.is_empty() {
-                            self.stack(&nodes, at, kind, out);
+                        if nodes.is_empty() {
+                            continue;
+                        }
+                        let first = out.len();
+                        self.stack(&nodes, at, kind, out);
+                        if let ([Node::Object(key)], [slot]) = (column, &mut out[first..])
+                            && let Some(Object::Callout(callout)) = walked.objects.get(key)
+                            && callout.level
+                        {
+                            slot.frame.height = slot.frame.height.max(tallest);
+                            boxes.push(first);
+                        }
+                    }
+                    if boxes.len() > 1 {
+                        for own in boxes {
+                            out[own].level = true;
                         }
                     }
                 }
@@ -776,13 +798,16 @@ pub(super) fn together(
     shapes.iter().map(moved).collect()
 }
 
-/// The shape of an object at a frame.
-pub(super) fn shape(object: &Object, frame: Frame) -> Shape {
+/// The shape of an object at a frame; a box that is `level` with others
+/// beside it keeps its height.
+pub(super) fn shape(object: &Object, frame: Frame, level: bool) -> Shape {
     let shape = match object {
         Object::Callout(callout) => {
             let Callout {
                 name, look, body, ..
             } = callout;
+            let mut body = math_tabs(body.clone(), frame);
+            body.grows = !level;
             return Shape::Callout {
                 frame,
                 name: name.clone(),
@@ -795,7 +820,7 @@ pub(super) fn shape(object: &Object, frame: Frame) -> Shape {
                     }),
                     radii: look.radii(frame).map(emu_pt),
                     insets: look.padding,
-                    body: math_tabs(body.clone(), frame),
+                    body,
                     master_text: false,
                 }),
             };

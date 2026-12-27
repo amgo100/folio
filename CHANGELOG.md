@@ -182,6 +182,11 @@ warning that offers to move its pin.
   elements can be slides the same way, with `slide: true` in their
   `#element` declaration. `step: next` makes any element appear on a
   step of its own from a stylesheet.
+- **Layout grids are not tables in Office files**: in an easy-to-edit
+  PowerPoint file a grid of `#cell`s becomes text, boxes and pictures side by
+  side, and coloured cells are shapes that hold their text. In Word it is a
+  table without lines only where cells stand side by side. Grids with `|`
+  rows, data rows or header rows stay tables.
 - **Pictures above text stay clear of it in PowerPoint**: where a slide
   sets a picture, table or drawing above its text, the body placeholder
   starts below it on that slide, so the two no longer overlap; the text

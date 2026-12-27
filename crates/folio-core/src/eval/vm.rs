@@ -168,6 +168,8 @@ pub(crate) struct Vm<'a> {
     /// The `|---|` line of the grid body being evaluated, which marks its
     /// header rows; a later row like it is a row of em dashes.
     pub(super) header_line: Option<Span>,
+    /// Whether pipe rows made cells in the grid's body evaluated now.
+    pub(super) made_rows: bool,
     /// Whether the call whose arguments are evaluated next is one of the
     /// built-in `grid`, whose content block is its body.
     grid_call: bool,
@@ -393,6 +395,7 @@ impl<'a> Vm<'a> {
             item_body: None,
             item_label_taken: FirstLabel::Unreached,
             header_line: None,
+            made_rows: false,
             grid_call: false,
             row_list: false,
             list_call: None,
@@ -2803,14 +2806,14 @@ impl<'a> Vm<'a> {
         // Variables passed by name to a library function ([`Vm::native_call`]).
         let peek = std::mem::replace(&mut self.peek_args, false);
         let list = self.list_call.take();
-        let mut header = None;
+        let mut rows = None;
         let mut items = EcoVec::new();
         for arg in args.items() {
             match arg {
                 ast::Arg::Pos(ast::Expr::ContentBlock(block)) if grid => {
                     self.step(block.span())?;
-                    let (body, rows) = self.nest(|vm| vm.grid_body(block))?;
-                    header = header.or(rows);
+                    let (body, own) = self.nest(|vm| vm.grid_body(block))?;
+                    rows = rows.or(Some(own));
                     items.push(Arg {
                         span: block.span(),
                         name: None,
@@ -2856,8 +2859,8 @@ impl<'a> Vm<'a> {
                             if grid && name == "body" && named.scope().is_none() =>
                         {
                             self.step(block.span())?;
-                            let (body, rows) = self.nest(|vm| vm.grid_body(block))?;
-                            header = header.or(rows);
+                            let (body, own) = self.nest(|vm| vm.grid_body(block))?;
+                            rows = rows.or(Some(own));
                             Value::Content(body)
                         }
                         expr @ ast::Expr::ContentBlock(_)
@@ -2911,10 +2914,9 @@ impl<'a> Vm<'a> {
                 },
             }
         }
-        // A `|---|` line's header rows, which instantiation checks against
-        // the grid's other arguments, those applied with `.with` included.
-        if let Some((rows, at)) = header {
-            items.push(grid::separator_arg(rows, at));
+        // What the pipe rows of a grid's body say of the grid.
+        if let Some(rows) = rows {
+            items.extend(rows.args(span));
         }
         Ok(Args::new(span, items))
     }

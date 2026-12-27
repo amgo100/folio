@@ -105,8 +105,10 @@ impl Collector<'_> {
             usize::try_from((*n).clamp(min, max)).ok()
         };
         if is_builtin(&element.name, "grid") {
+            let header_rows = int("header-rows", 0).unwrap_or(0);
             return Some(TableRole::Grid {
-                header_rows: int("header-rows", 0).unwrap_or(0),
+                header_rows,
+                layout: header_rows == 0 && element.field(eval::HAS_ROWS).is_none(),
             });
         }
         if is_builtin(&element.name, "cell") {

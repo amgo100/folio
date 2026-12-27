@@ -234,7 +234,9 @@ write them, and `office` under `[output]` in `folio.toml` chooses one, as in
   slide's text is in its layout's placeholders, and equations are Office
   equations. Change a style or the slide master and the whole file follows.
   Lines and pages may break elsewhere than in the PDF, and some decoration
-  is left out.
+  is left out. A grid of `#cell`s that only sets things side by side is no
+  table in PowerPoint, and one in Word only where cells do stand side by
+  side.
 - `"match-pdf"` stays as close to the PDF as Office allows. It looks right
   when opened, but takes text boxes, fixed line heights and shapes behind
   the text, which get in the way when you edit.
