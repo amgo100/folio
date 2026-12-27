@@ -8,7 +8,11 @@
 use std::cell::RefCell;
 
 use folio::layout::{PageCache, Regions};
-use folio::{Diagnostic, Fragment, FragmentItem, Pages, Span, Target, World, diag};
+use folio::{Diagnostic, Pages, Span, Target, World, diag};
+
+use super::support::manifest;
+
+use super::support::page_texts as texts;
 
 /// A small page, so that a long footnote splits across pages.
 const STYLE: &str = "page { page-size: 90mm 70mm; margin-top: 8mm; margin-bottom: 8mm; \
@@ -16,8 +20,7 @@ const STYLE: &str = "page { page-size: 90mm 70mm; margin-top: 8mm; margin-bottom
                      doc { font: \"Source Serif 4\"; font-size: 9pt; }\n";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("styles/main.fsty", &format!("{STYLE}{style}"))
@@ -57,31 +60,6 @@ fn stalled(world: &World, text: &str, stall: &dyn Fn(usize) -> bool) -> (Pages, 
         })
         .collect();
     (pages, at)
-}
-
-/// The text each page shows.
-fn texts(pages: &Pages) -> Vec<String> {
-    fn walk(fragment: &Fragment, out: &mut String) {
-        for (_, item) in &fragment.items {
-            match item {
-                FragmentItem::Group(group) => walk(group, out),
-                FragmentItem::Text(run) => {
-                    out.push_str(&run.text);
-                    out.push(' ');
-                }
-                _ => {}
-            }
-        }
-    }
-    pages
-        .pages
-        .iter()
-        .map(|page| {
-            let mut out = String::new();
-            walk(&page.fragment, &mut out);
-            out
-        })
-        .collect()
 }
 
 /// More pages than any document here needs.

@@ -3,11 +3,11 @@
 //! variant shows as `hidden`, as `space` or as a placeholder keeps its
 //! place, and what it held reaches no output (SPEC §6.4).
 
-use std::io::{Cursor, Read};
-
 use folio::leaks::LEAK_TEXT;
 use folio::span_map::glyphs;
-use folio::{Abs, Name, Pages, Severity, Target, World};
+use folio::{Abs, Pages, Severity, Target, World};
+
+use super::support::{self, name, variant_pages as pages};
 
 /// The element of every test: a stem, an answer and a field of each kind.
 /// Its law and verdict are answers too.
@@ -41,28 +41,18 @@ fn world_using(more: &str, template: &str, rules: &str, content: &str) -> World 
                     [numbering-groups.sheet]\nvariants = [\"paper\", \"key\"]\n\
                     shared-counters = [\"figure\"]\n";
     let manifest = format!("{manifest}{more}");
-    let mut world = World::new(&manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source("main.fsty", &format!("{PAGE}{template}"))
-        .unwrap();
-    world.set_source("paper.fsty", rules).unwrap();
-    world.set_source("main.fol", content).unwrap();
-    world
+    support::match_pdf_world(
+        &manifest,
+        &[
+            ("main.fsty", &format!("{PAGE}{template}")),
+            ("paper.fsty", rules),
+            ("main.fol", content),
+        ],
+    )
 }
 
 fn world(template: &str, rules: &str) -> World {
     world_of(template, rules, CONTENT)
-}
-
-fn name(variant: &str) -> Name {
-    Name::new(variant).unwrap()
-}
-
-fn pages(world: &World, variant: &str) -> Pages {
-    folio::pages(world, Target::Pdf, Some(&name(variant)))
-        .unwrap()
-        .unwrap()
 }
 
 /// The text the pages show, without spaces.
@@ -618,11 +608,7 @@ fn a_hidden_header_stays_in_its_frame_in_word() {
         let world = world(&template, rules);
         let compiled = folio::compile(&world, Target::Docx, Some(&name("paper"))).unwrap();
         let bytes = compiled.output.unwrap().to_vec();
-        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-        let mut document = String::new();
-        (archive.by_name("word/document.xml").unwrap())
-            .read_to_string(&mut document)
-            .unwrap();
+        let document = support::read_part(&bytes, "word/document.xml");
         assert_eq!(
             document.matches("</w:tr>").count(),
             2,
@@ -877,12 +863,7 @@ fn assert_no_leak_found(world: &World) {
 fn office_part(world: &World, target: Target, part: &str) -> String {
     let compiled = folio::compile(world, target, Some(&name("paper"))).unwrap();
     let bytes = compiled.output.unwrap().to_vec();
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-    let mut text = String::new();
-    (archive.by_name(part).unwrap())
-        .read_to_string(&mut text)
-        .unwrap();
-    text
+    support::read_part(&bytes, part)
 }
 
 /// A cell shown as a space, or empty with a least height, has its border in

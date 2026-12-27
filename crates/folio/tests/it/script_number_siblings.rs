@@ -9,6 +9,8 @@ use folio::style::{NodeName, Styled, StyledNode};
 use folio::{BuildKey, Target, World};
 use folio_component::{Color, Value};
 
+use super::support;
+
 const MANIFEST: &str = r#"
 [project]
 entry = "main.fol"
@@ -20,10 +22,7 @@ styles = ["main.fsty"]
 const RED: Color = Color::rgb(0xd6, 0x27, 0x28);
 
 fn world(style: &str, text: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fsty", style).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fsty", style), ("main.fol", text)])
 }
 
 fn styles(world: &World) -> Styled {

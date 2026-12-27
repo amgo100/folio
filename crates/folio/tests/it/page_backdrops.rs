@@ -8,6 +8,8 @@ use folio::loader::Loader;
 use folio::{Fragment, FragmentItem, Name, Target, World};
 use folio_component::{PathItem, Point};
 
+use super::support;
+
 const MANIFEST: &str = r#"
 [project]
 entry = "main.fol"
@@ -39,16 +41,13 @@ fn world(main: &str, sheet: &str) -> World {
 
 /// A world whose project uses the package `@school/scan` of `lib`.
 fn with_package(lib: &str, sheet: &str) -> World {
-    let mut world = World::builder()
-        .build(
-            &format!("{MANIFEST}\n[components]\n\"@school/scan\" = {{ path = \"scan\" }}\n"),
-            None,
-        )
-        .unwrap();
-    world.set_source("main.fol", "Text").unwrap();
-    world
-        .set_source("styles/main.fsty", &format!("{PAGE}{sheet}"))
-        .unwrap();
+    let mut world = support::world(
+        &format!("{MANIFEST}\n[components]\n\"@school/scan\" = {{ path = \"scan\" }}\n"),
+        &[
+            ("main.fol", "Text"),
+            ("styles/main.fsty", &format!("{PAGE}{sheet}")),
+        ],
+    );
     world
         .set_file(
             "scan/folio-package.toml",

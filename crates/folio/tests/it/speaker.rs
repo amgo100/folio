@@ -4,9 +4,9 @@
 //! and no handout, whose slides are pictures of their slide pages. The
 //! corpus project `tests/corpus/speaker` is the fixture.
 
-use std::io::{Cursor, Read};
+use folio::{Fragment, FragmentItem, Target, World, diag};
 
-use folio::{Fragment, FragmentItem, Name, Target, World, diag};
+use super::support::{self, name, part};
 
 const MANIFEST: &str = include_str!("../../../../tests/corpus/speaker/folio.toml");
 const LESSON: &str = include_str!("../../../../tests/corpus/speaker/styles/lesson.fsty");
@@ -27,30 +27,9 @@ fn corpus(handout: &str) -> World {
     world
 }
 
-fn name(variant: &str) -> Name {
-    Name::new(variant).unwrap()
-}
-
 /// The parts of a PPTX file, by name.
 fn parts(bytes: &[u8]) -> Vec<(String, String)> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    (0..archive.len())
-        .map(|i| {
-            let mut file = archive.by_index(i).unwrap();
-            let name = file.name().unwrap().into_owned();
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).unwrap();
-            (name, String::from_utf8_lossy(&data).into_owned())
-        })
-        .collect()
-}
-
-fn part<'a>(parts: &'a [(String, String)], name: &str) -> &'a str {
-    &parts
-        .iter()
-        .find(|(n, _)| n == name)
-        .unwrap_or_else(|| panic!("no part {name}"))
-        .1
+    support::parts(bytes)
 }
 
 /// The text of the glyph runs on a build's pages.

@@ -3,21 +3,16 @@
 //! never in the variant's own build.
 
 use folio::ghosts::{GHOST_OPACITY, ghost_pages};
-use folio::{Fragment, FragmentItem, Name, Target, World};
+use folio::{Fragment, FragmentItem, Target, World};
+
+use super::support::{self, name};
 
 fn world(style: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.exam]\ntargets = [\"pdf\"]\n\n\
                     [variants.markscheme]\ntargets = [\"pdf\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_source("styles/main.fsty", style).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
-}
-
-fn name(variant: &str) -> Name {
-    Name::new(variant).unwrap()
+    support::world(manifest, &[("styles/main.fsty", style), ("main.fol", text)])
 }
 
 /// Each glyph run's text on the pages with its fill's opacity, and each

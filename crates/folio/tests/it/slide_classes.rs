@@ -3,9 +3,9 @@
 //! styles its content, and the slide element gives its slide's layout,
 //! background, slide master and transition.
 
-use std::io::{Cursor, Read};
-
 use folio::{Abs, FragmentItem, Name, Pages, Slides, Target, World};
+
+use super::support::{self, part, size_of};
 
 /// Two slide masters, `Plain` and `Wide`, and two layouts.
 const SHEET: &str = "slide-master \"Wide\" {\n\
@@ -63,22 +63,6 @@ fn diagnostics(world: &World, target: Target) -> Vec<String> {
         .iter()
         .map(|d| d.message.to_string())
         .collect()
-}
-
-/// The font size of the first run that shows `word`.
-fn size_of(pages: &Pages, word: &str) -> Abs {
-    fn walk(fragment: &folio::Fragment, word: &str) -> Option<Abs> {
-        fragment.items.iter().find_map(|(_, item)| match item {
-            FragmentItem::Group(group) => walk(group, word),
-            FragmentItem::Text(run) if run.text.contains(word) => Some(run.size),
-            _ => None,
-        })
-    }
-    pages
-        .pages
-        .iter()
-        .find_map(|page| walk(&page.fragment, word))
-        .unwrap_or_else(|| panic!("no run shows {word:?}"))
 }
 
 /// The fill of the shape a page draws first, behind all else, if it is
@@ -238,25 +222,8 @@ fn pptx(world: &World) -> (Vec<(String, String)>, Vec<String>) {
         .map(|d| d.message.to_string())
         .collect();
     let bytes = compiled.output.expect("a PPTX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let parts = (0..archive.len())
-        .map(|i| {
-            let mut file = archive.by_index(i).unwrap();
-            let name = file.name().unwrap().into_owned();
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).unwrap();
-            (name, String::from_utf8_lossy(&data).into_owned())
-        })
-        .collect();
+    let parts = support::parts(&bytes);
     (parts, messages)
-}
-
-fn part<'a>(parts: &'a [(String, String)], name: &str) -> &'a str {
-    &parts
-        .iter()
-        .find(|(n, _)| n == name)
-        .unwrap_or_else(|| panic!("no part {name}"))
-        .1
 }
 
 #[test]

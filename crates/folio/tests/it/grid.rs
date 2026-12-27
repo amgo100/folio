@@ -4,7 +4,9 @@
 //! or where a row fits on no page, and header rows set again on every page
 //! that continues a grid.
 
-use folio::{Abs, Diagnostic, Fragment, FragmentItem, Page, Pages, Point, Target, World};
+use folio::{Abs, Fragment, FragmentItem, Page, Pages, Point, Target, World};
+
+use super::support::{self, diagnostics, manifest, page_runs, pages};
 
 /// A5 with 15mm margins: a body of 118mm by 180mm.
 const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
@@ -12,8 +14,7 @@ const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm;
                     doc { font: \"Source Serif 4\"; font-size: 10pt; justify: false; }\n";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
@@ -22,41 +23,11 @@ fn world(style: &str, text: &str) -> World {
     world
 }
 
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
-}
-
 fn codes(world: &World) -> Vec<String> {
     diagnostics(world)
         .iter()
         .filter_map(|d| d.code.as_deref().map(str::to_owned))
         .collect()
-}
-
-/// The text runs of a fragment and its descendants, each with where its
-/// baseline starts on the page, in painting order.
-fn runs(fragment: &Fragment, at: Point, out: &mut Vec<(Point, String)>) {
-    for (pos, item) in &fragment.items {
-        let here = Point::new(at.x + pos.x, at.y + pos.y);
-        match item {
-            FragmentItem::Group(group) => runs(group, here, out),
-            FragmentItem::Text(run) => out.push((here, run.text.to_string())),
-            _ => {}
-        }
-    }
-}
-
-fn page_runs(page: &Page) -> Vec<(Point, String)> {
-    let mut out = Vec::new();
-    runs(&page.fragment, Point::zero(), &mut out);
-    out
 }
 
 /// The run whose text starts with `text` on a page.
@@ -1279,9 +1250,7 @@ fn variant_hashes(text: &str, variant: &str) -> (Vec<u64>, Vec<String>) {
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.exam]\ntargets = [\"pdf\"]\n\n\
                     [variants.markscheme]\ntargets = [\"pdf\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_source("styles/main.fsty", PAGE).unwrap();
-    world.set_source("main.fol", text).unwrap();
+    let world = support::world(manifest, &[("styles/main.fsty", PAGE), ("main.fol", text)]);
     let name = folio::Name::new(variant).unwrap();
     let compiled = folio::compile(&world, Target::Pdf, Some(&name)).unwrap();
     let messages = compiled

@@ -3,9 +3,9 @@
 //! text boxes in the margin beside their anchors' lines, each the other
 //! as `docx-note` asks.
 
-use std::io::{Cursor, Read};
-
 use folio::{Name, Target, World};
+
+use super::support::{self, compile_docx as compile, match_pdf_corpus as corpus, part};
 
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
@@ -31,37 +31,6 @@ fn world(styles: &str, text: &str) -> World {
         )
         .unwrap();
     world
-}
-
-/// The compiled file's parts, by name, and the build's diagnostics.
-fn compile(world: &World) -> (Vec<(String, String)>, Vec<String>) {
-    let variant = Name::new("notes").unwrap();
-    let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
-    let messages = compiled
-        .diagnostics
-        .iter()
-        .map(|d| d.message.to_string())
-        .collect();
-    let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let parts = (0..archive.len())
-        .map(|i| {
-            let mut file = archive.by_index(i).unwrap();
-            let name = file.name().unwrap().into_owned();
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).unwrap();
-            (name, String::from_utf8_lossy(&data).into_owned())
-        })
-        .collect();
-    (parts, messages)
-}
-
-fn part<'a>(parts: &'a [(String, String)], name: &str) -> &'a str {
-    &parts
-        .iter()
-        .find(|(n, _)| n == name)
-        .unwrap_or_else(|| panic!("no part {name}"))
-        .1
 }
 
 fn has(parts: &[(String, String)], name: &str) -> bool {
@@ -437,20 +406,6 @@ fn a_sequence_word_writes_otherwise_is_reported() {
     );
 }
 
-/// A corpus project's world, read as `folio build` reads it.
-fn corpus(name: &str) -> World {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/corpus")
-        .join(name);
-    let mut loader = folio::loader::Loader::new(&dir).unwrap();
-    let mut world = loader.world(World::builder()).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    let mut warnings = Vec::new();
-    loader.load(&mut world, &mut warnings).unwrap();
-    world.load_fonts(&dir, None).unwrap();
-    world
-}
-
 /// The value of attribute `name` in the first tag of `xml`.
 fn attr<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
     let tag = &xml[..xml.find('>')?];
@@ -598,16 +553,7 @@ fn check_notes_stay_in_the_margin(project: &str, variant: &str, column: f64, ble
     let variant = Name::new(variant).unwrap();
     let compiled = folio::compile(&world, Target::Docx, Some(&variant)).unwrap();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut read = |name: &str| {
-        let mut out = String::new();
-        archive
-            .by_name(name)
-            .unwrap()
-            .read_to_string(&mut out)
-            .unwrap();
-        out
-    };
+    let read = |name: &str| support::read_part(&bytes, name);
     let document = read("word/document.xml");
     let mirrored = read("word/settings.xml").contains("<w:mirrorMargins/>");
     let geometry = page_geometry(&document);
@@ -1102,4 +1048,23 @@ fn a_display_in_a_footnote_has_the_size_of_its_text() {
     let style = &styles[styles.find("w:styleId=\"FootnoteText\"").unwrap()..];
     let style = &style[..style.find("</w:style>").unwrap()];
     assert!(style.contains("<w:sz w:val=\"16\"/>"), "{style}");
+}
+
+/// Past 3999, where Word's roman numerals go on (`mmmm`), Folio writes
+/// digits, and so does the Word file (#2163).
+#[test]
+fn a_roman_footnote_number_past_3999_is_digits() {
+    let world = world(
+        "footnote { numbering: \"i\"; }\n",
+        "#for i in range(4001) [A.#footnote[B.] ]\n",
+    );
+    let (parts, _) = compile(&world);
+    let document = part(&parts, "word/document.xml");
+    let custom = |id: u32, mark: &str| {
+        document.contains(&format!(
+            r#"<w:footnoteReference w:customMarkFollows="1" w:id="{id}"/><w:t xml:space="preserve">{mark}</w:t>"#
+        ))
+    };
+    assert_eq!(document.matches("w:customMarkFollows").count(), 2);
+    assert!(custom(4000, "4000") && custom(4001, "4001"));
 }

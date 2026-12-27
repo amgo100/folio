@@ -14,6 +14,8 @@
 // front end draws the parts' outlines, points, the selection and the
 // draft from `state` and feeds pointer events in page points.
 
+import { mapThrough } from "@folio/editor/text";
+
 import type { GraphicCore } from "./core.ts";
 import { fromPage, holds, ownAt, partAt, pointAt, snap } from "./geometry.ts";
 import type { EditEvent, Graphic, NewPrimitive, PagePoint, Replacement } from "./types.ts";
@@ -127,7 +129,7 @@ export class GraphicEditor {
    */
   sourceChanged(event: EditEvent) {
     if (event.path !== this.#path || this.#own.has(event)) return;
-    this.#at = mapOffset(this.#at, event.changes);
+    this.#at = mapPlace(this.#at, event.changes);
   }
 
   /** Reads the drawing again after the source changed, where `sourceChanged` has followed it. */
@@ -490,7 +492,7 @@ export class GraphicEditor {
   }
 
   #record(event: EditEvent) {
-    if (event.path === this.#path) this.#at = mapOffset(this.#at, event.changes);
+    if (event.path === this.#path) this.#at = mapPlace(this.#at, event.changes);
     this.#own.add(event);
     this.events.push(event);
   }
@@ -519,19 +521,5 @@ export function primitiveOf(draft: Draft): NewPrimitive {
 const encoder = new TextEncoder();
 const bytes = (text: string) => encoder.encode(text).length;
 
-/** Where byte `at` goes through an editing event's changes, each a list of replacements in the text before it, in order: a byte inside a replaced range goes to its start. */
-export function mapOffset(at: number, changes: Replacement[][]): number {
-  for (const edit of changes) {
-    let shift = 0;
-    let to = -1;
-    for (const r of edit) {
-      if (at >= r.end) shift += bytes(r.text) - (r.end - r.start);
-      else {
-        if (at > r.start) to = r.start + shift;
-        break;
-      }
-    }
-    at = to >= 0 ? to : at + shift;
-  }
-  return at;
-}
+/** Where byte `at` goes through an editing event's changes: after text inserted at it, and to the start of text replaced around it. */
+const mapPlace = (at: number, changes: Replacement[][]) => mapThrough(at, changes, "insertion", "start");

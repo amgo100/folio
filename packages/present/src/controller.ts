@@ -28,7 +28,7 @@ export interface PresentCore {
   /** With `named`, the lists may leave out their pictures' files, which `picture` then gives. */
   step(slide: number, step: number, named?: boolean): StepLists;
   /** What a slide's step changes and its transition play; from host API 0.2.66. */
-  effects?(slide: number): SlideEffects;
+  effects?(slide: number): SlideEffects | null;
   /** With `named`, as for `step`. */
   painted(named?: boolean): Uint8Array | null;
   /**
@@ -112,6 +112,10 @@ export class LeakError extends Error {
 
 const key = (p: Place) => `${p.slide}:${p.step}:${p.part ?? 0}`;
 
+/** Whether a place comes after another in the deck. */
+const isAfter = (a: Place, b: Place): boolean =>
+  (a.slide - b.slide || a.step - b.step || (a.part ?? 0) - (b.part ?? 0)) > 0;
+
 /** The presentation's clock on the host's clock, in microseconds. */
 class ElapsedClock {
   counted = 0;
@@ -162,6 +166,8 @@ export class SessionController {
   #blank = false;
   #laser: [number, number] | null = null;
   readonly #clock = new ElapsedClock();
+  /** The place left by a `goTo` marked as a move forward, until the windows are told. */
+  #left: string | null = null;
   /** The host's clock at its last tick, in microseconds since the session started. */
   #now = 0;
 
@@ -304,7 +310,7 @@ export class SessionController {
     const core = this.#core;
     switch (command?.type) {
       case "goTo":
-        return navigate && this.#move(() => core.goTo(command.slide, command.step, command.part));
+        return navigate && this.#move(() => core.goTo(command.slide, command.step, command.part), command.forward);
       case "goToLabel":
         return navigate && this.#move(() => core.goToLabel(String(command.label)));
       case "next":
@@ -372,13 +378,16 @@ export class SessionController {
 
   /**
    * Moves through the deck; whether it moved. The first move starts the
-   * clock, and the pointer stays only on the same slide.
+   * clock, and the pointer stays only on the same slide. With `forward`, a
+   * move to a later place plays its effects as one to the next place does.
    */
-  #move(go: () => boolean): boolean {
+  #move(go: () => boolean, forward = false): boolean {
     const before = this.#place();
     if (!go()) return false;
+    const after = this.#place();
+    this.#left = forward && before && after && isAfter(after, before) ? key(before) : null;
     this.#clock.start(this.#now);
-    if (before?.slide !== this.#place()?.slide) this.#laser = null;
+    if (before?.slide !== after?.slide) this.#laser = null;
     return true;
   }
 
@@ -392,14 +401,19 @@ export class SessionController {
    */
   #broadcast(force = true): void {
     if (this.#channels.size === 0) {
+      this.#left = null;
       if (force) this.#seq += 1;
       return;
     }
     const seq = this.#seq + 1;
-    // Painted once for all windows.
-    const painted = this.#core.painted(this.#named);
-    for (const channel of this.#channels) {
-      this.#send(channel, seq, painted, force);
+    try {
+      // Painted once for all windows.
+      const painted = this.#core.painted(this.#named);
+      for (const channel of this.#channels) {
+        this.#send(channel, seq, painted, force);
+      }
+    } finally {
+      this.#left = null;
     }
     if (force) this.#seq = seq;
   }
@@ -407,13 +421,15 @@ export class SessionController {
   /**
    * What a window is sent where the place shown is not the one it has: the
    * step's lists, a presenter's next step's too, the slide's effects where
-   * it has another's, and whether the place is the next after the one it
-   * had; with the place after, which the channel keeps.
+   * it has another's, and whether it moves forward from the one it had, to
+   * the next place or as the host says; with the place after, which the
+   * channel keeps.
    */
   #moved(channel: Channel, place: Place): { move: Move & { nextStep?: StepLists | null }; next: string | null } {
     const core = this.#core;
     const move: Move & { nextStep?: StepLists | null } = {
-      step: core.step(place.slide, place.step, this.#named), forward: channel.next === key(place),
+      step: core.step(place.slide, place.step, this.#named),
+      forward: channel.next === key(place) || (this.#left !== null && channel.has === this.#left),
     };
     if (channel.effectsOf !== place.slide) move.effects = core.effects?.(place.slide) ?? null;
     const next = core.presenter()?.next ?? null;

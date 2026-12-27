@@ -9,6 +9,8 @@ use folio::{Name, Severity, Target, World};
 use folio_ooxml::ZipOptions;
 use folio_ooxml::deck::{Deck, DeckSlide, Frame, Layout, LayoutPlaceholder, PlaceholderKind};
 
+use super::support;
+
 /// A 4:3 template with a "Title Slide" and a "Title and Content" layout,
 /// as PowerPoint names them.
 fn template() -> Vec<u8> {
@@ -94,10 +96,10 @@ fn world(template: Option<Vec<u8>>) -> World {
     let manifest = "[components]\nunits = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\", \"pdf\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world.set_source("styles/main.fsty", STYLES).unwrap();
-    world.set_source("main.fol", TEXT).unwrap();
+    let mut world = support::match_pdf_world(
+        manifest,
+        &[("styles/main.fsty", STYLES), ("main.fol", TEXT)],
+    );
     if let Some(bytes) = template {
         world.set_file("templates/school.potx", bytes).unwrap();
     }
@@ -267,10 +269,7 @@ fn a_template_outside_the_project_is_an_error() {
 
 /// `file` with the body placeholder of `part` anchored in the middle.
 fn anchored(file: &[u8], part: &str) -> Vec<u8> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(file)).unwrap();
-    let mut xml = String::new();
-    let mut entry = archive.by_name(part).unwrap();
-    entry.read_to_string(&mut xml).unwrap();
+    let xml = support::read_part(file, part);
     let body = xml.find("type=\"body\"").or_else(|| xml.find("idx=\"1\""));
     let body = body.expect("a body placeholder");
     let at = body + xml[body..].find("<a:bodyPr").expect("its settings");

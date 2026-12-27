@@ -4,21 +4,14 @@
 //! a stylesheet or on the element, and a region's samples rewritten, every
 //! build then clean.
 
-use std::path::{Path, PathBuf};
-
-use folio::loader::Loader;
 use folio::step_edit::{self, Change, Control, StepEditError};
 use folio::{Name, Target, World};
 
+use super::support::{self, manifest};
+
 /// The acceptance lesson, read as `folio build` reads it.
 fn lesson() -> World {
-    let dir: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/lesson");
-    let mut loader = Loader::new(&dir).unwrap();
-    let mut world = loader.world(World::builder()).unwrap();
-    let mut warnings = Vec::new();
-    loader.load(&mut world, &mut warnings).unwrap();
-    world.load_fonts(&dir, None).unwrap();
-    world
+    support::corpus("lesson")
 }
 
 fn slides() -> Name {
@@ -346,11 +339,10 @@ fn a_sliders_form_edits_its_range_and_default() {
 
 /// A one-slide deck in memory.
 fn small(main: &str) -> World {
-    let mut world =
-        World::new("[components]\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n")
-            .unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world
+    support::world(
+        manifest!("[components]\ninputs = {}\n\n", ""),
+        &[("main.fol", main)],
+    )
 }
 
 #[test]

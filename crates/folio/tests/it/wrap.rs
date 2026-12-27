@@ -7,6 +7,10 @@
 
 use folio::{Abs, Fragment, FragmentItem, Pages, Point, Target, World};
 
+use super::support::manifest;
+
+use super::support::{find, pages, prose, runs_of_pages as runs};
+
 /// A small page with a body of 81mm by 124mm, and a figure 30mm wide that
 /// text wraps around.
 const PAGE: &str = "section.two { columns: 2; }\npage { page-size: 105mm 148mm; margin-top: 12mm; margin-bottom: 12mm; \
@@ -24,9 +28,8 @@ fn figure(class: &str, height: f64, caption: &str) -> String {
 }
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"main.fsty\"]\n\
-                    [components]\nmulticol = {}\n";
+    let manifest =
+        manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n[components]\nmulticol = {}\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("main.fsty", &format!("{PAGE}{style}"))
@@ -43,59 +46,6 @@ fn world(style: &str, text: &str) -> World {
             .unwrap();
     }
     world
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-/// Every glyph run on the pages: its page, where its baseline starts on
-/// the page, and its text.
-fn runs(pages: &Pages) -> Vec<(usize, Point, String)> {
-    fn walk(fragment: &Fragment, at: Point, page: usize, out: &mut Vec<(usize, Point, String)>) {
-        for (pos, item) in &fragment.items {
-            let here = Point::new(at.x + pos.x, at.y + pos.y);
-            match item {
-                FragmentItem::Group(group) => walk(group, here, page, out),
-                FragmentItem::Text(run) => {
-                    let text: String = run
-                        .glyphs
-                        .iter()
-                        .map(|g| &run.text[g.range.start as usize..g.range.end as usize])
-                        .collect();
-                    out.push((page, here, text));
-                }
-                _ => {}
-            }
-        }
-    }
-    let mut out = Vec::new();
-    for (i, page) in pages.pages.iter().enumerate() {
-        walk(&page.fragment, Point::zero(), i, &mut out);
-    }
-    out
-}
-
-/// The first run that shows `word`: its page and where its baseline starts.
-#[track_caller]
-fn find(pages: &Pages, word: &str) -> (usize, Point) {
-    runs(pages)
-        .into_iter()
-        .find(|(.., text)| text.contains(word))
-        .map(|(page, at, _)| (page, at))
-        .unwrap_or_else(|| panic!("no run shows {word:?}"))
-}
-
-/// A paragraph of `n` words starting with `first`.
-fn prose(first: &str, n: usize) -> String {
-    let words = ["force", "energy", "momentum", "field", "charge", "wave"];
-    let mut out = String::from(first);
-    for i in 0..n {
-        out.push(' ');
-        out.push_str(words[i % words.len()]);
-    }
-    out.push('.');
-    out
 }
 
 /// The body's left edge and width.

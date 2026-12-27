@@ -46,6 +46,7 @@ use std::sync::Arc;
 
 use ecow::{EcoString, eco_format};
 use folio_syntax::Span;
+use folio_text::is_combining_mark;
 
 use crate::layout::alphabet::{ALPHABETS, Alphabet, auto, style};
 use crate::{
@@ -1127,7 +1128,7 @@ impl<'s> Parser<'s> {
         let rest = &self.src[range.end..];
         let marks = rest
             .char_indices()
-            .find(|&(_, c)| !is_combining(c))
+            .find(|&(_, c)| !is_combining_mark(c))
             .map_or(rest.len(), |(i, _)| i);
         if marks > 0 {
             self.pos = range.end + marks;
@@ -2578,11 +2579,6 @@ fn is_delimiter(tok: Tok<'_>) -> bool {
     }
 }
 
-/// Whether a character is a combining mark.
-fn is_combining(c: char) -> bool {
-    matches!(c, '\u{300}'..='\u{36F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}' | '\u{20D0}'..='\u{20FF}' | '\u{FE20}'..='\u{FE2F}')
-}
-
 /// The error of an alignment point where none can stand.
 fn misplaced_align_point(range: Range<usize>) -> TexError {
     TexError::new(
@@ -2714,7 +2710,9 @@ const NAMES: &[&str] = &[
 ];
 
 /// The edit distance between two names, in characters, counting the
-/// transposition of two neighbours as one edit.
+/// transposition of two neighbours as one edit, unlike
+/// `folio_component::edit_distance`: short command names are one edit away
+/// at most, and swapped letters (`\itn`) are a common slip in them.
 fn distance(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();

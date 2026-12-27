@@ -3,20 +3,15 @@
 //! words in English and Polish, and the diagnostics of references that do
 //! not resolve.
 
-use folio::{Compiled, Severity, Target, World, diag};
+use folio::{Compiled, Severity, Target, World};
 
-fn manifest(lang: &str) -> String {
-    format!(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-         lang = \"{lang}\"\nstyles = [\"styles/main.fsty\"]\n"
-    )
-}
+use super::support::{self, located, manifest_in as manifest};
 
 fn world(lang: &str, style: &str, text: &str) -> World {
-    let mut world = World::new(&manifest(lang)).unwrap();
-    world.set_source("styles/main.fsty", style).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(
+        &manifest(lang),
+        &[("styles/main.fsty", style), ("main.fol", text)],
+    )
 }
 
 /// The text of every paragraph, with no-break spaces written `~`.
@@ -32,21 +27,6 @@ fn paragraphs(world: &World) -> Vec<String> {
 
 fn compile(world: &World) -> Compiled {
     folio::compile(world, Target::Pdf, None).unwrap()
-}
-
-/// Each diagnostic's severity, message and the source text it points at.
-fn located(world: &World, compiled: &Compiled) -> Vec<(Severity, String, String)> {
-    compiled
-        .diagnostics
-        .iter()
-        .map(|d| {
-            let at = diag::locate(world, d.span).map_or(String::new(), |l| {
-                let source = world.source(&l.path).unwrap();
-                source.text()[l.bytes].to_string()
-            });
-            (d.severity, d.message.to_string(), at)
-        })
-        .collect()
 }
 
 fn messages(world: &World) -> Vec<String> {

@@ -6,6 +6,8 @@ use folio::mirror::ListKind;
 use folio::mirror::{MirrorNode, MirrorRole, page_mirror};
 use folio::{BuildKey, Name, Target, World};
 
+use super::support::{self, corpus as project};
+
 fn world(text: &str) -> World {
     world_styled("doc { font: \"Source Serif 4\"; font-size: 10pt; }\n", text)
 }
@@ -13,23 +15,10 @@ fn world(text: &str) -> World {
 fn world_styled(styles: &str, text: &str) -> World {
     let manifest = "[components]\nunits = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_source("styles/main.fsty", styles).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
-}
-
-/// A corpus project, read as `folio build` reads it.
-fn project(name: &str) -> World {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/corpus")
-        .join(name);
-    let mut loader = folio::loader::Loader::new(&dir).unwrap();
-    let mut world = loader.world(World::builder()).unwrap();
-    let mut warnings = Vec::new();
-    loader.load(&mut world, &mut warnings).unwrap();
-    world.load_fonts(&dir, None).unwrap();
-    world
+    support::world(
+        manifest,
+        &[("styles/main.fsty", styles), ("main.fol", text)],
+    )
 }
 
 fn pdf(variant: Option<&str>) -> BuildKey {
