@@ -749,6 +749,10 @@ fn a_layout_grids_filled_cells_are_level_boxes() {
     assert!(boxed.expect("the box").contains("DDEEFF"), "{slide}");
     let [short, long] = ["Short.", "A text"].map(|t| frame(&slide, t));
     assert_eq!((short[1], short[3]), (long[1], long[3]));
+    // They stay level when one is edited; a box alone grows.
+    assert!(!slide.contains("<a:spAutoFit/>"), "{slide}");
+    let alone = self::slide(CELLS, "#grid[\n#cell(class: \"card\")[Short.]\n]");
+    assert!(alone.contains("<a:spAutoFit/>"), "{alone}");
 }
 
 /// Pipe rows, data rows and header rows each make a grid a table, in a

@@ -1594,7 +1594,7 @@ impl<'a> Maker<'_, 'a, '_> {
                         }
                         continue;
                     }
-                    slide.shapes.push(arrange::shape(object, frame));
+                    slide.shapes.push(arrange::shape(object, frame, slot.level));
                     placed.shapes.push(Some(key.0));
                 }
             }

@@ -749,8 +749,9 @@ pub enum Shape {
         /// The shape. Heads and tails on its line are left out.
         shape: Box<crate::shapes::Shape>,
     },
-    /// One shape with its fill, outline and text, as tall as its text: an
-    /// element's box as PowerPoint draws one itself (SPEC §11.5).
+    /// One shape with its fill, outline and text, as tall as its text where
+    /// that `grows`: an element's box as PowerPoint draws one itself
+    /// (SPEC §11.5).
     Callout {
         /// Where, its panel's frame.
         frame: Frame,
@@ -3699,8 +3700,8 @@ impl Deck {
         w.end("p:sp");
     }
 
-    /// A box as one shape, which grows with its text: a rectangle, or a
-    /// rounded one, whose text PowerPoint insets by its corners too.
+    /// A box as one shape: a rectangle, or a rounded one, whose text
+    /// PowerPoint insets by its corners too.
     fn write_callout(
         &self,
         w: &mut XmlWriter,
@@ -3746,7 +3747,7 @@ impl Deck {
             ("rtlCol", "0"),
         ];
         w.start("a:bodyPr", &attrs);
-        w.empty("a:spAutoFit", &[]);
+        write_autofit(w, &panel.body);
         w.end("a:bodyPr");
         w.empty("a:lstStyle", &[]);
         write_paragraphs(w, &panel.body, &self.language, &mut cx.log, true, fallback);
