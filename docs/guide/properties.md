@@ -193,7 +193,7 @@ Applies to pages only: page properties go in the `page { .. }` rule, or in a rul
 | `margin-outer` | A length: the margin on the other side | `20mm` | no | yes |
 | `sides` | `one`, or `two`: left-hand pages mirror the inner and outer margins | `one` | no | yes |
 | `page-breaks` | `look-ahead`: a page of a PDF ends where it and the three pages after it leave the least empty; `forward`: where the page alone does | `look-ahead` | no | yes |
-| `page-numbering` | `none`, or a pattern whose last counting symbol (`1`, `i`, `I`, `a`, `A` or `*`) counts the pages: `"i"`, `"A-1"`. Each numbering counts its own pages from 1; a page with `none` has no number and is not counted | `"1"` | no | yes, but Word numbers pages 1, 2, 3 throughout, and a deck's slides keep their slide numbers |
+| `page-numbering` | `none`, or a pattern whose last counting symbol (`1`, `i`, `I`, `a`, `A` or `*`) counts the pages: `"i"`, `"A-1"`. Each numbering counts its own pages from 1; a page with `none` has no number and is not counted | `"1"` | no | yes, but a deck's slides keep their slide numbers, and Word has no `*` |
 | `page-count-multiple` | `1`, `2` or `4`: pads the document with pages of the `blank` master to a multiple of that many pages | `1` | no | yes |
 | `float-area-max` | A percentage: the most of the body that floats at a page's top and foot may take | `70%` | no | yes |
 | `text-area-min` | A percentage: the least of the body that a page with floats at its top or foot leaves its text | `20%` | no | yes |

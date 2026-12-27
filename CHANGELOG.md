@@ -165,10 +165,10 @@ warning that offers to move its pin.
   master, theme and layouts, matched to your `slide-layout` names, so the
   slides look like the rest of the school's. Folio warns of what the
   template replaces, of layout names it lacks, and leaves its macros out.
-- **Number front pages separately** in a PDF: `page.front {
+- **Number front pages separately**: `page.front {
   page-numbering: "i"; }` numbers its pages i, ii, iii, and the body after
   them starts at page 1. References, contents lists and a PDF viewer's page
-  box show the same numbers. Word files keep 1, 2, 3 for now.
+  box show the same numbers, and a Word file numbers its pages so itself.
 - **A footer on every slide in PowerPoint**: the slide master's `footer {
   content: field(doc.title) " · " slide-number(); }` becomes PowerPoint's
   footer, its slide number one PowerPoint keeps up to date.

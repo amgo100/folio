@@ -50,7 +50,9 @@ pub use notes::{Footnote, NoteFormat, NoteMark, NoteNumbering, NoteSeparator, Re
 pub use numbering::{
     AbstractList, Instance, Level, NumFormat, NumRef, Numbering, Suffix, paragraphs_mut,
 };
-pub use sections::{Columns, HeaderFooter, PageSetup, Section, SectionStart};
+pub use sections::{
+    Columns, HeaderFooter, PageNumberFormat, PageNumbering, PageSetup, Section, SectionStart,
+};
 pub use styles::{
     Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, HeaderStops, LineHeight,
     ParagraphBorders, ParagraphFormat, ParagraphStyle, Rule, RunFormat, VertAlign,

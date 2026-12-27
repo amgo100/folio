@@ -541,11 +541,7 @@ pub fn settle(db: &dyn Db, build: Build<'_>) -> PageNumbers {
                 let page = page?;
                 Some(PageRef {
                     place: u32::try_from(page + 1).ok()?,
-                    // Word numbers its pages by their place (D-881-1).
-                    label: match build.target(db) {
-                        folio_component::Target::Docx => eco_format!("{}", page + 1),
-                        _ => pages.pages.get(page)?.number.label(),
-                    },
+                    label: pages.pages.get(page)?.number.label(),
                 })
             })
             .collect();

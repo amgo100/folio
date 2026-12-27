@@ -151,6 +151,73 @@ impl Columns {
     }
 }
 
+/// How Word writes page numbers (`ST_NumberFormat`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum PageNumberFormat {
+    /// 1, 2, 3.
+    #[default]
+    Decimal,
+    /// i, ii, iii.
+    LowerRoman,
+    /// I, II, III.
+    UpperRoman,
+    /// a, b, c.
+    LowerLetter,
+    /// A, B, C.
+    UpperLetter,
+}
+
+impl PageNumberFormat {
+    fn value(self) -> &'static str {
+        match self {
+            Self::Decimal => "decimal",
+            Self::LowerRoman => "lowerRoman",
+            Self::UpperRoman => "upperRoman",
+            Self::LowerLetter => "lowerLetter",
+            Self::UpperLetter => "upperLetter",
+        }
+    }
+
+    /// The switch that writes a field's count so, such as `NUMPAGES`'s,
+    /// which does not follow the section's format; `None` for 1, 2, 3.
+    pub fn switch(self) -> Option<&'static str> {
+        match self {
+            Self::Decimal => None,
+            Self::LowerRoman => Some("\\* roman"),
+            Self::UpperRoman => Some("\\* ROMAN"),
+            Self::LowerLetter => Some("\\* alphabetic"),
+            Self::UpperLetter => Some("\\* ALPHABETIC"),
+        }
+    }
+}
+
+/// How the pages of a section are numbered (`w:pgNumType`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct PageNumbering {
+    /// How `PAGE` and the `PAGEREF` fields to its pages write them.
+    pub format: PageNumberFormat,
+    /// The number of its first page; `None` counts on from the section
+    /// before it.
+    pub start: Option<u32>,
+}
+
+impl PageNumbering {
+    /// Writes its `w:pgNumType`, where it is not Word's default.
+    fn write(self, w: &mut XmlWriter) {
+        let start = self.start.map(|start| start.to_string());
+        let mut attrs = Vec::new();
+        if self.format != PageNumberFormat::Decimal {
+            attrs.push(("w:fmt", self.format.value()));
+        }
+        if let Some(start) = &start {
+            attrs.push(("w:start", start.as_str()));
+        }
+        if !attrs.is_empty() {
+            w.empty("w:pgNumType", &attrs);
+        }
+    }
+}
+
 /// A section: a run of the body's blocks on the pages of one master.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Section {
@@ -169,6 +236,8 @@ pub struct Section {
     pub footers: HeaderFooter,
     /// How Word numbers its footnotes ([`super::notes`]).
     pub footnotes: super::notes::NoteNumbering,
+    /// How Word numbers its pages (D-881-1).
+    pub numbering: PageNumbering,
     /// The pitch of its baseline grid (SPEC §7.3), in twentieths of a
     /// point: written as its document grid's (`w:docGrid w:linePitch`),
     /// without Word's snapping to it, which would round the lines of
@@ -427,7 +496,9 @@ pub(crate) fn write_section(
             ("w:gutter", "0"),
         ],
     );
-    // `w:cols` stands after the margins, before `w:titlePg`.
+    // `w:pgNumType` and `w:cols` stand after the margins, before
+    // `w:titlePg`.
+    section.numbering.write(w);
     if let Some(columns) = &section.columns {
         columns.write(w);
     }

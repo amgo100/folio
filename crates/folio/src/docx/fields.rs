@@ -403,7 +403,14 @@ fn references(cx: &mut Cx<'_>, resolution: &Resolution, items: &mut Vec<Item>) {
             })
             .collect();
         let text: String = texts.concat();
+        // Word would number a page that has no number (D-881-1).
+        let unnumbered = reference.page.is_some()
+            && reference
+                .target
+                .and_then(|t| resolution.pages.page(t.location))
+                .is_some_and(|page| page.label.is_empty());
         let (kind, range) = match &reference.page {
+            Some(_) if unnumbered => (Kind::Link, 0..text.len()),
             Some(word) if word.is_empty() => (Kind::Page, 0..text.len()),
             Some(word) => {
                 let lead = format!("{word}{NBSP}");
@@ -814,6 +821,10 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
             }
         }
     };
+    // Word would number the pages without a number (D-881-1).
+    if entries.iter().any(|e| e.page.is_empty()) {
+        return false;
+    }
     let provenance = cx.id(block.span, block.location);
     let last = entries.len() - 1;
     let sides = cx.place.sides(false);

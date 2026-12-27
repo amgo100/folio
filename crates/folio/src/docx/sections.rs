@@ -10,7 +10,7 @@
 //!   section can in Word.
 //! - Each section's headers and footers are its master's `page header`
 //!   and `page footer`: `page-number()` a `PAGE` field, `page-count()` a
-//!   `NUMPAGES` field, and the running
+//!   `NUMPAGES` or `SECTIONPAGES` field ([`numbers`]), and the running
 //!   marks `first-mark(x)` and `last-mark(x)` `STYLEREF` fields where the
 //!   paragraphs of the marks of `x` have a Word style of their own, which
 //!   Word's search of the page for the style's first or last paragraph,
@@ -30,16 +30,19 @@
 
 use std::collections::HashMap;
 
-use ecow::EcoString;
+use ecow::{EcoString, eco_format};
 use folio_component::{Abs, Location, Value};
-use folio_core::layout::{Extend, PageMaster, Region};
+use folio_core::layout::{Extend, PageMaster, PageNumber, Pages, Region};
+use folio_core::pipeline::resolve_counters;
+use folio_core::resolve::PagePattern;
 use folio_core::style::{ColumnProps, ComputedStyle, FurnitureParts, MasterStyle, Styled};
 use folio_core::text::{TextBlock, TextFlow};
 use folio_ooxml::docx::drawing::Anchored;
 use folio_ooxml::docx::tables::LineStyle;
 use folio_ooxml::docx::{
-    Block, Border, BuiltinStyle, Columns, Field, FrameSide, HeaderStops, Inline, PageSetup,
-    Paragraph, ParagraphFormat, ParagraphStyle, Run, RunFormat, Section, SectionStart,
+    Block, Border, BuiltinStyle, Columns, Field, FrameSide, HeaderStops, Inline, PageNumberFormat,
+    PageNumbering, PageSetup, Paragraph, ParagraphFormat, ParagraphStyle, Run, RunFormat, Section,
+    SectionStart,
 };
 use folio_ooxml::omml::PositionTab;
 use folio_ooxml::provenance::ProvenanceId;
@@ -852,6 +855,11 @@ pub(super) fn make(
                 || right.backdrop != left.backdrop
         });
 
+    let numberings = numbers(cx, styled, &plans);
+    // Whether the document shows the numbers of pages in its text.
+    let refers = resolve_counters(cx.db, cx.build)
+        .as_ref()
+        .is_some_and(|counted| !counted.resolution.page_targets().is_empty());
     let first_draft = cx.drafts.len();
     let mut pending = Vec::new();
     let mut furnished = Vec::with_capacity(plans.len());
@@ -872,6 +880,7 @@ pub(super) fn make(
                 || differs(&first.footer, &right.footer)
                 || first.parts != right.parts
                 || reaches(first, right)
+                || numberings.first != numberings.sections[0].pattern
                 || first.backdrop != right.backdrop);
         let label = |prefix: &str| match name {
             Some(name) => format!("page.{name}{prefix}"),
@@ -880,11 +889,6 @@ pub(super) fn make(
         if index == 0 && PageMaster::of(&first.page, props) != master {
             omit_page(cx, &first.page, &right.page, props, &label(":first"));
         }
-        // Word numbers every page 1, 2, 3 (D-881-1).
-        let numbering = |style: &MasterStyle| value(&style.page, "page-numbering");
-        if index == 0 && numbering(first) != numbering(right) {
-            omit(cx, "page-numbering", &label(":first"));
-        }
         // A left-hand page is the right-hand one mirrored where the
         // document is two-sided, and the same where it is not.
         if !checked.contains(&plan.master) {
@@ -892,11 +896,19 @@ pub(super) fn make(
             if PageMaster::of(&left.page, props) != master {
                 omit_page(cx, &left.page, &right.page, props, &label(":left"));
             }
-            if numbering(right) != Some(Value::Str("1".into())) {
-                omit(cx, "page-numbering", &label(""));
-            }
-            if numbering(left) != numbering(right) {
+            // A section's pages are numbered as one (D-881-1).
+            if value(&left.page, "page-numbering") != value(&right.page, "page-numbering") {
                 omit(cx, "page-numbering", &label(":left"));
+            }
+            if let Some(pattern) = numberings.sections[index].parsed() {
+                if word_format(pattern.symbol).is_none() {
+                    omit(cx, "page-numbering", &label(""));
+                }
+                // Word's fields show a page's number without the text
+                // around it, once it updates them.
+                if refers && !(pattern.prefix.is_empty() && pattern.suffix.is_empty()) {
+                    fixed_text(cx, "page-numbering", &label(""));
+                }
             }
             // Word mirrors the margins of every section or of none.
             if value(&right.page, "sides") != value(&default.page, "sides") {
@@ -907,6 +919,7 @@ pub(super) fn make(
             page: setup(&master, right, styled),
             start: plan.start,
             title_page,
+            numbering: numberings.sections[index].word,
             grid: master.grid.map(|g| twips(g.step).clamp(20, 31_680)),
             columns: plan.set.unwrap_or_else(|| page_columns(styled, name)),
             balances: plan.start == SectionStart::Continuous
@@ -916,7 +929,19 @@ pub(super) fn make(
         // The cached result of a page number: an odd page's for odd pages
         // and the first, an even page's for even pages. Word updates it as
         // it lays pages out.
-        let numbers = [1, 1, 2];
+        let on = |page: u32, first: bool| Numbered {
+            page,
+            pattern: match first {
+                true => numberings.first.clone(),
+                false => numberings.sections[index].pattern.clone(),
+            },
+            fixed: first && numberings.first != numberings.sections[index].pattern,
+            count: match first {
+                true => numberings.first_count.clone(),
+                false => numberings.sections[index].count.clone(),
+            },
+        };
+        let numbers = [on(1, false), on(1, true), on(2, false)];
         let mut drafts = [None; 6];
         // Word has one distance for the headers of a section, so the
         // tallest line's.
@@ -959,7 +984,7 @@ pub(super) fn make(
                 part,
                 &of(right),
                 &right.parts,
-                numbers[0],
+                &numbers[0],
                 reach(&of(right), &master, &master).map(|r| (r, &*stops)),
                 &mut pending,
             );
@@ -969,7 +994,7 @@ pub(super) fn make(
                     part,
                     &of(first),
                     &first.parts,
-                    numbers[1],
+                    &numbers[1],
                     reach(&of(first), &PageMaster::of(&first.page, props), &master)
                         .map(|r| (r, &*stops)),
                     &mut pending,
@@ -981,7 +1006,7 @@ pub(super) fn make(
                     part,
                     &of(left),
                     &left.parts,
-                    numbers[2],
+                    &numbers[2],
                     reach(&of(left), &left_master, &left_written).map(|r| (r, &*stops)),
                     &mut pending,
                 );
@@ -1420,15 +1445,179 @@ struct Pending {
     element: String,
 }
 
+/// How the pages of the document are numbered (D-881-1).
+struct Numberings {
+    /// The `page-numbering` of the document's first page.
+    first: Option<EcoString>,
+    /// The count of the pages with it.
+    first_count: Count,
+    /// Each section's.
+    sections: Vec<SectionNumbers>,
+}
+
+/// How the pages of a section are numbered.
+struct SectionNumbers {
+    /// Its master's `page-numbering`, `None` for pages without a number.
+    pattern: Option<EcoString>,
+    /// The section's own format and first number.
+    word: PageNumbering,
+    /// What `page-count()` is on its pages.
+    count: Count,
+}
+
+impl SectionNumbers {
+    fn parsed(&self) -> Option<PagePattern<'_>> {
+        self.pattern.as_deref().and_then(PagePattern::parse)
+    }
+}
+
+/// What gives the count of the pages of a numbering in Word.
+#[derive(Debug, Clone, PartialEq)]
+enum Count {
+    /// `NUMPAGES`: every page of the document has the numbering.
+    Document,
+    /// `SECTIONPAGES`, with its result: the pages of one section have it.
+    Section(u64),
+    /// Text: Word counts no such run of pages.
+    Fixed(u64),
+}
+
+/// The page numbers a header or footer prints.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Numbered {
+    /// The page its fields' results are of.
+    page: u32,
+    /// Its `page-numbering`, `None` for a page without a number.
+    pattern: Option<EcoString>,
+    /// Whether its number is text: a first page numbered in another way
+    /// than its section.
+    fixed: bool,
+    count: Count,
+}
+
+/// Word's page number format for a counting symbol; `None` for `*`.
+fn word_format(symbol: char) -> Option<PageNumberFormat> {
+    Some(match symbol {
+        '1' => PageNumberFormat::Decimal,
+        'i' => PageNumberFormat::LowerRoman,
+        'I' => PageNumberFormat::UpperRoman,
+        'a' => PageNumberFormat::LowerLetter,
+        'A' => PageNumberFormat::UpperLetter,
+        _ => return None,
+    })
+}
+
+/// How the pages of each section are numbered (D-881-1). Word counts on
+/// from section to section, so a section says where it starts where its
+/// numbering is another than the one before it: at the number Folio's
+/// layout gives the page, which is 1 unless the numbering goes on after
+/// pages of another. A first page of its own numbering counts as page 0 of
+/// its section, so that the page after it is 1.
+fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan]) -> Numberings {
+    let props = &*styled.properties;
+    let of = |style: &MasterStyle| match style.page.value(props, props.builtin("page-numbering")) {
+        Some(Value::Str(pattern)) => Some(EcoString::from(pattern.as_str())),
+        Some(Value::None) => None,
+        _ => Some("1".into()),
+    };
+    let patterns: Vec<Option<EcoString>> = plans
+        .iter()
+        .map(|plan| of(styled.master(plan.master.as_deref(), false, false)))
+        .collect();
+    let own = |at: usize| patterns.get(at).cloned().flatten();
+    let first = plans.first().map_or_else(
+        || Some("1".into()),
+        |plan| of(styled.master(plan.master.as_deref(), true, false)),
+    );
+    let one = patterns.iter().all(|p| *p == first);
+    // The numbers of Folio's pages, needed only where they differ from
+    // their places.
+    let pages: Vec<PageNumber> = match one {
+        true => Vec::new(),
+        false => settled_pages(cx).map_or_else(Vec::new, |pages| {
+            pages.pages.iter().map(|page| page.number.clone()).collect()
+        }),
+    };
+    let last = |pattern: &Option<EcoString>| {
+        (pages.iter().filter(|n| n.numbering == *pattern))
+            .map(|n| n.count as u64)
+            .max()
+            .unwrap_or(1)
+    };
+    let count = |pattern: &Option<EcoString>| {
+        let sections = patterns.iter().filter(|p| *p == pattern).count();
+        let split = patterns.first().is_some_and(|p| *p != first)
+            && (first == *pattern || patterns[0] == *pattern);
+        match (one, sections) {
+            (true, _) => Count::Document,
+            (false, 1) if !split => Count::Section(last(pattern)),
+            _ => Count::Fixed(last(pattern)),
+        }
+    };
+    // The first number of each run of pages with one numbering, after the
+    // pages of the first section.
+    let mut runs = pages
+        .chunk_by(|a, b| a.numbering == b.numbering)
+        .filter_map(|run| run.first())
+        .peekable();
+    if runs.next_if(|run| run.numbering == first).is_some() && own(0) != first {
+        runs.next_if(|run| run.numbering == own(0));
+    }
+    let sections = (patterns.iter().enumerate())
+        .map(|(at, pattern)| {
+            let changes = at > 0 && patterns[at - 1] != *pattern;
+            let start = match at {
+                0 => (*pattern != first && pattern.is_some()).then_some(0),
+                _ if !changes => None,
+                _ => {
+                    let run = runs.next_if(|run| run.numbering == *pattern);
+                    let start = run.map_or(1, |run| u32::try_from(run.count).unwrap_or(1));
+                    pattern.is_some().then_some(start)
+                }
+            };
+            let format = pattern.as_deref().and_then(PagePattern::parse);
+            SectionNumbers {
+                pattern: pattern.clone(),
+                word: PageNumbering {
+                    format: (format.and_then(|p| word_format(p.symbol))).unwrap_or_default(),
+                    start,
+                },
+                count: count(pattern),
+            }
+        })
+        .collect();
+    Numberings {
+        first_count: count(&first),
+        first,
+        sections,
+    }
+}
+
+/// Lists in the export report what a header, a footer or a field holds as
+/// text, which does not follow edits in Word.
+fn fixed_text(cx: &mut Cx<'_>, property: &str, element: &str) {
+    let root = &cx.collected.root;
+    let at = cx.id(root.span, root.location);
+    cx.direct.push(folio_ooxml::docx::Direct {
+        property: property.to_owned(),
+        element: element.to_owned(),
+        reason: DirectReason::FixedText,
+        at,
+    });
+}
+
 /// How many pages Folio's layout of the build has, as `page-count()`'s
 /// field shows it until Word counts them (D-1330-1): its settled layout
 /// pass's, which reports nothing, as the build's measurements are taken.
 fn page_count(cx: &Cx<'_>) -> Option<usize> {
+    settled_pages(cx).map(|pages| pages.pages.len())
+}
+
+/// The pages of the build's settled layout pass.
+fn settled_pages<'a>(cx: &Cx<'a>) -> Option<&'a Pages> {
     let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
     let pass = cx.build.pass_of(cx.db, settled);
-    folio_core::layout::pages(cx.db, pass)
-        .as_ref()
-        .map(|pages| pages.pages.len())
+    folio_core::layout::pages(cx.db, pass).as_ref()
 }
 
 /// The draft of a header or footer of style `style`: its `content` as
@@ -1442,7 +1631,7 @@ fn furniture(
     part: &'static str,
     style: &ComputedStyle,
     parts: &FurnitureParts,
-    page: u32,
+    page: &Numbered,
     reach: Option<(Reach, &[i32])>,
     pending: &mut Vec<Pending>,
 ) -> Option<usize> {
@@ -1511,7 +1700,7 @@ fn furniture(
         run.clone(),
         paragraph.clone(),
         own.clone(),
-        page,
+        page.clone(),
         parts.clone(),
     );
     if let Some((_, draft)) = cx.furniture_looks.iter().find(|(k, _)| *k == key) {
@@ -1644,7 +1833,7 @@ fn write_furniture(
     value: &Value,
     parts: &FurnitureParts,
     footer: bool,
-    page: u32,
+    page: &Numbered,
     provenance: ProvenanceId,
     content: &mut Vec<Item>,
     marks: &mut Vec<(usize, EcoString, &'static str)>,
@@ -1717,15 +1906,54 @@ fn write_furniture(
         match piece {
             Value::Str(text) => text_run(cx, text, content),
             Value::Call(name, args) => match name.as_str() {
-                "page-number" => content.push(field("PAGE", page.to_string())),
-                // Word counts the pages itself; the field's result is the
-                // count of Folio's layout of the build (D-1330-1).
-                "page-count" => {
-                    let count = page_count(cx).map_or_else(
-                        || folio_core::resolve::UNRESOLVED.to_string(),
-                        |count| count.to_string(),
-                    );
-                    content.push(field("NUMPAGES", count));
+                // Word numbers and counts the pages itself; the count's
+                // result is Folio's layout's (D-1330-1). The text around
+                // a number is typed, and what no field of Word's gives is
+                // text (D-881-1).
+                function @ ("page-number" | "page-count") => {
+                    let Some(pattern) = page.pattern.as_deref().and_then(PagePattern::parse) else {
+                        continue;
+                    };
+                    let count = function == "page-count";
+                    let format = word_format(pattern.symbol);
+                    let (instruction, number) = match (count, &page.count) {
+                        (false, _) if page.fixed => (None, u64::from(page.page)),
+                        (false, _) => (Some("PAGE"), u64::from(page.page)),
+                        (true, Count::Document) => (Some("NUMPAGES"), 0),
+                        (true, Count::Section(n)) => (Some("SECTIONPAGES"), *n),
+                        (true, Count::Fixed(n)) => (None, *n),
+                    };
+                    let number = match (count, &page.count) {
+                        (true, Count::Document) => page_count(cx).map(|n| n as u64),
+                        _ => Some(number),
+                    };
+                    // Word's own numbers where it has not the symbol.
+                    let shown = match (number, format) {
+                        (None, _) => folio_core::resolve::UNRESOLVED.into(),
+                        (Some(n), None) if instruction.is_some() => eco_format!("{n}"),
+                        (Some(n), _) => pattern.number(n),
+                    };
+                    let around = |text: &str| Some(text.to_owned()).filter(|t| !t.is_empty());
+                    if let Some(prefix) = around(pattern.prefix) {
+                        text_run(cx, &prefix, content);
+                    }
+                    match instruction {
+                        Some(instruction) => {
+                            let switch = format.and_then(PageNumberFormat::switch);
+                            let instruction = match switch.filter(|_| count) {
+                                Some(switch) => format!("{instruction} {switch}"),
+                                None => instruction.to_owned(),
+                            };
+                            content.push(field(&instruction, shown.to_string()));
+                        }
+                        None => {
+                            fixed_text(cx, function, element);
+                            text_run(cx, &shown, content);
+                        }
+                    }
+                    if let Some(suffix) = around(pattern.suffix) {
+                        text_run(cx, &suffix, content);
+                    }
                 }
                 // A deck section's number and count (#1638): a Word
                 // document has no slides, so they print nothing, as in a
@@ -2201,7 +2429,7 @@ pub(super) type Looks = Vec<(
         RunFormat,
         ParagraphFormat,
         ParagraphFormat,
-        u32,
+        Numbered,
         FurnitureParts,
     ),
     Option<usize>,

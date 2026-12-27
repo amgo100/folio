@@ -3930,7 +3930,7 @@ fn build_pages(
             && state.band.is_empty()
             && state.container.is_none()
             && let Some(odd) = flow.boundary(state.item).parity
-            && (pages.len() % 2 == 0) != odd
+            && pages.len().is_multiple_of(2) != odd
         {
             let blank = furniture(pages.len(), Some(&blank_name));
             let page_master = master_of(&blank);
