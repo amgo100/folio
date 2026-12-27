@@ -600,8 +600,9 @@ fn notes_of_columns_in_an_area_stand_below_their_lines() {
             at(&pages, 0, "After").1 - at(&pages, 0, "One").1
         };
         let (with, without) = (gap("baseline-grid: 21pt;"), gap(""));
-        // The grid is hardly wider than the lines' own spacing of 20.2pt.
-        assert!(with < without + 34.0, "{fill}: {with}, {without} without");
+        // The grid is hardly wider than the lines' own spacing of 20.2pt, and
+        // the space after the set may move what follows it a line on.
+        assert!(with < without + 40.0, "{fill}: {with}, {without} without");
     }
 }
 
@@ -816,4 +817,22 @@ fn align_areas_takes_a_place_and_areas_to_put_there() {
         messages(&apart, COLUMNS),
         ["`align-areas` does nothing here: no areas it could place share a top"]
     );
+}
+
+/// A box as tall as its area allows leaves room for the spaces that the
+/// padding around it holds (D-1166-1).
+#[test]
+fn a_tall_box_in_a_padded_block_fits_its_area() {
+    let style = format!(
+        "{DECK}.tall {{ slide-area: body; padding: 10pt; }}\n\
+         .inner {{ min-height: 900pt; space-before: 11pt; space-after: 11pt; \
+         background: #eeeeee; }}\n"
+    )
+    .replace(
+        "body: area(5%, 25%, 60%, 65%)",
+        "body: area(0%, 0%, 100%, 100%)",
+    );
+    let text = "#slide[\n  #note(class: \"tall\")[\n    #note(class: \"inner\")[Tall.]\n  ]\n]\n";
+    let found = messages(&style, text);
+    assert!(!found.iter().any(|m| m.contains("taller")), "{found:?}");
 }
