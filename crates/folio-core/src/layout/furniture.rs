@@ -661,7 +661,7 @@ impl Furnisher<'_, '_> {
     pub(super) fn furniture(
         &self,
         page: &PageView,
-        count: Option<usize>,
+        count: Option<&str>,
         master: &PageMaster,
         style: &MasterStyle,
         blank: bool,
@@ -967,8 +967,8 @@ impl Furnisher<'_, '_> {
     }
 
     /// The runs of a `content` value for `page`: its strings, the page's
-    /// number for each `page-number()`, the build's count of pages for each
-    /// `page-count()`, the text of the running marks that `first-mark(..)`
+    /// number for each `page-number()`, the last number of the pages numbered
+    /// as it is for each `page-count()` (D-881-1), the text of the running marks that `first-mark(..)`
     /// and `last-mark(..)` name (SPEC §7.8), the document's fields that
     /// `field(doc.<name>)` names and the pieces of `piece(..)` (D-1331-1),
     /// and what the furniture functions of the components in use give (§3.2).
@@ -979,7 +979,7 @@ impl Furnisher<'_, '_> {
         &self,
         style: &ComputedStyle,
         page: &PageView,
-        count: Option<usize>,
+        count: Option<&str>,
         drawn: &dyn Fn(usize) -> bool,
     ) -> Option<Vec<Run>> {
         let Self { props, doc, .. } = *self;
@@ -999,7 +999,7 @@ impl Furnisher<'_, '_> {
             match piece {
                 Value::Str(text) => out.push_str(text),
                 Value::Call(name, args) => match name.as_str() {
-                    "page-number" => out.push_str(&eco_format!("{}", page.number)),
+                    "page-number" => out.push_str(&page.label),
                     // In a deck (#1638): nothing on a page of no section, and
                     // in a document.
                     "section-number" => {
@@ -1014,7 +1014,7 @@ impl Furnisher<'_, '_> {
                     }
                     // Where the pages are not all laid out (D-1330-1).
                     "page-count" => match count {
-                        Some(count) => out.push_str(&eco_format!("{count}")),
+                        Some(count) => out.push_str(count),
                         None => out.push_str(crate::resolve::UNRESOLVED),
                     },
                     "field" => {

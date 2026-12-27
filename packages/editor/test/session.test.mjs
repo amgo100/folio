@@ -264,6 +264,96 @@ test("clicks and drags select by the caret map", async () => {
   assert.equal(view.caret.y, 24);
 });
 
+test("a double click selects the word, and a drag on from it whole words (#2118)", async () => {
+  const { session, text } = await opened("The café don't stop, a_b 你好世界 $x$\nlast one\n");
+  const at = (column) => 10 + 6 * column;
+  const word = async (column, y = 15, extend = false) => {
+    if (!extend) await session.click(0, at(column), y);
+    await session.clickWord(0, at(column), y, extend);
+    return session.selectedText();
+  };
+  assert.equal(await word(5.5), "café");
+  assert.equal(session.focus.offset, 9, "the caret is at its end");
+  assert.equal(await word(7.9), "café", "on its last letter's right half");
+  assert.equal(await word(8.2), "café", "on the space, by the nearer word");
+  assert.equal(await word(8.8), "don't");
+  assert.equal(await word(19.5), ",", "a mark by itself");
+  assert.equal(await word(60, 29), "", "away from any text, the caret alone, as the click put it");
+  assert.equal(await word(4, 70), "", "below the text, as on an image");
+  // On to the next word, back over the first, and home again.
+  await word(5.5);
+  assert.equal(await word(10, 15, true), "café don't");
+  assert.equal(await word(1, 15, true), "The café");
+  assert.equal(session.focus.offset, 0);
+  assert.equal(await word(2, 29, true), "café don't stop, a_b 你好世界 $x$\nlast");
+  assert.equal(await word(6, 15, true), "café");
+  await session.typeOverSelection("tea");
+  await session.settled();
+  assert.equal(text(), "The tea don't stop, a_b 你好世界 $x$\nlast one\n");
+  // Typed at once, on pages laid out before the edit.
+  session.insertText("s ");
+  session.clickWord(0, at(9.5), 15);
+  session.insertText("do");
+  await session.settled();
+  assert.equal(text(), "The teas  do stop, a_b 你好世界 $x$\nlast one\n");
+});
+
+/** A map of `text` on one line, each part of it a glyph per character, or one for the whole (`one`). */
+function glyphsOf(text, parts) {
+  const segments = [];
+  const stops = [];
+  for (const [part, { one = false, stop = true } = {}] of parts) {
+    const from = text.indexOf(part);
+    for (let i = from; i < from + part.length; i += one ? part.length : 1) {
+      const end = one ? from + part.length : i + 1;
+      segments.push({ line: 0, file: 0, start: i, end, left: i, right: end });
+      if (stop) for (const at of [i, end]) stops.push({ page: 0, line: 0, x: at, file: 0, offset: at, rtl: false });
+    }
+  }
+  const map = new CaretMap({ paths: ["m"], lines: [{ page: 0, top: 0, bottom: 1, left: 0, right: 99, size: 1 }], stops, segments });
+  return (part, beside = 0) => {
+    const from = text.indexOf(part);
+    const glyph = map.segments.find((s) => s.start === from);
+    const found = map.word("m", text, glyph, beside);
+    return found && text.slice(found.start, found.end);
+  };
+}
+
+test("a word is text the pages show as written, across the glyphs that hold it (#2118)", () => {
+  const one = { one: true };
+  let word = glyphsOf("a *bold*er snake\\_case $xy$ -- #f() ex", [["a "], ["bold"], ["er snake"], ["\\_", one], ["case "],
+    ["xy", { stop: false }], ["--", one], ["#f()", one], ["ex"]]);
+  assert.equal(word("old"), "bold", "not the delimiters");
+  assert.equal(word("nake"), "snake\\_case", "over an escape");
+  assert.equal(word("xy"), null, "a formula's symbols");
+  assert.equal(word("--"), null);
+  assert.equal(word("#f"), null, "text a call writes");
+  assert.equal(word("ex"), "ex");
+  // Spaces of one glyph: a line break, two blanks and `~`.
+  word = glyphsOf("one\ntwo  six 5~km", [["one"], ["\n", one], ["two"], ["  ", one], ["six 5"], ["~", one], ["km"]]);
+  assert.equal(word("\n", 3), "one");
+  assert.equal(word("\n", 4), "two");
+  assert.equal(word("  ", 7), "two");
+  assert.equal(word("  ", 9), "six");
+  assert.equal(word("~", 15), "km");
+  // A hyphen a break may insert, shown or not.
+  word = glyphsOf("photo-?synthesis now", [["photo"], ["synthesis now"]]);
+  assert.equal(word("synth"), "photo-?synthesis");
+  word = glyphsOf("photo-?synthesis now", [["photo"], ["-?", one], ["synthesis now"]]);
+  assert.equal(word("photo"), "photo-?synthesis");
+});
+
+test("of text shown twice, the caret stays in the copy double clicked (#2118)", () => {
+  const line = (page, top) => ({ page, top, bottom: top + 10, left: 0, right: 40, size: 10 });
+  const stop = (page, l, offset) => ({ page, line: l, x: offset * 10, file: 0, offset, rtl: false });
+  const map = new CaretMap({ paths: ["m"], lines: [line(0, 0), line(2, 0), line(2, 50)], segments: [],
+    stops: [stop(0, 0, 4), stop(2, 1, 4), stop(2, 2, 4)] });
+  assert.equal(map.copyAt("m", 4, 2, 5), 1);
+  assert.equal(map.copyAt("m", 4, 2, 48), 2);
+  assert.equal(map.copyAt("m", 4, 1, 5), 0);
+  assert.equal(map.copyAt("m", 5, 2, 5), null);
+});
+
 test("a click in the space of content left out takes the caret away", async () => {
   const core = toyCore({ "main.fol": "abcdef\nghij\n" });
   const layout = core.layout.bind(core);

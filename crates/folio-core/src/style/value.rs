@@ -798,6 +798,15 @@ fn out_of_range(
             )),
             _ => None,
         },
+        "page-numbering" => match computed {
+            Value::Str(pattern) if crate::resolve::PagePattern::parse(pattern).is_none() => {
+                Some(eco_format!(
+                    "`page-numbering` holds a counting symbol, `1`, `i`, `I`, `a`, `A` or \
+                     `*`, as in `\"i\"` or `\"A-1\"`, or is `none`, not `\"{pattern}\"`"
+                ))
+            }
+            _ => None,
+        },
         "align-point" => match computed {
             Value::Call(_, args) => match args.as_slice() {
                 [Value::Keyword(_)] => None,

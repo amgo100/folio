@@ -296,7 +296,17 @@ page:first header { content: none; }
 page footer { content: "Page " page-number(); align: center; }
 ```
 
-The header is set in the top margin and the footer in the bottom margin, as wide as the text and centred in the margin's height. `page-number()` is the page's number, counted from 1. `page-count()` is how many pages the document has, so `content: "Page " page-number() " of " page-count();` prints *Page 2 of 5*; in Word it is a `NUMPAGES` field. In a deck, `section-number()` is the number of the deck section the slide is in and `section-count()` how many sections the deck has, so `"Part " section-number() " of " section-count()` prints *Part 2 of 3*.
+The header is set in the top margin and the footer in the bottom margin, as wide as the text and centred in the margin's height. `page-number()` is the page's number. `page-count()` is how many pages the document has, so `content: "Page " page-number() " of " page-count();` prints *Page 2 of 5*; in Word it is a `NUMPAGES` field. In a deck, `section-number()` is the number of the deck section the slide is in and `section-count()` how many sections the deck has, so `"Part " section-number() " of " section-count()` prints *Part 2 of 3*.
+
+To number the front pages separately, give their master a `page-numbering`:
+
+```
+page.front { page-numbering: "i"; }
+section.front { break-before: page(front); }
+page:first { page-numbering: none; }      // a cover without a number
+```
+
+The pages of `#section(class: "front")[..]` are i, ii, iii, and the text after it starts at page 1 by itself, as each numbering counts its own pages. `"A-1"` numbers an appendix A-1, A-2. References to pages, contents lists and the page box of a PDF viewer show the same numbers, and `page-count()` counts the pages numbered like the page it is on: *Page ii of iii*, then *Page 2 of 5*. Word files number their pages 1, 2, 3 throughout for now.
 
 A header or footer can set text at the start, the centre and the end of its line, each part styled on its own:
 

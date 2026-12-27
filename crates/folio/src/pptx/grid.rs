@@ -36,6 +36,9 @@ pub(super) struct Cells {
     cells: Vec<Cell>,
     /// Whether its text is in the styles of the master's body.
     master_text: bool,
+    /// Whether the text box of a cell that draws no box is as much wider as
+    /// its line lacks to stay whole.
+    pub(super) wider: bool,
 }
 
 /// The rounded corners of a grid that a cell stands in, whose inner edge
@@ -161,6 +164,9 @@ struct CellText {
     reach: i64,
     /// How far in from the cell's left and right its text stands, likewise.
     sides: Option<(i64, i64)>,
+    /// The room that a line of it still lacks to stay whole, at its left
+    /// and right, likewise.
+    lacks: (i64, i64),
     /// The boxes that parts of a template draw in the cell, with its text
     /// in place of `body` and `owners` (#2061).
     boxed: Option<(Vec<InnerBox>, BoxedText)>,
@@ -577,6 +583,7 @@ fn settle_table(
                 top: None,
                 reach: 0,
                 sides: None,
+                lacks: (0, 0),
             };
             settle_text(&mut text, place.at, measured, scale, pad);
             text
@@ -637,6 +644,15 @@ impl Cells {
             .chain(texts.flat_map(|t| t.all_owners().chain(t.elsewhere.iter().copied())))
     }
 
+    /// Each text of its cells, with the block each paragraph is of.
+    pub(super) fn texts_mut(&mut self) -> impl Iterator<Item = (&mut TextBody, &[Location])> {
+        let texts = self.cells.iter_mut().filter_map(|c| c.text.as_mut());
+        texts.map(|text| match &mut text.boxed {
+            Some((_, boxed)) => (&mut boxed.body, &boxed.owners[..]),
+            None => (&mut text.body, &text.owners[..]),
+        })
+    }
+
     /// Its group of shapes, each box where `boxes` has it, else its share
     /// of `fallback`; `None` where it draws nothing.
     pub(super) fn placed(self, boxes: &Boxes, fallback: Frame) -> Option<Shape> {
@@ -684,6 +700,17 @@ impl Cells {
                 (look.padding[0], look.padding[2]) = (left, right);
             }
             let mut text = cell.text;
+            let frame = match &text {
+                Some(text) if self.wider && !look.draws() => {
+                    let (left, right) = text.lacks;
+                    Frame {
+                        x: frame.x - left,
+                        width: frame.width + left + right,
+                        ..frame
+                    }
+                }
+                _ => frame,
+            };
             let boxed = text.as_mut().and_then(|text| text.boxed.take());
             let (body, top) = text.map(|t| (t.body, t.top)).unwrap_or_default();
             let has_text = !body.is_empty();
@@ -908,7 +935,13 @@ fn settle_text(
         let lacking = emu(whole.text + whole.wants) - emu(whole.slot * scale.0);
         if lacking > 0 {
             let sides = text.sides.unwrap_or((own[0], own[2]));
-            text.sides = Some(give(lacking, open, sides).0);
+            let (sides, left) = give(lacking, open, sides);
+            text.sides = Some(sides);
+            text.lacks = match open {
+                (true, true) => ((left + 1) / 2, (left + 1) / 2),
+                (true, false) => (left, 0),
+                _ => (0, left),
+            };
         }
     }
     let mut reached = None;
@@ -1187,6 +1220,7 @@ impl<'a> Cx<'a> {
             tracks: (rows, columns),
             cells,
             master_text,
+            wider: false,
         };
         let name = block.element.name.as_str();
         let put = |cells: Cells, location: Location| Free {
@@ -1228,6 +1262,8 @@ impl<'a> Cx<'a> {
                 grid_under,
             );
             self.under = filled(&look, grid_under);
+            let own_fill = look.fill.is_some() || grid_look.fill.is_some();
+            let ink = self.plain_ink(own_fill);
             self.owners = Some(Vec::new());
             let away = self.away.len();
             let mut body = TextBody::default();
@@ -1255,6 +1291,7 @@ impl<'a> Cx<'a> {
             let marks = std::mem::replace(&mut self.marks_in, marks);
             self.block(cell, &base, fonts, 0, &mut body, &mut inside, true);
             self.inner_drawn = drawn;
+            self.plain_ink_back(ink);
             let marks = std::mem::replace(&mut self.marks_in, marks).unwrap_or_default();
             // Icons among the cell's words keep their room in its lines,
             // which are then set where layout sets them, as the cell's own
@@ -1326,6 +1363,7 @@ impl<'a> Cx<'a> {
                 top: None,
                 reach: 0,
                 sides: None,
+                lacks: (0, 0),
             });
             let made = |draws_box: bool, text: Option<CellText>| Cell {
                 at: cell.location,

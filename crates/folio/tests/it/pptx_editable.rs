@@ -8,13 +8,17 @@ use folio::{Name, Target, World};
 
 /// The slides of a deck of `text`.
 fn slides(styles: &str, text: &str) -> Vec<String> {
-    let styles = format!(
+    numbered(&plain_deck(styles), text, "ppt/slides/slide")
+}
+
+/// `styles` with a layout of a title and a text.
+fn plain_deck(styles: &str) -> String {
+    format!(
         "slide {{ slide-layout: \"Text\"; }}\n\
          slide-master \"Plain\" {{ slide-size: 720pt 405pt; }}\n\
          slide-layout \"Text\" {{\n  title: area(5%, 5%, 90%, 14%);\n  \
          body: area(5%, 22%, 90%, 70%);\n}}\n{styles}"
-    );
-    numbered(&styles, text, "ppt/slides/slide")
+    )
 }
 
 /// The parts `name` and a number of a deck of `text`, in their order.
@@ -533,4 +537,177 @@ fn what_comes_and_goes_on_a_split_slide_has_its_clicks() {
     );
     let last = own.last().expect("a slide");
     assert!(last.contains("Going.") && clicks(last) == 1, "{last}");
+}
+
+/// The box of the shape whose text starts at `text`, or of the picture or
+/// table it names: where it starts and ends, across and down.
+fn frame(slide: &str, text: &str) -> [i64; 4] {
+    let at = slide
+        .find(text)
+        .unwrap_or_else(|| panic!("{text}: {slide}"));
+    let kinds = ["<p:sp>", "<p:pic>", "<p:graphicFrame>"];
+    let start = kinds
+        .iter()
+        .filter_map(|kind| slide[..at].rfind(kind))
+        .max();
+    let own = &slide[start.expect("a shape")..];
+    let value = |tag: &str, name: &str| {
+        let tag = &own[own.find(tag).expect("a frame")..];
+        let tag = &tag[..tag.find('>').expect("a tag's end")];
+        let value = tag.split(&format!("{name}=\"")).nth(1).expect("a value");
+        value.split('"').next().unwrap().parse::<i64>().unwrap()
+    };
+    let (x, y) = (value("<a:off x=", "x"), value("<a:off x=", "y"));
+    [
+        x,
+        y,
+        x + value("<a:ext cx=", "cx"),
+        y + value("<a:ext cx=", "cy"),
+    ]
+}
+
+/// Whether two boxes share an area.
+fn overlap(a: [i64; 4], b: [i64; 4]) -> bool {
+    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+}
+
+/// Two cards beside each other, each with a header row of a number and a word,
+/// and two choices, each a letter beside its text (#2126).
+const CARDS: &str = "#element cards(a: content, b: content) { kind: block }\n\
+                     #element vote(a: content, b: content) { kind: block }\n\n";
+const CARD_STYLES: &str = "render cards { body: grid(\
+     stack(row(strong(\"1\"), align-end(\"easy\")) box(slot(a))), \
+     stack(row(strong(\"2\"), align-end(\"hard\")) box(slot(b))), columns: 1fr 1fr); }\n\
+     cards stack > row { background: #1e2d3c; color: #ffffff; }\n\
+     cards grid, cards row, vote grid { pptx-grid: shapes; }\n\
+     render vote { body: grid(\
+     stack(grid(box(strong(\"A\")), slot(a), columns: 2em 1fr)), \
+     stack(grid(box(strong(\"B\")), slot(b), columns: 2em 1fr)), columns: 1fr 1fr); }\n\
+     vote > grid > cell > stack { border: 1.5pt solid #1e2d3c; padding: 6pt; }\n";
+
+/// A row or grid in a cell of a grid set as shapes stays in its cell.
+#[test]
+fn nested_grids_stay_in_their_cells() {
+    let text = format!(
+        "{CARDS}#slide[\n= Title\n\n#cards(a: [First], b: [Second])\n\n\
+         #vote(a: [Up], b: [Down])\n]\n"
+    );
+    let slides = slides(CARD_STYLES, &text);
+    assert_eq!(slides.len(), 1);
+    let slide = &slides[0];
+    let at = |text: &str| frame(slide, &format!("<a:t>{text}</a:t>"));
+    let middle = 720 * 12_700 / 2;
+    for text in ["1", "easy", "First", "A", "Up"] {
+        assert!(at(text)[2] <= middle, "{text}: {:?}", at(text));
+    }
+    for text in ["2", "hard", "Second", "B", "Down"] {
+        assert!(at(text)[0] >= middle, "{text}: {:?}", at(text));
+    }
+    // Each header is one line, above its card's text, which is above the
+    // choices.
+    for (number, word, text, choice) in [
+        ("1", "easy", "First", "Up"),
+        ("2", "hard", "Second", "Down"),
+    ] {
+        assert!((at(number)[1] - at(word)[1]).abs() < 12_700);
+        assert!(at(number)[0] < at(word)[0]);
+        // A card's text stands in its cell's box, the header's room above it.
+        assert!(at(text)[3] > at(number)[3] && at(choice)[1] > at(text)[1]);
+        assert!(!overlap(at(text), at(choice)));
+    }
+}
+
+/// The text around such a grid stands above and below it, and a picture and a
+/// table in its cells stand in them.
+#[test]
+fn what_a_shapes_cell_holds_stays_in_it() {
+    let styles = "grid.panes { pptx-grid: shapes; column-tracks: 1fr 1fr; }\n";
+    let body = "Before.\n\n#grid(class: \"panes\")[\n#cell[Left.\n\n\
+                #draw(unit: 1cm, alt: \"A line\")[#path((0, 0), (2, 1))]]\n\
+                #cell[Right.\n\n#grid(column-tracks: (1fr, 1fr))[\n| one | two |\n]]\n]\n\nAfter.";
+    let slide = slide(styles, body);
+    let at = |text: &str| frame(&slide, text);
+    let middle = 720 * 12_700 / 2;
+    assert!(
+        at("Left.")[2] <= middle && at("A line")[2] <= middle,
+        "{slide}"
+    );
+    assert!(
+        at("Right.")[0] >= middle && at("<a:t>one")[0] >= middle,
+        "{slide}"
+    );
+    // The texts around it have placeholders of their own, whose places the
+    // slide's layout has.
+    let layouts = numbered(
+        &plain_deck(styles),
+        &format!("#slide[\n= Title\n\n{body}\n]\n"),
+        "ppt/slideLayouts/slideLayout",
+    );
+    let layout = layouts.iter().find(|l| l.contains("idx=\"10\""));
+    let layout = layout.expect("a layout with a second text");
+    let (before, after) = (frame(layout, "idx=\"1\""), frame(layout, "idx=\"10\""));
+    for text in ["Left.", "A line", "Right.", "<a:t>one"] {
+        assert!(at(text)[1] >= before[3], "{text}: {slide}");
+        assert!(at(text)[3] <= after[1], "{text}: {slide}");
+    }
+}
+
+/// What a step brings into such a grid comes on its click, in its cell.
+#[test]
+fn a_shapes_grid_plays_its_steps() {
+    let styles = "grid.panes { pptx-grid: shapes; column-tracks: 1fr 1fr; }\n";
+    let body = "#grid(class: \"panes\")[\n#cell[Left.]\n\
+                #cell[#uncover(\"2-\")[Right.]]\n]";
+    let slide = slide(styles, body);
+    assert_eq!(clicks(&slide), 1, "{slide}");
+    assert!(frame(&slide, "Right.")[0] >= 720 * 12_700 / 2);
+}
+
+/// Light text that follows such a grid's dark box can be read: it takes the
+/// colour of the slide's text again outside the box.
+#[test]
+fn a_shapes_grid_in_a_dark_box_can_be_read() {
+    let styles = "callout { background: #1e2d3c; color: #ffffff; padding: 8pt; }\n\
+                  grid.panes { pptx-grid: shapes; column-tracks: 1fr 1fr; }\n";
+    let body = "#callout[In the box.\n\n#grid(class: \"panes\")[\n#cell[Left.]\n#cell[Right.]\n]]";
+    let slide = slide(styles, body);
+    let boxed = frame(&slide, "In the box.");
+    assert!(!overlap(boxed, frame(&slide, "Left.")), "{slide}");
+    assert_ne!(color(&slide, "Left."), Some("FFFFFF"), "{slide}");
+}
+
+/// Only light text takes the dark box's colour below it: emphasis in another
+/// colour stays, and so does the text of a dark box in a cell.
+#[test]
+fn colours_that_can_be_read_stay_in_a_shapes_grid() {
+    let styles = "callout { background: #1e2d3c; color: #ffffff; padding: 8pt; }\n\
+                  strong { color: #c00000; }\n\
+                  grid.panes { pptx-grid: shapes; column-tracks: 1fr 1fr; }\n";
+    let body = "#callout[In the box.\n\n#grid(class: \"panes\")[\n\
+                #cell[Left *red*.]\n#cell[#callout[Inner.]]\n]]";
+    let slide = slide(styles, body);
+    assert_eq!(color(&slide, "Left "), Some("1E2D3C"), "{slide}");
+    assert_eq!(color(&slide, "red"), Some("C00000"), "{slide}");
+    assert_eq!(color(&slide, "Inner."), Some("FFFFFF"), "{slide}");
+}
+
+/// Where a slide has no room for such a grid below its text, the grid goes
+/// whole on to the next slide.
+#[test]
+fn a_shapes_grid_goes_on_whole() {
+    let mut body = "Resolve the forces along the slope and across it.\n\n".repeat(12);
+    body.push_str("#cards(a: [First], b: [Second])\n");
+    let slides = slides(
+        CARD_STYLES,
+        &format!("{CARDS}#slide[\n= Title\n\n{body}\n]\n"),
+    );
+    assert!(slides.len() > 1);
+    let last = slides.last().unwrap();
+    for text in ["easy", "First", "hard", "Second"] {
+        assert!(
+            last.contains(&format!("<a:t>{text}</a:t>")),
+            "{text}: {last}"
+        );
+        assert!(frame(last, &format!("<a:t>{text}</a:t>"))[3] <= 405 * 12_700);
+    }
 }

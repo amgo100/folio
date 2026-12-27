@@ -68,7 +68,8 @@ pub struct Entry {
     /// The page it starts on, as the entry shows it (D-65-1), set by the
     /// page-number fixpoint like a page-number reference's
     /// ([`super::Resolution::set_pages`]); [`super::UNRESOLVED`] until a
-    /// layout pass has measured it.
+    /// layout pass has measured it, and empty for a page without a number
+    /// (`page-numbering: none`, D-881-1).
     pub page: EcoString,
 }
 
@@ -93,11 +94,20 @@ impl Entry {
     /// readings.
     pub fn text(&self) -> EcoString {
         eco_format!(
-            "{}{}, {}",
+            "{}{}{}",
             self.marker.as_deref().unwrap_or(""),
             self.title_text(),
-            self.page
+            self.page_text()
         )
+    }
+
+    /// The entry's page after its separator (`, 4`), or nothing for a page
+    /// without a number.
+    pub fn page_text(&self) -> EcoString {
+        if self.page.is_empty() {
+            return EcoString::new();
+        }
+        eco_format!(", {}", self.page)
     }
 
     /// What the entry costs where it is listed, in the bytes placed

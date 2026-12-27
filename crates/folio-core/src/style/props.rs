@@ -1148,6 +1148,14 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // Pads the document with pages of the `blank` master to a multiple of
     // 2 or 4 pages.
     prop("page-count-multiple", Int, Value::Int(1), Layout);
+    // How the pages of a master are numbered (SPEC §7.1, D-881-1): each
+    // numbering counts its own pages. In a deck the slides' numbers count.
+    prop(
+        "page-numbering",
+        any_of([PropertyType::None, Str]),
+        Value::Str("1".into()),
+        Layout,
+    );
     // How the pages of a master are broken (SPEC §7.1, D-2103-1): by
     // looking at the pages after them, or each alone.
     prop(
