@@ -142,7 +142,8 @@ pub struct TextDrawing {
     pub aspect: Scalar,
     /// Its primitives, in the order they are drawn: document order, with
     /// those a generator drew on top ([`DrawItem::on_top`]) after the
-    /// others. Groups are flattened.
+    /// others and those of legends ([`DrawItem::legend`]) last. Groups are
+    /// flattened.
     pub items: EcoVec<DrawItem>,
     /// Its `alt` text, the description PDF/UA-1 asks for (SPEC §9.4).
     pub alt: Option<EcoString>,
@@ -699,9 +700,10 @@ impl Collector<'_> {
             if within.is_some() && !drawn.items.is_empty() {
                 items = self.drawn_from_children(items, drawn);
             }
-            // What the generator draws on top after the rest, each in the
-            // order written.
-            items.sort_by_key(|item| item.on_top);
+            // What the generator draws on top after the rest, and legends
+            // over both, so that no line or point crosses a legend's text
+            // where it has to stand on them; each in the order written.
+            items.sort_by_key(|item| (item.legend.is_some(), item.on_top));
         }
         let style = &node.style;
         let unit = match element.field("unit") {

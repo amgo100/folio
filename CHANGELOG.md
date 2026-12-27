@@ -71,6 +71,8 @@ warning that offers to move its pin.
   ticks and titles like `v / m s⁻¹`, and graph paper a rule can show or
   hide. Measured points stand over every line of the plot, so a point
   with `fill: #ffffff` is a hollow symbol that no line crosses.
+  A legend stands over the data, so its text stays readable wherever
+  `legend-position` puts it.
   Functions are sampled more densely where they bend, and editing a
   data file redraws only the plot that reads it. On slides, a series in
   `#only`, `#uncover`, `#alert` or `#styled` appears on the steps that

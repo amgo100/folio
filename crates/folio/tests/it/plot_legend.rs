@@ -2,7 +2,7 @@
 //! that has a `name`, in a `legend` element that rules hide and place.
 
 use folio::{Target, World};
-use folio_component::{Fragment, FragmentItem, Point};
+use folio_component::{Color, Fragment, FragmentItem, Paint, Point};
 
 const MANIFEST: &str = "[components]\nplot = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\n";
@@ -94,4 +94,65 @@ fn a_legend_stands_inside_the_axes() {
     assert!(rising.x.to_pt() > right_of_numbers + 30.0, "{shown:?}");
     // Below the top of the y axis, which reaches the "10".
     assert!(rising.y.to_pt() > top_number, "{shown:?}");
+}
+
+/// A legend placed on the data hides what it stands on:
+/// its frame is drawn after every line and point of the plot, and its
+/// samples after its frame.
+#[test]
+fn a_legend_is_drawn_over_the_data() {
+    fn walk(fragment: &Fragment, at: Point, out: &mut Vec<Drawn>) {
+        for (pos, item) in fragment.items.iter() {
+            let here = at + *pos;
+            match item {
+                FragmentItem::Group(group) => walk(group, here, out),
+                FragmentItem::Shape { shape, .. } => out.push(Drawn {
+                    fill: shape.fill.as_ref().map(|Paint::Solid(c)| *c),
+                    line: shape.stroke.as_ref().map(|s| {
+                        let Paint::Solid(c) = s.paint;
+                        c
+                    }),
+                }),
+                _ => {}
+            }
+        }
+    }
+    #[derive(Debug)]
+    struct Drawn {
+        fill: Option<Color>,
+        line: Option<Color>,
+    }
+    let blue = Color::rgb(0x1f, 0x5f, 0xa8);
+    let red = Color::rgb(0xc0, 0x39, 0x2b);
+    let frame = Color::rgb(0xfe, 0xfe, 0xfe);
+    let mut world = World::new(MANIFEST).unwrap();
+    let text = "#rule legend { legend-position: top-left; fill: #fefefe; }\n\
+                #rule series { symbol: circle 4pt; }\n\n\
+                #plot(x: (0, 4), y: (0, 10))[\n  \
+                #series(data: ((\"t\", \"v\"), (0.5, 9), (1, 9), (3, 8)), \
+                x: \"t\", y: \"v\", name: \"Measured\")\n  \
+                #series(fn: t => 9 - t / 2, domain: (0, 4))\n]\n";
+    world.set_source("main.fol", text).unwrap();
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    let mut drawn = Vec::new();
+    walk(&pages.pages[0].fragment, Point::zero(), &mut drawn);
+    let framed = drawn.iter().position(|d| d.fill == Some(frame)).unwrap();
+    let (data, legend) = drawn.split_at(framed);
+    // The points and both lines stand before the frame.
+    let points = data.iter().filter(|d| d.fill == Some(blue)).count();
+    assert_eq!(points, 3, "{drawn:?}");
+    for color in [blue, red] {
+        assert!(data.iter().any(|d| d.line == Some(color)), "{drawn:?}");
+    }
+    // After it, only the sample of the named series: its line and symbol.
+    let coloured: Vec<_> = legend
+        .iter()
+        .filter(|d| {
+            [d.fill, d.line]
+                .iter()
+                .flatten()
+                .any(|c| [blue, red].contains(c))
+        })
+        .collect();
+    assert_eq!(coloured.len(), 2, "{drawn:?}");
 }
