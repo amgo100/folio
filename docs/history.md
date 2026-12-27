@@ -302,3 +302,4 @@ itself lives in packages and example projects, never in the core.
 - a drawing's legends drawn after everything else in it (PR #2137)
 - a double click on the page selecting the word, and a drag on from it whole words (`EditorSession.clickWord`, `CaretMap.word`; D-2118-1, #2118)
 - grids that `pptx-grid: shapes` asks for kept whole in easy-to-edit PowerPoint files (D-2126-1, #2126)
+- page numberings of their own for front pages (`page-numbering` on page masters, `layout::page::PageNumber`, shown by furniture, references, contents lists and PDF page labels; D-881-1, #881)
