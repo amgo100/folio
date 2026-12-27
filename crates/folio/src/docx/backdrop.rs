@@ -41,7 +41,8 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use folio_component::{Abs, Fragment, FragmentItem, Location, Point, Size};
-use folio_core::text::TextBlock;
+use folio_core::style::Properties;
+use folio_core::text::{TextBlock, TextFlow};
 use folio_ooxml::content::{EMU_PER_PT, Picture};
 use folio_ooxml::docx::dotx::{Dotx, DotxStyleKind};
 use folio_ooxml::docx::drawing::{
@@ -330,12 +331,15 @@ pub(super) fn slices<'p>(
 /// the margin of its cell or its frame's edge makes up for the side Word
 /// sets it on, the half that Folio drops. An exact line has as much more
 /// above its text as Word sets that lower, twice which is its `extra`.
+/// Where a box holds the line inside padding or a border (`held`), Folio
+/// keeps that half too (D-1166-1).
 fn page_leading(
     (cx, made): (&Cx<'_>, &super::styles::Made),
     drafts: &[Draft],
     pages: &folio_core::layout::Pages,
     paragraphs: &HashMap<usize, usize>,
     (range, page, first): (&Range<usize>, usize, bool),
+    held: impl Fn(usize) -> bool,
 ) -> Abs {
     let on_page = |d: &usize| {
         let paragraph = paragraphs.get(d);
@@ -347,14 +351,46 @@ fn page_leading(
     };
     let style = &drafts[draft].style;
     let leading = cx.styles.extra(style);
-    if let Some(dropped) = cx.styles.dropped(style) {
-        let lower = if first { 0 } else { leading / 2 };
-        return super::styles::points(dropped + lower);
+    let starts = |p: &usize| {
+        let lines = &pages.pages[page].lines;
+        held(*p) && lines.iter().any(|l| l.paragraph == *p && l.line == 0)
+    };
+    let kept = paragraphs.get(&draft).is_some_and(starts);
+    let lower = leading / 2;
+    super::styles::points(match cx.styles.dropped(style) {
+        Some(dropped) => {
+            let dropped = if kept { 0 } else { dropped };
+            dropped + if first { 0 } else { lower }
+        }
+        None => match (first, made.spaced_below(style)) {
+            (true, _) if kept => 0,
+            (true, _) => lower,
+            (false, false) if kept => leading - lower,
+            (false, false) => leading,
+            (false, true) => 0,
+        },
+    })
+}
+
+/// Whether the padding or border of `block`, or of a block in it, stands
+/// above the first line of `paragraph` where that starts a page, and so
+/// holds the leading there.
+fn held_in(props: &Properties, block: &TextBlock, paragraph: usize) -> bool {
+    /// Whether `paragraph` starts `block`, and whether such an inset is
+    /// between the two.
+    fn starts(props: &Properties, block: &TextBlock, paragraph: usize) -> Option<bool> {
+        let boxed = folio_core::layout::BlockBox::for_office(&block.style, props, block.span);
+        let inset = boxed.padding.top > Abs::zero() || boxed.border.top.is_some();
+        match block.children.first()? {
+            TextFlow::Paragraph(p) => (*p == paragraph).then_some(inset),
+            TextFlow::Block(child) => starts(props, child, paragraph).map(|held| held || inset),
+        }
     }
-    super::styles::points(match (first, made.spaced_below(style)) {
-        (true, _) => leading / 2,
-        (false, false) => leading,
-        (false, true) => 0,
+    starts(props, block, paragraph).unwrap_or_else(|| {
+        (block.children.iter()).any(|child| match child {
+            TextFlow::Block(child) => held_in(props, child, paragraph),
+            TextFlow::Paragraph(_) => false,
+        })
     })
 }
 
@@ -488,11 +524,11 @@ pub(super) fn anchor(
                 let body = pages.pages[page].master.body;
                 let starts = (at.y - body.origin.y).to_pt().abs() < 0.01;
                 let more = match laid.len() > 1 && !rooms && starts {
-                    // Folio keeps it too inside padding or a border.
-                    true if k == 0 && inset_top > Abs::zero() => Abs::zero(),
                     true => {
                         let on = (&range, page, k == 0);
-                        page_leading((cx, made), drafts, pages, paragraphs, on)
+                        page_leading((cx, made), drafts, pages, paragraphs, on, |p| {
+                            held_in(cx.props, block, p)
+                        })
                     }
                     false => Abs::zero(),
                 };
@@ -1174,9 +1210,9 @@ fn line_top(
 
 /// Whether the first block in `block` has a frame, or starts with one that
 /// has: Word draws the innermost frame alone.
-fn starts_framed(props: &folio_core::style::Properties, block: &TextBlock) -> bool {
+fn starts_framed(props: &Properties, block: &TextBlock) -> bool {
     match block.children.first() {
-        Some(folio_core::text::TextFlow::Block(child)) => {
+        Some(TextFlow::Block(child)) => {
             frame_of(props, child).0.is_some() || starts_framed(props, child)
         }
         _ => false,

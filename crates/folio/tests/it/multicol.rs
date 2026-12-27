@@ -2259,7 +2259,7 @@ fn incremental_layout_of_short_and_level_sets_matches_a_fresh_build() {
 fn line_at(sheet: &str, main: &str, text: &str) -> Point {
     let world = world_with(main, &format!("{SHEET}{sheet}"));
     let pages = pages(&world);
-    let runs = pages.pages.iter().flat_map(|page| page_runs(page));
+    let runs = pages.pages.iter().flat_map(page_runs);
     (runs.into_iter().find(|(_, t)| t.starts_with(text)))
         .unwrap_or_else(|| panic!("a line that starts with {text:?}"))
         .0
@@ -2286,6 +2286,8 @@ fn the_space_after_a_set_is_as_without_columns() {
         format!("{spaces}.one, .two {{ padding: 5pt; }}\n"),
         // Held in the box of the set's last block.
         format!("{spaces}.cut {{ padding: 5pt; }}\n"),
+        // A box that shows, without padding.
+        format!("{spaces}.cut {{ background: #eeeeee; }}\n"),
     ] {
         let (one, two) = (gap(&sheet, "one"), gap(&sheet, "two"));
         assert!(
@@ -2317,4 +2319,25 @@ fn a_set_in_a_cell_with_padded_blocks_keeps_its_columns() {
         (right.y - left.y).to_pt().abs() < 0.01,
         "{left:?} {right:?}"
     );
+}
+
+/// An answer over its space that ends in a column set takes the space the
+/// blank one has: the space after the set's last paragraph does not come
+/// below it.
+#[test]
+fn a_set_that_ends_an_answer_over_its_space_adds_no_space() {
+    let main = format!(
+        "{ELEMENT}#set(class: \"answer\")[\n#set(class: \"two\")[\nLeft column.\n\n\
+         #set(class: \"cut\")[Right column.]\n]\n]\n\nAfter.\n"
+    );
+    let after = |space: &str| {
+        let sheet = format!(
+            "paragraph {{ space-before: 0pt; }}\n.cut {{ break-before: column; }}\n\
+             .cut paragraph {{ space-after: {space}; }}\n\
+             .answer {{ display: overlay; space-after: 0pt; }}\n"
+        );
+        line_at(&sheet, &main, "After").y.to_pt()
+    };
+    let (without, with) = (after("0pt"), after("9pt"));
+    assert!((with - without).abs() < 0.01, "{without}pt, {with}pt");
 }

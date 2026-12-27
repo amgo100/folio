@@ -2626,6 +2626,7 @@ impl Flow {
             origins: Vec::new(),
             in_note: false,
             in_cell: false,
+            edged: false,
             fills: Vec::new(),
             grids: Grids {
                 here: &grids,
@@ -4206,6 +4207,10 @@ struct Builder<'a> {
     /// Whether it builds a cell of a grid, whose paragraphs' images are
     /// sized in the cell's width.
     in_cell: bool,
+    /// Whether its flow stands between the edges of such a cell, which drop
+    /// the spaces of its first and last blocks (SPEC §7.4). A slide's areas
+    /// and a container's regions keep those inside padding, as pages do.
+    edged: bool,
     /// The grids laid out, by location (SPEC §7.4).
     grids: Grids<'a>,
     /// Where the leaves of each band's cells come from ([`Flow::cells`]).
@@ -4963,6 +4968,7 @@ impl Builder<'_> {
             origins: Vec::new(),
             in_note: true,
             in_cell: false,
+            edged: false,
             fills: Vec::new(),
             grids: self.grids,
             cells: Vec::new(),
@@ -5194,6 +5200,7 @@ impl Builder<'_> {
             origins: Vec::new(),
             in_note: false,
             in_cell: false,
+            edged: false,
             fills: Vec::new(),
             grids: self.grids,
             cells: Vec::new(),
@@ -6252,6 +6259,7 @@ impl Builder<'_> {
             origins: Vec::new(),
             in_note: self.in_note,
             in_cell: true,
+            edged: true,
             fills: Vec::new(),
             grids: self.grids,
             cells: Vec::new(),
@@ -6379,6 +6387,7 @@ impl Builder<'_> {
         for (index, (area, blocks)) in areas.areas.iter().zip(&held).enumerate() {
             let mut builder = self.cell_builder();
             builder.areas = Some(areas.clone());
+            builder.edged = false;
             let boxed = Arc::new(area_box(block.span, area));
             builder.stack.push((boxed.clone(), Location::DETACHED));
             builder
@@ -6538,6 +6547,7 @@ impl Builder<'_> {
             origins: Vec::new(),
             in_note: self.in_note,
             in_cell: self.in_cell,
+            edged: false,
             fills: Vec::new(),
             grids: self.grids,
             cells: Vec::new(),
@@ -7016,7 +7026,7 @@ impl Builder<'_> {
     fn held(&self, own: Option<&BlockBox>) -> Abs {
         let around = self.around.iter().map(|b| &**b);
         // The edges of a cell drop those inside it (SPEC §7.4).
-        if self.in_cell {
+        if self.edged {
             return held_spaces(around);
         }
         let open = self.stack.iter().map(|(b, _)| &**b).chain(own);
@@ -7027,7 +7037,7 @@ impl Builder<'_> {
     /// of what stands inside them.
     fn held_around(&self) -> EcoVec<Arc<BlockBox>> {
         let mut around = self.around.clone();
-        if !self.in_cell {
+        if !self.edged {
             around.extend(self.stack.iter().map(|(b, _)| b.clone()));
         }
         around
@@ -7224,7 +7234,7 @@ impl Builder<'_> {
             false => boxed.beyond(self.beyond()),
         };
         let mut around = self.held_around();
-        if open && !self.in_cell {
+        if open && !self.edged {
             // It is the root of the builder.
             around.pop();
         }
@@ -7257,6 +7267,7 @@ impl Builder<'_> {
             origins: Vec::new(),
             in_note: self.in_note,
             in_cell: self.in_cell,
+            edged: self.edged,
             fills: Vec::new(),
             grids: self.grids,
             cells: Vec::new(),
@@ -7540,6 +7551,10 @@ impl Builder<'_> {
             return;
         }
         for event in self.pending.iter_mut().rev() {
+            // Those after a layout container that ends the content.
+            if let Event::Parts(parts) = event {
+                parts.retain(|part| !matches!(part, Part::Space(_)));
+            }
             let Event::Close(block) = event else { break };
             let bottom = block.inset().bottom;
             *block = Arc::new(BlockBox {
@@ -8367,15 +8382,10 @@ fn take_leading(flow: &mut Flow) -> Vec<Part> {
     taken
 }
 
-/// Takes from `flow` the spaces and leading after its last leaf that stand
-/// outside what its last blocks show, as [`take_leading`] does those before
-/// its first.
+/// Takes from `flow` the spaces and leading after its last leaf that no
+/// padding or border holds inside a box, which the foot of a container's
+/// last region drops, as a page's does.
 fn take_trailing(flow: &mut Flow) -> Vec<Part> {
-    let Some(last) = flow.items.last() else {
-        return Vec::new();
-    };
-    // The blocks that end there close innermost first.
-    let mut shown: Vec<bool> = last.stack.iter().map(|(b, _)| b.shows()).collect();
     let parts = &flow.end.parts;
     let start = parts
         .iter()
@@ -8386,12 +8396,8 @@ fn take_trailing(flow: &mut Flow) -> Vec<Part> {
     let mut taken = Vec::new();
     let mut kept = EcoVec::new();
     for (i, part) in parts.iter().enumerate() {
-        if let Part::Close = part {
-            shown.pop();
-        }
         match part {
-            Part::Space(_) if i >= start => taken.push(part.clone()),
-            Part::Lead(_) if i >= start && !shown.contains(&true) => taken.push(part.clone()),
+            Part::Space(_) | Part::Lead(_) if i >= start => taken.push(part.clone()),
             _ => kept.push(part.clone()),
         }
     }

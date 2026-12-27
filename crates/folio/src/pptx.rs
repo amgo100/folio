@@ -1513,6 +1513,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     let mut marks = Marks {
         markers: &cx.markers,
         led: HashSet::new(),
+        footed: HashSet::new(),
         columned: HashSet::new(),
     };
     marks.add(&collected.root, props);
@@ -7967,6 +7968,10 @@ struct Marks<'a> {
     /// first line inside it wherever it stands: one that shows, or with
     /// room at its top.
     led: HashSet<Location>,
+    /// The elements whose box, or a part's, keeps the leading below its last
+    /// line inside it at the foot of a column set: one with padding or a
+    /// border there.
+    footed: HashSet<Location>,
     /// The elements that ask for columns.
     columned: HashSet<Location>,
 }
@@ -7978,6 +7983,9 @@ impl Marks<'_> {
         let boxed = folio_core::layout::BlockBox::of(&block.style, props, block.span, zero, zero);
         if boxed.shows() || boxed.padding.top > zero {
             self.led.insert(block.location);
+        }
+        if boxed.padding.bottom > zero || boxed.border.bottom.is_some() {
+            self.footed.insert(block.location);
         }
         if crate::docx::columns_of(props, &block.style).is_some() {
             self.columned.insert(block.location);
@@ -14418,6 +14426,7 @@ fn boxes(
     let Marks {
         markers,
         led,
+        footed,
         columned,
     } = marks;
     type On = Vec<(
@@ -14436,6 +14445,7 @@ fn boxes(
         first_lines: HashMap<Location, FirstLine>,
         lone: HashMap<Location, i64>,
         led: &'w HashSet<Location>,
+        footed: &'w HashSet<Location>,
         columned: &'w HashSet<Location>,
         /// The innermost column set, where it is one of one column: its
         /// element, its corner and its width.
@@ -14446,6 +14456,8 @@ fn boxes(
         kept: bool,
         /// The foot of the innermost column set, of one column or more.
         foot: Option<Abs>,
+        /// Whether a box in it keeps the leading at its foot.
+        kept_below: bool,
         unled: HashSet<Location>,
         unled_below: HashSet<Location>,
         single: HashMap<Location, (i64, i64)>,
@@ -14453,9 +14465,13 @@ fn boxes(
     impl Walk<'_> {
         fn walk(&mut self, fragment: &Fragment, origin: folio_component::Point, page: usize) {
             let location = fragment.location();
-            let outer = (self.set, self.columns, self.kept, self.foot);
+            let outer = (self.set, self.columns, self.kept);
+            let below = (self.foot, self.kept_below);
             if fragment.one_column || self.columned.contains(&location) {
                 self.foot = Some(origin.y + fragment.size.height);
+                self.kept_below = false;
+            } else {
+                self.kept_below |= self.footed.contains(&location);
             }
             if fragment.one_column {
                 self.set = Some((location, origin, fragment.size.width));
@@ -14504,7 +14520,7 @@ fn boxes(
                 let ends = |set: Abs| (set - foot).to_pt().abs() < 0.01;
                 // By the last of its boxes, as one of them may end a column
                 // that it goes on from.
-                match self.foot.is_some_and(ends) && !self.kept {
+                match self.foot.is_some_and(ends) && !self.kept_below {
                     true => self.unled_below.insert(location),
                     false => self.unled_below.remove(&location),
                 };
@@ -14546,7 +14562,8 @@ fn boxes(
                     _ => {}
                 }
             }
-            (self.set, self.columns, self.kept, self.foot) = outer;
+            (self.set, self.columns, self.kept) = outer;
+            (self.foot, self.kept_below) = below;
         }
     }
     let mut walk = Walk {
@@ -14559,11 +14576,13 @@ fn boxes(
         first_lines: HashMap::new(),
         lone: HashMap::new(),
         led,
+        footed,
         columned,
         set: None,
         columns: None,
         kept: false,
         foot: None,
+        kept_below: false,
         unled: HashSet::new(),
         unled_below: HashSet::new(),
         single: HashMap::new(),

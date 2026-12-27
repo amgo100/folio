@@ -744,3 +744,26 @@ fn a_moved_note_is_judged_by_the_column_it_lands_in() {
     assert!(found[0].contains("does not fit the margin"), "{found:?}");
     assert!(found[0].contains("351.5pt"), "{found:?}");
 }
+
+/// The space above the paragraph of a padded note is inside its box, and
+/// parts it from the note above it no second time (D-1166-1).
+#[test]
+fn padded_notes_stack_without_the_spaces_in_their_boxes() {
+    let text = format!(
+        "{} One#hint[First note.] two#hint[Second note.] {}\n",
+        prose("Opening", 10),
+        prose("Following", 30)
+    );
+    let text = format!("#element hint() {{\n  kind: note\n  body: blocks\n}}\n\n{text}");
+    let apart = |padding: &str, space: &str| {
+        let style = format!(
+            "hint {{ space-before: 0pt; space-after: 0pt; padding: {padding}; }}\n\
+             hint paragraph {{ space-before: {space}; space-after: 0pt; }}\n"
+        );
+        let pages = pages(&world(&style, &text));
+        find(&pages, "Second").1.y - find(&pages, "First").1.y
+    };
+    // Its box is as much taller, once.
+    let (tight, spaced) = (apart("4pt", "0pt"), apart("4pt", "9pt"));
+    assert!(close(spaced - tight, Abs::pt(9.0)), "{tight:?} {spaced:?}");
+}

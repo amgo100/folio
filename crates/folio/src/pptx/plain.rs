@@ -389,6 +389,7 @@ fn measure<'a>(
     let marks = Marks {
         markers: &cx.markers,
         led: HashSet::new(),
+        footed: HashSet::new(),
         columned: HashSet::new(),
     };
     let (none, raised) = (HashSet::new(), Raised::new());
