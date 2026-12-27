@@ -9,7 +9,7 @@
 //! core gives the function a [`PageView`]: the page's number and side, and
 //! the running marks (§7.8) set on it and carried into it.
 
-use ecow::{EcoString, EcoVec};
+use ecow::{EcoString, EcoVec, eco_format};
 
 use crate::names::{Name, QualifiedName};
 use crate::text::Location;
@@ -133,8 +133,12 @@ impl Mark {
 #[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
 #[non_exhaustive]
 pub struct PageView {
-    /// The page's number, counted from 1.
+    /// The page's place in the document, counted from 1.
     pub number: usize,
+    /// The page's number as `page-number()` prints it (D-881-1): `4`, or
+    /// `iv` where the page's `page-numbering` is `"i"`; empty for a page
+    /// without a number. A function that prints a page's number prints this.
+    pub label: EcoString,
     /// Whether it is a left-hand page: an even one.
     pub left: bool,
     /// The marks it reads: for each element, the last set before the page
@@ -170,6 +174,7 @@ impl PageView {
     pub fn new(number: usize, left: bool, marks: EcoVec<Mark>) -> Self {
         Self {
             number,
+            label: eco_format!("{number}"),
             left,
             marks,
             last: false,
@@ -180,6 +185,13 @@ impl PageView {
             slide: EcoVec::new(),
             deck: false,
         }
+    }
+
+    /// The same view, of a page whose number is printed as `label`
+    /// (D-881-1).
+    pub fn with_label(mut self, label: impl Into<EcoString>) -> Self {
+        self.label = label.into();
+        self
     }
 
     /// The same view, of the last page with content or not.

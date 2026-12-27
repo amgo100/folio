@@ -221,6 +221,34 @@ test("text dragged over right after typing in a formula is selected, and typed o
   await has("the formula has it all", "$a + b + c + d$ stands");
 });
 
+test("a double click selects the word, to type over and to make bold, and a drag on from it goes by words (#2118)", { skip }, async () => {
+  const { window } = studio;
+  const selected = async (what) => {
+    await window.waitForFunction((w) => window.folioStudio.session.selectedText() === w, what, { timeout: 5_000 });
+    assert.equal(await window.evaluate(() => getSelection().isCollapsed), true, "the browser selects nothing");
+  };
+  let at = await pointOf("plain");
+  await window.mouse.dblclick(at.x, at.y);
+  await window.keyboard.type("short");
+  await has("the word is typed over", "A short paragraph of words.");
+  at = await pointOf("paragraph");
+  await window.mouse.dblclick(at.x, at.y);
+  await selected("paragraph");
+  await window.keyboard.press("ControlOrMeta+KeyB");
+  await has("the word is bold", "A short *paragraph* of words.");
+  await window.evaluate(() => window.folioStudio.session.settled());
+  at = await pointOf("paragraph");
+  const to = await pointOf("words");
+  await window.mouse.click(at.x, at.y);
+  await window.mouse.down({ clickCount: 2 });
+  await window.mouse.move(at.x + 2, at.y + 1);
+  await selected("paragraph");
+  await window.mouse.move(to.x, to.y, { steps: 4 });
+  await selected("paragraph* of words");
+  await window.mouse.up();
+  await has("nothing else is written", "A short *paragraph* of words.");
+});
+
 test("another formula opened at once leaves what was typed in the first", { skip }, async () => {
   const { window } = studio;
   await window.evaluate(async () => {

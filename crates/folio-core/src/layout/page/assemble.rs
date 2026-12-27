@@ -1688,6 +1688,7 @@ impl super::Page {
             beside: EcoVec::new(),
             regions: EcoVec::new(),
             master_name: None,
+            number: super::PageNumber::plain(1),
             furniture: EcoVec::new(),
             backdrop: None,
             whole: None,

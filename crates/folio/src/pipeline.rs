@@ -37,7 +37,7 @@ use folio_core::pipeline::slides::Slides;
 use folio_core::pipeline::step_styled;
 use folio_core::pipeline::{resolution, selected_root};
 use folio_core::project::{OfficeMode, PdfStandard, ProjectPath};
-use folio_core::resolve::Resolution;
+use folio_core::resolve::{PagePattern, Resolution};
 use folio_core::span_map::{source_ref, span};
 use folio_core::style::{NodeName, Piece, StyledNode};
 use folio_core::text::{TableRole, Text, TextBlock, TextFlow, TextMath, TextParagraph, text};
@@ -341,7 +341,13 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         .unwrap_or_default();
     // The step pages of a deck are labelled 4a, 4b … (SPEC §10.1).
     if let Some(deck) = deck_pages(db, build) {
-        navigation.page_labels = deck.labels.iter().map(page_label).collect();
+        navigation.page_labels = match deck.labels.is_empty() {
+            false => deck.labels.iter().map(page_label).collect(),
+            // Each page of a document with the number it prints (D-881-1).
+            true => (deck.pages.iter())
+                .map(|page| numbered_label(&page.number))
+                .collect(),
+        };
         // Each slide's transition, on its first page (SPEC §10.4).
         navigation.transitions = deck
             .transitions
@@ -1048,6 +1054,39 @@ pub(crate) fn page_label(label: &folio_core::layout::SlideLabel) -> folio_pdf::P
     }
 }
 
+/// The PDF page label of a page's number (SPEC §7.1, D-881-1): `iv` or
+/// `A-4`, or an empty one for a page without a number.
+fn numbered_label(number: &folio_core::layout::PageNumber) -> folio_pdf::PageLabel {
+    use folio_pdf::PageNumbering as N;
+    let pattern = (number.numbering.as_deref()).and_then(PagePattern::parse);
+    let count = u32::try_from(number.count).unwrap_or(u32::MAX);
+    // PDF has no text after a number.
+    let numbering = match pattern.filter(|p| p.suffix.is_empty()) {
+        Some(pattern) => match pattern.symbol {
+            '1' => Some(N::Arabic),
+            // Past the last roman numeral Folio writes digits.
+            'i' if count < 4000 => Some(N::LowerRoman),
+            'I' if count < 4000 => Some(N::UpperRoman),
+            'a' => Some(N::LowerAlpha),
+            'A' => Some(N::UpperAlpha),
+            _ => None,
+        },
+        _ => None,
+    };
+    match (numbering, pattern) {
+        (Some(numbering), Some(pattern)) => folio_pdf::PageLabel {
+            prefix: pattern.prefix.into(),
+            numbering: Some(numbering),
+            number: count,
+        },
+        _ => folio_pdf::PageLabel {
+            prefix: number.label(),
+            numbering: None,
+            number: 0,
+        },
+    }
+}
+
 /// How a reader moves through a document (SPEC §11.1): a named destination
 /// for each label the build shows, at the element it names (an equation's
 /// line goes to its equation), and a link for each reference, over the
@@ -1058,8 +1097,7 @@ pub(crate) fn page_label(label: &folio_core::layout::SlideLabel) -> folio_pdf::P
 /// shows (`https://…` in text, `#link(..)[..]`) opens its address, over the
 /// text it shows (SPEC §4.2, §11.1).
 ///
-/// Every page is labelled with its plain number, for which the writer
-/// writes no labels.
+/// Its pages' labels are added by the caller.
 fn navigation(
     resolution: &Resolution,
     root: &Element,

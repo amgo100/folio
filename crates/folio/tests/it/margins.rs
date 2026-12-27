@@ -190,6 +190,30 @@ fn a_note_near_the_foot_rises_within_its_max_raise_or_moves_on() {
     );
 }
 
+/// The marker names the next page by the number it prints (D-881-1), as the
+/// first pages of a preview do.
+#[test]
+fn a_marker_names_the_number_of_the_next_page() {
+    let source = format!(
+        "Anchor#sidenote[{}] here.\n\nOther#sidenote[Moved note.] line.\n\n{}\n",
+        prose("Long", 170),
+        prose("After", 400)
+    );
+    let world = world("page { page-numbering: \"i\"; }\n", &source);
+    let whole = pages(&world);
+    assert_eq!(find(&whole, "Moved").0, 1);
+    let marked =
+        |pages: &Pages| (runs(pages).iter()).any(|(p, _, t)| *p == 0 && t.contains("p.\u{a0}ii"));
+    assert!(marked(&whole));
+    let first = folio::pages_through(&world, Target::Pdf, None, 0)
+        .unwrap()
+        .unwrap();
+    assert!(marked(&first.pages));
+    // An arrow alone to a page without a number.
+    let bare = pages(&self::world("page { page-numbering: none; }\n", &source));
+    assert!((runs(&bare).iter()).any(|(p, _, t)| *p == 0 && t == "\u{2192}"));
+}
+
 /// The marker of a note that was written before a picture and moved on
 /// stands at the picture's top, where the note would have stood.
 #[test]

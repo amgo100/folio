@@ -605,11 +605,12 @@ pub(super) struct Pending<'s> {
 }
 
 /// A marker that points to page `number`, `→ p. N` in the document's
-/// language `lang`, as a group with where it stands on its page.
+/// language `lang`, or `→` to a page without a number, as a group with where
+/// it stands on its page.
 pub(super) fn marker(
     furnisher: &Furnisher<'_, '_>,
     pending: &Pending<'_>,
-    number: usize,
+    number: &str,
     lang: &str,
 ) -> Option<(Point, Fragment)> {
     let polish = lang
@@ -617,7 +618,10 @@ pub(super) fn marker(
         .next()
         .is_some_and(|l| l.eq_ignore_ascii_case("pl"));
     let word = if polish { "s." } else { "p." };
-    let text = ecow::eco_format!("\u{2192}\u{a0}{word}\u{a0}{number}");
+    let text = match number {
+        "" => "\u{2192}".into(),
+        _ => ecow::eco_format!("\u{2192}\u{a0}{word}\u{a0}{number}"),
+    };
     let shaped = (furnisher.furnish)(pending.style, None, &text)?;
     let (items, height) = furnisher.set(shaped, pending.width);
     let mut group = Fragment::new(Size::new(pending.width, height));

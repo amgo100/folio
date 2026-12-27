@@ -24,12 +24,22 @@
 //! do not depend on which stage a host asks for first or on what an
 //! earlier revision found (SPEC §2.4).
 
-use ecow::EcoVec;
+use ecow::{EcoString, EcoVec};
 use folio_component::Location;
 
 /// How many passes may follow the first before the page numbers are
 /// frozen (SPEC §2.3).
 pub const EXTRA_PASSES: u8 = 3;
+
+/// A page as references to it show it.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct PageRef {
+    /// Its place in the build, counted from 1.
+    pub place: u32,
+    /// Its number as it prints it (D-881-1): `4` or `iv`; empty for a page
+    /// without one.
+    pub label: EcoString,
+}
 
 /// The page numbers that a pass sets its page-number references with: the
 /// pages of their targets, as the pass before measured them.
@@ -39,9 +49,8 @@ pub struct PageNumbers {
     /// unknown.
     pub pass: u8,
     /// Each target of a page-number reference, in the order the build first
-    /// refers to it, with the number of the page it is on, counted from 1,
-    /// or `None` where no pass has found it on a page.
-    pub pages: EcoVec<(Location, Option<u32>)>,
+    /// refers to it, with the page it is on, or `None` where no pass has found it on a page.
+    pub pages: EcoVec<(Location, Option<PageRef>)>,
     /// The targets whose pages did not settle within the passes allowed:
     /// their numbers are frozen at the last pass's. Empty unless the
     /// numbers were frozen.
@@ -51,12 +60,12 @@ pub struct PageNumbers {
 }
 
 impl PageNumbers {
-    /// The page number of a target, if a pass found it on a page.
-    pub fn page(&self, target: Location) -> Option<u32> {
+    /// The page of a target, if a pass found it on one.
+    pub fn page(&self, target: Location) -> Option<&PageRef> {
         self.pages
             .iter()
             .find(|(location, _)| *location == target)
-            .and_then(|(_, page)| *page)
+            .and_then(|(_, page)| page.as_ref())
     }
 
     /// The numbers to set references to `targets` with: those known of
@@ -64,7 +73,10 @@ impl PageNumbers {
     pub fn for_targets(&self, targets: impl IntoIterator<Item = Location>) -> Self {
         Self {
             pass: self.pass,
-            pages: targets.into_iter().map(|t| (t, self.page(t))).collect(),
+            pages: targets
+                .into_iter()
+                .map(|t| (t, self.page(t).cloned()))
+                .collect(),
             unsettled: self.unsettled.clone(),
             frozen: self.frozen,
         }
@@ -73,7 +85,7 @@ impl PageNumbers {
 
 /// The page numbers that follow a pass set with `used`, which measured the
 /// targets of `used` on the pages `measured`, in the same order.
-pub fn next(used: &PageNumbers, measured: &[Option<u32>]) -> PageNumbers {
+pub fn next(used: &PageNumbers, measured: &[Option<PageRef>]) -> PageNumbers {
     debug_assert_eq!(used.pages.len(), measured.len());
     let settled = used
         .pages
@@ -104,7 +116,7 @@ pub fn next(used: &PageNumbers, measured: &[Option<u32>]) -> PageNumbers {
             .pages
             .iter()
             .zip(measured)
-            .map(|((target, _), page)| (*target, *page))
+            .map(|((target, _), page)| (*target, page.clone()))
             .collect(),
         unsettled: EcoVec::new(),
         frozen: false,
@@ -124,13 +136,21 @@ mod tests {
         }
     }
 
-    fn used(pass: u8, pages: &[Option<u32>]) -> PageNumbers {
+    /// The page numbered `n`.
+    fn on(n: u32) -> Option<PageRef> {
+        Some(PageRef {
+            place: n,
+            label: ecow::eco_format!("{n}"),
+        })
+    }
+
+    fn used(pass: u8, pages: &[Option<PageRef>]) -> PageNumbers {
         PageNumbers {
             pass,
             pages: pages
                 .iter()
                 .enumerate()
-                .map(|(i, p)| (target(i as u64), *p))
+                .map(|(i, p)| (target(i as u64), p.clone()))
                 .collect(),
             unsettled: EcoVec::new(),
             frozen: false,
@@ -140,9 +160,9 @@ mod tests {
     #[test]
     fn converges_when_a_pass_measures_what_it_was_set_with() {
         let first = used(0, &[None, None]);
-        let second = next(&first, &[Some(3), Some(4)]);
-        assert_eq!(second, used(1, &[Some(3), Some(4)]));
-        assert_eq!(next(&second, &[Some(3), Some(4)]), second);
+        let second = next(&first, &[on(3), on(4)]);
+        assert_eq!(second, used(1, &[on(3), on(4)]));
+        assert_eq!(next(&second, &[on(3), on(4)]), second);
     }
 
     #[test]
@@ -157,9 +177,9 @@ mod tests {
         let mut numbers = used(0, &[None, None]);
         let mut passes = 0;
         loop {
-            let measured = match numbers.page(target(0)) {
-                Some(4) => [Some(5), Some(1)],
-                _ => [Some(4), Some(1)],
+            let measured = match numbers.page(target(0)).map(|p| p.place) {
+                Some(4) => [on(5), on(1)],
+                _ => [on(4), on(1)],
             };
             let after = next(&numbers, &measured);
             if after == numbers {
@@ -173,6 +193,18 @@ mod tests {
         assert_eq!(numbers.pass, EXTRA_PASSES);
         assert!(numbers.frozen);
         assert_eq!(numbers.unsettled.as_slice(), &[target(0)]);
-        assert_eq!(numbers.page(target(1)), Some(1));
+        assert_eq!(numbers.page(target(1)), on(1).as_ref());
+    }
+
+    #[test]
+    fn a_page_that_changes_its_number_alone_takes_another_pass() {
+        let page = |label: &str| {
+            Some(PageRef {
+                place: 4,
+                label: label.into(),
+            })
+        };
+        let first = used(1, &[page("iv")]);
+        assert_eq!(next(&first, &[page("1")]), used(2, &[page("1")]));
     }
 }
