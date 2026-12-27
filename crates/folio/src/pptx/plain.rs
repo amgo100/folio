@@ -172,6 +172,8 @@ struct Measures {
     /// Where the text in the cells of grids written as shapes stands.
     extents: Extents,
     line_sets: HashMap<Location, LineSet>,
+    /// The leading of its lines, in EMU.
+    leadings: HashMap<Location, i64>,
 }
 
 /// The slide being written.
@@ -406,12 +408,24 @@ fn measure<'a>(
     let Some(pages) = folio_core::layout::pages(db, pass).as_ref() else {
         return out;
     };
-    let marks = Marks {
+    let mut marks = Marks {
         markers: &cx.markers,
         led: HashSet::new(),
         columned: HashSet::new(),
     };
-    let (none, raised) = (HashSet::new(), Raised::new());
+    // What only the text in grids' cells needs.
+    let (none, mut raised) = (HashSet::new(), Raised::new());
+    if !texts.is_empty() {
+        marks.add(&cx.collected.root, cx.props);
+        raised = self::raised(db, pass);
+        out.leadings = texts
+            .iter()
+            .filter_map(|at| {
+                let block = cx.blocks.get(at)?;
+                Some((*at, leading_of(cx.render.fonts, cx.props, block)))
+            })
+            .collect();
+    }
     (out.boxes, out.extents) = boxes(pages, &wanted, &texts, &marks, &raised, of.scale);
     if !texts.is_empty()
         && let Some(lines) = folio_core::layout::lines(db, pass).as_ref()
@@ -473,7 +487,8 @@ fn placed_by<'a>(
                 match item {
                     Item::Text(..) | Item::Callout(_) => {}
                     Item::Free(free, _) => self.free(free),
-                    Item::Grid(_, held) => {
+                    Item::Grid(grid, held) => {
+                        self.boxes.insert(*grid);
                         for free in held {
                             self.free(free);
                             self.texts.extend(free.measured());
@@ -1028,7 +1043,7 @@ impl<'a> Maker<'_, 'a, '_> {
             natural: false,
             tighter: &HashMap::new(),
             singles: &HashMap::new(),
-            leadings: &HashMap::new(),
+            leadings: &measures.leadings,
             tops: &HashMap::new(),
             area_tops: &HashMap::new(),
             exact: &[],
@@ -1067,11 +1082,23 @@ impl<'a> Maker<'_, 'a, '_> {
         }
         let mut scratch = DeckSlide::new(0);
         let at = (self.source.index, step.unwrap_or(0));
+        // What is not there on a step moves the grid on the step's page, but
+        // not on the slide.
+        let stepped = measures.stepped.get(&at).map(|own| {
+            let mut own = own.clone();
+            if let (Some(whole), Some(here)) = (measures.boxes.get(&grid), own.get(&grid)) {
+                let (x, y) = (whole.0.x - here.0.x, whole.0.y - here.0.y);
+                for (corner, ..) in own.values_mut() {
+                    (corner.x, corner.y) = (corner.x + x, corner.y + y);
+                }
+            }
+            own
+        });
         let mut placed = place(
             &mut scratch,
             held,
             default_body(self.of.size),
-            (&measures.boxes, measures.stepped.get(&at)),
+            (&measures.boxes, stepped.as_ref()),
             (&measures.drawings, at.1),
             (&InlineParts::new(), None),
             self.of.scale,
@@ -1710,11 +1737,10 @@ impl<'a> Cx<'a> {
         }
         // Light text on a dark fill that is not drawn takes its colour.
         if let Some(ink) = state.ink {
-            for run in &mut paragraph.runs {
-                run.style.color = Some(ink);
-            }
-            for math in &mut paragraph.math {
-                math.style.color = Some(ink);
+            let runs = paragraph.runs.iter_mut().map(|r| &mut r.style.color);
+            let maths = paragraph.math.iter_mut().map(|m| &mut m.style.color);
+            for color in runs.chain(maths).filter(|c| c.is_none_or(|c| !dark(c))) {
+                *color = Some(ink);
             }
         }
         paragraph
@@ -1927,7 +1953,20 @@ impl<'a> Cx<'a> {
             return true;
         }
         if placed {
-            return false;
+            // Text on a fill drawn in the cell keeps its colour.
+            let filled = self.plain_state().ink.is_some()
+                && (block.backdrop.is_some() || self.look_of(block, self.under).fill.is_some());
+            if !filled {
+                return false;
+            }
+            let state = self.plain_state();
+            let ink = state.ink.take();
+            state.open.push(id);
+            self.block_inner(block, base, fonts, depth, body, free, lists);
+            let state = self.plain_state();
+            state.open.pop();
+            state.ink = ink;
+            return true;
         }
         if self.hiding == 0 && own && block.backdrop.is_some() {
             self.leaves_out("backdrop", block);

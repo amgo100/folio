@@ -676,6 +676,21 @@ fn a_shapes_grid_in_a_dark_box_can_be_read() {
     assert_ne!(color(&slide, "Left."), Some("FFFFFF"), "{slide}");
 }
 
+/// Only light text takes the dark box's colour below it: emphasis in another
+/// colour stays, and so does the text of a dark box in a cell.
+#[test]
+fn colours_that_can_be_read_stay_in_a_shapes_grid() {
+    let styles = "callout { background: #1e2d3c; color: #ffffff; padding: 8pt; }\n\
+                  strong { color: #c00000; }\n\
+                  grid.panes { pptx-grid: shapes; column-tracks: 1fr 1fr; }\n";
+    let body = "#callout[In the box.\n\n#grid(class: \"panes\")[\n\
+                #cell[Left *red*.]\n#cell[#callout[Inner.]]\n]]";
+    let slide = slide(styles, body);
+    assert_eq!(color(&slide, "Left "), Some("1E2D3C"), "{slide}");
+    assert_eq!(color(&slide, "red"), Some("C00000"), "{slide}");
+    assert_eq!(color(&slide, "Inner."), Some("FFFFFF"), "{slide}");
+}
+
 /// Where a slide has no room for such a grid below its text, the grid goes
 /// whole on to the next slide.
 #[test]

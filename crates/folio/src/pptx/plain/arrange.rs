@@ -688,8 +688,21 @@ pub(super) fn object_frame(object: &Object, slot: &Slot) -> Frame {
     let (own, align) = match object {
         Object::Callout(_) => return at,
         Object::Together(_, own) => {
-            // As wide as there is room for, and in its place across the
-            // slide; its text is not made smaller.
+            // As layout has it where the slot is only narrower by the gap
+            // beside it and its rounding, as a line of its text may just fit
+            // its cell; else as wide as there is room for, and in its place
+            // across the slide.
+            if own.width > at.width && own.width - at.width <= 2 * GAP {
+                let least = at.x - (own.width - at.width);
+                let (width, height) = (own.width, own.height);
+                let x = own.x.clamp(least, at.x);
+                return Frame {
+                    x,
+                    width,
+                    height,
+                    ..at
+                };
+            }
             let width = own.width.min(at.width);
             return Frame {
                 x: own.x.clamp(at.x, at.x + at.width - width),
