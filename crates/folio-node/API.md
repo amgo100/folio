@@ -24,6 +24,16 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.68
+
+- Added: `pausable` in `PresentSession.presenterState()`: whether the pause
+  key does anything on the slide shown. It is false once every countdown and
+  animation there has come to its end; a host turns its pause button off
+  then. The key itself does nothing on such a slide, where it used to hold
+  it, and neither does the start key where nothing waits for it.
+- Changed: a live slide shows a track under each slider, with a thumb at its
+  value (`Deck` and `PresentSession`). The element's `rect` takes it in.
+
 ## 0.2.67
 
 `PresentSession.step(slide, step, named?)` and `painted(named?)` take

@@ -342,6 +342,8 @@ struct Seen {
     /// is paused, which the presenter view's buttons show.
     waiting: usize,
     paused: bool,
+    /// Whether there is anything on the slide to pause or resume.
+    pausable: bool,
     page: Option<Arc<[u8]>>,
     /// The page the step shows, painted or laid out, where the windows
     /// find the animations' drawings.
@@ -491,6 +493,7 @@ impl Runner {
         let mirror = self.session.mirror();
         let waiting = self.session.waiting().len();
         let paused = self.session.is_held(slide);
+        let pausable = self.session.can_pause(slide);
         if let Some(last) = &mut self.last
             && last.place == place
             && last.views == views
@@ -500,6 +503,7 @@ impl Runner {
             && last.mirror == mirror
             && last.waiting == waiting
             && last.paused == paused
+            && last.pausable == pausable
         {
             if last.acks == self.acks {
                 return;
@@ -580,6 +584,7 @@ impl Runner {
             mirror,
             waiting,
             paused,
+            pausable,
             page,
             shown: fragment,
             acks: self.acks.clone(),
@@ -713,6 +718,7 @@ struct ViewsMessage {
     mirror: Vec<MirrorMessage>,
     waiting: usize,
     paused: bool,
+    pausable: bool,
     /// The session's time when the message was made, in microseconds,
     /// from which `elapsed` counts.
     clock: u64,
@@ -838,6 +844,7 @@ fn views_message(
         mirror,
         waiting: session.waiting().len(),
         paused: session.is_held(slide),
+        pausable: session.can_pause(slide),
         clock: 0,
         animations: Vec::new(),
     }

@@ -86,6 +86,8 @@ interface Bridge {
   onFlush(listener: (core: boolean) => Promise<string[]>): void;
   /** Presents a variant's slides (#154), from a slide and step where given (#1571). */
   present(variant: string | null, start?: { slide: number; step: number; part?: number } | null): void;
+  /** Tells the window that the presentation ended. */
+  onPresentationEnded(listener: () => void): void;
   /** Asks for an image or a data file to bring into the project (#160). */
   chooseFile(kind: "image" | "data"): Promise<{ name: string; bytes: Uint8Array; taken: string[] } | { error: string } | null>;
 }
@@ -96,6 +98,9 @@ declare global {
     folioStudio?: StudioWindow;
   }
 }
+
+/** What the status bar says while a presentation runs. */
+const PRESENTING = "Presenting: Escape in a presentation window ends it.";
 
 /** CSS pixels per point at 100%. */
 const PX_PER_PT = 96 / 72;
@@ -1247,7 +1252,14 @@ export class StudioWindow {
   private present(): void {
     if (!this.session) return;
     window.studio.present(this.client.build.variant, this.presentFrom());
-    this.status("Presenting: Escape in a presentation window ends it.");
+    this.status(PRESENTING);
+  }
+
+  /** The presentation ended: the status bar shows the document's state again, unless it has said something else since. */
+  presentationEnded(): void {
+    if (element("status").textContent !== PRESENTING) return;
+    element("status").textContent = this.shownState = "";
+    this.showState();
   }
 
   /** The slide, step and page of the step in view (the caret's, where it is in view), in a deck build; null elsewhere, which starts at the first. */
@@ -2116,6 +2128,7 @@ async function main(): Promise<void> {
     else if (command === "new-project") void newProject?.open();
   });
   window.studio.onProblem(show);
+  window.studio.onPresentationEnded(() => running?.presentationEnded());
   const { problem } = await window.studio.status();
   if (problem) show(problem);
   const studio = new StudioWindow(new StudioClient(await corePort()), corePort);

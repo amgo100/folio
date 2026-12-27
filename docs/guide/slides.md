@@ -591,8 +591,10 @@ stands on a slide written with `#slide[...]`:
 
 These elements run in a live presentation. A PDF or a PowerPoint deck
 shows each one's *fallback* in its place: a countdown its time (`03:00`),
-a slider its label and value, a choice its label and first option. `fallback` on
-the element sets another:
+a slider its label and value, a choice its label and first option. In a
+live presentation a slider also has a track under its label, in the colour
+of its text, which you drag it along. `fallback` on the element sets
+another:
 
 ```fsty
 countdown.starter {
@@ -837,7 +839,8 @@ the slide's speaker notes, the time since your first move (with buttons
 to pause and reset it), and a list of the slides grouped by the headings
 between them, where a click goes to that slide. It moves the deck with
 the same keys, its Blank button blanks the projector,
-and its Start and Pause buttons work as S and K.
+and its Start and Pause buttons work as S and K. Pause is off once
+everything on the slide has come to its end.
 
 ## Known limits at present
 

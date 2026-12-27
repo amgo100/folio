@@ -148,6 +148,8 @@ async function main() {
         .catch(() => {
           throw new Error('timed out waiting for the presenter view to show the painted countdown');
         });
+      // Something moves, so there is something to pause.
+      if (await presenter.isDisabled('#pause')) throw new Error('the Pause button is off while the countdown runs');
       const first = await shown();
       await presenter.waitForFunction((was) => {
         const now = (window.folioReport || {}).painted;

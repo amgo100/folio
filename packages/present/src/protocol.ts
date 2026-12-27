@@ -80,6 +80,8 @@ export interface PresenterState {
   waiting: string[];
   /** Whether the slide is held. */
   held: boolean;
+  /** Whether there is anything on the slide to pause or resume; from host API 0.2.68. */
+  pausable?: boolean;
   missed_count: number;
   missed: { at: number; took: number | null }[];
 }

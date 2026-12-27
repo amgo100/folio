@@ -130,7 +130,11 @@ export class Studio {
   constructor(options: StudioOptions) {
     this.options = options;
     this.presenting = new PresentWindows(join(dist, "preload", "preload.cjs"),
-      (message, ports) => this.core?.postMessage(message, ports), options.show ?? true);
+      (message, ports) => this.core?.postMessage(message, ports),
+      () => {
+        for (const window of this.windows) if (!window.isDestroyed()) window.webContents.send("studio:presentation-ended");
+      },
+      options.show ?? true);
     this.ready.catch(() => {});
   }
 

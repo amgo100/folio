@@ -4,6 +4,7 @@
 
 use folio::live::{self, Position, Presentation};
 use folio::{BuildMode, Name, Target};
+use folio_component::FragmentItem;
 use folio_render::DisplayList;
 use folio_testkit::corpus;
 
@@ -14,6 +15,27 @@ fn lesson() -> (folio::World, Name) {
         .find(|project| project.name == "lesson")
         .expect("the acceptance lesson");
     (project.world(BuildMode::Ci), Name::new("slides").unwrap())
+}
+
+/// A live page without the tracks of its sliders, which PDF has not and the
+/// live target draws last, each a rail in two parts and a thumb (D-2027-1).
+pub fn without_tracks(page: &folio::Page) -> DisplayList {
+    let mut fragment = page.fragment.clone();
+    let is_track = |item: &FragmentItem| match item {
+        FragmentItem::Group(group) => {
+            let mut items = group.items.iter();
+            group.items.len() == 3 && items.all(|(_, i)| matches!(i, FragmentItem::Shape { .. }))
+        }
+        _ => false,
+    };
+    while fragment
+        .items
+        .last()
+        .is_some_and(|(_, item)| is_track(item))
+    {
+        fragment.items.pop();
+    }
+    DisplayList::from_fragment(&fragment)
 }
 
 #[test]
@@ -37,7 +59,7 @@ fn lesson_steps_are_its_pdf_step_pages() {
         }
         for step in 1..=laid.step_count() {
             let layout = laid.at(step);
-            for list in &layout.lists {
+            for shown in &layout.pages {
                 // PDF's sample pages of live regions come after a slide's
                 // last step; the live target has none.
                 while deck.labels[page].sample.is_some() {
@@ -50,7 +72,7 @@ fn lesson_steps_are_its_pdf_step_pages() {
                 }
                 let pdf = DisplayList::from_fragment(&deck.pages[page].fragment);
                 assert!(
-                    **list == pdf,
+                    without_tracks(shown) == pdf,
                     "slide {} step {step} differs from page {} of the PDF",
                     s + 1,
                     page + 1

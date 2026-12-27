@@ -90,4 +90,9 @@ test("the keys reach every page of a long slide", { skip }, async () => {
   await at(audience, "4,1,0");
   await presenter.keyboard.press("ArrowLeft");
   await at(audience, "3,1,1");
+  // Escape ends it, and the status bar no longer says that it runs (#2027).
+  await until("the status says that it presents", (s) => s.status.startsWith("Presenting"));
+  // The key closes the window it is pressed in, which may be before the press is answered.
+  await presenter.keyboard.press("Escape").catch(() => {});
+  await until("the status shows the document again", (s) => /^\S.*: \d+ pages?/u.test(s.status));
 });

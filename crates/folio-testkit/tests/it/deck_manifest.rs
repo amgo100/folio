@@ -8,6 +8,8 @@ use folio::{BuildMode, Name, Target, World};
 use folio_render::DisplayList;
 use folio_testkit::corpus;
 
+use crate::live_target::without_tracks;
+
 /// The acceptance lesson (SPEC §15) and its `slides` variant.
 fn lesson() -> (World, Name) {
     let project = corpus::projects()
@@ -158,12 +160,13 @@ fn the_lesson_manifest_lines_up_with_its_live_steps() {
             .collect();
         assert_eq!(pages.len(), layout.lists.len(), "{at:?}");
         assert_eq!(pdf.page_of(at), pages.first().copied(), "{at:?}");
-        for (part, (page, list)) in pages.iter().zip(&layout.lists).enumerate() {
+        for (part, (page, shown)) in pages.iter().zip(&layout.pages).enumerate() {
             assert_eq!(page.part, part);
             assert_eq!(page.position(), Position { part, ..at });
             assert_eq!(pdf.page_of(page.position()), Some(*page));
             assert!(
-                **list == DisplayList::from_fragment(&deck.pages[page.index].fragment),
+                without_tracks(shown)
+                    == DisplayList::from_fragment(&deck.pages[page.index].fragment),
                 "{at:?} differs from page {}",
                 page.label
             );

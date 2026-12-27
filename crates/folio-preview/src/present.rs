@@ -110,7 +110,7 @@
 //!   "views", "slide": s, "step": k, "part": p, "seq": n, "page": b,
 //!   "painted": d,
 //!   "elements": [..], "regions": [..], "mirror": [..], "waiting": w,
-//!   "paused": b, "ack": a}` whenever they change on the place shown, and
+//!   "paused": b, "pausable": b, "ack": a}` whenever they change on the place shown, and
 //!   once after the first state: the views' own number, counted up by the
 //!   server; each element of the slide as `{"id": i, "rect": [x, y, w, h],
 //!   "hidden": b, "focused": b, "states": [..]}`, its number as a string,
@@ -127,7 +127,9 @@
 //!   "options": [..], "states": [..], "focused": f}` with its ARIA role;
 //!   how many elements wait for the start key; whether the slide is held:
 //!   the presenter paused it, or nothing on it moves and something on it
-//!   is paused, such as one a click paused (`Session::is_held`);
+//!   is paused, such as one a click paused (`Session::is_held`); whether
+//!   the pause key does anything, which it does not once all on the slide
+//!   has run its time (`Session::can_pause`);
 //!   and the number of the window's own last message the dynamic elements'
 //!   session had taken when it made the views. Where `page` is true, the
 //!   window shows, in place of the layout's page until the next `views`,

@@ -528,6 +528,28 @@ fn a_countdown_pauses() {
     assert_eq!(now(&deck).0, ["running"]);
 }
 
+/// Once it is over there is nothing to pause: neither key holds the slide,
+/// and a presenter view offers no pause button (#2027).
+#[test]
+fn a_countdown_that_is_over_is_not_paused() {
+    let mut deck = live("#countdown(5s, start: manual)");
+    let slide = deck.1.current().unwrap().0;
+    // Paused before it starts, it would start held.
+    assert!(deck.1.can_pause(slide));
+    deck.1.start_key();
+    assert!(deck.1.can_pause(slide));
+    deck.1.pause_key();
+    assert!(deck.1.is_held(slide) && deck.1.can_pause(slide));
+    deck.1.pause_key();
+    run_to(&mut deck.1, 6);
+    assert_eq!(now(&deck), is(&["expired"], "00:00"));
+    assert!(!deck.1.can_pause(slide));
+    deck.1.start_key();
+    deck.1.pause_key();
+    assert!(!deck.1.is_held(slide));
+    assert_eq!(now(&deck), is(&["expired"], "00:00"));
+}
+
 /// The start key starts one that starts by hand, and starts it again only
 /// where `retrigger` lets it.
 #[test]

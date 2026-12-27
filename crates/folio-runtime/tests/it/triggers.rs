@@ -580,6 +580,33 @@ fn a_click_restarts_a_timeline_by_retrigger() {
 }
 
 #[test]
+fn nothing_is_paused_once_all_has_run_its_time() {
+    let mut session = Session::new([Slide::new(1), Slide::new(1)]);
+    session.set_timelines([(
+        ElementId(10),
+        Timeline::new(
+            0,
+            rect(0., 100., 100., 100.),
+            Duration::ZERO,
+            Duration::from_secs(1),
+            Duration::from_secs(1),
+            Start::Manual,
+        ),
+    )]);
+    session.start();
+    assert!(session.can_pause(0));
+    assert!(!session.can_pause(1));
+    session.start_key();
+    assert!(session.can_pause(0));
+    session.advance_to(ms(1000));
+    assert!(!session.can_pause(0));
+    session.start_key();
+    session.pause_key();
+    assert!(!session.is_paused(0));
+    assert!(!session.is_held(0));
+}
+
+#[test]
 fn a_recompile_keeps_who_has_started_and_the_pause() {
     let mut session = Session::new([Slide::new(1)]);
     add(&mut session, 1, "run", at(0, 0.).start(Start::Manual));

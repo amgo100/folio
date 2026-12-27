@@ -136,6 +136,73 @@ fn a_dragged_slider_repaints_its_value_in_its_box() {
     assert!(unchanged.is_none());
 }
 
+/// The track of a slider at the end of a page's items: its group's place
+/// and size, and where the thumb's middle is along it.
+fn track(
+    fragment: &folio_component::Fragment,
+    slider: &live::Dynamic,
+) -> Option<(Point, f64, f64)> {
+    let mut tracks = fragment.items.iter().filter_map(|(at, item)| match item {
+        FragmentItem::Group(group) if group.location() == slider.location => Some((*at, group)),
+        _ => None,
+    });
+    let (at, group) = tracks.next()?;
+    assert!(tracks.next().is_none(), "one track a slider");
+    let (thumb, item) = group.items.last()?;
+    let FragmentItem::Shape { shape, .. } = item else {
+        panic!("a track is made of shapes");
+    };
+    let Some(folio_component::PathItem::MoveTo(radius)) = shape.path.0.first() else {
+        panic!("a thumb is a path");
+    };
+    Some((at, group.size.width.to_pt(), (thumb.x + radius.x).to_pt()))
+}
+
+/// Each slider shows the track it is dragged along, under its caption, with
+/// its thumb at its value (#2027, D-2027-1); no other control does.
+#[test]
+fn a_slider_shows_its_track_and_its_thumb_follows_the_value() {
+    let (world, variant) = deck();
+    let dynamics = dynamics(&world, &variant);
+    let slide = live::slide(&world, Some(&variant), 1).unwrap().unwrap();
+    let page = &slide.at(1).pages[0];
+    let shown = dynamics
+        .on_slide(1)
+        .filter(|d| track(&page.fragment, d).is_some());
+    assert_eq!(shown.count(), 2);
+
+    // From 10 to 80 at 45: half way along the element's whole box.
+    let angle = &dynamics.elements()[1];
+    let rect = angle.placement.rect;
+    let (at, width, thumb) = track(&page.fragment, angle).unwrap();
+    assert_eq!(at.x, rect.origin.x);
+    assert_eq!(width, rect.size.width.to_pt());
+    assert!((thumb - width / 2.0).abs() < 0.01, "{thumb} of {width}");
+    // The box takes the track in, so a press on the thumb is the slider's.
+    assert!(at.y < rect.origin.y + rect.size.height);
+
+    // Pressed on the track, the thumb goes to where the pointer is.
+    let mut session = dynamics.session();
+    session.start();
+    session.go_to(1, 1);
+    let x = rect.origin.x + rect.size.width * 0.9;
+    let y = rect.origin.y + rect.size.height - Abs::pt(1.0);
+    session.pointer(PointerKind::Down, Point::new(x, y));
+    let painted = dynamics
+        .paint(&world, page, 1, 1, |id| session.runtime().view(id))
+        .unwrap()
+        .expect("the slider moved");
+    let (now, wide, thumb) = track(&painted.fragment, angle).unwrap();
+    assert_eq!((now, wide), (at, width));
+    // On the step nearest the pointer, a seventieth of the range apart.
+    assert!((thumb - width * 0.9).abs() <= width / 140.0 + 0.01);
+    let speed = &dynamics.elements()[2];
+    assert_eq!(
+        track(&painted.fragment, speed),
+        track(&page.fragment, speed)
+    );
+}
+
 #[test]
 fn keys_and_tab_reach_the_focused_control_and_the_mirror_shows_it() {
     let (world, variant) = deck();

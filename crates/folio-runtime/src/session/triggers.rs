@@ -287,6 +287,8 @@ impl Session {
     /// `Control(Pause)` or `Control(Resume)`, matching the flag, to every
     /// dynamic element of the slide whose signature accepts `Control`, in
     /// document order, and holds or resumes the slide's running timelines.
+    /// It does nothing on a slide with nothing to pause
+    /// ([`Session::can_pause`]).
     pub fn pause_key(&mut self) {
         self.log.inputs.push(HostInput::PauseKey);
         self.toggle_pause();
@@ -305,6 +307,10 @@ impl Session {
             Motion::Paused => false,
             Motion::Still => !self.triggers.paused.contains(&slide),
         };
+        // Where all has run its time, there is nothing to pause (#2027).
+        if !self.can_pause(slide) {
+            return;
+        }
         if pause {
             self.triggers.paused.insert(slide);
         } else {
@@ -378,6 +384,24 @@ impl Session {
             Motion::Paused => true,
             Motion::Still => self.is_paused(slide),
         }
+    }
+
+    /// Whether the pause key does something on a slide, which is when the
+    /// presenter view offers it: something on the slide moves, the slide is
+    /// held, or something on it has yet to start and would start held. Once
+    /// a slide's countdowns and timelines have all come to their ends, the
+    /// key does nothing.
+    pub fn can_pause(&self, slide: usize) -> bool {
+        if self.motion(slide) != Motion::Still || self.is_paused(slide) {
+            return true;
+        }
+        let elements = self.on_slide(slide).into_iter().any(|id| {
+            self.placements[&id].start.is_some()
+                && !self.triggers.triggered.contains(&id)
+                && self.runtime.signature(id).is_some_and(|sig| sig.control)
+        });
+        let mut timelines = self.triggers.timelines.values();
+        elements || timelines.any(|(t, run)| t.slide == slide && matches!(run, Run::Waiting))
     }
 
     /// The elements and timelines of the current slide that are waiting

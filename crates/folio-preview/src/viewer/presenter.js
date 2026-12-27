@@ -351,12 +351,13 @@ q("start").addEventListener("click", () => send({ type: "start" }));
 
 // Shows the start and pause buttons while the slide shown has dynamic
 // elements: Start while some wait for the start key, Pause or Resume as
-// the presenter left the slide.
+// the presenter left the slide, off once all on it has run its time.
 function showRuntime(views) {
   const elements = (views.elements || []).length > 0;
   q("start").hidden = !elements;
   q("pause").hidden = !elements;
   q("start").disabled = !views.waiting;
+  q("pause").disabled = !views.pausable;
   q("pause").textContent = views.paused ? "Resume" : "Pause";
   // A live region rendered taller than its reserved box, which the
   // overflow check missed: the audience sees it clipped (SPEC §10.6).

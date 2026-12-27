@@ -320,6 +320,7 @@ fn live_slide(
     let mut layouts: Vec<StepLayout> = Vec::new();
     let mut steps = Vec::new();
     let mut holding = Holding::new(db, build, &slide);
+    let sliders = folio_core::runtime::track_sites(db, build, index);
     for mut pages in stepped.iter().cloned() {
         // A step that lays nothing out is a blank page of the slide's
         // master, as PDF's step page of it is.
@@ -336,6 +337,10 @@ fn live_slide(
                 }
             };
             pages.push(blank);
+        }
+        // The rails that sliders are dragged along (SPEC §13.5).
+        for page in &mut pages {
+            folio_core::runtime::draw_tracks(&sliders, &mut page.fragment);
         }
         let lists: Vec<Arc<DisplayList>> = pages
             .iter()

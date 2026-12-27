@@ -94,6 +94,8 @@ pub struct Site {
     /// made: each as written in the document, with what its generator was
     /// given, which a view draws again.
     pub(super) drawings: EcoVec<(Element, crate::style::GeneratedDrawing)>,
+    /// What a slider shows on its track.
+    pub(super) track: Option<super::track::Tracked>,
 }
 
 /// The dynamic elements that a build's variant shows on its slides, in
@@ -143,9 +145,9 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
         let Some(decl) = component.runtime_decl(element.name.name.as_str()) else {
             return;
         };
-        if component.runtime(element.name.name.as_str()).is_none() {
+        let Some(behaviour) = component.runtime(element.name.name.as_str()) else {
             return;
-        }
+        };
         let Some(slide) = slide else {
             return;
         };
@@ -155,8 +157,13 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
         } else {
             held.push(element.location);
         }
+        let fields = crate::eval::instance_view(element);
         out.push(Site {
             slide,
+            track: decl
+                .input
+                .then(|| super::track::Tracked::of(&behaviour.signature(&fields)))
+                .flatten(),
             drawings: drawn
                 .iter()
                 .filter(|site| held.contains(&site.location))
@@ -174,7 +181,7 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
                 parts
             },
             element: element.clone(),
-            fields: crate::eval::instance_view(element),
+            fields,
             held,
             input: decl.input,
             // A start condition is a value of the field `start`; an element
@@ -425,6 +432,27 @@ fn grow(area: &mut Option<Rect>, rect: Rect) {
     });
 }
 
+/// The first run on a fragment that shows text of a dynamic element.
+pub(super) fn own_run<'f>(fragment: &'f Fragment, site: &Site) -> Option<&'f GlyphRun> {
+    fn find<'f>(
+        fragment: &'f Fragment,
+        held: &HashSet<Location>,
+        around: Location,
+    ) -> Option<&'f GlyphRun> {
+        let around = match fragment.location() {
+            Location::DETACHED => around,
+            own => own,
+        };
+        fragment.items.iter().find_map(|(_, item)| match item {
+            FragmentItem::Group(inner) => find(inner, held, around),
+            FragmentItem::Text(run) => own_glyphs(run, held, around).map(|_| run),
+            _ => None,
+        })
+    }
+    let held: HashSet<Location> = site.held.iter().copied().collect();
+    find(fragment, &held, Location::DETACHED)
+}
+
 /// The glyphs of a run that come from the element, as one
 /// range: from the first to the last of them, a glyph of no instance of
 /// its own coming from `around`, the instance of the box around the run.
@@ -457,8 +485,28 @@ fn advance(run: &GlyphRun, glyphs: Range<usize>) -> Abs {
 /// drawing of another element that the rules restyle with the look they
 /// give its primitives. What `visibility: hidden` hides in the states is
 /// left out last, and what they show is there: the page's `whole` holds it
-/// ([`Page::whole`]). `None` where nothing changes.
+/// ([`Page::whole`]). The tracks of sliders are drawn again at their values
+/// (`track`). `None` where nothing changes.
 pub fn paint(
+    db: &dyn Db,
+    build: Build<'_>,
+    slide: usize,
+    step: u32,
+    page: &Page,
+    views: &[(&Site, &View)],
+) -> Option<Fragment> {
+    let painted = paint_views(db, build, slide, step, page, views);
+    if views.iter().all(|(site, _)| site.track.is_none()) {
+        return painted;
+    }
+    let mut painted = painted.unwrap_or_else(|| page.fragment.clone());
+    let laid = page.whole.as_ref().unwrap_or(&page.fragment);
+    super::track::redraw(&mut painted, laid, views);
+    (painted != page.fragment).then_some(painted)
+}
+
+/// [`paint`], but for the tracks.
+fn paint_views(
     db: &dyn Db,
     build: Build<'_>,
     slide: usize,

@@ -20,11 +20,15 @@ export class PresentWindows {
   private id = 0;
   private readonly preload: string;
   private readonly toCore: (message: MainMessage, ports: MessagePortMain[]) => void;
+  private readonly onEnd: () => void;
   private readonly show: boolean;
 
-  constructor(preload: string, toCore: (message: MainMessage, ports: MessagePortMain[]) => void, show = true) {
+  /** `onEnd` hears of a presentation that ended with no other in its place. */
+  constructor(preload: string, toCore: (message: MainMessage, ports: MessagePortMain[]) => void, onEnd: () => void,
+    show = true) {
     this.preload = preload;
     this.toCore = toCore;
+    this.onEnd = onEnd;
     this.show = show;
   }
 
@@ -40,7 +44,7 @@ export class PresentWindows {
 
   /** Presents `variant`, ending a presentation that runs. */
   start(variant: string | null, start: SlideStep | null = null): void {
-    this.end();
+    this.close();
     this.id += 1;
     const displays = screen.getAllDisplays();
     const primary = screen.getPrimaryDisplay();
@@ -57,10 +61,17 @@ export class PresentWindows {
 
   /** Ends the presentation: both windows close. */
   end(): void {
+    if (this.close()) this.onEnd();
+  }
+
+  /** Closes the windows of the presentation running; returns whether one ran. */
+  private close(): boolean {
     const windows = [...this.windows.values()];
-    if (windows.length > 0) this.toCore({ type: "present-end", id: this.id }, []);
+    if (windows.length === 0) return false;
+    this.toCore({ type: "present-end", id: this.id }, []);
     this.windows.clear();
     for (const w of windows) if (!w.isDestroyed()) w.close();
+    return true;
   }
 
   /** Whether `contents` is a presentation window's. */

@@ -12,7 +12,7 @@
 //! keeps its value, whether it has the focus and whether it is being
 //! dragged in its state, changes them on pointer input and keys, and
 //! publishes its value in its view. A slider is dragged along its reserved
-//! box, which is its track, and steps by keys; a stepper steps down when
+//! box, along whose foot the core draws its track, and steps by keys; a stepper steps down when
 //! its left half is clicked and up when its right half is, and by keys.
 //! A control whose `disabled` field is true shows the state `disabled` and
 //! ignores pointer input and keys.
