@@ -1668,6 +1668,36 @@ fn rows_that_wait_keep_their_heights() {
     assert!((10.0..60.0).contains(&(y("Second.") - y("Moved."))));
 }
 
+/// So does the row that breaks: what is left of its height stands above
+/// the rows that wait (#1206).
+#[test]
+fn a_row_that_breaks_keeps_its_height() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 grid { row-breakable: true; row-tracks: 200pt auto; }\n";
+    let text = "#grid(column-tracks: (1fr, 1fr))[\n#cell(rowspan: 2)[Span.]\n\
+                #cell[First.\n\n#figure(class: \"pb\")[Moved.]]\n#cell[Second.]\n]\n";
+    let laid = pages(&world(style, text));
+    let y = |text: &str| find(&laid.pages[1], text).unwrap().y.to_pt();
+    let gap = y("Second.") - y("Moved.");
+    assert!((130.0..200.0).contains(&gap), "{gap}");
+}
+
+/// The box of a cell that ended beside a page break goes on with its row
+/// on the next page, also where only a spanning cell holds the row below
+/// (#1206).
+#[test]
+fn a_box_goes_on_above_a_row_of_spanning_cells() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 grid { row-breakable: true; }\ncell { background: #dddddd; }\n";
+    let text = "#grid(column-tracks: (1fr, 1fr, 1fr))[\n#cell(rowspan: 2)[Span.]\n\
+                #cell[First.\n\n#figure(class: \"pb\")[Moved.]\n\nAfter.]\n#cell[Mid.]\n]\n";
+    let laid = pages(&world(style, text));
+    let mut boxes = Vec::new();
+    let origin = Point::new(Abs::zero(), Abs::zero());
+    fills(&laid.pages[1].fragment, origin, &mut boxes);
+    assert_eq!(boxes.len(), 3, "{boxes:?}");
+}
+
 /// A cell that ends beside a page break has no bottom border at the page's
 /// foot, as its row goes on: the page draws as much border for it as for
 /// the cell that breaks (SPEC §7.4, #1206).

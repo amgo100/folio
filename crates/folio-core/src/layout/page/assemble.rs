@@ -1086,22 +1086,37 @@ fn row_goes_on(piece: &Piece, cell: &super::super::flow::BandCell) -> bool {
 /// Where the last row of `cell` ends in `piece`, the rest of a band, from
 /// the top of the part, while a cell of that row has content in it: at the
 /// foot of the part where the row goes on, or else where the next row
-/// starts. `height` is how tall the part is.
-fn row_foot(piece: &Piece, height: Abs, cell: &super::super::flow::BandCell) -> Option<Abs> {
+/// starts. `pages` are its cells' ([`Run::band_pages`]), and `height` is how tall the part is.
+fn row_foot(
+    pages: &[super::run::PageRequest<'_>],
+    piece: &Piece,
+    height: Abs,
+    cell: &super::super::flow::BandCell,
+) -> Option<Abs> {
     let level = |a: Abs, b: Abs| (a - b).to_pt().abs() <= super::EPSILON;
     let cells = || piece.band.cells.iter().zip(&piece.starts);
     if row_goes_on(piece, cell) {
         return Some(height);
     }
-    (cells().zip(&piece.total))
-        .any(|((other, _), total)| *total > 0 && level(other.bottom, cell.bottom))
-        .then(|| {
-            cells()
-                .filter(|(below, at)| level(below.top, cell.bottom) && at.state == State::START)
-                .map(|(_, at)| at.wait.min(height))
-                .reduce(Abs::min)
+    let mut row = (0..piece.band.cells.len())
+        .filter(|&c| piece.total[c] > 0 && level(piece.band.cells[c].bottom, cell.bottom))
+        .peekable();
+    row.peek()?;
+    let next = cells()
+        .filter(|(below, at)| level(below.top, cell.bottom) && at.state == State::START)
+        .map(|(_, at)| at.wait.min(height))
+        .reduce(Abs::min);
+    // Where only spanning cells hold the next row, as tall as its cells.
+    next.or_else(|| {
+        row.filter_map(|c| {
+            let start = &piece.starts[c];
+            let page = pages.get(c).unwrap_or(&pages[0]);
+            let flow = &piece.band.cells[c].flow;
+            let mut run = Run::new(page, flow, start.state.clone(), false);
+            start.wait_heights(&mut run).last().copied()
         })
-        .flatten()
+        .reduce(Abs::max)
+    })
 }
 
 /// Draws the cells of a read of a band through `piece`, its last part on
@@ -1144,7 +1159,7 @@ pub(super) fn draw_band(
             let foot = if cell.last || !finished {
                 Some(height)
             } else {
-                row_foot(piece, height, cell)
+                row_foot(&pages, piece, height, cell)
             };
             let ended = finished && (piece.ends || !cell.last && !row_goes_on(piece, cell));
             let started = start.state != State::START;
@@ -1217,7 +1232,7 @@ pub(super) fn draw_band(
         } else if piece.fresh {
             top + cell.bottom.min(height)
         } else {
-            row_foot(piece, height, cell).map_or(Abs::zero(), |foot| top + foot)
+            row_foot(&pages, piece, height, cell).map_or(Abs::zero(), |foot| top + foot)
         };
         let mut sub = Assembler {
             open: Vec::new(),

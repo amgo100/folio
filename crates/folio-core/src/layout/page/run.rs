@@ -1550,9 +1550,10 @@ impl<'a> Run<'a> {
                     CellAt {
                         state: start.state.clone(),
                         // Those that wait start right below what is left
-                        // of the cells above them, where that is read.
+                        // of the cells above them, where that is read, or
+                        // of the height the grid gives their rows.
                         wait: if waits[c] && stop.is_some_and(|s| index <= s) {
-                            start.wait - waiting
+                            start.wait - waiting + (waiting - cut).max(Abs::zero())
                         } else {
                             (start.wait - cut).max(Abs::zero())
                         },
