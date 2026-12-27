@@ -39,11 +39,14 @@ use super::super::flow::{
     AlignPoint, BlockObject, Caches, Flow, Leaf, Level, Note, ParagraphInfo, Part, object_metrics,
 };
 use super::super::furniture::Furnisher;
+use super::super::master::PageMaster;
 use super::super::math::{OVERFULL_DISPLAY, display_overflow};
 use super::super::paragraph::{ObjectMetrics, ParagraphLayout};
-use super::Reports;
 use super::assemble::Keepout;
+use super::lookahead::Frame;
+use super::placements::Unplaced;
 use super::run::{PageRequest, item_widen, layout_page, placed_band};
+use super::{Overfull, PageOut, Reports};
 use crate::locate::Location;
 
 use crate::style::ComputedStyle;
@@ -204,6 +207,146 @@ pub(super) struct MarginPage {
     /// The notes it sets that have no part of the name their `align-point`
     /// gives, by their source, each with the name.
     pub no_part: Vec<(Span, Name)>,
+}
+
+/// What the margin columns of the pages pass on from page to page, and what
+/// they report (SPEC §7.6).
+#[derive(Default)]
+pub(super) struct MarginNotes<'s> {
+    /// The notes moved on to the next page.
+    queue: Vec<Arc<Note>>,
+    /// The markers of notes moved on, until a page sets them.
+    pub markers: Vec<Pending<'s>>,
+    /// The notes that no margin column sets, and why.
+    pub errors: Vec<(Span, Unplaced)>,
+    /// The notes that overflow their column.
+    pub overflow: Vec<Span>,
+    /// The notes set past a keepout.
+    pub displaced: Vec<Span>,
+    /// The notes, and the floats beside text, without the part that their
+    /// `align-point` names.
+    pub no_part: Vec<(Span, Name)>,
+    /// The tables wider than their space in the notes set.
+    pub overfull: Vec<Overfull>,
+}
+
+/// The margin column of a page, and the page as its notes need it.
+pub(super) struct Column<'p, 's> {
+    pub rect: Rect,
+    /// The index of the page.
+    pub page: usize,
+    pub master: &'p PageMaster,
+    pub frame: &'p Frame,
+    /// The style of the page.
+    pub style: &'s ComputedStyle,
+    /// Whether the page is the last with content.
+    pub last: bool,
+}
+
+impl<'s> MarginNotes<'s> {
+    /// The notes anchored on the page `out` that its margin column, `width`
+    /// wide where it has one, may set. The others are errors: those that ask
+    /// for a wider column (`note-min-width`, D-81-1), those moved on from the
+    /// pages before among them, and those anchored where none sets them.
+    pub(super) fn sort(&mut self, out: &PageOut, width: Option<Abs>) -> Vec<(Arc<Note>, Level)> {
+        let (anchored, missing): (Vec<_>, Vec<_>) =
+            out.margin.iter().cloned().partition(|(note, _)| {
+                width.is_some_and(|w| note.margin.is_some_and(|m| w >= m.min_width))
+            });
+        let why = match width {
+            Some(_) => Unplaced::Narrow,
+            None => Unplaced::NoColumn,
+        };
+        self.errors
+            .extend(missing.iter().map(|(note, _)| (note.span, why)));
+        // The notes moved on wait for a page that has a column.
+        let (fitting, narrow): (Vec<_>, Vec<_>) = std::mem::take(&mut self.queue)
+            .into_iter()
+            .partition(|note| width.is_none_or(|w| note.margin.is_none_or(|m| w >= m.min_width)));
+        self.queue = fitting;
+        self.errors
+            .extend(narrow.iter().map(|note| (note.span, Unplaced::Narrow)));
+        self.errors
+            .extend((out.margin_unplaced.iter()).map(|&span| (span, Unplaced::Nested)));
+        anchored
+    }
+
+    /// Whether notes moved on from the pages before wait.
+    pub(super) fn waits(&self) -> bool {
+        !self.queue.is_empty()
+    }
+
+    /// Sets in `column` the notes moved on from the pages before, then those
+    /// `anchored` on the page `out`; what the column holds, which
+    /// [`Self::release`] and [`Self::go_on`] then take in.
+    pub(super) fn set(
+        &self,
+        anchored: &[(Arc<Note>, Level)],
+        out: &PageOut,
+        column: &Column<'_, '_>,
+        caches: Caches<'_>,
+    ) -> MarginPage {
+        place(
+            &self.queue,
+            anchored,
+            column.rect,
+            caches,
+            column.frame.note_grid,
+            column.last,
+            &out.bleeds,
+            column.frame.margin_right,
+            column.frame.margin_gap,
+            &out.keepouts,
+        )
+    }
+
+    /// The markers, on the pages before, of the notes that `set` sets. A
+    /// figure that turned out too tall for its column is set nowhere, and its
+    /// marker, which names no page, is dropped.
+    pub(super) fn release(&mut self, set: &MarginPage) -> Vec<Pending<'s>> {
+        let (waiting, mut released): (Vec<_>, Vec<_>) = std::mem::take(&mut self.markers)
+            .into_iter()
+            .partition(|marker| set.queue.iter().any(|n| n.location == marker.note));
+        self.markers = waiting;
+        released.retain(|marker| set.too_tall.iter().all(|(l, _)| *l != marker.note));
+        released
+    }
+
+    /// Moves on the notes that `set` did not, each with a marker at its
+    /// anchor line, and keeps what it reports.
+    pub(super) fn go_on(&mut self, set: MarginPage, out: &PageOut, column: &Column<'_, 's>) {
+        let Rect { origin, size } = column.rect;
+        for (note, line) in set.moved {
+            // The marker stands clear of the notes the page sets and of the
+            // blocks that reach into the column.
+            let keepouts = (out.keepouts.iter()).map(|k| (origin.y + k.from, origin.y + k.to));
+            self.markers.push(Pending {
+                note: note.location,
+                page: column.page,
+                at: Point::new(origin.x, column.master.body.origin.y + line.place()),
+                text: line.text,
+                width: size.width,
+                style: column.style,
+                occupied: set.occupied.iter().copied().chain(keepouts).collect(),
+                column: (origin.y, origin.y + size.height),
+            });
+        }
+        self.queue = set.queue;
+        self.displaced.extend(set.displaced);
+        self.no_part.extend(set.no_part);
+        self.overfull.extend(set.reported.overfull.iter().copied());
+        self.overflow.extend(set.overflow);
+        self.errors
+            .extend(set.nested.iter().map(|&span| (span, Unplaced::Nested)));
+        let too_tall = Unplaced::TooTall(size.height);
+        self.errors
+            .extend(set.too_tall.iter().map(|&(_, span)| (span, too_tall)));
+    }
+
+    /// The notes that wait for a page after the last.
+    pub(super) fn lost(&self) -> Vec<Span> {
+        self.queue.iter().map(|note| note.span).collect()
+    }
 }
 
 /// Places the margin notes of a page whose margin column is `column`, in
