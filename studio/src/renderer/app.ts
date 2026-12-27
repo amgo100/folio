@@ -107,7 +107,7 @@ const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5
 
 /**
  * The core process as this window calls it (`windowApi` in
- * `studio-core.ts`): @folio/editor's core and @folio/panels' core on one
+ * `window-api.ts`): @folio/editor's core and @folio/panels' core on one
  * port, and the window's own calls. `build` is the build the pages are
  * laid out for, the same object the panels' build switcher changes.
  */
