@@ -118,6 +118,9 @@ pub(super) struct Assembler {
     /// Where the outermost box ends at the least, from the top of the
     /// body: the foot of a cell's row (SPEC §7.4); else zero.
     floor: Abs,
+    /// Whether the outermost box goes on past the page, though its content
+    /// ends on it: a cell's, whose row goes on.
+    goes_on: bool,
     /// The sidenotes anchored in the lines laid, each with its anchor
     /// line's baseline from the top of the body (SPEC §7.6).
     pub(super) margin: Vec<(Arc<Note>, Level)>,
@@ -291,17 +294,19 @@ impl Assembler {
         let Some(mut open) = self.open.pop() else {
             return;
         };
-        let y = if self.open.is_empty() {
-            y.max(self.floor)
+        // The lines of a cell that has ended do not go on with its box.
+        let ruled = continues;
+        let (y, continues) = if self.open.is_empty() {
+            (y.max(self.floor), continues || self.goes_on)
         } else {
-            y
+            (y, continues)
         };
         let block = &open.block;
         let top = open.top;
         // The next leaf over its ruled lines is on another page: it draws
         // those down to the foot of this one itself, such as beside what a
         // block in it with a `min-height` leaves empty.
-        if continues
+        if ruled
             && let Some(grid) = block.lines()
             && let Some(stroke) = block.rules.as_ref().and_then(|r| r.stroke.as_ref())
         {
@@ -539,6 +544,7 @@ pub(super) fn assemble(
         baselines: None,
         widen: page.width - run.body,
         floor: Abs::zero(),
+        goes_on: false,
         margin: Vec::new(),
         extent: None,
         keepouts: Vec::new(),
@@ -1158,6 +1164,7 @@ pub(super) fn draw_band(
                     baselines: None,
                     widen: Abs::zero(),
                     floor: top + foot,
+                    goes_on: false,
                     margin: Vec::new(),
                     extent: None,
                     keepouts: Vec::new(),
@@ -1208,6 +1215,7 @@ pub(super) fn draw_band(
             // page's width.
             widen: Abs::zero(),
             floor,
+            goes_on: row_goes_on(piece, cell) || cell.last && !piece.ends,
             margin: Vec::new(),
             extent: None,
             keepouts: Vec::new(),

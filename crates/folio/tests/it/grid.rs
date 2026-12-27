@@ -1653,6 +1653,55 @@ fn boxes_beside_a_page_break_reach_the_foot_of_the_row() {
     }
 }
 
+/// The rows that wait keep the heights the grid gives them (#1206).
+#[test]
+fn rows_that_wait_keep_their_heights() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 grid { row-breakable: true; row-tracks: auto 100pt auto; }\n";
+    let text = "#grid(column-tracks: (1fr, 1fr))[\n#cell(rowspan: 3)[Span.]\n\
+                #cell[First.\n\n#figure(class: \"pb\")[Moved.]]\n#cell[Second.]\n\
+                #cell[Third.]\n]\n";
+    let laid = pages(&world(style, text));
+    let y = |text: &str| find(&laid.pages[1], text).unwrap().y.to_pt();
+    let gap = y("Third.") - y("Second.");
+    assert!((gap - 100.0).abs() < 0.1, "{gap}");
+    assert!((10.0..60.0).contains(&(y("Second.") - y("Moved."))));
+}
+
+/// A cell that ends beside a page break has no bottom border at the page's
+/// foot, as its row goes on: the page draws as much border for it as for
+/// the cell that breaks (SPEC §7.4, #1206).
+#[test]
+fn a_box_beside_a_page_break_stays_open_at_the_foot() {
+    let count = |mid: &str| {
+        let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                     grid { row-breakable: true; border-top: none; border-bottom: none; }\n\
+                     cell { border: 3pt solid #ff0000; }\n";
+        let text = format!(
+            "#grid(column-tracks: (1fr, 1fr))[\n\
+             #cell[First.\n\n#figure(class: \"pb\")[Moved.]]\n#cell[{mid}]\n]\n"
+        );
+        let laid = pages(&world(style, &text));
+        shapes(&laid.pages[0].fragment)
+    };
+    // The same boxes, once around a cell that ends and once around one
+    // that breaks too.
+    let ends = count("Mid.");
+    let breaks = count("Mid.\n\n#figure(class: \"pb\")[More.]");
+    assert_eq!(ends, breaks);
+}
+
+/// How many shapes a fragment and its descendants draw.
+fn shapes(fragment: &Fragment) -> usize {
+    (fragment.items.iter())
+        .map(|(_, item)| match item {
+            FragmentItem::Group(group) => shapes(group),
+            FragmentItem::Shape { .. } => 1,
+            _ => 0,
+        })
+        .sum()
+}
+
 /// A page break in a breakable row nested in one that may not break is not
 /// made where the outer row, too tall for its page, breaks all the same
 /// (#593, #1206).

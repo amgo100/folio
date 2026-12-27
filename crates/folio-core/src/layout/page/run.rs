@@ -1287,12 +1287,16 @@ impl<'a> Run<'a> {
             let top = |c: usize| band.cells[c].top.to_pt();
             top(a).total_cmp(&top(b))
         });
+        // How far the rows are lowered for that, and the rows below them.
+        let mut lowered = Abs::zero();
         for c in order {
             if !fresh && starts[c].state == State::START {
+                let at = starts[c].wait + lowered;
                 let above = (band.cells.iter().zip(&heights))
                     .filter(|(above, _)| above.above(&band.cells[c]))
                     .filter_map(|(_, h)| h.last().copied())
-                    .fold(starts[c].wait, Abs::max);
+                    .fold(at, Abs::max);
+                lowered += above - at;
                 if above > starts[c].wait {
                     starts.make_mut()[c].wait = above;
                 }
@@ -1369,6 +1373,13 @@ impl<'a> Run<'a> {
         for (m, _) in forced.iter_mut().zip(&waits).filter(|(_, waits)| **waits) {
             *m = Some(0);
         }
+        // Where the first of them stands, below which the rows after it keep
+        // their places.
+        let waiting = (starts.iter().zip(&waits))
+            .filter(|(_, waits)| **waits)
+            .map(|(at, _)| at.wait)
+            .reduce(Abs::min)
+            .unwrap_or_default();
         // The other cells go on beside such a break as far as the page has
         // room, to their ends or their own breaks (D-1206-1): the part that
         // ends the page there is as tall as the tallest cell is by then.
@@ -1538,10 +1549,10 @@ impl<'a> Run<'a> {
                 at[c] = if m == 0 {
                     CellAt {
                         state: start.state.clone(),
-                        // One that waits starts right below what is left
-                        // of the cells above it, where that is read.
+                        // Those that wait start right below what is left
+                        // of the cells above them, where that is read.
                         wait: if waits[c] && stop.is_some_and(|s| index <= s) {
-                            Abs::zero()
+                            start.wait - waiting
                         } else {
                             (start.wait - cut).max(Abs::zero())
                         },
