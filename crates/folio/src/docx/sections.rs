@@ -35,7 +35,9 @@ use folio_component::{Abs, Location, Value};
 use folio_core::layout::{Extend, PageMaster, PageNumber, Pages, Region};
 use folio_core::pipeline::resolve_counters;
 use folio_core::resolve::PagePattern;
-use folio_core::style::{ColumnProps, ComputedStyle, FurnitureParts, MasterStyle, Styled};
+use folio_core::style::{
+    ColumnProps, ComputedStyle, FurnitureParts, MasterStyle, Properties, Styled,
+};
 use folio_core::text::{TextBlock, TextFlow};
 use folio_ooxml::docx::drawing::Anchored;
 use folio_ooxml::docx::tables::LineStyle;
@@ -778,6 +780,11 @@ struct Plan {
     ends_set: bool,
 }
 
+/// Whether a section starts on an odd or an even page.
+fn by_side(start: SectionStart) -> bool {
+    matches!(start, SectionStart::OddPage | SectionStart::EvenPage)
+}
+
 /// Makes the sections from what the walk recorded, with their headers and
 /// footers, and lists what Word cannot express.
 pub(super) fn make(
@@ -889,6 +896,14 @@ pub(super) fn make(
         if index == 0 && PageMaster::of(&first.page, props) != master {
             omit_page(cx, &first.page, &right.page, props, &label(":first"));
         }
+        if numberings.sections[index].turned {
+            if even_and_odd {
+                omit(cx, "sides", &label(""));
+            }
+            if plans.iter().any(|p| by_side(p.start)) {
+                omit(cx, "break-before", &label(""));
+            }
+        }
         // A left-hand page is the right-hand one mirrored where the
         // document is two-sided, and the same where it is not.
         if !checked.contains(&plan.master) {
@@ -901,7 +916,7 @@ pub(super) fn make(
                 omit(cx, "page-numbering", &label(":left"));
             }
             if let Some(pattern) = numberings.sections[index].parsed() {
-                if word_format(pattern.symbol).is_none() {
+                if word_format(pattern.symbol).is_none() || numberings.sections[index].doubled {
                     omit(cx, "page-numbering", &label(""));
                 }
                 // Word's fields show a page's number without the text
@@ -1020,6 +1035,15 @@ pub(super) fn make(
                 omit(cx, "extend", &format!("page {part}"));
             }
         }
+        // A template's own footer prints Word's number on every page.
+        let lent = template.is_some_and(|template| {
+            [0, 3]
+                .into_iter()
+                .any(|at| drafts[at..at + 3].iter().all(Option::is_none) && template.lends(at == 0))
+        });
+        if index == 0 && numberings.first != numberings.sections[0].pattern && lent {
+            omit(cx, "page-numbering", &label(":first"));
+        }
         furnished.push(drafts);
         // A backdrop is placed on Folio's page and written in a header of the
         // document's own: a template that gives the page another size or
@@ -1051,8 +1075,7 @@ pub(super) fn make(
     let blank = styled.master(Some("blank"), false, false);
     let multiple =
         matches!(value(&default.page, "page-count-multiple"), Some(Value::Int(n)) if n > 1);
-    let breaks =
-        (plans.iter()).any(|p| matches!(p.start, SectionStart::OddPage | SectionStart::EvenPage));
+    let breaks = plans.iter().any(|p| by_side(p.start));
     if multiple {
         omit(cx, "page-count-multiple", "page");
     }
@@ -1461,6 +1484,12 @@ struct SectionNumbers {
     pattern: Option<EcoString>,
     /// The section's own format and first number.
     word: PageNumbering,
+    /// Whether it starts at an odd number on an even page, or the other
+    /// way round: Word takes the sides of pages from their numbers.
+    turned: bool,
+    /// Whether its letters go on past *aa*, where Word has *bb* and Folio
+    /// *ab*.
+    doubled: bool,
     /// What `page-count()` is on its pages.
     count: Count,
 }
@@ -1507,6 +1536,31 @@ fn word_format(symbol: char) -> Option<PageNumberFormat> {
     })
 }
 
+/// The `page-numbering` of a master, `None` for pages without a number.
+fn page_numbering(props: &Properties, style: &MasterStyle) -> Option<EcoString> {
+    match style.page.value(props, props.builtin("page-numbering")) {
+        Some(Value::Str(pattern)) => Some(pattern.as_str().into()),
+        Some(Value::None) => None,
+        _ => Some("1".into()),
+    }
+}
+
+/// Whether the document's first page is numbered in another way than its
+/// section, so that Word's own number of it is not the page's. The section
+/// is known once a block is entered.
+pub(super) fn first_page_apart(cx: &Cx<'_>) -> bool {
+    let first = cx
+        .sections
+        .changes
+        .iter()
+        .take_while(|c| c.from == 0)
+        .last();
+    let name = first.and_then(|change| change.master.as_deref());
+    let styled = cx.sections.styled;
+    page_numbering(cx.props, styled.master(name, true, false))
+        != page_numbering(cx.props, styled.master(name, false, false))
+}
+
 /// How the pages of each section are numbered (D-881-1). Word counts on
 /// from section to section, so a section says where it starts where its
 /// numbering is another than the one before it: at the number Folio's
@@ -1515,24 +1569,28 @@ fn word_format(symbol: char) -> Option<PageNumberFormat> {
 /// its section, so that the page after it is 1.
 fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan]) -> Numberings {
     let props = &*styled.properties;
-    let of = |style: &MasterStyle| match style.page.value(props, props.builtin("page-numbering")) {
-        Some(Value::Str(pattern)) => Some(EcoString::from(pattern.as_str())),
-        Some(Value::None) => None,
-        _ => Some("1".into()),
-    };
+    let of = |style: &MasterStyle| page_numbering(props, style);
     let patterns: Vec<Option<EcoString>> = plans
         .iter()
         .map(|plan| of(styled.master(plan.master.as_deref(), false, false)))
         .collect();
-    let own = |at: usize| patterns.get(at).cloned().flatten();
     let first = plans.first().map_or_else(
         || Some("1".into()),
         |plan| of(styled.master(plan.master.as_deref(), true, false)),
     );
     let one = patterns.iter().all(|p| *p == first);
+    let format = |pattern: &Option<EcoString>| {
+        (pattern.as_deref().and_then(PagePattern::parse)).and_then(|p| word_format(p.symbol))
+    };
+    let lettered = |pattern: &Option<EcoString>| {
+        matches!(
+            format(pattern),
+            Some(PageNumberFormat::LowerLetter | PageNumberFormat::UpperLetter)
+        )
+    };
     // The numbers of Folio's pages, needed only where they differ from
-    // their places.
-    let pages: Vec<PageNumber> = match one {
+    // their places, and for letters past z.
+    let pages: Vec<PageNumber> = match one && !lettered(&first) {
         true => Vec::new(),
         false => settled_pages(cx).map_or_else(Vec::new, |pages| {
             pages.pages.iter().map(|page| page.number.clone()).collect()
@@ -1554,34 +1612,45 @@ fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan]) -> Numberings {
             _ => Count::Fixed(last(pattern)),
         }
     };
-    // The first number of each run of pages with one numbering, after the
-    // pages of the first section.
-    let mut runs = pages
+    // The first page of each run of pages with one numbering, with its
+    // place from 0, after the pages of the first section. A first page of
+    // its own numbering is a run, whatever follows it.
+    let apart = usize::from(patterns.first().is_some_and(|p| *p != first)).min(pages.len());
+    let mut place = apart;
+    let mut runs = pages[apart..]
         .chunk_by(|a, b| a.numbering == b.numbering)
-        .filter_map(|run| run.first())
+        .filter_map(|run| {
+            let at = place;
+            place += run.len();
+            Some((at, run.first()?))
+        })
         .peekable();
-    if runs.next_if(|run| run.numbering == first).is_some() && own(0) != first {
-        runs.next_if(|run| run.numbering == own(0));
+    if let Some(own) = patterns.first() {
+        runs.next_if(|(_, page)| page.numbering == *own);
     }
     let sections = (patterns.iter().enumerate())
         .map(|(at, pattern)| {
             let changes = at > 0 && patterns[at - 1] != *pattern;
+            // Its first number, and the place of the page.
             let start = match at {
-                0 => (*pattern != first && pattern.is_some()).then_some(0),
+                0 => (*pattern != first && pattern.is_some()).then_some((0, 1)),
                 _ if !changes => None,
                 _ => {
-                    let run = runs.next_if(|run| run.numbering == *pattern);
-                    let start = run.map_or(1, |run| u32::try_from(run.count).unwrap_or(1));
+                    let run = runs.next_if(|(_, page)| page.numbering == *pattern);
+                    let start = run.map_or((1, 1), |(at, page)| {
+                        (u32::try_from(page.count).unwrap_or(1), at + 1)
+                    });
                     pattern.is_some().then_some(start)
                 }
             };
-            let format = pattern.as_deref().and_then(PagePattern::parse);
             SectionNumbers {
                 pattern: pattern.clone(),
                 word: PageNumbering {
-                    format: (format.and_then(|p| word_format(p.symbol))).unwrap_or_default(),
-                    start,
+                    format: format(pattern).unwrap_or_default(),
+                    start: start.map(|(number, _)| number),
                 },
+                turned: start.is_some_and(|(number, place)| number as usize % 2 != place % 2),
+                doubled: lettered(pattern) && last(pattern) > 27,
                 count: count(pattern),
             }
         })

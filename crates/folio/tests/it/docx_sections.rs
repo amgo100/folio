@@ -985,6 +985,52 @@ fn a_first_page_of_another_numbering_has_its_number_as_text() {
     );
 }
 
+/// Word's number of a first page numbered apart is another than the page's,
+/// so references and contents that name it are text; a section with the
+/// first page's numbering counts on from it.
+#[test]
+fn a_first_page_numbered_apart_is_named_by_text() {
+    let world = world(
+        &format!(
+            "{FOOTER}page:first, page.front {{ page-numbering: \"i\"; }}\n\
+             section.front {{ break-before: page(front); }}\n\
+             page {{ sides: two; }}\n"
+        ),
+        "#outline(heading)\n\n= One <one>\n\n\
+         #section(class: \"front\")[\n= Front\n\nText.\n]\n\n\
+         = Three\n\nSee #ref(<one>, form: \"page\").\n",
+    );
+    let (parts, _) = compile(&world);
+    let document = part(&parts, "word/document.xml");
+    let found = sections(document);
+    assert!(
+        found[1].contains(r#"<w:pgNumType w:fmt="lowerRoman" w:start="2"/>"#),
+        "{}",
+        found[1]
+    );
+    assert!(!printed(document).contains("{TOC"), "{document}");
+    assert!(!printed(document).contains("{PAGEREF one"), "{document}");
+    // The cover is page 0, a left-hand page in Word.
+    let sides: Vec<String> = report(&world)
+        .into_iter()
+        .filter(|(_, property, _)| property == "sides")
+        .map(|(_, _, element)| element)
+        .collect();
+    assert_eq!(sides, ["page"]);
+}
+
+/// Letters past *aa* are others in Word.
+#[test]
+fn letters_past_aa_are_in_the_report() {
+    for (pages, listed) in [(27, false), (28, true)] {
+        let world = world(
+            "page { page-numbering: \"a\"; }\nheading { break-before: page; }\n",
+            &"= Page\n\n".repeat(pages),
+        );
+        assert_eq!(!numbering_report(&world).is_empty(), listed, "{pages}");
+    }
+}
+
 /// A numbering that goes on after pages of another starts at the number
 /// Folio's layout gives, and its count is text; the text around a number
 /// is typed, and Word's references lose it.
