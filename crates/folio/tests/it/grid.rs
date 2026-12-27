@@ -1583,6 +1583,30 @@ fn rows_below_a_page_break_wait_for_the_rest_of_its_cell() {
     }
 }
 
+/// The rows that wait start right below what is left of the cells above
+/// them, however tall a cell of those rows was that has ended (#1206).
+#[test]
+fn rows_that_wait_start_below_what_is_left_above() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 grid { row-breakable: true; }\n";
+    let lines: String = (0..14).map(|i| format!("Beside{i}.\n\n")).collect();
+    let late = format!("{lines}#figure(class: \"pb\")[Late.]");
+    for beside in [&lines, &late] {
+        let text = format!(
+            "#grid(column-tracks: (1fr, 1fr, 1fr))[\n#cell(rowspan: 2)[Span.]\n\
+             #cell[First.\n\n#figure(class: \"pb\")[Moved.]\n\nAfter.]\n#cell[{beside}]\n\
+             #cell[Second.] #cell[Third.]\n]\n"
+        );
+        let laid = pages(&world(style, &text));
+        assert_eq!(laid.pages.len(), 2);
+        assert_eq!(page_of(&laid, "Beside13."), Some(0));
+        let y = |text: &str| find(&laid.pages[1], text).unwrap().y.to_pt();
+        let gap = y("Second.") - y("After.");
+        assert!((10.0..60.0).contains(&gap), "{gap}");
+        assert!((y("Second.") - y("Third.")).abs() < 0.01);
+    }
+}
+
 /// A page break in a breakable row nested in one that may not break is not
 /// made where the outer row, too tall for its page, breaks all the same
 /// (#593, #1206).

@@ -1769,6 +1769,14 @@ pub(super) struct BandCell {
     pub corners: [bool; 4],
 }
 
+impl BandCell {
+    /// Whether it ends in a row above the first of `cell`.
+    pub(super) fn above(&self, cell: &Self) -> bool {
+        // Rows of no height stand at one place, as a cell and itself do.
+        self.top < cell.top && self.bottom.to_pt() <= cell.top.to_pt() + 1e-6
+    }
+}
+
 impl Band {
     /// The band to set where its grid's block has `width` for it: the one
     /// laid out at that width, or else the widest that fits, or the

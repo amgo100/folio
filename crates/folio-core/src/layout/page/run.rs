@@ -1254,7 +1254,7 @@ impl<'a> Run<'a> {
         repeat: bool,
     ) {
         let fresh = starts.is_none();
-        let starts = starts.unwrap_or_else(|| {
+        let mut starts = starts.unwrap_or_else(|| {
             band.cells
                 .iter()
                 .map(|c| CellAt {
@@ -1279,12 +1279,26 @@ impl<'a> Run<'a> {
             })
             .collect();
         // How tall each cell is through each of its leaves, from the top
-        // of the read.
-        let heights: Vec<Vec<Abs>> = runs
-            .iter_mut()
-            .zip(&starts)
-            .map(|(run, at)| at.wait_heights(run))
-            .collect();
+        // of the read. In the rest of a band, a cell of a later row that has
+        // not started stands below what is left of the cells above it.
+        let mut heights: Vec<Vec<Abs>> = vec![Vec::new(); runs.len()];
+        let mut order: Vec<usize> = (0..runs.len()).collect();
+        order.sort_by(|&a, &b| {
+            let top = |c: usize| band.cells[c].top.to_pt();
+            top(a).total_cmp(&top(b))
+        });
+        for c in order {
+            if !fresh && starts[c].state == State::START {
+                let above = (band.cells.iter().zip(&heights))
+                    .filter(|(above, _)| above.above(&band.cells[c]))
+                    .filter_map(|(_, h)| h.last().copied())
+                    .fold(starts[c].wait, Abs::max);
+                if above > starts[c].wait {
+                    starts.make_mut()[c].wait = above;
+                }
+            }
+            heights[c] = starts[c].wait_heights(&mut runs[c]);
+        }
         let floor = if fresh { band.height } else { Abs::zero() };
         // The areas of a slide take no room in its flow (SPEC §11.3,
         // D-1640-1); [`align_areas`] places their content once the page's
@@ -1346,20 +1360,14 @@ impl<'a> Run<'a> {
             vec![None; runs.len()]
         };
         // A cell of a row below such a cell, which a spanning cell joins to
-        // it, waits for the rest of it on the next page: where the break
-        // is, from the top of the read.
-        let waits: Vec<Option<Abs>> = (band.cells.iter())
+        // it, waits for the rest of it on the next page.
+        let waits: Vec<bool> = (band.cells.iter())
             .map(|cell| {
-                (band.cells.iter().zip(&forced).zip(&heights))
-                    .filter(|((above, _), _)| above.bottom.to_pt() <= cell.top.to_pt() + EPSILON)
-                    .filter_map(|((_, m), h)| m.map(|m| h[m - 1]))
-                    .reduce(Abs::min)
+                (band.cells.iter().zip(&forced)).any(|(above, m)| m.is_some() && above.above(cell))
             })
             .collect();
-        for (m, wait) in forced.iter_mut().zip(&waits) {
-            if wait.is_some() {
-                *m = Some(0);
-            }
+        for (m, _) in forced.iter_mut().zip(&waits).filter(|(_, waits)| **waits) {
+            *m = Some(0);
         }
         // The other cells go on beside such a break as far as the page has
         // room, to their ends or their own breaks (D-1206-1): the part that
@@ -1530,9 +1538,12 @@ impl<'a> Run<'a> {
                 at[c] = if m == 0 {
                     CellAt {
                         state: start.state.clone(),
-                        wait: {
-                            let by = waits[c].filter(|_| stop.is_some_and(|s| index <= s));
-                            (start.wait - by.map_or(cut, |by| by.min(cut))).max(Abs::zero())
+                        // One that waits starts right below what is left
+                        // of the cells above it, where that is read.
+                        wait: if waits[c] && stop.is_some_and(|s| index <= s) {
+                            Abs::zero()
+                        } else {
+                            (start.wait - cut).max(Abs::zero())
                         },
                     }
                 } else {
