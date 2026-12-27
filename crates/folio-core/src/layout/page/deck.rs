@@ -8,6 +8,7 @@
 //! are added to the deck's ([`DeckPages`]), and [`SlidePages`] tells which of
 //! them are copies.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
@@ -293,25 +294,19 @@ impl<'db> StepBuilds<'db> {
     /// that could not be laid out.
     fn step(&mut self, deck: &Deck<'db>, s: usize, key: u32, at: u32) -> Option<Step<'db>> {
         let db = deck.db;
-        if !self.laid.contains_key(&key) {
-            let (pages, tree) = lay_out(db, deck.build_of(key))?;
-            let ranges = slide_ranges(pages, deck.slides);
-            self.laid.insert(
-                key,
-                LaidBuild {
+        let laid = match self.laid.entry(key) {
+            Entry::Occupied(laid) => laid.into_mut(),
+            Entry::Vacant(entry) => {
+                let (pages, tree) = lay_out(db, deck.build_of(key))?;
+                entry.insert(LaidBuild {
                     pages,
-                    ranges,
+                    ranges: slide_ranges(pages, deck.slides),
                     tree,
-                },
-            );
-        }
-        let LaidBuild {
-            pages,
-            ranges,
-            tree,
-        } = &self.laid[&key];
+                })
+            }
+        };
         let slide = &deck.slides.slides[s];
-        let range = ranges[s].clone();
+        let range = laid.ranges[s].clone();
         let pauses = &slide.state(at).pauses;
         let after_pause = if pauses.is_empty() || range.is_empty() {
             AfterPause::new()
@@ -324,10 +319,10 @@ impl<'db> StepBuilds<'db> {
         Some(Step {
             key,
             at,
-            pages,
+            pages: laid.pages,
             range,
             hides: StepHides {
-                hidden: crate::pipeline::steps::hidden(slide, at, &tree.root),
+                hidden: crate::pipeline::steps::hidden(slide, at, &laid.tree.root),
                 after_pause,
             },
         })

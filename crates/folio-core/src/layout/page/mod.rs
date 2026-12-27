@@ -20,6 +20,11 @@
 //! short-circuit sound (§2.3). A leaf that does not fit on an empty page is placed anyway,
 //! overflowing it, with a warning.
 //!
+//! **The page loop** ([`build::build_pages`]) prepares each page on its
+//! master ([`setup`]), breaks it, dresses it with its margin notes, backdrop
+//! and furniture ([`dress`]) and goes on from where it ends. A deck's step
+//! pages are taken from the pages of its step builds ([`deck`]).
+//!
 //! **Fragments.** A page is a fragment of the master's size holding one
 //! fragment for its body, which holds a fragment for each block on the
 //! page, nested as the blocks are, with its background and borders, its
