@@ -28,6 +28,7 @@
 //! paragraph says beyond its styles is direct formatting, which the export
 //! report lists with why.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use ecow::EcoString;
@@ -750,6 +751,31 @@ impl Signature {
         if mask & LEADING != 0 {
             p.line = f.line;
         }
+        out
+    }
+
+    /// `self` without the padding around it, as `Normal` has none.
+    fn unpadded(&self) -> Self {
+        Self {
+            sides: (0, 0),
+            ..self.clone()
+        }
+    }
+
+    /// `main` with the spaces, page break and indents that `self`, of a line
+    /// of an exact height, has from its place.
+    fn placed_in(&self, main: &Self) -> Self {
+        let mut out = main.clone();
+        out.sides = self.sides;
+        let (paragraph, placed) = (&mut out.paragraph, &self.paragraph);
+        paragraph.space_before = Some(placed.space_before.unwrap_or(0));
+        paragraph.space_after = Some(placed.space_after.unwrap_or(0));
+        paragraph.keep_next = Some(false);
+        paragraph.keep_lines = Some(false);
+        paragraph.page_break_before = Some(placed.page_break_before == Some(true));
+        paragraph.borders = Some(ParagraphBorders::default());
+        paragraph.shading = Some(None);
+        paragraph.indent_end = None;
         out
     }
 }
@@ -3909,7 +3935,6 @@ impl Styles {
     /// the order sources are first used, their ids and names unique.
     pub(super) fn make(&self, defaults: &Defaults) -> Made {
         let mut names = Names::default();
-        let normal_source = StyleSource::Builtin(BuiltinStyle::Normal);
         let mut signatures: Vec<Signature> = self
             .paragraphs
             .iter()
@@ -3927,394 +3952,56 @@ impl Styles {
                 .filter(|p| !p.table)
                 .map(|p| &p.source),
         );
-        // A paragraph's group: its signature, and the level of the list it
-        // is an item of, among paragraphs of its source that are not all
-        // items.
-        let mut groups: Vec<Group<StyleSource, (Signature, Option<u8>)>> = Vec::new();
+        let mut groups: Vec<ParagraphGroup> = Vec::new();
         let mut paragraph_group = vec![None; self.paragraphs.len()];
         for source in &paragraph_sources {
-            let uses: Vec<usize> = (0..self.paragraphs.len())
-                .filter(|&i| !self.paragraphs[i].table && self.paragraphs[i].source == *source)
-                .collect();
-            // Where only some of an export name's paragraphs are a list's
-            // items, the items of each level do not share the main style,
-            // so that their style can number them ([`super::numbering`]).
-            // `Normal`'s many lists could not share one.
-            let numbered = |i: usize| self.paragraphs[i].numbered;
-            let mixed = self.items_apart
-                && matches!(source, StyleSource::Named(_))
-                && uses.iter().any(|&i| numbered(i).is_some())
-                && !uses.iter().all(|&i| numbered(i).is_some());
-            let item = |i: usize| numbered(i).filter(|_| mixed);
-            // A signature that starts a page is the main one only where no
-            // other is, so that a style based on the main one, and the
-            // pictures and formulas written in `Normal`, do not start one.
-            // Nor is a framed or filled one (a template's frame, SPEC
-            // §5.3) where another is not, so that the frame stays on its
-            // own paragraphs.
-            // `Normal` itself has no padding around it, so its paragraphs
-            // vote without theirs.
-            let level = |signature: &Signature| Signature {
-                sides: (0, 0),
-                ..signature.clone()
-            };
-            let ballots: Vec<Signature>;
-            let signatures_ref: &[Signature] = match *source == normal_source {
-                true => {
-                    ballots = signatures.iter().map(level).collect();
-                    &ballots
-                }
-                false => &signatures,
-            };
-            // Nor is a display formula's, whose lines are lower than text's.
-            let formula = |i: usize| {
-                let used = &self.paragraphs[i];
-                let flow = used.flow.as_ref().map(|flow| flow.lines);
-                match flow.or_else(|| used.noted.as_ref().map(|own| own.lines))? {
-                    Lines::Formula(line) => Some(line.text),
-                    _ => None,
-                }
-            };
-            // One whose lines are not exact for what it holds votes as text
-            // alone does, so that it is a variant of that (#2052).
-            let alone: Vec<Signature> = (signatures_ref.iter().zip(&self.paragraphs))
-                .map(|(signature, used)| {
-                    let mut signature = signature.clone();
-                    if let Some(line) = used.flow.as_ref().and_then(|flow| flow.alone) {
-                        signature.paragraph.line = Some(line);
-                    }
-                    signature
-                })
-                .collect();
-            let voting =
-                |breaks: bool, framed: bool, (shifted, behind): (bool, bool), formulas: bool| {
-                    uses.iter().filter(move |&&i| {
-                        let used = &self.paragraphs[i];
-                        let paragraph = &signatures_ref[i].paragraph;
-                        let starts = paragraph.page_break_before == Some(true);
-                        let frame = paragraph
-                            .borders
-                            .is_some_and(|b| b != ParagraphBorders::default())
-                            || paragraph.shading.flatten().is_some();
-                        used.mask == 0
-                            && !used.exact
-                            && formula(i).is_some() == formulas
-                            && item(i).is_none()
-                            && starts == breaks
-                            && frame == framed
-                            && paragraph.indent_end.is_some() == shifted
-                            && paragraph.borders.is_some_and(|b| b.behind) == behind
-                    })
-                };
-            // Nor is one shifted from the frame before it, where another
-            // is not ([`FrameEdges`]), nor one whose frame shapes draw.
-            let voted = |breaks: bool, framed: bool, formulas: bool| {
-                [(false, false), (true, false), (false, true)]
-                    .into_iter()
-                    .find_map(|kind| {
-                        let of = || voting(breaks, framed, kind, formulas);
-                        most_common(of().map(|&i| &alone[i]))
-                            .filter(|main| uses.iter().any(|&i| signatures_ref[i] == **main))
-                            .or_else(|| most_common(of().map(|&i| &signatures_ref[i])))
-                    })
-            };
-            // Where overrides change all the text, it is that of the text as
-            // the formula beside it has what they change, but for the lines.
-            let from_formula = |breaks: bool, framed: bool| {
-                let main = voted(breaks, framed, true)?;
-                let text = uses.iter().copied().find(|&i| {
-                    let used = &self.paragraphs[i];
-                    let starts = signatures[i].paragraph.page_break_before == Some(true);
-                    !used.exact && formula(i).is_none() && item(i).is_none() && starts == breaks
-                });
-                Some(text.map_or_else(
-                    || main.clone(),
-                    |i| {
-                        let mut like = main.clone();
-                        like.paragraph.line = uses.iter().find_map(|&i| formula(i));
-                        signatures[i].masked(self.paragraphs[i].mask, &like)
-                    },
-                ))
-            };
-            let either = |breaks: bool| {
-                (voted(breaks, false, false).cloned())
-                    .or_else(|| voted(breaks, true, false).cloned())
-                    .or_else(|| from_formula(breaks, false))
-                    .or_else(|| from_formula(breaks, true))
-            };
-            let main = either(false)
-                .or_else(|| either(true))
-                .map(|main| (main, None))
-                // Else the first used, not an item where another is, without
-                // the spaces, keeps and page break of a ruled line's place.
-                .unwrap_or_else(|| {
-                    let at = uses
-                        .iter()
-                        .copied()
-                        .find(|&i| !self.paragraphs[i].exact && item(i).is_none())
-                        .or_else(|| uses.iter().copied().find(|&i| !self.paragraphs[i].exact))
-                        .unwrap_or(uses[0]);
-                    let mut main = signatures[at].clone();
-                    if self.paragraphs[at].exact {
-                        let paragraph = &mut main.paragraph;
-                        paragraph.space_before = Some(0);
-                        paragraph.space_after = Some(0);
-                        paragraph.page_break_before = Some(false);
-                        paragraph.keep_next = Some(false);
-                        paragraph.keep_lines = Some(false);
-                    }
-                    (main, item(at))
-                });
-            // `Normal` is never framed: what is written in it as such
-            // (pictures, rules, the paragraph after a table) would take
-            // the frame, so framed paragraphs are its variants, and so are
-            // those whose first line starts further in (D-1773-1) and those
-            // with padding around them (D-1752-1).
-            let (mut main, main_item) = main;
-            if *source == StyleSource::Builtin(BuiltinStyle::Normal) {
-                main.paragraph.borders = Some(ParagraphBorders::default());
-                main.paragraph.shading = Some(None);
-                main.paragraph.indent_end = None;
-                main.paragraph.first_line = Some(0);
-                main.sides = (0, 0);
-                if let Some(LineHeight::Multiple(_)) = main.paragraph.line {
-                    main.paragraph.line = defaults.paragraph.line;
-                }
-            }
-            let first = groups.len();
-            // `Normal` holds what its paragraphs share where all of them have
-            // padding around them too, so that restyling it reaches them.
-            if *source == normal_source && uses.iter().any(|&i| level(&signatures[i]) == main) {
-                let main = (main.clone(), main_item);
-                group_of(&mut groups, first, source, main.clone(), &main);
-            }
-            for &i in &uses {
-                if self.paragraphs[i].exact {
-                    // The spaces, page break and indents its place gives.
-                    let sides = signatures[i].sides;
-                    let placed = signatures[i].paragraph.clone();
-                    signatures[i] = main.clone();
-                    signatures[i].sides = sides;
-                    let paragraph = &mut signatures[i].paragraph;
-                    paragraph.space_before = Some(placed.space_before.unwrap_or(0));
-                    paragraph.space_after = Some(placed.space_after.unwrap_or(0));
-                    paragraph.keep_next = Some(false);
-                    paragraph.keep_lines = Some(false);
-                    paragraph.page_break_before = Some(placed.page_break_before == Some(true));
-                    paragraph.borders = Some(ParagraphBorders::default());
-                    paragraph.shading = Some(None);
-                    paragraph.indent_end = None;
-                }
-                let signature = signatures[i].masked(self.paragraphs[i].mask, &main);
-                paragraph_group[i] = Some(group_of(
-                    &mut groups,
-                    first,
-                    source,
-                    (signature, item(i)),
-                    &(main.clone(), main_item),
-                ));
-            }
+            self.group_paragraphs(
+                source,
+                defaults,
+                &mut signatures,
+                &mut groups,
+                &mut paragraph_group,
+            );
         }
-        // Main styles first, so that export names keep their own names.
-        for group in groups.iter_mut().filter(|g| g.main) {
-            let (id, name) = match &group.source {
-                StyleSource::Builtin(builtin) => (builtin.id(), builtin.name()),
-                // A name another style has, in any case, is numbered.
-                StyleSource::Named(name) if names.has_name(name) => names.numbered(name),
-                StyleSource::Named(name) => {
-                    let id = names.id(&folio_ooxml::docx::styles::style_id(name));
-                    (id, name.clone())
-                }
-            };
-            names.take(&id, &name);
-            group.id = id;
-            group.name = name;
-        }
-        for group in groups.iter_mut().filter(|g| !g.main) {
-            let base = match &group.source {
-                StyleSource::Builtin(builtin) => builtin.display_name(),
-                StyleSource::Named(name) => name.clone(),
-            };
-            let (id, name) = names.numbered(&base);
-            group.id = id;
-            group.name = name;
-        }
+        name_paragraph_groups(&mut groups, &mut names);
         // What each main style is based on: the main style of the nearest
-        // exported ancestor its paragraphs have most, unless that would
-        // make a loop.
-        let mut based: HashMap<StyleSource, StyleSource> = HashMap::new();
-        // `Normal` is based on no style.
-        for source in paragraph_sources.iter().filter(|s| **s != normal_source) {
-            let ancestors = self
-                .paragraphs
-                .iter()
-                .filter(|p| p.source == *source)
-                .filter_map(|p| p.ancestor.as_ref());
-            if let Some(ancestor) = most_common(ancestors) {
-                let mut at = Some(ancestor);
-                let mut looped = false;
-                while let Some(up) = at {
-                    if up == source {
-                        looped = true;
-                        break;
-                    }
-                    at = based.get(up);
-                }
-                if !looped {
-                    based.insert(source.clone(), ancestor.clone());
-                }
-            }
-        }
-        let main_of =
-            |source: &StyleSource| groups.iter().position(|g| g.main && g.source == *source);
+        // exported ancestor its paragraphs have most.
+        let based = nearest(
+            // `Normal` is based on no style.
+            paragraph_sources.iter().filter(|s| **s != NORMAL),
+            (self.paragraphs.iter()).filter_map(|p| Some((&p.source, p.ancestor.as_ref()?))),
+        );
         // The formatting of `Normal`: its paragraphs' main signature, else
         // the defaults', which `docDefaults` hold.
         let mut defaults_signature = Signature::defaults(defaults);
         // Word hyphenates what no style says otherwise.
         defaults_signature.paragraph.hyphenate = hyphenate.then_some(true);
         let normal =
-            main_of(&normal_source).map_or(&defaults_signature, |n| &groups[n].signature.0);
-        let mut styles = Vec::new();
-        let mut shifts = HashMap::new();
-        for group in &groups {
-            let mut style = ParagraphStyle::new(&group.id, &group.name);
-            let base = match group.main {
-                true => based.get(&group.source).and_then(&main_of),
-                // A shifted frame's on the same frame's where it stands, so
-                // that restyling that restyles both.
-                false => unshifted(&groups, group).or_else(|| main_of(&group.source)),
-            };
-            // A style based on no other is based on `Normal`, and `Normal`
-            // on the defaults.
-            let base_signature = match base {
-                Some(b) => &groups[b].signature.0,
-                None if group.main && group.source == normal_source => &defaults_signature,
-                None => normal,
-            };
-            style.based_on = base.map(|b| groups[b].id.clone());
-            let signature = &group.signature.0;
-            style.run = run_diff(&signature.run, &base_signature.run);
-            // The runs say it ([`super::body::raise_text`]): LibreOffice
-            // sets text that a style raises as a small superscript.
-            style.run.position = None;
-            style.run.vert = None;
-            let mut paragraph = paragraph_diff(&signature.paragraph, &base_signature.paragraph);
-            // A frame's sides indent its paragraph where they are written.
-            let inset = signature.paragraph.borders.unwrap_or_default().inset();
-            (paragraph.indent_start, paragraph.indent_end) =
-                sides_diff(signature, base_signature, inset, &paragraph);
-            style.paragraph = paragraph;
-            if let Some(shift) = signature.paragraph.indent_end {
-                shifts.insert(style.id.clone(), shift);
-            }
-            styles.push(style);
-        }
-        // `Normal` first, as Word lists it.
-        if let Some(n) = main_of(&normal_source) {
-            let style = styles.remove(n);
-            styles.insert(0, style);
-        }
-        let normal = normal.clone();
+            main_of(&groups, &NORMAL).map_or(&defaults_signature, |n| &groups[n].signature.0);
+        let (mut styles, shifts) = paragraph_styles(&groups, &based, &defaults_signature, normal);
 
         // Character styles.
         let character_sources = first_used(self.characters.iter().map(|c| &c.name));
-        let mut characters: Vec<Group<String, RunFormat>> = Vec::new();
-        let mut character_group = vec![0; self.characters.len()];
-        for name in &character_sources {
-            let uses: Vec<usize> = (0..self.characters.len())
-                .filter(|&i| self.characters[i].name == *name)
-                .collect();
-            let main = most_common(
-                uses.iter()
-                    .filter(|&&i| self.characters[i].mask == 0)
-                    .map(|&i| &self.characters[i].signature),
-            )
-            .unwrap_or(&self.characters[uses[0]].signature)
-            .clone();
-            let first = characters.len();
-            for &i in &uses {
-                let used = &self.characters[i];
-                let signature = masked_run(&used.signature, used.mask, &main);
-                character_group[i] = group_of(&mut characters, first, name, signature, &main);
-            }
-        }
-        for group in characters.iter_mut().filter(|g| g.main) {
-            let id = names.id(&folio_ooxml::docx::styles::style_id(&group.source));
-            let name = match names.has_name(&group.source) {
-                true => names.numbered(&group.source).1,
-                false => group.source.clone(),
-            };
-            names.take(&id, &name);
-            group.id = id;
-            group.name = name;
-        }
-        for group in characters.iter_mut().filter(|g| !g.main) {
-            let (id, name) = names.numbered(&group.source);
-            group.id = id;
-            group.name = name;
-        }
-        let mut based: HashMap<&String, &String> = HashMap::new();
-        for name in &character_sources {
-            let ancestors = self
-                .characters
-                .iter()
-                .filter(|c| c.name == **name)
-                .filter_map(|c| c.ancestor.as_ref());
-            if let Some(ancestor) = most_common(ancestors) {
-                let mut at = Some(ancestor);
-                let mut looped = false;
-                while let Some(up) = at {
-                    if up == name {
-                        looped = true;
-                        break;
-                    }
-                    at = based.get(up).copied();
-                }
-                if !looped {
-                    based.insert(name, ancestor);
-                }
-            }
-        }
-        let main_of = |name: &String| characters.iter().position(|g| g.main && g.source == *name);
+        let (mut characters, character_group) = self.group_characters(&character_sources);
+        name_character_groups(&mut characters, &mut names);
+        let based = nearest(
+            character_sources.iter(),
+            (self.characters.iter()).filter_map(|c| Some((&c.name, c.ancestor.as_ref()?))),
+        );
         let bases: Vec<Option<usize>> = characters
             .iter()
             .map(|group| match group.main {
-                true => based.get(&group.source).and_then(|s| main_of(s)),
-                false => main_of(&group.source),
+                true => (based.get(&group.source)).and_then(|s| main_of(&characters, s)),
+                false => main_of(&characters, &group.source),
             })
             .collect();
-        // What each character style records, and the formatting it gives
-        // with the styles it is based on, bases first.
-        let mut recorded: Vec<Option<RunFormat>> = vec![None; characters.len()];
-        let mut effective: Vec<Option<RunFormat>> = vec![None; characters.len()];
-        for i in 0..characters.len() {
-            let mut chain = vec![i];
-            while let Some(base) = bases[*chain.last().expect("not empty")] {
-                if effective[base].is_some() || chain.contains(&base) {
-                    break;
-                }
-                chain.push(base);
-            }
-            for &at in chain.iter().rev() {
-                if effective[at].is_some() {
-                    continue;
-                }
-                let base = bases[at]
-                    .and_then(|b| effective[b].clone())
-                    .unwrap_or_default();
-                let own = partial_diff(&characters[at].signature, &base);
-                effective[at] = Some(own.or(&base));
-                recorded[at] = Some(own);
-            }
-        }
-        let mut character_styles = Vec::new();
-        for (i, group) in characters.iter().enumerate() {
+        let looks = character_looks(&characters, &bases);
+        for ((group, base), look) in characters.iter().zip(&bases).zip(&looks) {
             let mut style = ParagraphStyle::character(&group.id, &group.name);
-            style.based_on = bases[i].map(|b| characters[b].id.clone());
-            style.run = recorded[i].clone().unwrap_or_default();
-            character_styles.push(style);
+            style.based_on = base.map(|b| characters[b].id.clone());
+            style.run = look.recorded.clone();
+            styles.push(style);
         }
-        styles.extend(character_styles);
         let separated = self
             .separators
             .iter()
@@ -4334,16 +4021,461 @@ impl Styles {
             frames,
             character_style: character_group
                 .iter()
-                .map(|&g| {
-                    (
-                        characters[g].id.clone(),
-                        effective[g].clone().unwrap_or_default(),
-                    )
-                })
+                .map(|&g| (characters[g].id.clone(), looks[g].effective.clone()))
                 .collect(),
-            normal,
+            normal: normal.clone(),
         }
     }
+
+    /// Puts the paragraphs of `source` in groups of one signature each, in
+    /// the order they are first used, after `groups`; `paragraph_group` takes
+    /// each paragraph's. The signatures of those of an exact height become
+    /// the main one with what their place gives.
+    fn group_paragraphs(
+        &self,
+        source: &StyleSource,
+        defaults: &Defaults,
+        signatures: &mut [Signature],
+        groups: &mut Vec<ParagraphGroup>,
+        paragraph_group: &mut [Option<usize>],
+    ) {
+        let uses: Vec<usize> = (0..self.paragraphs.len())
+            .filter(|&i| !self.paragraphs[i].table && self.paragraphs[i].source == *source)
+            .collect();
+        // Where only some of an export name's paragraphs are a list's
+        // items, the items of each level do not share the main style,
+        // so that their style can number them ([`super::numbering`]).
+        // `Normal`'s many lists could not share one.
+        let numbered = |i: usize| self.paragraphs[i].numbered;
+        let mixed = self.items_apart
+            && matches!(source, StyleSource::Named(_))
+            && uses.iter().any(|&i| numbered(i).is_some())
+            && !uses.iter().all(|&i| numbered(i).is_some());
+        let item = |i: usize| numbered(i).filter(|_| mixed);
+        let election = Election::new(&self.paragraphs, source, &uses, mixed, signatures);
+        let (mut main, main_item) = election.main();
+        // `Normal` is never framed: what is written in it as such
+        // (pictures, rules, the paragraph after a table) would take
+        // the frame, so framed paragraphs are its variants, and so are
+        // those whose first line starts further in (D-1773-1) and those
+        // with padding around them (D-1752-1).
+        if *source == NORMAL {
+            main.paragraph.borders = Some(ParagraphBorders::default());
+            main.paragraph.shading = Some(None);
+            main.paragraph.indent_end = None;
+            main.paragraph.first_line = Some(0);
+            main.sides = (0, 0);
+            if let Some(LineHeight::Multiple(_)) = main.paragraph.line {
+                main.paragraph.line = defaults.paragraph.line;
+            }
+        }
+        let first = groups.len();
+        // `Normal` holds what its paragraphs share where all of them have
+        // padding around them too, so that restyling it reaches them.
+        if *source == NORMAL && uses.iter().any(|&i| signatures[i].unpadded() == main) {
+            let main = (main.clone(), main_item);
+            group_of(groups, first, source, main.clone(), &main);
+        }
+        for &i in &uses {
+            if self.paragraphs[i].exact {
+                signatures[i] = signatures[i].placed_in(&main);
+            }
+            let signature = signatures[i].masked(self.paragraphs[i].mask, &main);
+            paragraph_group[i] = Some(group_of(
+                groups,
+                first,
+                source,
+                (signature, item(i)),
+                &(main.clone(), main_item),
+            ));
+        }
+    }
+
+    /// The groups of the inline elements of each of `sources`, by what they
+    /// change of the text around them, and the group of each element.
+    fn group_characters(&self, sources: &[String]) -> (Vec<CharacterGroup>, Vec<usize>) {
+        let mut groups: Vec<CharacterGroup> = Vec::new();
+        let mut of_use = vec![0; self.characters.len()];
+        for name in sources {
+            let uses: Vec<usize> = (0..self.characters.len())
+                .filter(|&i| self.characters[i].name == *name)
+                .collect();
+            let main = most_common(
+                uses.iter()
+                    .filter(|&&i| self.characters[i].mask == 0)
+                    .map(|&i| &self.characters[i].signature),
+            )
+            .unwrap_or(&self.characters[uses[0]].signature)
+            .clone();
+            let first = groups.len();
+            for &i in &uses {
+                let used = &self.characters[i];
+                let signature = masked_run(&used.signature, used.mask, &main);
+                of_use[i] = group_of(&mut groups, first, name, signature, &main);
+            }
+        }
+        (groups, of_use)
+    }
+}
+
+/// The source of `Normal`, which paragraphs without an `export-name` take.
+const NORMAL: StyleSource = StyleSource::Builtin(BuiltinStyle::Normal);
+
+/// The paragraphs of a source that vote together on its main signature
+/// ([`Election`]).
+#[derive(Debug, Clone, Copy)]
+struct Voters {
+    /// Whether they start a page.
+    breaks: bool,
+    /// Whether they are framed or filled.
+    framed: bool,
+    /// Whether the frame before them shifts them ([`FrameEdges`]).
+    shifted: bool,
+    /// Whether shapes draw their frame.
+    behind: bool,
+    /// Whether they are display formulas.
+    formulas: bool,
+}
+
+/// How a source's main signature is found, which its main style gives and
+/// its other paragraphs' styles are based on: the one most of them have,
+/// of those most fit to be it.
+struct Election<'a> {
+    paragraphs: &'a [ParagraphUse],
+    /// The source's paragraphs.
+    uses: &'a [usize],
+    /// Whether some of them are items of lists and others not, whose items
+    /// have no vote.
+    mixed: bool,
+    /// Every paragraph's signature.
+    signatures: &'a [Signature],
+    /// The same as they vote: those of `Normal`, which has no padding
+    /// around it, without theirs.
+    ballots: Cow<'a, [Signature]>,
+    /// Those as text alone has them: one whose lines are not exact for what
+    /// it holds votes so, so that it is a variant of that (#2052).
+    alone: Vec<Signature>,
+}
+
+impl<'a> Election<'a> {
+    fn new(
+        paragraphs: &'a [ParagraphUse],
+        source: &StyleSource,
+        uses: &'a [usize],
+        mixed: bool,
+        signatures: &'a [Signature],
+    ) -> Self {
+        let ballots: Cow<'a, [Signature]> = match *source == NORMAL {
+            true => signatures.iter().map(Signature::unpadded).collect(),
+            false => signatures.into(),
+        };
+        let alone = (ballots.iter().zip(paragraphs))
+            .map(|(signature, used)| {
+                let mut signature = signature.clone();
+                if let Some(line) = used.flow.as_ref().and_then(|flow| flow.alone) {
+                    signature.paragraph.line = Some(line);
+                }
+                signature
+            })
+            .collect();
+        Self {
+            paragraphs,
+            uses,
+            mixed,
+            signatures,
+            ballots,
+            alone,
+        }
+    }
+
+    /// The level of the list the paragraph `i` is an item of, among others
+    /// that are none.
+    fn item(&self, i: usize) -> Option<u8> {
+        self.paragraphs[i].numbered.filter(|_| self.mixed)
+    }
+
+    /// The lines of the text around the paragraph `i`, a display formula.
+    fn formula(&self, i: usize) -> Option<LineHeight> {
+        let used = &self.paragraphs[i];
+        let flow = used.flow.as_ref().map(|flow| flow.lines);
+        match flow.or_else(|| used.noted.as_ref().map(|own| own.lines))? {
+            Lines::Formula(line) => Some(line.text),
+            _ => None,
+        }
+    }
+
+    /// The main signature, and the level of the list its paragraph is an
+    /// item of where the source has nothing else.
+    ///
+    /// A signature that starts a page is the main one only where no
+    /// other is, so that a style based on the main one, and the
+    /// pictures and formulas written in `Normal`, do not start one.
+    /// Nor is a framed or filled one (a template's frame, SPEC
+    /// §5.3) where another is not, so that the frame stays on its
+    /// own paragraphs; nor a display formula's, whose lines are lower than
+    /// text's.
+    fn main(&self) -> (Signature, Option<u8>) {
+        let either = |breaks: bool| {
+            (self.voted(breaks, false, false).cloned())
+                .or_else(|| self.voted(breaks, true, false).cloned())
+                .or_else(|| self.like_formula(breaks, false))
+                .or_else(|| self.like_formula(breaks, true))
+        };
+        either(false)
+            .or_else(|| either(true))
+            .map_or_else(|| self.first_used(), |main| (main, None))
+    }
+
+    /// The paragraphs `voters` says.
+    fn voting(&self, voters: Voters) -> impl Iterator<Item = usize> {
+        self.uses.iter().copied().filter(move |&i| {
+            let used = &self.paragraphs[i];
+            let paragraph = &self.ballots[i].paragraph;
+            let starts = paragraph.page_break_before == Some(true);
+            let frame = paragraph
+                .borders
+                .is_some_and(|b| b != ParagraphBorders::default())
+                || paragraph.shading.flatten().is_some();
+            used.mask == 0
+                && !used.exact
+                && self.formula(i).is_some() == voters.formulas
+                && self.item(i).is_none()
+                && starts == voters.breaks
+                && frame == voters.framed
+                && paragraph.indent_end.is_some() == voters.shifted
+                && paragraph.borders.is_some_and(|b| b.behind) == voters.behind
+        })
+    }
+
+    /// The signature most of the paragraphs that are so have: not of one
+    /// shifted from the frame before it, where another is not
+    /// ([`FrameEdges`]), nor of one whose frame shapes draw.
+    fn voted(&self, breaks: bool, framed: bool, formulas: bool) -> Option<&Signature> {
+        [(false, false), (true, false), (false, true)]
+            .into_iter()
+            .find_map(|(shifted, behind)| {
+                let of = || {
+                    self.voting(Voters {
+                        breaks,
+                        framed,
+                        shifted,
+                        behind,
+                        formulas,
+                    })
+                };
+                most_common(of().map(|i| &self.alone[i]))
+                    .filter(|main| self.uses.iter().any(|&i| self.ballots[i] == **main))
+                    .or_else(|| most_common(of().map(|i| &self.ballots[i])))
+            })
+    }
+
+    /// Where overrides change all the text, its signature is that of the text
+    /// as the formula beside it has what they change, but for the lines.
+    fn like_formula(&self, breaks: bool, framed: bool) -> Option<Signature> {
+        let main = self.voted(breaks, framed, true)?;
+        let text = self.uses.iter().copied().find(|&i| {
+            let starts = self.signatures[i].paragraph.page_break_before == Some(true);
+            !self.paragraphs[i].exact
+                && self.formula(i).is_none()
+                && self.item(i).is_none()
+                && starts == breaks
+        });
+        Some(text.map_or_else(
+            || main.clone(),
+            |i| {
+                let mut like = main.clone();
+                like.paragraph.line = self.uses.iter().find_map(|&i| self.formula(i));
+                self.signatures[i].masked(self.paragraphs[i].mask, &like)
+            },
+        ))
+    }
+
+    /// The signature of the first used, not an item where another is, without
+    /// the spaces, keeps and page break of a ruled line's place.
+    fn first_used(&self) -> (Signature, Option<u8>) {
+        let uses = || self.uses.iter().copied();
+        let at = uses()
+            .find(|&i| !self.paragraphs[i].exact && self.item(i).is_none())
+            .or_else(|| uses().find(|&i| !self.paragraphs[i].exact))
+            .unwrap_or(self.uses[0]);
+        let mut main = self.signatures[at].clone();
+        if self.paragraphs[at].exact {
+            let paragraph = &mut main.paragraph;
+            paragraph.space_before = Some(0);
+            paragraph.space_after = Some(0);
+            paragraph.page_break_before = Some(false);
+            paragraph.keep_next = Some(false);
+            paragraph.keep_lines = Some(false);
+        }
+        (main, self.item(at))
+    }
+}
+
+/// Gives the groups of paragraphs their styles' ids and names.
+fn name_paragraph_groups(groups: &mut [ParagraphGroup], names: &mut Names) {
+    // Main styles first, so that export names keep their own names.
+    for group in groups.iter_mut().filter(|g| g.main) {
+        let (id, name) = match &group.source {
+            StyleSource::Builtin(builtin) => (builtin.id(), builtin.name()),
+            // A name another style has, in any case, is numbered.
+            StyleSource::Named(name) if names.has_name(name) => names.numbered(name),
+            StyleSource::Named(name) => {
+                let id = names.id(&folio_ooxml::docx::styles::style_id(name));
+                (id, name.clone())
+            }
+        };
+        names.take(&id, &name);
+        group.id = id;
+        group.name = name;
+    }
+    for group in groups.iter_mut().filter(|g| !g.main) {
+        let base = match &group.source {
+            StyleSource::Builtin(builtin) => builtin.display_name(),
+            StyleSource::Named(name) => name.clone(),
+        };
+        (group.id, group.name) = names.numbered(&base);
+    }
+}
+
+/// Gives the groups of inline elements their styles' ids and names.
+fn name_character_groups(groups: &mut [CharacterGroup], names: &mut Names) {
+    for group in groups.iter_mut().filter(|g| g.main) {
+        let id = names.id(&folio_ooxml::docx::styles::style_id(&group.source));
+        let name = match names.has_name(&group.source) {
+            true => names.numbered(&group.source).1,
+            false => group.source.clone(),
+        };
+        names.take(&id, &name);
+        group.id = id;
+        group.name = name;
+    }
+    for group in groups.iter_mut().filter(|g| !g.main) {
+        (group.id, group.name) = names.numbered(&group.source);
+    }
+}
+
+/// The source the main style of each of `sources` is based on: the one its
+/// uses have most of the `ancestors`, each a use's source and the source of
+/// the nearest exported ancestor of that use, unless that would make a loop.
+fn nearest<'a, T: Eq + std::hash::Hash>(
+    sources: impl Iterator<Item = &'a T>,
+    ancestors: impl Iterator<Item = (&'a T, &'a T)> + Clone,
+) -> HashMap<&'a T, &'a T> {
+    let mut based: HashMap<&T, &T> = HashMap::new();
+    for source in sources {
+        let own = (ancestors.clone())
+            .filter(|(of, _)| *of == source)
+            .map(|(_, ancestor)| ancestor);
+        let Some(ancestor) = most_common(own) else {
+            continue;
+        };
+        let looped = std::iter::successors(Some(ancestor), |up| based.get(up).copied())
+            .any(|up| up == source);
+        if !looped {
+            based.insert(source, ancestor);
+        }
+    }
+    based
+}
+
+/// The group of the main style of `source`.
+fn main_of<S: PartialEq, G>(groups: &[Group<S, G>], source: &S) -> Option<usize> {
+    groups.iter().position(|g| g.main && g.source == *source)
+}
+
+/// The paragraph styles of `groups`, each saying what differs from the style
+/// it is based on, a main one's by `based`; and how much further in from the
+/// end than its frame's side each style stands that does ([`FrameEdges`]), by
+/// its id. `normal` is the signature of `Normal`, `defaults` the document's.
+fn paragraph_styles(
+    groups: &[ParagraphGroup],
+    based: &HashMap<&StyleSource, &StyleSource>,
+    defaults: &Signature,
+    normal: &Signature,
+) -> (Vec<ParagraphStyle>, HashMap<String, i32>) {
+    let mut styles = Vec::new();
+    let mut shifts = HashMap::new();
+    for group in groups {
+        let mut style = ParagraphStyle::new(&group.id, &group.name);
+        let base = match group.main {
+            true => (based.get(&group.source)).and_then(|s| main_of(groups, s)),
+            // A shifted frame's on the same frame's where it stands, so
+            // that restyling that restyles both.
+            false => unshifted(groups, group).or_else(|| main_of(groups, &group.source)),
+        };
+        // A style based on no other is based on `Normal`, and `Normal`
+        // on the defaults.
+        let base_signature = match base {
+            Some(b) => &groups[b].signature.0,
+            None if group.main && group.source == NORMAL => defaults,
+            None => normal,
+        };
+        style.based_on = base.map(|b| groups[b].id.clone());
+        let signature = &group.signature.0;
+        style.run = run_diff(&signature.run, &base_signature.run);
+        // The runs say it ([`super::body::raise_text`]): LibreOffice
+        // sets text that a style raises as a small superscript.
+        style.run.position = None;
+        style.run.vert = None;
+        let mut paragraph = paragraph_diff(&signature.paragraph, &base_signature.paragraph);
+        // A frame's sides indent its paragraph where they are written.
+        let inset = signature.paragraph.borders.unwrap_or_default().inset();
+        (paragraph.indent_start, paragraph.indent_end) =
+            sides_diff(signature, base_signature, inset, &paragraph);
+        style.paragraph = paragraph;
+        if let Some(shift) = signature.paragraph.indent_end {
+            shifts.insert(style.id.clone(), shift);
+        }
+        styles.push(style);
+    }
+    // `Normal` first, as Word lists it.
+    if let Some(n) = main_of(groups, &NORMAL) {
+        let style = styles.remove(n);
+        styles.insert(0, style);
+    }
+    (styles, shifts)
+}
+
+/// The text formatting of a character style.
+#[derive(Debug, Clone, Default)]
+struct CharacterLook {
+    /// What it records itself.
+    recorded: RunFormat,
+    /// What it gives with the styles it is based on.
+    effective: RunFormat,
+}
+
+/// The look of the character style of each of `groups`, based on that of
+/// the group `bases` has at its place.
+fn character_looks(groups: &[CharacterGroup], bases: &[Option<usize>]) -> Vec<CharacterLook> {
+    let mut looks: Vec<Option<CharacterLook>> = vec![None; groups.len()];
+    for i in 0..groups.len() {
+        // The style and its bases without a look yet, itself first.
+        let mut chain = vec![i];
+        let mut at = i;
+        while let Some(base) = bases[at] {
+            if looks[base].is_some() || chain.contains(&base) {
+                break;
+            }
+            chain.push(base);
+            at = base;
+        }
+        for &at in chain.iter().rev() {
+            if looks[at].is_some() {
+                continue;
+            }
+            let base = bases[at]
+                .and_then(|b| looks[b].as_ref())
+                .map(|look| look.effective.clone())
+                .unwrap_or_default();
+            let recorded = partial_diff(&groups[at].signature, &base);
+            looks[at] = Some(CharacterLook {
+                effective: recorded.or(&base),
+                recorded,
+            });
+        }
+    }
+    looks.into_iter().map(Option::unwrap_or_default).collect()
 }
 
 /// Adds to `styles` a character style for the separator after a run-in
@@ -4421,12 +4553,17 @@ struct Group<S, G> {
     name: String,
 }
 
+/// A paragraph's group: its signature, and the level of the list it
+/// is an item of, among paragraphs of its source that are not all
+/// items.
+type ParagraphGroup = Group<StyleSource, (Signature, Option<u8>)>;
+
+/// An inline element's group: what it changes of the text around it.
+type CharacterGroup = Group<String, RunFormat>;
+
 /// The group of `group`'s source that differs from it only in standing
 /// where the frame before it does not shift it ([`FrameEdges`]).
-fn unshifted(
-    groups: &[Group<StyleSource, (Signature, Option<u8>)>],
-    group: &Group<StyleSource, (Signature, Option<u8>)>,
-) -> Option<usize> {
+fn unshifted(groups: &[ParagraphGroup], group: &ParagraphGroup) -> Option<usize> {
     let (mut signature, item) = group.signature.clone();
     signature.paragraph.indent_end.take()?;
     let signature = (signature, item);
