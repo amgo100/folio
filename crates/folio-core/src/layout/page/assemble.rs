@@ -1676,7 +1676,7 @@ impl super::Page {
     /// A page of a master that shows nothing but its background.
     pub fn empty(master: PageMaster) -> Self {
         let mut fragment = Fragment::new(master.size);
-        super::fill(&mut fragment, &master);
+        super::dress::fill(&mut fragment, &master);
         fragment.push_fragment(master.body.origin, Fragment::new(master.body.size));
         Self {
             fragment,

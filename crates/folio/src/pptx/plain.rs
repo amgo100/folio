@@ -33,6 +33,7 @@ use folio_ooxml::template::{Template, TemplateLayout};
 use folio_ooxml::theme::{ColorSlot, Rgb};
 use folio_syntax::Span;
 
+use super::blocks::Setting;
 use super::boxed::{BlockId, block_id};
 use super::cx::Cx;
 use super::drawings::math_tabs;
@@ -47,7 +48,7 @@ use super::lines::{
 };
 use super::looks::Look;
 use super::measured::{Measured, space_points};
-use super::place::{Drawings, Free, FreeKind, place, with_paragraphs_of};
+use super::place::{Drawings, Free, FreeKind, LaidOut, place, with_paragraphs_of};
 use super::placeholders::{
     area_frame, area_places, default_body, default_frame, frame_of_area, stand_in, title_part,
 };
@@ -1078,10 +1079,15 @@ impl<'a> Maker<'_, 'a, '_> {
             &mut scratch,
             vec![free],
             default_body(self.of.size),
-            (&measures.boxes, measures.stepped.get(&at)),
-            (&measures.drawings, at.1),
-            (&InlineParts::new(), None),
-            self.of.scale,
+            &LaidOut {
+                boxes: &measures.boxes,
+                stepped: measures.stepped.get(&at),
+                drawings: &measures.drawings,
+                step: at.1,
+                inline: &InlineParts::new(),
+                page: None,
+                scale: self.of.scale,
+            },
             &mut cx.render,
         );
         for shape in &mut scratch.shapes {
@@ -1184,10 +1190,15 @@ impl<'a> Maker<'_, 'a, '_> {
             &mut scratch,
             held,
             default_body(self.of.size),
-            (&measures.boxes, stepped.as_ref()),
-            (&measures.drawings, at.1),
-            (&InlineParts::new(), None),
-            self.of.scale,
+            &LaidOut {
+                boxes: &measures.boxes,
+                stepped: stepped.as_ref(),
+                drawings: &measures.drawings,
+                step: at.1,
+                inline: &InlineParts::new(),
+                page: None,
+                scale: self.of.scale,
+            },
             &mut cx.render,
         );
         placed.note(&scratch, None);
@@ -2032,7 +2043,17 @@ impl<'a> Cx<'a> {
             let state = self.plain_state();
             let ink = state.ink.take();
             state.open.push(id);
-            self.block_inner(block, base, fonts, depth, body, free, lists);
+            self.block_inner(
+                block,
+                Setting {
+                    base,
+                    fonts,
+                    depth,
+                    lists,
+                },
+                body,
+                free,
+            );
             let state = self.plain_state();
             state.open.pop();
             state.ink = ink;
@@ -2064,7 +2085,17 @@ impl<'a> Cx<'a> {
             let state = self.plain_state();
             let ink = state.ink.take();
             state.open.push(id);
-            self.block_inner(block, base, fonts, depth, body, free, lists);
+            self.block_inner(
+                block,
+                Setting {
+                    base,
+                    fonts,
+                    depth,
+                    lists,
+                },
+                body,
+                free,
+            );
             let state = self.plain_state();
             state.open.pop();
             state.ink = ink;
@@ -2385,7 +2416,17 @@ impl<'a> Cx<'a> {
             }
             state.open.push(id);
             self.box_left_out(block);
-            self.block_inner(block, base, fonts, depth, body, free, lists);
+            self.block_inner(
+                block,
+                Setting {
+                    base,
+                    fonts,
+                    depth,
+                    lists,
+                },
+                body,
+                free,
+            );
             let state = self.plain_state();
             state.open.pop();
             state.ink = ink;
@@ -2406,7 +2447,13 @@ impl<'a> Cx<'a> {
         let drawn = std::mem::replace(&mut self.grouping.inner_drawn, HashSet::from([id]));
         let plain = TextStyle::default();
         let items = self.plain_flow(|cx, body, free| {
-            cx.block_inner(block, &plain, fonts, 0, body, free, true);
+            let set = Setting {
+                base: &plain,
+                fonts,
+                depth: 0,
+                lists: true,
+            };
+            cx.block_inner(block, set, body, free);
             cx.plain_leaves(block, body, free);
         });
         self.grouping.inner_drawn = drawn;
