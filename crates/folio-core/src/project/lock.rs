@@ -458,12 +458,8 @@ fn read_bindings(cx: &mut Cx, table: &Table<'_>, components: &[LockedPackage]) -
         };
         let mut out = Vec::new();
         for (key, value) in table.entries() {
-            let name = match parse_name(key.name) {
-                Ok(name) => cx.spanned(name, key.span.clone()),
-                Err(invalid) => {
-                    cx.invalid(key.span.clone(), invalid);
-                    continue;
-                }
+            let Some(name) = key.parse(cx, parse_name) else {
+                continue;
             };
             let Some(component) = value.parse(cx, parse_component_name) else {
                 continue;

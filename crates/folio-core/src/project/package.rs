@@ -259,117 +259,87 @@ impl PackageManifest {
                 None
             }
         };
-        let package = package.and_then(|table| read_package(&mut cx, &table));
-        let properties = root
-            .get("properties")
-            .and_then(|v| v.table(&mut cx, "`[properties]`".into()))
-            .map(|table| read_properties(&mut cx, &table))
-            .unwrap_or_default();
-        let words = root
-            .get("words")
-            .and_then(|v| v.table(&mut cx, "`[words]`".into()))
-            .map(|table| read_words(&mut cx, &table))
-            .unwrap_or_default();
-        let lints = root
-            .get("lints")
-            .and_then(|v| v.table(&mut cx, "`[lints]`".into()))
-            .map(|table| read_lints(&mut cx, &table))
-            .unwrap_or_default();
-        let aggregates = root
-            .get("aggregates")
-            .and_then(|v| v.table(&mut cx, "`[aggregates]`".into()))
-            .map(|table| read_aggregates(&mut cx, &table))
-            .unwrap_or_default();
-        let units = root
-            .get("units")
-            .and_then(|v| v.table(&mut cx, "`[units]`".into()))
-            .map(|table| read_units(&mut cx, &table))
-            .unwrap_or_default();
-        let prefixes = root
-            .get("prefixes")
-            .and_then(|v| v.table(&mut cx, "`[prefixes]`".into()))
-            .map(|table| read_prefixes(&mut cx, &table))
-            .unwrap_or_default();
-        let constants = root
-            .get("constants")
-            .and_then(|v| v.table(&mut cx, "`[constants]`".into()))
-            .map(|table| read_constants(&mut cx, &table))
-            .unwrap_or_default();
-        let affordances = root
-            .get("affordances")
-            .and_then(|v| v.table(&mut cx, "`[affordances]`".into()))
-            .map(|table| super::package_editor::read_affordances(&mut cx, &table))
-            .unwrap_or_default();
-        let insert = root
-            .get("insert")
-            .and_then(|v| v.table(&mut cx, "`[insert]`".into()))
-            .map(|table| super::package_editor::read_insert(&mut cx, &table))
-            .unwrap_or_default();
-        let templates = root
-            .get("templates")
-            .and_then(|v| v.table(&mut cx, "`[templates]`".into()))
-            .map(|table| super::package_templates::read_templates(&mut cx, &table))
-            .unwrap_or_default();
-        let computed = root
-            .get("computed")
-            .and_then(|v| v.table(&mut cx, "`[computed]`".into()))
-            .map(|table| super::package_computed::read_computed(&mut cx, &table))
-            .unwrap_or_default();
-        let dynamic = root
-            .get("dynamic")
-            .and_then(|v| v.table(&mut cx, "`[dynamic]`".into()))
-            .map(|table| super::package_dynamic::read_dynamic(&mut cx, &table))
-            .unwrap_or_default();
-        let backdrops = root
-            .get("backdrops")
-            .and_then(|v| v.table(&mut cx, "`[backdrops]`".into()))
-            .map(|table| super::package_backdrops::read_backdrops(&mut cx, &table))
-            .unwrap_or_default();
-        let furniture = root
-            .get("furniture")
-            .and_then(|v| v.table(&mut cx, "`[furniture]`".into()))
-            .map(|table| super::package_furniture::read_furniture(&mut cx, &table))
-            .unwrap_or_default();
-        let mappings = root
-            .get("mappings")
-            .and_then(|v| v.table(&mut cx, "`[mappings]`".into()))
-            .map(|table| super::package_mappings::read_mappings(&mut cx, &table))
-            .unwrap_or_default();
-        let outputs = root
-            .get("outputs")
-            .and_then(|v| v.table(&mut cx, "`[outputs]`".into()))
-            .map(|table| super::package_outputs::read_outputs(&mut cx, &table))
-            .unwrap_or_default();
-        let studio = root
-            .get("studio")
-            .and_then(|v| v.table(&mut cx, "`[studio]`".into()))
-            .map(|table| read_studio(&mut cx, &table))
-            .unwrap_or_default();
-        let manifest = package.map(|mut manifest| {
-            manifest.properties = properties;
-            manifest.words = words;
-            manifest.lints = lints;
-            manifest.aggregates = aggregates;
-            manifest.units = units;
-            manifest.prefixes = prefixes;
-            manifest.constants = constants;
-            manifest.affordances = affordances;
-            manifest.insert = insert;
-            manifest.templates = templates;
-            manifest.computed = computed;
-            manifest.dynamic = dynamic;
-            manifest.backdrops = backdrops;
-            manifest.furniture = furniture;
-            manifest.mappings = mappings;
-            manifest.outputs = outputs;
-            manifest.studio = studio;
-            manifest
+        let package = package.and_then(|table| read_header(&mut cx, &table));
+        let properties = root.section(&mut cx, "properties", read_properties);
+        let words = root.section(&mut cx, "words", read_words);
+        let lints = root.section(&mut cx, "lints", read_lints);
+        let aggregates = root.section(&mut cx, "aggregates", read_aggregates);
+        let units = root.section(&mut cx, "units", read_units);
+        let prefixes = root.section(&mut cx, "prefixes", read_prefixes);
+        let constants = root.section(&mut cx, "constants", read_constants);
+        let affordances = root.section(
+            &mut cx,
+            "affordances",
+            super::package_editor::read_affordances,
+        );
+        let insert = root.section(&mut cx, "insert", super::package_editor::read_insert);
+        let templates = root.section(
+            &mut cx,
+            "templates",
+            super::package_templates::read_templates,
+        );
+        let computed = root.section(&mut cx, "computed", super::package_computed::read_computed);
+        let dynamic = root.section(&mut cx, "dynamic", super::package_dynamic::read_dynamic);
+        let backdrops = root.section(
+            &mut cx,
+            "backdrops",
+            super::package_backdrops::read_backdrops,
+        );
+        let furniture = root.section(
+            &mut cx,
+            "furniture",
+            super::package_furniture::read_furniture,
+        );
+        let mappings = root.section(&mut cx, "mappings", super::package_mappings::read_mappings);
+        let outputs = root.section(&mut cx, "outputs", super::package_outputs::read_outputs);
+        let studio = root.section(&mut cx, "studio", read_studio);
+        let manifest = package.map(|package| PackageManifest {
+            name: package.name,
+            version: package.version,
+            interface: package.interface,
+            edition: package.edition,
+            entry: package.entry,
+            style: package.style,
+            optional_styles: package.optional_styles,
+            formatting: package.formatting,
+            uses: package.uses,
+            properties,
+            words,
+            lints,
+            aggregates,
+            units,
+            prefixes,
+            constants,
+            affordances,
+            insert,
+            templates,
+            computed,
+            dynamic,
+            backdrops,
+            furniture,
+            outputs,
+            mappings,
+            studio,
         });
         cx.finish(manifest)
     }
 }
 
-fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
+/// What `[package]` holds: the fields of [`PackageManifest`] of the same
+/// names.
+struct PackageHeader {
+    name: Spanned<ComponentName>,
+    version: Spanned<semver::Version>,
+    interface: Spanned<u32>,
+    edition: Spanned<Edition>,
+    entry: Spanned<ProjectPath>,
+    style: Vec<Spanned<ProjectPath>>,
+    optional_styles: Vec<Spanned<ProjectPath>>,
+    formatting: Spanned<FormattingMode>,
+    uses: Vec<Spanned<ComponentName>>,
+}
+
+fn read_header(cx: &mut Cx, table: &Table<'_>) -> Option<PackageHeader> {
     table.check_keys(
         cx,
         &[
@@ -384,9 +354,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
             "uses",
         ],
     );
-    let name = table
-        .require(cx, "name")
-        .and_then(|v| v.parse(cx, parse_component_name));
+    let name = table.parse(cx, "name", parse_component_name);
     let version = table.require(cx, "version").and_then(|v| {
         v.parse(cx, |s| {
             semver::Version::parse(s).map_err(|_| {
@@ -395,12 +363,8 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
             })
         })
     });
-    let interface = table
-        .require(cx, "folio-component")
-        .and_then(|v| v.parse(cx, parse_interface));
-    let edition = table
-        .require(cx, "edition")
-        .and_then(|v| v.parse(cx, Edition::parse));
+    let interface = table.parse(cx, "folio-component", parse_interface);
+    let edition = table.parse(cx, "edition", Edition::parse);
     let entry = match table.get("entry") {
         Some(v) => v.parse(cx, |s| package_file(s, "fol", "a content file")),
         None => Some(Spanned::detached(
@@ -443,7 +407,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         .get("uses")
         .map(|v| v.parse_list(cx, parse_component_name))
         .unwrap_or_default();
-    Some(PackageManifest {
+    Some(PackageHeader {
         name: name?,
         version: version?,
         interface: interface?,
@@ -453,23 +417,6 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         optional_styles,
         formatting: formatting?,
         uses,
-        properties: Vec::new(),
-        words: Vec::new(),
-        lints: Vec::new(),
-        aggregates: Vec::new(),
-        units: Vec::new(),
-        prefixes: Vec::new(),
-        constants: Vec::new(),
-        affordances: Vec::new(),
-        insert: Vec::new(),
-        templates: Vec::new(),
-        computed: Vec::new(),
-        dynamic: Vec::new(),
-        backdrops: Vec::new(),
-        furniture: Vec::new(),
-        mappings: Vec::new(),
-        outputs: Vec::new(),
-        studio: folio_component::StudioContributions::new(),
     })
 }
 
@@ -512,31 +459,11 @@ fn package_file(text: &str, ext: &str, what: &str) -> Result<ProjectPath, Invali
     Ok(path)
 }
 
-/// The name of an entry of `[properties]`, `[words]`, `[lints]` or
-/// `[aggregates]`.
-fn entry_name(cx: &mut Cx, key: &super::de::Key<'_>) -> Option<Spanned<Name>> {
-    match parse_name(key.name) {
-        Ok(name) => Some(cx.spanned(name, key.span.clone())),
-        Err(invalid) => {
-            cx.invalid(key.span.clone(), invalid);
-            None
-        }
-    }
-}
-
 fn read_properties(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageProperty> {
-    let mut out: Vec<PackageProperty> = Vec::new();
-    for (key, value) in table.entries() {
-        let Some(name) = entry_name(cx, key) else {
-            continue;
-        };
-        let Some(entry) = value.table(cx, eco_format!("property `{}`", name.v)) else {
-            continue;
-        };
+    let what = |name: &Name| eco_format!("property `{name}`");
+    table.named(cx, what, |cx, name, entry| {
         entry.check_keys(cx, &["type", "initial", "inherited", "affects"]);
-        let ty = entry
-            .require(cx, "type")
-            .and_then(|v| v.parse(cx, parse_property_type));
+        let ty = entry.parse(cx, "type", parse_property_type);
         let initial = match (&ty, entry.require(cx, "initial")) {
             (Some(ty), Some(v)) => v.parse(cx, |s| parse_initial(s, &ty.v)),
             _ => None,
@@ -555,20 +482,14 @@ fn read_properties(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageProperty> {
                 .map(|s| s.v),
             None => Some(Effect::Layout),
         };
-        let (Some(ty), Some(initial), Some(inherited), Some(effect)) =
-            (ty, initial, inherited, effect)
-        else {
-            continue;
-        };
-        out.push(PackageProperty {
+        Some(PackageProperty {
             name,
-            ty,
-            initial,
-            inherited,
-            effect,
-        });
-    }
-    out
+            ty: ty?,
+            initial: initial?,
+            inherited: inherited?,
+            effect: effect?,
+        })
+    })
 }
 
 /// A property's type, as alternatives separated by `|`: the names of value
@@ -726,22 +647,12 @@ fn hex_color(text: &str) -> Option<Color> {
 }
 
 fn read_words(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageWords> {
-    let mut out = Vec::new();
-    for (key, value) in table.entries() {
-        let Some(name) = entry_name(cx, key) else {
-            continue;
-        };
-        let Some(entry) = value.table(cx, eco_format!("words of `{}`", name.v)) else {
-            continue;
-        };
+    let what = |name: &Name| eco_format!("words of `{name}`");
+    table.named(cx, what, |cx, name, entry| {
         let mut words: Vec<(Spanned<Lang>, EcoString)> = Vec::new();
         for (tag, text) in entry.entries() {
-            let lang = match Lang::parse(tag.name) {
-                Ok(lang) => cx.spanned(lang, tag.span.clone()),
-                Err(invalid) => {
-                    cx.invalid(tag.span.clone(), invalid);
-                    continue;
-                }
+            let Some(lang) = tag.parse(cx, Lang::parse) else {
+                continue;
             };
             let Some(text) = text.str(cx) else {
                 continue;
@@ -763,27 +674,20 @@ fn read_words(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageWords> {
             words.push((lang, text.into()));
         }
         if !words.iter().any(|(l, _)| l.v.language() == "en") {
-            cx.error(
-                key.span.clone(),
+            cx.error_at(
+                name.span,
                 eco_format!("the words of `{}` have no English word", name.v),
             )
             .hint("give the word in English at least: `en = \"…\"`");
-            continue;
+            return None;
         }
-        out.push(PackageWords { key: name, words });
-    }
-    out
+        Some(PackageWords { key: name, words })
+    })
 }
 
 fn read_lints(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageLint> {
-    let mut out = Vec::new();
-    for (key, value) in table.entries() {
-        let Some(name) = entry_name(cx, key) else {
-            continue;
-        };
-        let Some(entry) = value.table(cx, eco_format!("lint `{}`", name.v)) else {
-            continue;
-        };
+    let what = |name: &Name| eco_format!("lint `{name}`");
+    table.named(cx, what, |cx, name, entry| {
         entry.check_keys(cx, &["element", "reads", "function"]);
         // One element, or several that the same check applies to
         // (D-1588-2).
@@ -792,54 +696,39 @@ fn read_lints(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageLint> {
             false => v.parse(cx, parse_qualified_name).into_iter().collect(),
         });
         let reads = entry.get("reads").map(|v| v.parse_list(cx, parse_name));
-        let function = entry
-            .require(cx, "function")
-            .and_then(|v| v.parse(cx, parse_name));
+        let function = entry.parse(cx, "function", parse_name);
         let (Some(elements), Some(function)) = (elements, function) else {
-            continue;
+            return None;
         };
         if elements.is_empty() {
-            cx.error(
-                key.span.clone(),
+            cx.error_at(
+                name.span,
                 eco_format!("lint `{}` checks no element", name.v),
             )
             .hint("name the element it checks, or a list of them, in `element`");
-            continue;
+            return None;
         }
-        out.push(PackageLint {
+        Some(PackageLint {
             name,
             elements,
             reads,
             function,
-        });
-    }
-    out
+        })
+    })
 }
 
 fn read_aggregates(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageAggregate> {
-    let mut out = Vec::new();
-    for (key, value) in table.entries() {
-        let Some(name) = entry_name(cx, key) else {
-            continue;
-        };
-        let Some(entry) = value.table(cx, eco_format!("aggregate `{}`", name.v)) else {
-            continue;
-        };
+    let what = |name: &Name| eco_format!("aggregate `{name}`");
+    table.named(cx, what, |cx, name, entry| {
         entry.check_keys(cx, &["reads", "function"]);
         let reads = entry.get("reads").map(|v| v.parse_list(cx, parse_name));
-        let function = entry
-            .require(cx, "function")
-            .and_then(|v| v.parse(cx, parse_name));
-        let Some(function) = function else {
-            continue;
-        };
-        out.push(PackageAggregate {
+        let function = entry.parse(cx, "function", parse_name)?;
+        Some(PackageAggregate {
             name,
             reads,
             function,
-        });
-    }
-    out
+        })
+    })
 }
 
 /// Letters, as a unit's or a prefix's names are.
@@ -852,7 +741,6 @@ fn letters(text: &str) -> Result<EcoString, Invalid> {
     }
 }
 
-/// `en` and `pl` of a prefix or a constant.
 /// Reports words in another language, or a plural, given without `en`,
 /// which they are read with.
 fn words_need_english(cx: &mut Cx, entry: &Table<'_>) {
@@ -867,6 +755,7 @@ fn words_need_english(cx: &mut Cx, entry: &Table<'_>) {
     }
 }
 
+/// `en` and `pl` of a prefix or a constant.
 fn read_phrase(cx: &mut Cx, entry: &Table<'_>) -> Option<folio_component::PhraseDecl> {
     words_need_english(cx, entry);
     let english = entry.get("en").and_then(|v| v.str(cx))?;
@@ -1098,32 +987,20 @@ fn read_studio(cx: &mut Cx, table: &Table<'_>) -> folio_component::StudioContrib
             .and_then(|v| v.table(cx, eco_format!("`[studio.{key}]`")))
     };
     if let Some(status) = section(cx, "status") {
-        for (key, value) in status.entries() {
-            let Some(name) = entry_name(cx, key) else {
-                continue;
-            };
-            let Some(entry) = value.table(cx, eco_format!("status item `{}`", name.v)) else {
-                continue;
-            };
+        let what = |name: &Name| eco_format!("status item `{name}`");
+        let read = status.named(cx, what, |cx, name, entry| {
             entry.check_keys(cx, &["label", "aggregate"]);
-            let label = word(cx, &entry, "label");
-            let aggregate = word(cx, &entry, "aggregate");
-            if let (Some(label), Some(aggregate)) = (label, aggregate) {
-                out.status_items
-                    .push(StatusItemDecl::new(name.v, label, aggregate));
-            }
-        }
+            let label = word(cx, entry, "label");
+            let aggregate = word(cx, entry, "aggregate");
+            Some(StatusItemDecl::new(name.v, label?, aggregate?))
+        });
+        out.status_items = read.into_iter().collect();
     }
     if let Some(panels) = section(cx, "panels") {
-        for (key, value) in panels.entries() {
-            let Some(name) = entry_name(cx, key) else {
-                continue;
-            };
-            let Some(entry) = value.table(cx, eco_format!("summary panel `{}`", name.v)) else {
-                continue;
-            };
+        let what = |name: &Name| eco_format!("summary panel `{name}`");
+        let read = panels.named(cx, what, |cx, name, entry| {
             entry.check_keys(cx, &["title", "elements", "columns"]);
-            let title = word(cx, &entry, "title");
+            let title = word(cx, entry, "title");
             let elements: Vec<Name> = entry
                 .require(cx, "elements")
                 .map(|v| v.parse_list(cx, parse_name))
@@ -1178,29 +1055,23 @@ fn read_studio(cx: &mut Cx, table: &Table<'_>) -> folio_component::StudioContrib
                     }
                 }
             }
-            let Some(title) = title else {
-                continue;
-            };
+            let title = title?;
             if !whole {
-                continue;
+                return None;
             }
             let mut panel = SummaryPanelDecl::new(name.v, title, elements);
             for column in columns {
                 panel = panel.column(column);
             }
-            out.summary_panels.push(panel);
-        }
+            Some(panel)
+        });
+        out.summary_panels = read.into_iter().collect();
     }
     if let Some(commands) = section(cx, "commands") {
-        for (key, value) in commands.entries() {
-            let Some(name) = entry_name(cx, key) else {
-                continue;
-            };
-            let Some(entry) = value.table(cx, eco_format!("command `{}`", name.v)) else {
-                continue;
-            };
+        let what = |name: &Name| eco_format!("command `{name}`");
+        let read = commands.named(cx, what, |cx, name, entry| {
             entry.check_keys(cx, &["label", "insert", "set-field"]);
-            let label = word(cx, &entry, "label");
+            let label = word(cx, entry, "label");
             let action = match (entry.get("insert"), entry.get("set-field")) {
                 (Some(insert), None) => insert
                     .parse(cx, parse_name)
@@ -1233,21 +1104,15 @@ fn read_studio(cx: &mut Cx, table: &Table<'_>) -> folio_component::StudioContrib
                     None
                 }
             };
-            if let (Some(label), Some(action)) = (label, action) {
-                out.commands.push(CommandDecl::new(name.v, label, action));
-            }
-        }
+            Some(CommandDecl::new(name.v, label?, action?))
+        });
+        out.commands = read.into_iter().collect();
     }
     if let Some(roles) = section(cx, "roles") {
-        for (key, value) in roles.entries() {
-            let Some(name) = entry_name(cx, key) else {
-                continue;
-            };
-            let Some(entry) = value.table(cx, eco_format!("variant role `{}`", name.v)) else {
-                continue;
-            };
+        let what = |name: &Name| eco_format!("variant role `{name}`");
+        let read = roles.named(cx, what, |cx, name, entry| {
             entry.check_keys(cx, &["label", "colour"]);
-            let label = word(cx, &entry, "label");
+            let label = word(cx, entry, "label");
             let colour = entry.require(cx, "colour").and_then(|v| {
                 v.parse(cx, |s| {
                     let hex = s
@@ -1261,34 +1126,56 @@ fn read_studio(cx: &mut Cx, table: &Table<'_>) -> folio_component::StudioContrib
                         })
                 })
             });
-            if let (Some(label), Some(colour)) = (label, colour) {
-                out.variant_roles
-                    .push(VariantRoleDecl::new(name.v, label, colour.v));
-            }
-        }
+            Some(VariantRoleDecl::new(name.v, label?, colour?.v))
+        });
+        out.variant_roles = read.into_iter().collect();
     }
     out
 }
 
+/// What the tests of the manifest's tables share.
 #[cfg(test)]
-mod tests {
+pub(super) mod testing {
     use super::*;
 
-    fn parse(text: &str) -> Result<PackageManifest, Vec<ProjectError>> {
-        PackageManifest::parse(text, FileId::DETACHED)
-    }
-
-    const MINIMAL: &str = r#"
-[package]
+    /// A `[package]` table with the keys it must have.
+    pub(in crate::project) const MINIMAL: &str = r#"[package]
 name = "@school/house"
 version = "1.2.0"
 folio-component = "1"
 edition = "2027"
 "#;
 
+    /// The manifest [`MINIMAL`] followed by `extra`.
+    pub(in crate::project) fn parse(extra: &str) -> Result<PackageManifest, Vec<ProjectError>> {
+        PackageManifest::parse(&format!("{MINIMAL}{extra}"), FileId::DETACHED)
+    }
+
+    /// The messages of the errors of a manifest that cannot be read.
+    pub(in crate::project) fn messages(
+        result: Result<PackageManifest, Vec<ProjectError>>,
+    ) -> Vec<String> {
+        result
+            .unwrap_err()
+            .into_iter()
+            .map(|e| e.message.to_string())
+            .collect()
+    }
+
+    /// The messages of the errors of [`MINIMAL`] followed by `extra`.
+    pub(in crate::project) fn errors(extra: &str) -> Vec<String> {
+        messages(parse(extra))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::{MINIMAL, errors, messages, parse};
+    use super::*;
+
     #[test]
     fn minimal() {
-        let manifest = parse(MINIMAL).unwrap();
+        let manifest = parse("").unwrap();
         assert_eq!(manifest.name.v.as_str(), "@school/house");
         assert_eq!(manifest.entry.v.as_str(), "lib.fol");
         assert!(manifest.style.is_empty());
@@ -1297,15 +1184,15 @@ edition = "2027"
 
     #[test]
     fn declarations() {
-        let text = format!(
-            "{MINIMAL}style = \"house.fsty\"\n\n\
+        let manifest = parse(
+            "style = \"house.fsty\"\n\n\
              [properties.accent-bar]\ntype = \"color\"\ninitial = \"#1f5fa8\"\naffects = \"paint\"\n\n\
              [properties.bar-side]\ntype = \"left | right | none\"\ninitial = \"left\"\ninherited = true\n\n\
              [words.worked-example]\nen = \"Worked example\"\npl = \"Przykład\"\n\n\
              [lints.callout-title]\nelement = \"callout\"\nreads = [\"title\"]\nfunction = \"check-callout\"\n\n\
-             [aggregates.callout-count]\nfunction = \"count\"\n"
-        );
-        let manifest = parse(&text).unwrap();
+             [aggregates.callout-count]\nfunction = \"count\"\n",
+        )
+        .unwrap();
         assert_eq!(manifest.style[0].v.as_str(), "house.fsty");
         let [accent, side] = &manifest.properties[..] else {
             panic!("two properties");
@@ -1327,7 +1214,7 @@ edition = "2027"
         assert_eq!(count.reads, None);
         assert_eq!(count.function.v.as_str(), "count");
         // An aggregate names its function.
-        let errors = parse(&format!("{MINIMAL}\n[aggregates.x]\nreads = []\n")).unwrap_err();
+        let errors = parse("[aggregates.x]\nreads = []\n").unwrap_err();
         assert!(
             errors.iter().any(|e| e.message.contains("function")),
             "{errors:?}"
@@ -1335,32 +1222,28 @@ edition = "2027"
     }
 
     #[test]
-    fn errors() {
-        let messages = |text: &str| -> Vec<EcoString> {
-            parse(text)
-                .unwrap_err()
-                .into_iter()
-                .map(|e| e.message)
-                .collect()
-        };
-        assert_eq!(messages("")[0], "missing table `[package]`");
-        let text = format!("{MINIMAL}colour = 1\n");
-        assert_eq!(messages(&text)[0], "unknown key `colour` in `[package]`");
+    fn wrong_manifests() {
+        let whole = |text: &str| messages(PackageManifest::parse(text, FileId::DETACHED));
+        assert_eq!(whole("")[0], "missing table `[package]`");
+        assert_eq!(
+            errors("colour = 1\n")[0],
+            "unknown key `colour` in `[package]`"
+        );
         let text = MINIMAL.replace("\"1\"", "\"7\"");
         assert_eq!(
-            messages(&text)[0],
+            whole(&text)[0],
             "this compiler cannot host interface version `7`"
         );
-        let text = format!("{MINIMAL}entry = \"../main.fol\"\n");
-        assert_eq!(messages(&text)[0], "`../main.fol` leaves the package");
-        let text = format!("{MINIMAL}\n[properties.gap]\ntype = \"length\"\ninitial = \"wide\"\n");
         assert_eq!(
-            messages(&text)[0],
+            errors("entry = \"../main.fol\"\n")[0],
+            "`../main.fol` leaves the package"
+        );
+        assert_eq!(
+            errors("[properties.gap]\ntype = \"length\"\ninitial = \"wide\"\n")[0],
             "`wide` is not a value of the property's type"
         );
-        let text = format!("{MINIMAL}\n[words.note]\npl = \"Uwaga\"\n");
         assert_eq!(
-            messages(&text)[0],
+            errors("[words.note]\npl = \"Uwaga\"\n")[0],
             "the words of `note` have no English word"
         );
     }

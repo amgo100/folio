@@ -1084,12 +1084,8 @@ fn is_reserved_switch(name: &str) -> bool {
 fn read_switches(cx: &mut Cx, table: &Table<'_>) -> Vec<Switch> {
     let mut switches = Vec::new();
     for (key, value) in table.entries() {
-        let name = match parse_name(key.name) {
-            Ok(name) => cx.spanned(name, key.span.clone()),
-            Err(invalid) => {
-                cx.invalid(key.span.clone(), invalid);
-                continue;
-            }
+        let Some(name) = key.parse(cx, parse_name) else {
+            continue;
         };
         if is_reserved_switch(key.name) {
             let error = cx.error(
@@ -1126,12 +1122,8 @@ fn read_variants(cx: &mut Cx, table: &Table<'_>, switches: &[Switch]) -> Vec<Var
         .collect();
     let mut variants = Vec::new();
     for (key, value) in table.entries() {
-        let name = match parse_name(key.name) {
-            Ok(name) => cx.spanned(name, key.span.clone()),
-            Err(invalid) => {
-                cx.invalid(key.span.clone(), invalid);
-                continue;
-            }
+        let Some(name) = key.parse(cx, parse_name) else {
+            continue;
         };
         let Some(entry) = value.table(cx, eco_format!("`[variants.{}]`", key.name)) else {
             continue;
@@ -1214,12 +1206,8 @@ fn read_numbering_groups(
     let declared: Vec<&str> = variants.iter().map(|v| v.name.v.as_str()).collect();
     let mut groups: Vec<NumberingGroup> = Vec::new();
     for (key, value) in table.entries() {
-        let name = match parse_name(key.name) {
-            Ok(name) => cx.spanned(name, key.span.clone()),
-            Err(invalid) => {
-                cx.invalid(key.span.clone(), invalid);
-                continue;
-            }
+        let Some(name) = key.parse(cx, parse_name) else {
+            continue;
         };
         let Some(entry) = value.table(cx, eco_format!("`[numbering-groups.{}]`", key.name)) else {
             continue;

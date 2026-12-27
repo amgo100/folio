@@ -16,7 +16,6 @@
 use ecow::{EcoString, eco_format};
 
 use super::de::{Cx, Invalid, Table};
-use super::values::parse_name;
 use super::{Name, ProjectPath, Spanned};
 
 /// A project template a package offers: `[templates.<name>]`.
@@ -33,18 +32,8 @@ pub struct PackageTemplate {
 
 /// Reads `[templates]`: a project template per table.
 pub(super) fn read_templates(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageTemplate> {
-    let mut out = Vec::new();
-    for (key, value) in table.entries() {
-        let name = match parse_name(key.name) {
-            Ok(name) => cx.spanned(name, key.span.clone()),
-            Err(invalid) => {
-                cx.invalid(key.span.clone(), invalid);
-                continue;
-            }
-        };
-        let Some(entry) = value.table(cx, eco_format!("template `{}`", name.v)) else {
-            continue;
-        };
+    let what = |name: &Name| eco_format!("template `{name}`");
+    table.named(cx, what, |cx, name, entry| {
         entry.check_keys(cx, &["what", "dir"]);
         let what = entry.require(cx, "what").and_then(|v| {
             v.parse(cx, |s| {
@@ -68,34 +57,17 @@ pub(super) fn read_templates(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageTempl
                 })
             })
         });
-        let (Some(what), Some(dir)) = (what, dir) else {
-            continue;
-        };
-        out.push(PackageTemplate { name, what, dir });
-    }
-    out
+        Some(PackageTemplate {
+            name,
+            what: what?,
+            dir: dir?,
+        })
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use folio_syntax::FileId;
-
-    use super::super::{PackageManifest, ProjectError};
-
-    const MINIMAL: &str = "[package]\nname = \"@school/house\"\nversion = \"1.2.0\"\n\
-                           folio-component = \"1\"\nedition = \"2027\"\n\n";
-
-    fn parse(extra: &str) -> Result<PackageManifest, Vec<ProjectError>> {
-        PackageManifest::parse(&format!("{MINIMAL}{extra}"), FileId::DETACHED)
-    }
-
-    fn errors(extra: &str) -> Vec<String> {
-        parse(extra)
-            .unwrap_err()
-            .into_iter()
-            .map(|e| e.message.to_string())
-            .collect()
-    }
+    use super::super::package::testing::{errors, parse};
 
     #[test]
     fn templates_are_read() {
