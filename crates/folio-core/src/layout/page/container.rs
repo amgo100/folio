@@ -817,41 +817,22 @@ impl Cx<'_> {
         let width = (size.width + (leaf.body - leaf.width)).max(Abs::zero());
         let first = laid_state.item;
         let page = PageRequest {
-            flow,
-            caches: self.caches,
-            region: Size::new(width, size.height),
             full: self.body,
             state: laid_state,
             queue: &place.notes,
-            width,
-            body: leaf.body,
-            reserve: None,
             floats: &place.waiting,
             limits: self.limits,
-            margin: None,
-            margin_right: false,
-            margin_gap: Abs::zero(),
-            margin_outer: false,
             grid: self.grid,
             note_grid: self.note_grid,
-            note: false,
-            sought: None,
             places_notes: self.in_regions,
             in_container: true,
-            known: None,
             in_note: self.leaf.in_note,
-            outer_right: true,
-            ends_spread: false,
             drops_start: self.top,
             container_floats: self.edges,
             column_breaks: self.columns,
-            row_breaks: true,
             until,
-            end: None,
             taller,
-            align: None,
-            area_tops: EcoVec::new(),
-            area_grid: None,
+            ..PageRequest::new(flow, self.caches, Size::new(width, size.height), leaf.body)
         };
         let (out, run, read, _) = layout_page(&page);
         // The leaves the region's layout read, with the boundary after the

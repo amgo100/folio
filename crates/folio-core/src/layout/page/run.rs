@@ -561,7 +561,56 @@ impl Placing {
     }
 }
 
-impl PageRequest<'_> {
+impl<'a> PageRequest<'a> {
+    /// The page `region` large that starts `flow`, built for a body `body`
+    /// wide, with nothing that a master, a container or a note gives it: no
+    /// margin column, grid, reserve or waiting notes and floats. Callers set
+    /// what differs, so a new field has its default here alone.
+    pub(in crate::layout) fn new(
+        flow: &'a Flow,
+        caches: Caches<'a>,
+        region: Size,
+        body: Abs,
+    ) -> Self {
+        Self {
+            flow,
+            caches,
+            region,
+            full: region.height,
+            state: State::START,
+            queue: &[],
+            width: region.width,
+            body,
+            reserve: None,
+            margin: None,
+            margin_right: false,
+            margin_gap: Abs::zero(),
+            margin_outer: false,
+            grid: None,
+            note_grid: None,
+            note: false,
+            sought: None,
+            floats: &[],
+            limits: Limits::DEFAULT,
+            places_notes: true,
+            in_container: false,
+            in_note: false,
+            outer_right: true,
+            ends_spread: false,
+            drops_start: false,
+            container_floats: None,
+            column_breaks: false,
+            row_breaks: true,
+            until: None,
+            end: None,
+            taller: None,
+            align: None,
+            area_tops: EcoVec::new(),
+            area_grid: None,
+            known: None,
+        }
+    }
+
     /// How far the blocks `stack` reach past the body on the page, the
     /// last inside the others: the margin column's gap and width where one
     /// of them takes the column in (`extend`, SPEC §7.1), as the blocks
@@ -1152,41 +1201,11 @@ impl<'a> Run<'a> {
     pub(super) fn cell_page(&self) -> PageRequest<'a> {
         let page = self.page;
         PageRequest {
-            flow: page.flow,
-            caches: page.caches,
-            region: page.region,
             full: page.full,
-            state: State::START,
-            queue: &[],
             width: self.body,
-            body: self.body,
-            reserve: None,
-            floats: &[],
             limits: page.limits,
-            margin: None,
-            margin_right: false,
-            margin_gap: Abs::zero(),
-            margin_outer: false,
-            grid: None,
-            note_grid: None,
-            note: false,
-            sought: None,
-            places_notes: true,
-            in_container: false,
-            in_note: false,
-            outer_right: self.page.outer_right,
-            ends_spread: false,
-            drops_start: false,
-            container_floats: None,
-            column_breaks: false,
-            row_breaks: true,
-            until: None,
-            end: None,
-            taller: None,
-            align: None,
-            area_tops: EcoVec::new(),
-            area_grid: None,
-            known: None,
+            outer_right: page.outer_right,
+            ..PageRequest::new(page.flow, page.caches, page.region, self.body)
         }
     }
 

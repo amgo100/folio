@@ -91,15 +91,9 @@ impl Frame {
         part: &'a LayoutPart,
     ) -> PageRequest<'a> {
         PageRequest {
-            flow,
-            caches,
-            region: self.region,
-            full: self.region.height,
             state: part.state.clone(),
             queue: &part.queue,
             width: self.width,
-            body: self.body,
-            reserve: None,
             floats: &part.floats,
             limits: self.limits,
             margin: self.margin,
@@ -108,24 +102,10 @@ impl Frame {
             margin_outer: self.margin_outer,
             grid: self.grid,
             note_grid: self.note_grid,
-            note: false,
-            sought: None,
-            places_notes: true,
-            in_container: false,
-            in_note: false,
             outer_right: self.outer_right,
             ends_spread: self.ends_spread,
-            drops_start: false,
-            container_floats: None,
-            column_breaks: false,
-            row_breaks: true,
-            until: None,
-            end: None,
-            taller: None,
-            align: None,
-            area_grid: None,
-            area_tops: Default::default(),
             known,
+            ..PageRequest::new(flow, caches, self.region, self.body)
         }
     }
 
