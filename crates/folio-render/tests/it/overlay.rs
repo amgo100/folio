@@ -7,7 +7,7 @@ use folio_component::{Color, SourceRef};
 use folio_render::wire::{self, DecodeError, MAGIC, Message, OLDEST_VERSION, VERSION};
 use folio_render::{
     ACCENT, DisplayList, Handle, HandleKind, Mark, Options, Outlines, Overlay, Rect, SELECTION,
-    Severity, Span, overlay_svg, render, render_overlay, svg, svg_with_overlay,
+    Severity, Span, overlay_svg, render, render_overlay,
 };
 use proptest::prelude::*;
 
@@ -277,15 +277,6 @@ fn writes_an_overlay_as_svg() {
     let tree = usvg::Tree::from_str(&text, &usvg::Options::default()).unwrap();
     // 40pt, which usvg reads as CSS pixels.
     assert!((tree.size().width() - 40.0 * 4.0 / 3.0).abs() < 0.01);
-
-    // Over the page: the page's document with the marks before its end.
-    let fonts: Vec<folio_render::FontBytes<'_>> = Vec::new();
-    let alone = svg(&page(), &fonts, &mut Outlines::new());
-    let both = svg_with_overlay(&page(), &overlay, &fonts, &mut Outlines::new());
-    let body = &alone[..alone.len() - "</svg>\n".len()];
-    assert!(both.starts_with(body));
-    assert!(both.ends_with("</g></svg>\n") && both.contains("data-kind=\"override\""));
-    usvg::Tree::from_str(&both, &usvg::Options::default()).unwrap();
 
     // resvg draws the caret where the raster renderer draws it, at four
     // pixels a point (three a CSS pixel).

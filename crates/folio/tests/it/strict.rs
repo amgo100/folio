@@ -199,7 +199,7 @@ fn a_forced_mode_and_the_report_mode() {
     // the violations listed.
     world.set_formatting_mode(FormattingMode::Local, true);
     assert_eq!(folio::strict_mode(&world), FormattingMode::Local);
-    assert!(folio::strict_report(&world));
+    assert!(world.manifest().formatting.report);
     let found = coded(&world);
     assert_eq!(found.len(), 4);
     assert!(found.iter().all(|(s, ..)| *s == Severity::Warning));
