@@ -213,6 +213,7 @@ mod switches;
 mod table_widths;
 mod target_mappings;
 mod templates;
+mod term_keeps;
 mod tex;
 mod text;
 mod text_transform;

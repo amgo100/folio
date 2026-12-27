@@ -420,17 +420,17 @@ impl<'a> Cx<'a> {
     pub(super) fn kept_with_next(&self) -> bool {
         let keep = self.props.builtin("keep-with-next");
         let mut inner: Option<&TextBlock> = None;
-        for block in self.enclosing[self.cell.0.min(self.enclosing.len())..]
-            .iter()
-            .rev()
-        {
+        for i in (self.cell.0.min(self.enclosing.len())..self.enclosing.len()).rev() {
+            let block = self.enclosing[i];
             if let Some(inner) = inner
                 && !matches!(block.children.last(), Some(TextFlow::Block(b))
                     if b.location == inner.location && b.part == inner.part)
             {
                 return false;
             }
-            if matches!(block.style.value(self.props, keep), Some(Value::Bool(true))) {
+            if matches!(block.style.value(self.props, keep), Some(Value::Bool(true)))
+                && !styles::loose_term(&self.enclosing[..=i], self.cell.1 != 0)
+            {
                 return true;
             }
             inner = Some(block);

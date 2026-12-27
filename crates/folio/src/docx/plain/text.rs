@@ -377,7 +377,9 @@ fn used(
             && (cx.enclosing.iter())
                 .any(|b| b.location == framing.at && is_part(b, folio_core::style::HEADER_PART))
     });
-    let keep = own.keep_next == Some(true)
+    let in_cell = state(cx).cell.is_some();
+    let loose = styles::loose_term(&cx.enclosing, in_cell);
+    let keep = own.keep_next == Some(true) && !loose
         || title
         || number.is_some() && around.as_ref().is_some_and(|(b, _)| component(b))
         || named_text && !total
