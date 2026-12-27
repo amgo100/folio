@@ -120,6 +120,16 @@ test("two <folio-slide> windows stay in step", { skip: !chromium && "Playwright'
     const presses = await tab.evaluate(() => window.test.log.filter((e) => e.kind));
     assert.deepEqual(presses.map((p) => p.kind), ["down", "up", "click"]);
     assert.ok(Math.abs(presses[0].x - 75) < 1 && Math.abs(presses[0].y - 25) < 1, JSON.stringify(presses[0]));
+    // Another button than the main one presses nothing (#2120): the next
+    // events are those of the click after it.
+    const point = [box.x + box.width * 0.75, box.y + box.height * 0.5];
+    await tab.mouse.click(...point, { button: "right" });
+    await tab.mouse.click(...point);
+    await tab.waitForFunction(() => window.test.log.filter((e) => e.kind).length >= 6);
+    assert.deepEqual(
+      await tab.evaluate(() => window.test.log.filter((e) => e.kind).map((e) => e.kind)),
+      ["down", "up", "click", "down", "up", "click"],
+    );
     // The presenter blanks the screen and points: both windows show it.
     await tab.evaluate(() => {
       window.test.windows.b.blank(true);
