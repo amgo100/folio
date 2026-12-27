@@ -90,8 +90,8 @@ use folio_math::NumberFormat;
 use folio_syntax::Span;
 use folio_text::Lang;
 
-pub use self::numbering::Pattern;
-pub use self::page_refs::PageNumbers;
+pub use self::numbering::{PagePattern, Pattern};
+pub use self::page_refs::{PageNumbers, PageRef};
 pub use self::query::{Entry, Query, QueryResult, TitlePiece, pieces_text};
 
 use crate::component::Reason;
@@ -526,8 +526,9 @@ impl Resolution {
     }
 
     /// Sets the page-number references with the page numbers of a pass
-    /// ([`page_refs`]): each shows its word and its target's page, or
-    /// [`UNRESOLVED`] where the pass did not find its target on a page.
+    /// ([`page_refs`]): each shows its word and the number of its target's page, or
+    /// [`UNRESOLVED`] where the pass did not find its target on a page with
+    /// one.
     /// When footnotes are numbered per page, each is numbered among the
     /// footnotes of its page, as the pass found them; before any pass
     /// knows a page, in document order.
@@ -541,8 +542,8 @@ impl Resolution {
                 continue;
             };
             let page = match numbers.page(target.location) {
-                Some(page) => eco_format!("{page}"),
-                None => UNRESOLVED.into(),
+                Some(page) if !page.label.is_empty() => page.label.clone(),
+                _ => UNRESOLVED.into(),
             };
             r.text = if word.is_empty() {
                 page
@@ -557,7 +558,7 @@ impl Resolution {
             };
             for entry in entries.make_mut() {
                 entry.page = match numbers.page(entry.target) {
-                    Some(page) => eco_format!("{page}"),
+                    Some(page) => page.label.clone(),
                     None => UNRESOLVED.into(),
                 };
             }
@@ -721,7 +722,10 @@ impl Resolution {
         let mut known = None;
         let mut order: Vec<(Option<u32>, usize)> = (0..self.footnotes.len())
             .map(|i| {
-                let page = numbers.page(self.footnotes[i].location).or(known);
+                let page = numbers
+                    .page(self.footnotes[i].location)
+                    .map(|page| page.place)
+                    .or(known);
                 known = page;
                 (page, i)
             })

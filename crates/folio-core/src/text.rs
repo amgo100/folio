@@ -3547,7 +3547,7 @@ impl Collector<'_> {
             };
             part(&mut builder, entry.marker.as_deref().unwrap_or(""));
             self.title_pieces(&entry.title, element, node, &mut builder);
-            part(&mut builder, &eco_format!(", {}", entry.page));
+            part(&mut builder, &entry.page_text());
             self.finish(builder, style, element);
         }
     }

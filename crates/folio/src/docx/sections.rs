@@ -880,12 +880,23 @@ pub(super) fn make(
         if index == 0 && PageMaster::of(&first.page, props) != master {
             omit_page(cx, &first.page, &right.page, props, &label(":first"));
         }
+        // Word numbers every page 1, 2, 3 (D-881-1).
+        let numbering = |style: &MasterStyle| value(&style.page, "page-numbering");
+        if index == 0 && numbering(first) != numbering(right) {
+            omit(cx, "page-numbering", &label(":first"));
+        }
         // A left-hand page is the right-hand one mirrored where the
         // document is two-sided, and the same where it is not.
         if !checked.contains(&plan.master) {
             checked.push(plan.master.clone());
             if PageMaster::of(&left.page, props) != master {
                 omit_page(cx, &left.page, &right.page, props, &label(":left"));
+            }
+            if numbering(right) != Some(Value::Str("1".into())) {
+                omit(cx, "page-numbering", &label(""));
+            }
+            if numbering(left) != numbering(right) {
+                omit(cx, "page-numbering", &label(":left"));
             }
             // Word mirrors the margins of every section or of none.
             if value(&right.page, "sides") != value(&default.page, "sides") {
