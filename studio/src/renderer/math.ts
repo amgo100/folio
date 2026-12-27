@@ -22,12 +22,12 @@ import {
   type MathFormula, type MathOp, describeCaret, mathCaretAt, mathHit, stopAt,
 } from "@folio/math-editor";
 import type { Build, SourceAt } from "@folio/panels";
-import type { Overlay } from "@folio/viewer";
+import type { DisplayList, Overlay } from "@folio/viewer";
 
 import type { EditEvent } from "../shared/messages.ts";
 import { keepClipboard, type OverlayLayers } from "./drawing.ts";
 import { MathAnnouncer, MathSourceBar } from "./math-access.ts";
-import { capture, type PagePlace, placeAt } from "./on-pages.ts";
+import { capture, type PagePlace, pagesOf, placeAt } from "./on-pages.ts";
 
 /** What the maths editor calls of the core process (`windowApi` in `window-api.ts`). */
 export interface MathsCore {
@@ -40,6 +40,18 @@ export interface MathsCore {
   transact(path: string, label: string, ops: unknown[], group: number | null): Promise<EditEvent>;
   /** What a screen reader says of the formula around byte `at`, as a build shows it (API 0.2.26); null where none. */
   formulaSpeech(build: Build, path: string, at: number): Promise<string | null>;
+}
+
+/** A press on a page. */
+interface Press {
+  at: PagePlace;
+  /** The pointer's place in the window. */
+  x: number;
+  y: number;
+  /** Finds the glyph under it where it stands when asked for. */
+  glyph: ReturnType<EditorSession["glyphAt"]>;
+  /** The page as it was drawn. */
+  list: DisplayList | null;
 }
 
 /** What a closed formula's editor meets when it would write. */
@@ -64,6 +76,8 @@ export class MathEditing {
   private held = 0;
   /** The formula a press outside closed: keys pressed since, waiting for it, are the page's. */
   private left: MathEditor | null = null;
+  /** The last two presses, of which a double click's first is what was aimed at: the page may be laid out anew between them. */
+  private presses: Press[] = [];
   /** Keys given back to the page, which this editor lets through. */
   private readonly passed = new WeakSet<KeyboardEvent>();
   /** The changes an undo or redo in the formula makes, while it is made. */
@@ -440,18 +454,31 @@ export class MathEditing {
     return true;
   }
 
+  /** The press of a pointer event, or null beside the pages. */
+  private press(e: MouseEvent): Press | null {
+    const at = placeAt(this.editor, e);
+    return at && {
+      at, x: e.clientX, y: e.clientY, glyph: this.session.glyphAt(at.page, at.x, at.y), list: pagesOf(this.editor)[at.page]!.list,
+    };
+  }
+
   /** Opens the formula double-clicked, where there is one, its caret at the click. */
   private async openAt(e: MouseEvent): Promise<void> {
-    const at = placeAt(this.editor, e);
-    if (!at) return;
+    const first = this.presses.length === 2 ? this.presses[0]! : null;
+    const press = first && Math.hypot(e.clientX - first.x, e.clientY - first.y) < 8 ? first : this.press(e);
+    this.presses = [];
+    if (!press) return;
+    const { at } = press;
     // What was typed in the formula open before is written first. The lines
     // may have moved since: what was pressed is found where it stands then.
-    const pressed = this.session.glyphAt(at.page, at.x, at.y);
     const waited = await this.through();
-    const place = waited ? await pressed() : null;
+    const place = await press.glyph();
     let path = place?.path ?? "";
     let math = place && await this.reading(path, place.offset);
-    const focus = waited && !math ? this.session.focus : null;
+    // Whether the page is still as it was pressed: its points are only then
+    // on what they were.
+    const still = () => this.session.laidOut && this.session.view().lists[at.page] === press.list;
+    const focus = !math && (waited || (!place && !still())) ? this.session.focus : null;
     if (focus) {
       // In a gap of the formula: the click's caret has moved with the text.
       path = focus.path;
@@ -461,10 +488,11 @@ export class MathEditing {
     }
     if (!math || (focus && !this.inside(math.state.formula!, path, at))) {
       // A display formula has no caret beside it, and goes before an inline
-      // one the caret only happens to stand beside.
+      // one the caret only happens to stand beside. On a page laid out anew
+      // an inline formula at the point may be the pressed one's neighbour.
       const found = await this.core.sourceAt(this.core.build, at.page, at.x, at.y);
       const there = found && await this.reading(found.node.path, found.node.range.start);
-      if (found && there && (!math || there.state.formula!.display)) {
+      if (found && there && (there.state.formula!.display || (!math && still()))) {
         path = found.node.path;
         math = there;
       }
@@ -475,7 +503,7 @@ export class MathEditing {
     await this.session.showRange(path, start, end);
     this.adopt(math, path);
     const f = math.state.formula!;
-    const offset = waited ? null : mathHit(this.map(), path, f.range, at.page, at.x, at.y);
+    const offset = still() ? mathHit(this.map(), path, f.range, at.page, at.x, at.y) : null;
     const caret = offset !== null ? stopAt(f, offset) : null;
     if (caret) await math.moveTo(caret);
     this.draw();
@@ -543,7 +571,9 @@ export class MathEditing {
   /** A press inside the formula places its caret; one outside closes it. */
   private down(e: PointerEvent): void {
     if (e.button > 0) return;
-    const at = placeAt(this.editor, e);
+    const press = this.press(e);
+    this.presses = press ? [...this.presses, press].slice(-2) : [];
+    const at = press?.at ?? null;
     const take = () => {
       e.stopImmediatePropagation();
       e.preventDefault();

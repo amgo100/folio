@@ -463,6 +463,77 @@ test("the glyph at a point is one of the line that holds it", async () => {
   assert.equal(await session.glyphAt(0, 20, 60)(), null);
 });
 
+test("a point is on the pages drawn last, not on a layout whose frame is still to come", async () => {
+  const session = new EditorSession(toyCore({ "main.fol": "abcdef\n" }), { autoLayout: false });
+  await session.open("main.fol");
+  session.drew();
+  await session.edit("main.fol", "Edit", [{ op: "editSource", range: { start: 0, end: 0 }, text: "xy" }]);
+  await session.settled();
+  // The "c" as drawn, where the new pages have the "a".
+  const c = [0, 10 + 6 * 2.4, 15];
+  assert.equal((await session.glyphAt(...c)()).offset, 4);
+  await session.click(...c);
+  assert.equal(session.focus.offset, 4);
+  await session.clickWord(...c);
+  assert.equal(session.selectedText(), "xyabcdef");
+  session.drew();
+  assert.equal((await session.glyphAt(...c)()).offset, 2);
+  // Without a view, the pages are those laid out last.
+  session.drew(false);
+  await session.edit("main.fol", "Edit", [{ op: "editSource", range: { start: 0, end: 0 }, text: "z" }]);
+  await session.settled();
+  assert.equal((await session.glyphAt(...c)()).offset, 2);
+});
+
+test("a point on a page the typing fast path set waits for the page's caret stops", async () => {
+  const core = toyCore({ "main.fol": "abcdef\n" });
+  const transact = core.transact.bind(core);
+  core.transact = (...args) => ({ ...transact(...args), page: { index: 0, list: blankList(PAGE.width, PAGE.height) } });
+  core.typedCaret = () => caretData(new Map([["main.fol", "xabcdef\n"]]));
+  const session = new EditorSession(core, { autoLayout: false });
+  await session.open("main.fol");
+  session.drew();
+  const c = [0, 10 + 6 * 2.4, 15];
+  let found = null;
+  const stop = session.subscribe((change) => {
+    if (change.kind !== "text") return;
+    stop();
+    // The page with the letter is drawn, and then pressed.
+    session.drew();
+    found = session.glyphAt(...c)();
+  });
+  await session.insertText("x");
+  assert.equal((await found).offset, 2);
+});
+
+test("a point on a typed page is found on it, though the pages are laid out before its turn", async () => {
+  const core = toyCore({ "main.fol": "abcdef\n" });
+  const transact = core.transact.bind(core);
+  core.transact = (...args) => ({ ...transact(...args), page: { index: 0, list: blankList(PAGE.width, PAGE.height) } });
+  core.typedCaret = () => caretData(new Map([["main.fol", "xabcdef\n"]]));
+  const session = new EditorSession(core, { autoLayout: false });
+  await session.open("main.fol");
+  session.drew();
+  await session.select("main.fol", 0, 0);
+  let glyph = null;
+  const stop = session.subscribe((change) => {
+    if (change.kind !== "text") return;
+    stop();
+    session.drew();
+    glyph = session.glyphAt(0, 10 + 6 * 2.4, 15);
+  });
+  await session.insertText("x");
+  await session.drained();
+  // The full layout puts the text a line down.
+  const layout = core.layout.bind(core);
+  core.layout = (...args) => {
+    const { caret, ...rest } = layout(...args);
+    return { ...rest, caret: { ...caret, lines: caret.lines.map((l) => ({ ...l, top: l.top + 40, bottom: l.bottom + 40 })) } };
+  };
+  await session.settled();
+  assert.equal((await glyph()).offset, 2);
+});
+
 test("in a table cell with an empty body, a click anywhere is the body's", () => {
   const line = (left, top, extra) => ({ page: 0, top, bottom: top + 12, left, right: left + 40, size: 10, ...extra });
   const stop = (line, x, offset) => ({ page: 0, line, x, file: 0, offset, rtl: false });

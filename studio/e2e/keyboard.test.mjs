@@ -573,20 +573,104 @@ test("a display formula opened at once after typing in another is the one opened
   await window.waitForFunction(() => window.folioStudio.math.formulaText === "$ u v $");
 });
 
-test("a formula double clicked at once is the one pressed, though what is typed moves it", { skip }, async () => {
-  const { window } = studio;
-  await window.evaluate(async () => {
+/** Three formulas on the line of the open one, which move as it is typed in; where the middle one stands. */
+async function neighbours() {
+  await studio.window.evaluate(async () => {
     const { session } = window.folioStudio;
     const at = session.text("main.fol").indexOf("stands here.");
     await session.edit("main.fol", "Three", [{ op: "editSource", range: { start: at, end: at + 12 }, text: "$p q$ $r s$ $t v$ stand here." }]);
     await session.settled();
   });
   await openFormula();
-  const at = await pointOf("r s");
-  await window.keyboard.type("+c+d");
-  await window.mouse.dblclick(at.x, at.y);
+  return pointOf("r s");
+}
+
+/** Waits until the formula first open has all that was typed, and the one pressed is open. */
+async function pressedOpens() {
   await has("the first formula has it all", "$a + b + c + d$");
-  await window.waitForFunction(() => window.folioStudio.math.formulaText === "$r s$");
+  await studio.window.waitForFunction(() => window.folioStudio.math.formulaText === "$r s$", null, { timeout: 10_000 });
+}
+
+/** Holds the formula's edits back until `window.release()`: the pages stay as they are. */
+const holdEdits = () => studio.window.evaluate(() => {
+  const core = window.folioStudio.math.core;
+  const edit = core.mathEdit;
+  const held = new Promise((resolve) => { window.release = resolve; });
+  core.mathEdit = async (...args) => {
+    await held;
+    return edit.apply(core, args);
+  };
+  window.unhold = () => { core.mathEdit = edit; };
+});
+
+test("a formula double clicked at once is the one pressed, though what is typed moves it", { skip }, async () => {
+  const { window } = studio;
+  const at = await neighbours();
+  // What is typed is written once the formula is pressed, however fast the
+  // core is: the pointer is over it as it stood.
+  await holdEdits();
+  try {
+    await window.keyboard.type("+c+d");
+    await window.mouse.dblclick(at.x, at.y);
+    await window.evaluate(() => window.release());
+    await pressedOpens();
+  } finally {
+    await window.evaluate(() => { window.release(); window.unhold(); });
+  }
+});
+
+test("a formula is the one double clicked where the page moves between the two presses", { skip }, async () => {
+  const { window } = studio;
+  const at = await neighbours();
+  await holdEdits();
+  try {
+    await window.keyboard.type("+c+d");
+    await window.mouse.move(at.x, at.y);
+    await window.mouse.down();
+    await window.mouse.up();
+    // The pages with all of it are drawn before the second press.
+    await window.evaluate(async () => {
+      window.release();
+      await window.folioStudio.math.drained();
+      await window.folioStudio.session.settled();
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+    });
+    await window.mouse.down({ clickCount: 2 });
+    await window.mouse.up({ clickCount: 2 });
+    await pressedOpens();
+  } finally {
+    await window.evaluate(() => { window.release(); window.unhold(); });
+  }
+});
+
+test("a formula double clicked while its page waits to be drawn anew is the one shown", { skip }, async () => {
+  const { window } = studio;
+  const at = await neighbours();
+  await holdEdits();
+  try {
+    await window.keyboard.type("+c+d");
+    await window.evaluate(({ x, y }) => {
+      const { session, editor } = window.folioStudio;
+      const stop = session.subscribe((change) => {
+        // The first layout with something typed is here, its frame still to come.
+        if (change.kind !== "layout") return;
+        stop();
+        const page = editor.shadowRoot.querySelector("folio-page");
+        const send = (Kind, type) => page.dispatchEvent(new Kind(type, {
+          clientX: x, clientY: y, pointerId: 1, bubbles: true, composed: true, cancelable: true,
+        }));
+        for (let i = 0; i < 2; i++) {
+          send(PointerEvent, "pointerdown");
+          send(PointerEvent, "pointerup");
+        }
+        send(MouseEvent, "dblclick");
+      });
+      window.release();
+    }, at);
+    await pressedOpens();
+  } finally {
+    await window.evaluate(() => { window.release(); window.unhold(); });
+  }
 });
 
 test("a click on the plus of a formula whose handles are shown is a click, not a drag", { skip }, async () => {
