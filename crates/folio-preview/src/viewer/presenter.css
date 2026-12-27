@@ -65,6 +65,10 @@ button {
 button:hover {
   background: #444;
 }
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 button[aria-pressed="true"] {
   background: #a33;
 }

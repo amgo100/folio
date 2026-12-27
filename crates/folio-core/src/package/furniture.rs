@@ -107,8 +107,9 @@ pub fn furniture(
 /// or a piece of the classes given, separated by spaces.
 pub type FurnitureRuns = Vec<(EcoString, Option<EcoString>)>;
 
-/// A page as a furniture function receives it: `number` (counted from
-/// 1), `left` (whether it is a left-hand page), `last` (whether it is the
+/// A page as a furniture function receives it: `number` (its place,
+/// counted from 1), `label` (its number as `page-number()` prints it,
+/// D-881-1), `left` (whether it is a left-hand page), `last` (whether it is the
 /// last page with content), `lang` (the document's language) and `marks`,
 /// the running marks it reads (SPEC §7.8), each a dictionary with
 /// `element` (qualified for a component's, `exam.question`), `text`,
@@ -119,6 +120,7 @@ pub type FurnitureRuns = Vec<(EcoString, Option<EcoString>)>;
 fn page_value(page: &PageView) -> Value {
     let mut dict = Dict::new();
     dict.insert("number".into(), Value::Int(page.number as i64));
+    dict.insert("label".into(), Value::Str(page.label.clone()));
     dict.insert("left".into(), Value::Bool(page.left));
     dict.insert("last".into(), Value::Bool(page.last));
     dict.insert("lang".into(), Value::Str(page.lang.clone()));

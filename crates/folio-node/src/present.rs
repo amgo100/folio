@@ -186,6 +186,9 @@ pub struct PresenterState {
     /// Whether the slide is held: paused by the presenter, or still with
     /// something on it paused.
     pub held: bool,
+    /// Whether the pause key does anything: not once everything on the
+    /// slide has ended, where a host offers no pause button.
+    pub pausable: bool,
     /// How many paints have missed the one-frame budget in all.
     pub missed_count: u64,
     /// The latest of them.
@@ -365,6 +368,7 @@ impl Present {
                 .map(|id| id.0.to_string())
                 .collect(),
             held: session.is_held(slide),
+            pausable: session.is_pausable(slide),
             missed_count: self.frames.missed_count(),
             missed: self
                 .frames

@@ -827,7 +827,8 @@ next press shows the rest of it, after the steps of its first page, before
 the deck goes on to the next slide. The project is read when the presentation starts: restart it to
 show your edits.
 
-Timers count down and controls work there. Click or drag a control, or
+Timers count down and controls work there. A slider shows its track below
+its label, with a knob where its value stands. Click or drag a control, or
 press Tab to reach it and use the arrow keys, Home, End or Enter;
 Escape lets go of it. S starts a timer that waits to be started and K
 pauses the timers.
@@ -838,7 +839,8 @@ the slide's speaker notes, the time since your first move (with buttons
 to pause and reset it), and a list of the slides grouped by the headings
 between them, where a click goes to that slide. It moves the deck with
 the same keys, its Blank button blanks the projector,
-and its Start and Pause buttons work as S and K.
+and its Start and Pause buttons work as S and K. Pause is greyed out
+once everything on the slide has ended.
 
 ## Known limits at present
 

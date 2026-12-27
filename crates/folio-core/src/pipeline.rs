@@ -47,7 +47,7 @@ use crate::eval::Element;
 use crate::layout::pages;
 use crate::model::document;
 use crate::resolve::page_refs::{self, EXTRA_PASSES};
-use crate::resolve::{PageNumbers, Resolution, resolve_tree};
+use crate::resolve::{PageNumbers, PageRef, Resolution, resolve_tree};
 use crate::style::{Styled, styles};
 use crate::variants::select::{Space, Unseen};
 
@@ -534,10 +534,20 @@ pub fn settle(db: &dyn Db, build: Build<'_>) -> PageNumbers {
             return used;
         };
         let targets: Vec<_> = used.pages.iter().map(|(target, _)| *target).collect();
-        let measured: Vec<Option<u32>> = pages
+        let measured: Vec<Option<PageRef>> = pages
             .pages_of(&targets)
             .into_iter()
-            .map(|page| page.and_then(|i| u32::try_from(i + 1).ok()))
+            .map(|page| {
+                let page = page?;
+                Some(PageRef {
+                    place: u32::try_from(page + 1).ok()?,
+                    // Word numbers its pages by their place (D-881-1).
+                    label: match build.target(db) {
+                        folio_component::Target::Docx => eco_format!("{}", page + 1),
+                        _ => pages.pages.get(page)?.number.label(),
+                    },
+                })
+            })
             .collect();
         let next = page_refs::next(&used, &measured);
         if next == used || next.frozen {
@@ -549,7 +559,8 @@ pub fn settle(db: &dyn Db, build: Build<'_>) -> PageNumbers {
 
 /// Warns at each page-number reference whose target's page did not
 /// settle, so its number was frozen, and at each whose target the build's
-/// layout puts on no page, so it shows [`UNRESOLVED`]; and at each
+/// layout puts on no page, or on one without a number, so it shows
+/// [`UNRESOLVED`]; and at each
 /// footnote numbered per page whose page did not settle.
 ///
 /// [`UNRESOLVED`]: crate::resolve::UNRESOLVED
@@ -606,6 +617,21 @@ fn report_unsettled(db: &dyn Db, resolution: &Resolution) {
                 .with_hint(
                     "an inline element has no box of its own to find; refer to a block \
                      element, such as a heading, a figure or a display equation",
+                ),
+            );
+        } else if (numbers.page(target.location)).is_some_and(|page| page.label.is_empty()) {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    r.span,
+                    eco_format!(
+                        "`<{}>` is on a page without a number, so the reference has none to show",
+                        r.label
+                    ),
+                )
+                .with_hint(
+                    "the page's master has `page-numbering: none`; refer to the element without \
+                     `form: \"page\"`, or number its page",
                 ),
             );
         }

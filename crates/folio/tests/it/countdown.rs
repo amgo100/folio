@@ -517,6 +517,15 @@ fn a_countdown_pauses() {
     deck.1.pause_key();
     assert_eq!(now(&deck).0, ["running", "paused"]);
 
+    // Run out, it leaves the presenter nothing to pause (D-2027-2).
+    deck.1.pause_key();
+    assert!(deck.1.is_pausable(0) && !deck.1.is_held(0));
+    run_to(&mut deck.1, 120);
+    assert_eq!(now(&deck), is(&["expired"], "00:00"));
+    assert!(!deck.1.is_pausable(0));
+    deck.1.start_key();
+    assert!(!deck.1.is_held(0));
+
     let mut deck = live("#countdown(60s, start: on-step(1), pausable: false)");
     run_to(&mut deck.1, 10);
     click(&mut deck);

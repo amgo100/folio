@@ -1157,6 +1157,10 @@ fn a_package_s_furniture_prints_in_footers() {
     assert_eq!(diagnostics(&world), Vec::<String>::new());
     let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
     assert_eq!(furniture_of(&pages.pages[0]), "Last page 1 of en, 0 marks");
+    // Its number as `page-number()` prints it (D-881-1).
+    let world = with_furniture("page.label");
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(furniture_of(&pages.pages[0]), "1");
     // `none` prints nothing.
     let world = with_furniture("none");
     let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();

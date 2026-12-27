@@ -356,6 +356,10 @@ pub struct TextBlock {
     /// `placement` sets it: a note to the tagger (SPEC §7.6); `false` for
     /// a footnote and for parts.
     pub note: bool,
+    /// Whether it is a header that the element's render template sets (SPEC
+    /// §5.3), which layout keeps with what follows it: a content field may
+    /// be named `header` too.
+    pub template_header: bool,
     /// What the element's template draws behind its block (SPEC §5.3);
     /// `None` for an element without a backdrop, for one a variant shows
     /// as a space and for parts.
@@ -1315,6 +1319,7 @@ impl Collector<'_> {
             margin,
             note,
             areas,
+            template_header: false,
             backdrop,
             run_in: None,
         });
@@ -2143,6 +2148,7 @@ impl Collector<'_> {
             float: false,
             margin: false,
             note: false,
+            template_header: block.kind == BlockKind::Header,
             backdrop,
             areas: None,
             run_in: None,
@@ -3547,7 +3553,7 @@ impl Collector<'_> {
             };
             part(&mut builder, entry.marker.as_deref().unwrap_or(""));
             self.title_pieces(&entry.title, element, node, &mut builder);
-            part(&mut builder, &eco_format!(", {}", entry.page));
+            part(&mut builder, &entry.page_text());
             self.finish(builder, style, element);
         }
     }

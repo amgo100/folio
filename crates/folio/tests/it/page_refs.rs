@@ -241,3 +241,137 @@ fn a_target_on_no_page_shows_unresolved_with_a_warning() {
         ["`<word>` is on no page, so the reference has no page number to show"]
     );
 }
+
+/// Front matter on pages of its own, numbered i, ii (D-881-1).
+const FRONT: &str = "doc { font-size: 10pt; }\n\
+                     page footer { content: \"Page \" page-number() \" of \" page-count(); }\n\
+                     page.front { page-numbering: \"i\"; }\n\
+                     page.extra { page-numbering: \"A-1\"; }\n\
+                     section.front { break-before: page(front); }\n\
+                     section.extra { break-before: page(extra); }\n\
+                     heading[level=1] { break-before: page; }\n";
+
+const BOOK: &str = "#section(class: \"front\")[\n= Preface <preface>\n\n#outline(heading)\n]\n\n\
+                    #section(class: \"front\")[\n= Thanks <thanks>\n\nTo all, on #ref(<body>, form: \"page\").\n]\n\n\
+                    = Body <body>\n\nSee #ref(<thanks>, form: \"page\") and \
+                    #ref(<extra>, form: \"page\").\n\n= More\n\nText.\n\n\
+                    #section(class: \"extra\")[\n= Tables <extra>\n\nText.\n]\n";
+
+/// The numbers of a world's pages.
+fn labels(world: &World) -> Vec<String> {
+    let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
+    (pages.pages.iter())
+        .map(|page| page.number.label().to_string())
+        .collect()
+}
+
+/// What each page prints in its header and footer.
+fn furniture(world: &World) -> Vec<String> {
+    let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
+    (pages.pages.iter())
+        .map(|page| {
+            (page.furniture.iter())
+                .flat_map(|part| &part.runs)
+                .map(|(text, _)| text.as_str())
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn front_pages_have_numbers_of_their_own() {
+    let world = world(FRONT, BOOK);
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert_eq!(labels(&world), ["i", "ii", "1", "2", "A-1"]);
+    assert_eq!(
+        furniture(&world),
+        [
+            "Page i of ii",
+            "Page ii of ii",
+            "Page 1 of 2",
+            "Page 2 of 2",
+            "Page A-1 of A-1"
+        ]
+    );
+    let text = paragraphs(&world, Target::Pdf);
+    for shown in [
+        "Preface, i",
+        "Thanks, ii",
+        "Body, 1",
+        "More, 2",
+        "Tables, A-1",
+        "To all, on page~1.",
+        "See page~ii and page~A-1.",
+    ] {
+        assert!(text.iter().any(|t| t == shown), "{shown}: {text:?}");
+    }
+    let bytes = compiled.output.unwrap();
+    let pdf = String::from_utf8_lossy(&bytes).replace(['\n', '\r'], " ");
+    let at = pdf.find("/PageLabels").expect("the pages are labelled");
+    assert!(
+        pdf.contains("/S /r") || pdf.contains("/S/r"),
+        "{}",
+        &pdf[at..at + 200]
+    );
+}
+
+#[test]
+fn a_cover_has_no_number_and_blank_pages_count_with_the_page_before() {
+    let style = "page { sides: two; page-count-multiple: 4; }\n\
+                 page:first { page-numbering: none; }\n\
+                 page.front { page-numbering: \"i\"; }\n\
+                 page footer { content: page-number(); }\n\
+                 section.front { break-before: page(front); }\n\
+                 heading.body { break-before: odd-page; }\n";
+    let doc = "Cover, before #ref(<cover>, form: \"page\").\n\n#figure[Mark.] <cover>\n\n\
+               #section(class: \"front\")[\n= Preface\n\nText.\n]\n\n\
+               #section(class: \"front\")[\n= Thanks\n\nText.\n]\n\n\
+               #heading(class: \"body\")[Body]\n\nText.\n\n#heading(class: \"body\")[End]\n\nText.\n";
+    let world = world(style, doc);
+    // The front matter fills page 2, so the body starts on page 3; its
+    // second part on page 5, after a blank page 2; and the document is
+    // padded to eight pages.
+    assert_eq!(labels(&world), ["", "i", "1", "2", "3", "4", "5", "6"]);
+    assert_eq!(furniture(&world)[..3], ["", "i", "1"]);
+    assert!(paragraphs(&world, Target::Pdf)[0].ends_with("before page~??."));
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("on a page without a number")),
+        "{:?}",
+        compiled.diagnostics
+    );
+}
+
+#[test]
+fn a_page_numbering_counts_with_a_symbol() {
+    let world = world("page { page-numbering: \"Cover\"; }\n", "Text.\n");
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("holds a counting symbol")),
+        "{:?}",
+        compiled.diagnostics
+    );
+}
+
+#[test]
+fn an_edit_to_the_numbering_alone_matches_a_fresh_build() {
+    let mut w = world(FRONT, BOOK);
+    let _ = folio::compile(&w, Target::Pdf, None).unwrap();
+    let edited = FRONT.replace("\"i\"", "\"I\"");
+    w.set_source("styles/main.fsty", &edited).unwrap();
+    let a = folio::compile(&w, Target::Pdf, None).unwrap();
+    let b = folio::compile(&world(&edited, BOOK), Target::Pdf, None).unwrap();
+    assert_eq!(a.output, b.output);
+    assert_eq!(labels(&w), ["I", "II", "1", "2", "A-1"]);
+}

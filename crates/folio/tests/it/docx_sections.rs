@@ -816,3 +816,35 @@ fn a_first_page_s_own_items_are_its_own_header() {
     let rest = referenced(&parts, found[0], "headerReference", "default");
     assert!(rest.contains(">Physics<"), "{rest}");
 }
+
+/// Word's pages are all numbered 1, 2, 3, and the export report lists the
+/// numberings left out, once a master (D-881-1).
+#[test]
+fn a_page_numbering_is_in_the_report() {
+    let world = world(
+        "page.front { page-numbering: \"i\"; }\n\
+         page.unused { page-numbering: \"A\"; }\n\
+         page:first { page-numbering: none; }\n\
+         section.front { break-before: page(front); }\n",
+        "Cover.\n\n#section(class: \"front\")[\n= Preface\n\nText.\n]\n\n\
+         = Body <body>\n\nOn #ref(<body>, form: \"page\").\n",
+    );
+    // Its references name the pages Word prints.
+    let text = folio::text(&world, Target::Docx, Name::new("notes").as_ref())
+        .unwrap()
+        .unwrap();
+    assert!(
+        (text.paragraphs.iter()).any(|p| p.shaped.text() == "On page\u{a0}3."),
+        "{:?}",
+        text.paragraphs
+            .iter()
+            .map(|p| p.shaped.text())
+            .collect::<Vec<_>>()
+    );
+    let left_out: Vec<String> = report(&world)
+        .into_iter()
+        .filter(|(_, property, _)| property == "page-numbering")
+        .map(|(kind, _, element)| format!("{kind} {element}"))
+        .collect();
+    assert_eq!(left_out, ["omitted page.front", "omitted page:first"]);
+}

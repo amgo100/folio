@@ -61,6 +61,10 @@ use super::animate::{self, Table, Tables};
 /// frame at 60 Hz.
 const FRAME: Duration = Duration::from_micros(16_667);
 
+/// How long after an animation's end the windows are told what it leaves to
+/// pause.
+const AFTER_END: Duration = Duration::from_millis(250);
+
 /// The layout index that a runtime page's binary message carries: no
 /// layout of the slide, but its step painted for its elements' views.
 pub(crate) const PAINTED: u32 = u32::MAX;
@@ -342,6 +346,8 @@ struct Seen {
     /// is paused, which the presenter view's buttons show.
     waiting: usize,
     paused: bool,
+    /// Whether the pause key does anything.
+    pausable: bool,
     page: Option<Arc<[u8]>>,
     /// The page the step shows, painted or laid out, where the windows
     /// find the animations' drawings.
@@ -386,6 +392,13 @@ impl Runner {
             // A region's change held back until its time comes.
             if let Some(at) = self.region_due {
                 wait = wait.min(at.since(self.now()));
+            }
+            // An animation's end, where the presenter view's pause button
+            // may have nothing left to pause: a moment after it, so that
+            // the windows draw the last frame by their own clocks first.
+            let shown_slide = self.session.current().map(|(slide, _)| slide);
+            if let Some(at) = shown_slide.and_then(|slide| self.session.next_end(slide)) {
+                wait = wait.min(at.after(AFTER_END).since(self.now()));
             }
             match commands.recv_timeout(wait) {
                 Ok(Some(command)) => {
@@ -491,6 +504,7 @@ impl Runner {
         let mirror = self.session.mirror();
         let waiting = self.session.waiting().len();
         let paused = self.session.is_held(slide);
+        let pausable = self.session.is_pausable(slide);
         if let Some(last) = &mut self.last
             && last.place == place
             && last.views == views
@@ -500,6 +514,7 @@ impl Runner {
             && last.mirror == mirror
             && last.waiting == waiting
             && last.paused == paused
+            && last.pausable == pausable
         {
             if last.acks == self.acks {
                 return;
@@ -580,6 +595,7 @@ impl Runner {
             mirror,
             waiting,
             paused,
+            pausable,
             page,
             shown: fragment,
             acks: self.acks.clone(),
@@ -713,6 +729,7 @@ struct ViewsMessage {
     mirror: Vec<MirrorMessage>,
     waiting: usize,
     paused: bool,
+    pausable: bool,
     /// The session's time when the message was made, in microseconds,
     /// from which `elapsed` counts.
     clock: u64,
@@ -838,6 +855,7 @@ fn views_message(
         mirror,
         waiting: session.waiting().len(),
         paused: session.is_held(slide),
+        pausable: session.is_pausable(slide),
         clock: 0,
         animations: Vec::new(),
     }

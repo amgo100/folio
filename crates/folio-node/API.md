@@ -24,6 +24,16 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.68
+
+A presenter state of `PresentSession` has `pausable`: whether the pause key
+does anything. It is false once every countdown and animation of the slide
+has ended, or where the slide has none, and a host then offers no pause
+button (SPEC §10.5, D-2027-2, #2027). `held` is false there too, and
+`pause()` does nothing. The painted page of a slide with sliders shows their
+tracks, and a slider's `rect` takes its track in (§13.5, D-2027-1). Breaks
+nothing.
+
 ## 0.2.67
 
 `PresentSession.step(slide, step, named?)` and `painted(named?)` take
