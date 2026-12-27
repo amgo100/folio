@@ -376,7 +376,7 @@ moves or renames what a section describes corrects that section.
 - `packages/client` is `@folio/client` (a typed API to a core over a `MessagePort`, with a worker entry, `serveWorker` and `openWorker`; #1380), `packages/present` is `@folio/present` (the session controller and windows over MessagePorts, the blank screen, pointer and elapsed clock, and `<folio-slide>` with a React wrapper; #1381)
 - `packages/editor` is `@folio/editor` (`EditorSession`, the headless editor on an `EditorCore`, folio-node's `Editor` and `Project.pages` through `addonCore` or served over a MessagePort, with the caret map mirrored from `folio::caret` on its JSON, typing, deleting and undo as transactions, IME composition as a provisional transaction, EditContext input (`EditorInput`), `<folio-editor>` and a React wrapper; #146)
 - `packages/panels` is `@folio/panels` (the editor's panels and source pane over `@folio/editor`'s session; #1389), `packages/math-editor` is `@folio/math-editor` and `packages/graphic-editor` is `@folio/graphic-editor` (the headless maths and graphics editors; #155, #156)
-- `studio/` is Folio Studio, an npm workspace member (`@folio/studio`, Electron)
+- `studio/` is Folio Studio, an npm workspace member (`@folio/studio`, Electron): `src/main` (windows, files, updates), `src/core` (the core process over `folio-node`), `src/preload` and `src/renderer` (the window: `StudioWindow` in `window.ts` puts together the parts its header lists, such as `saving.ts`, `view-modes.ts`, `project-panels.ts`, `inserting.ts` and `commands.ts`; #2170)
 - `packages/` is an npm workspace that pins TypeScript, whose checks `scripts/check.sh` runs
 
 ## Timing with `folio-wall`
