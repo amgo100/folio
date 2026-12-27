@@ -76,7 +76,6 @@ pub mod fmt;
 pub mod remark;
 
 mod file;
-mod highlight;
 mod identity;
 mod kind;
 mod lexer;
@@ -90,7 +89,6 @@ mod span;
 mod utils;
 
 pub use self::file::FileId;
-pub use self::highlight::{Tag, highlight, highlight_html};
 pub use self::identity::{NodeId, NodeIds};
 pub use self::kind::SyntaxKind;
 pub use self::lexer::{

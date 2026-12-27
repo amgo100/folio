@@ -3036,64 +3036,46 @@ impl<'a> Walker<'a> {
         style: &ComputedStyle,
         context: Option<ContextKey<'a>>,
     ) {
-        let props = &self.cascade.properties;
-        let int = |element: &Element, field: &str| match element.field(field) {
-            Some(Value::Int(n)) => usize::try_from((*n).clamp(1, MAX_TRACKS as i64)).ok(),
-            _ => None,
-        };
-        // The blocks layout places: those Select keeps, as far as it can be
-        // told before they are styled, by the variant conditions and by a
-        // `display: none` that does not depend on their places.
-        let cells: Vec<&Element> = children
+        // The blocks the variant has, by its conditions, and whether each is
+        // shown, as far as it can be told before they are styled: Select
+        // leaves out those that compute `display: none`, told here by the
+        // rules that do not depend on their places.
+        let cells: Vec<(&Element, bool)> = children
             .iter()
             .enumerate()
             .filter_map(|(i, child)| match child {
                 Child::Element(element) => Some((i, *element)),
                 Child::Part(..) => None,
             })
-            .filter(|&(i, element)| {
-                if !self.kept(element) {
-                    return false;
-                }
+            .filter(|&(_, element)| self.kept(element))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|(i, element)| {
                 let hidden = self.hidden(children, i, style, context);
                 if hidden {
                     self.probe_hidden.insert(element.location);
                 }
-                !hidden
-            })
-            .map(|(_, element)| element)
-            .collect();
-        let specs: Vec<CellSpec> = cells
-            .iter()
-            .map(|element| {
-                if is_builtin(element, "cell") {
-                    CellSpec {
-                        colspan: int(element, "colspan").unwrap_or(1),
-                        rowspan: int(element, "rowspan").unwrap_or(1),
-                        column: int(element, "column"),
-                        row: int(element, "row"),
-                    }
-                } else {
-                    CellSpec {
-                        colspan: 1,
-                        rowspan: 1,
-                        column: None,
-                        row: None,
-                    }
-                }
+                (element, !hidden)
             })
             .collect();
-        let given = column_count(style, props);
-        let asked = specs
+        let given = column_count(style, &self.cascade.properties);
+        let specs: Vec<(CellSpec, bool)> = cells
             .iter()
-            .map(|s| s.column.unwrap_or(1).saturating_sub(1) + s.colspan.min(MAX_TRACKS))
-            .max()
-            .unwrap_or(1);
-        let count = given.max(asked).clamp(1, MAX_TRACKS);
-        let (places, _) = place(&specs, count);
+            .map(|&(element, shown)| (cell_spec(element), shown))
+            .collect();
+        let header_rows = match specs.iter().all(|&(_, shown)| shown) {
+            true => header_rows,
+            false => super::grid::shown_headers(&specs, given, header_rows),
+        };
+        let shown: Vec<CellSpec> = (specs.iter())
+            .filter(|(_, shown)| *shown)
+            .map(|&(spec, _)| spec)
+            .collect();
+        let (places, _) = place(&shown, super::grid::columns(&shown, given));
         let headers = headers(&places, header_rows);
         let from_one = |n: usize| u32::try_from(n + 1).unwrap_or(u32::MAX);
-        for (element, place) in cells.iter().zip(places) {
+        let shown = cells.iter().filter(|(_, shown)| *shown);
+        for ((element, _), place) in shown.zip(places) {
             let cell = CellPlace {
                 column: from_one(place.column),
                 row: from_one(place.row),
@@ -3683,7 +3665,7 @@ impl<'a> Restyle for Walker<'a> {
 /// `repeat(..)` counted out, or 0 when it gives none: the columns its cells
 /// flow across, for `:nth-col` (SPEC §7.4). Only the number of tracks
 /// matters, not their sizes.
-pub(super) fn column_count(style: &ComputedStyle, props: &Properties) -> usize {
+pub(crate) fn column_count(style: &ComputedStyle, props: &Properties) -> usize {
     style
         .value(props, builtin_id!("column-tracks"))
         .and_then(|v| {
@@ -4014,6 +3996,23 @@ fn is_slide_title(style: &ComputedStyle, props: &Properties) -> bool {
 /// Whether an element is the built-in one of a name.
 fn is_builtin(element: &Element, name: &str) -> bool {
     element.name.namespace.is_none() && element.name.name.as_str() == name
+}
+
+/// What a block of a grid asks for its place: a `cell` its `colspan`,
+/// `rowspan`, `column` and `row`; any other block one column and row.
+pub(crate) fn cell_spec(element: &Element) -> CellSpec {
+    let int = |field: &str| match element.field(field) {
+        Some(Value::Int(n)) if is_builtin(element, "cell") => {
+            usize::try_from((*n).clamp(1, MAX_TRACKS as i64)).ok()
+        }
+        _ => None,
+    };
+    CellSpec {
+        colspan: int("colspan").unwrap_or(1),
+        rowspan: int("rowspan").unwrap_or(1),
+        column: int("column"),
+        row: int("row"),
+    }
 }
 
 /// Whether an element is a grid, whose blocks have places.

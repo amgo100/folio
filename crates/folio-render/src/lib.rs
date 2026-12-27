@@ -72,6 +72,6 @@ pub use self::raster::{
 pub use self::serve::{
     GlyphsRefused, MAX_GLYPH_SIZE, MAX_GLYPHS, figure_hash, figure_svg, glyph_message, parse_glyph,
 };
-pub use self::svg::{svg, svg_with_overlay};
+pub use self::svg::svg;
 /// The font database of [`Fonts::svg_fonts`], as `usvg` reads it.
 pub use usvg::fontdb;
