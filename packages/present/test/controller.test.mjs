@@ -357,6 +357,15 @@ test("a slide's effects come once, and only a move to the next place plays them"
     [["a", false, { slide: 0 }], ["p", false, { slide: 0 }]]);
   assert.deepEqual(await moved({ type: "goTo", slide: 1, step: 1 }),
     [["a", false, { slide: 1 }], ["p", false, { slide: 1 }]]);
+  // A jump the host marks as a move forward plays, also past the next
+  // place; one back, or to the place shown, does not.
+  const goTo = (slide, step) => ({ type: "goTo", slide, step, forward: true });
+  const forward = async (command) => (await moved(command)).map(([, on]) => on);
+  assert.deepEqual(await forward(goTo(0, 1)), [false, false]);
+  assert.deepEqual(await forward(goTo(1, 1)), [true, true]);
+  assert.deepEqual(await forward(goTo(1, 1)), [undefined, undefined]);
+  assert.deepEqual(await forward({ type: "goTo", slide: 0, step: 1 }), [false, false]);
+  assert.deepEqual(await forward({ type: "goTo", slide: 1, step: 1 }), [false, false]);
   // A state that keeps the place says nothing of a move.
   assert.deepEqual(await moved({ type: "blank", on: true }), [["a", undefined, undefined], ["p", undefined, undefined]]);
   // A core from before host API 0.2.66 has none.

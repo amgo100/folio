@@ -19,13 +19,17 @@
 // held by no control: what a run of glyphs gains after the glyphs it had
 // plays the entrance of the pause that the step reaches.
 //
+// What an alert's `grow` enlarged stays so on every later step the alert
+// holds (D-2142-1): the new place is drawn with it grown, whether effects
+// lead to it or a view shows it at once (`EffectPlayer.hold`).
+//
 // Under `prefers-reduced-motion: reduce`, an effect that moves (wipe,
 // fly-in, zoom) fades instead, and growing and pulsing are left out.
 
 import { type AnyCanvas, context, type Context2D, createCanvas, css } from "./canvas.js";
 import { drawItems, drawState, type Resources } from "./draw.js";
 import { MAX_CANVAS_PIXELS } from "./page.js";
-import { contentHash, type DisplayList, type GlyphsItem, type Item, type Point } from "./wire.js";
+import { contentHash, type DisplayList, type GlyphsItem, type Item, type Point, type Rect } from "./wire.js";
 
 /**
  * An effect: its name, its arguments (keywords and strings as text, others
@@ -112,16 +116,20 @@ interface Effect { name: string; side: string; ms: number }
 interface Group extends Effect { role: Role }
 /** A group's picture, its box in pixels, and for `grow` the picture grown. */
 interface Picture extends Group { box: Box; picture: AnyCanvas; grown: AnyCanvas | null }
-/** An item, or a part of a run, and the effect that moves it; null for what stands still. */
-interface Piece { item: Item; group: Group | null }
+/**
+ * An item, or a part of a run, the effect that moves it, null for what
+ * stands still, and the alert that holds it grown, null for what is as laid
+ * out.
+ */
+interface Piece { item: Item; group: Group | null; grown: StepControl | null }
 /** What a move shows. */
 interface Plan {
   size: DisplayList;
   /** The effects, in the order they are drawn. */
   groups: Group[];
-  /** What the place before leaves on the page. */
+  /** What the place before leaves on the page, as it stood there. */
   before: Piece[];
-  /** The new place: the list the core laid out, and on a step the pieces of each of its items. */
+  /** The new place: the list the core laid out, and the pieces of each of its items. */
   layout: DisplayList;
   pieces: Piece[][];
 }
@@ -139,7 +147,7 @@ interface Playing {
   /** What a transition that stopped other effects starts from: their last frame. */
   from: AnyCanvas | null;
   start: number; end: number;
-  /** Whether the effects have ended, and what `grow` emphasised stays grown. */
+  /** Whether the effects have ended, or there were none, and what `grow` emphasised stays grown. */
   held: boolean;
   half: boolean;
   frames: number; worst: number; setup: number;
@@ -176,7 +184,7 @@ export class EffectPlayer {
 
   /**
    * Plays the change from a step of a slide to a later one, both seen on
-   * page `part`; whether anything plays. What played before stops.
+   * page `part`; whether the player covers the page. What played before stops.
    */
   playStep(effects: SlideEffects, part: number, from: StepPage, to: StepPage): boolean {
     this.live = to.shown ?? to.list;
@@ -184,20 +192,31 @@ export class EffectPlayer {
   }
 
   /**
-   * Plays the transition of a slide entered from the page `from` shows, or
-   * from what the player shows over it; whether it plays.
+   * Plays the transition of a slide entered on page `part` of a step, from
+   * the page `from` shows or from what the player shows over it; whether
+   * the player covers the page.
    */
-  playTransition(effects: SlideEffects, from: DisplayList, to: DisplayList): boolean {
-    this.live = to;
+  playTransition(effects: SlideEffects, part: number, from: DisplayList, to: StepPage): boolean {
+    this.live = to.shown ?? to.list;
     return this.begin("transition", () => {
+      const plan = placePlan(effects, part, to);
       const effect = effectFrom(effects.transition);
-      if (!effect) return null;
-      const group: Group = { ...effect, role: "transition" };
-      return {
-        size: to, groups: [group], before: from.items.map((item) => ({ item, group: null })),
-        layout: to, pieces: [],
-      };
+      if (effect) {
+        plan.groups.push({ ...effect, role: "transition" });
+        plan.before = from.items.map((item) => ({ item, group: null, grown: null }));
+      }
+      return plan;
     });
+  }
+
+  /**
+   * Shows page `part` of a step at once, as a view that joins there, jumps
+   * or goes back does: covers it with what `grow` holds enlarged on the
+   * step, if anything; whether it does. What played before stops.
+   */
+  hold(effects: SlideEffects, part: number, at: StepPage): boolean {
+    this.live = at.shown ?? at.list;
+    return this.begin("step", () => placePlan(effects, part, at));
   }
 
   /** Stops what plays and uncovers the page. */
@@ -232,7 +251,7 @@ export class EffectPlayer {
     else this.rebuildSoon();
   }
 
-  private begin(kind: Playing["kind"], plan: () => Plan | null): boolean {
+  private begin(kind: Playing["kind"], plan: () => Plan): boolean {
     const t0 = performance.now();
     let from: AnyCanvas | null = null;
     this.pooledNext = 0;
@@ -240,16 +259,20 @@ export class EffectPlayer {
     this.finish("stopped");
     try {
       const planned = plan();
-      if (!planned?.groups.length || !this.options.resources()) return false;
-      const made = this.build(planned, false, from);
+      const held = planned.groups.length === 0;
+      if ((held && !growsIn(planned)) || !this.options.resources()) return false;
+      if (held) from = null;
+      const made = this.build(planned, held, from);
       const playing: Playing = {
         kind, plan: planned, made, from, start: performance.now(),
-        end: Math.max(...planned.groups.map((g) => g.ms)),
-        held: false, half: false, frames: 0, worst: 0, setup: 0,
+        end: Math.max(0, ...planned.groups.map((g) => g.ms)),
+        held, half: false, frames: 0, worst: 0, setup: 0,
       };
       this.playing = playing;
       this.compose(0);
       this.canvas.hidden = false;
+      // Nothing plays, so there is nothing to tell of.
+      if (held) return true;
       playing.setup = performance.now() - t0;
       this.tell("start", playing);
       this.next();
@@ -277,13 +300,14 @@ export class EffectPlayer {
     playing.worst = Math.max(playing.worst, performance.now() - t0);
     playing.frames++;
     if (t >= playing.end) {
-      if (!playing.plan.groups.some((g) => g.name === "grow")) {
+      if (!growsIn(playing.plan)) {
         this.finish("end");
         return;
       }
       // What `grow` emphasises stays grown while the step is shown, and
       // the page around it goes on.
       playing.held = true;
+      playing.from = null;
       this.tell("end", playing);
       return;
     }
@@ -362,10 +386,10 @@ export class EffectPlayer {
   }
 
   private build(plan: Plan, held: boolean, from: AnyCanvas | null): Made {
-    const { base: still, moved } = itemsOf(plan, this.live, held);
+    const { base: still, moved, boxes } = itemsOf(plan, this.live, held);
     const { width, height, scale } = this.sizeOf(plan.size);
     const state = drawState();
-    const layer = (items: readonly Item[], at: number, background: boolean) => {
+    const layer = (items: readonly Item[], background: boolean) => {
       const canvas = this.pooled(width, height);
       const ctx = context(canvas);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -376,17 +400,19 @@ export class EffectPlayer {
         ctx.fillRect(0, 0, width, height);
       }
       const resources = this.options.resources();
-      if (resources) drawItems(ctx, items, at, resources, state);
+      if (resources) drawItems(ctx, items, scale, resources, state);
       return canvas;
     };
-    const base = from ?? layer(still, scale, true);
+    const base = from ?? layer(still, true);
     const pictures = [...moved].map(([group, items]): Picture => {
       const whole = group.role === "transition";
-      const box = whole ? { x: 0, y: 0, w: width, h: height } : unionBox(items, scale);
+      const { x, y, w, h } = boxes.get(group) ?? unionBox(items);
       return {
-        ...group, box, picture: layer(items, scale, whole),
+        ...group,
+        box: whole ? { x: 0, y: 0, w: width, h: height } : { x: x * scale, y: y * scale, w: w * scale, h: h * scale },
+        picture: layer(items, whole),
         // Grown, it is drawn again at its size, not stretched.
-        grown: group.name === "grow" ? layer(grownItems(items, box, scale), scale * GROW, false) : null,
+        grown: group.name === "grow" ? layer(items.map((item) => grownItem(item, { x, y, w, h })), false) : null,
       };
     });
     const incomplete = state.missing > 0 || state.approximate > 0 || state.waiting;
@@ -527,22 +553,53 @@ function changeOf(control: StepControl, a: number, b: number): Change | null {
   return control.kind === "alert" && is ? "emph" : null;
 }
 
+/** Whether a control is an alert that grows what it holds, as effects play here. */
+const growsBy = (control: StepControl): boolean =>
+  control.kind === "alert" && control.emphasis?.name === "grow" && effectFrom(control.emphasis) !== null;
+
+/** The controls of a chain, nearest first. */
+const controlsOf = (effects: SlideEffects, chain: number): StepControl[] =>
+  (effects.chains[chain] ?? []).flatMap((c) => effects.controls[c] ?? []);
+
+/**
+ * The alert that holds an item grown on `step`: one that started on this
+ * step or before, itself in view then and since. All it holds is grown as
+ * one, what comes into view in it later and alerts in it too, so the
+ * outermost counts. It depends on the step alone, so that every view of a
+ * step shows the same.
+ */
+function grownBy(effects: SlideEffects, chain: number, step: number): StepControl | null {
+  const outwards = controlsOf(effects, chain);
+  for (let i = outwards.length - 1; i >= 0; i--) {
+    const control = outwards[i];
+    if (!growsBy(control) || !holdsStep(control, step)) continue;
+    const around = outwards.slice(i + 1).filter((c) => SHOWING.has(c.kind));
+    const seen = (s: number) => around.every((c) => holdsStep(c, s));
+    let s = step;
+    while (s > 0 && holdsStep(control, s) && seen(s)) s--;
+    if (s > 0 && s < step && seen(s)) return control;
+  }
+  return null;
+}
+
 /**
  * The change an item plays, if any: that of the nearest control holding it
- * that shows or hides it on the step change, else that of the nearest alert
- * that starts. What brings it into view or takes it out comes first, as in
- * the PowerPoint writer: an alert that starts as it comes into view does
- * not keep it from playing its entrance.
+ * that shows or hides it on the step change, else that of the alert that
+ * grows it, else that of the nearest other alert that starts. What brings it
+ * into view or takes it out comes first, as in the PowerPoint writer: an
+ * alert that starts as it comes into view does not keep it from playing its
+ * entrance.
  */
 function changeOfChain(effects: SlideEffects, chain: number, a: number, b: number): Planned | null {
   let emphasis: Planned | null = null;
-  for (const c of effects.chains[chain] ?? []) {
-    const control = effects.controls[c];
-    const change = control && changeOf(control, a, b);
-    if (change === "emph") emphasis ??= { control, change };
-    else if (change) return { control, change };
+  for (const control of controlsOf(effects, chain)) {
+    const change = changeOf(control, a, b);
+    if (change === "emph") {
+      if (!growsBy(control)) emphasis ??= { control, change };
+    } else if (change) return { control, change };
   }
-  return emphasis;
+  const grown = a === b ? null : grownBy(effects, chain, b);
+  return grown && grown !== grownBy(effects, chain, a) ? { control: grown, change: "emph" } : emphasis;
 }
 
 const signatures = new WeakMap<Item, string>();
@@ -585,27 +642,35 @@ function partOfRun(run: GlyphsItem, from: number, to: number): GlyphsItem {
   return { ...run, origin: { x, y: run.origin.y }, glyphs: run.glyphs.slice(from, to) };
 }
 
+/** A part of an item, the change it plays, and what holds it grown on the step it is shown on. */
+interface Part { item: Item; change: Planned | null; grown: StepControl | null }
+
 /**
- * The parts of an item, each with the change it plays: a run of glyphs held
- * differently glyph by glyph is cut where that changes.
+ * The parts of an item of the page on step `at`, `a` or `b`, on the change
+ * from `a` to `b`: a run of glyphs held differently glyph by glyph is cut
+ * where that changes.
  */
-function partsOf(effects: SlideEffects, item: Item, held: Held | undefined, a: number, b: number):
-{ item: Item; change: Planned | null }[] {
-  if (!Array.isArray(held) || item.kind !== "glyphs") {
-    return [{ item, change: changeOfChain(effects, typeof held === "number" ? held : 0, a, b) }];
+function partsOf(effects: SlideEffects, item: Item, held: Held | undefined, a: number, b: number, at: number): Part[] {
+  const of = (chain: number) =>
+    ({ change: changeOfChain(effects, chain, a, b), grown: grownBy(effects, chain, at) });
+  if (!Array.isArray(held) || item.kind !== "glyphs" || item.glyphs.length === 0) {
+    return [{ item, ...of(typeof held === "number" ? held : 0) }];
   }
-  const parts: { item: Item; change: Planned | null }[] = [];
+  const parts: Part[] = [];
   let from = 0;
-  let last: Planned | null = null;
-  item.glyphs.forEach((_, i) => {
-    const change = changeOfChain(effects, held[i] ?? 0, a, b);
-    if (i > 0 && (change?.control !== last?.control || change?.change !== last?.change)) {
-      parts.push({ item: partOfRun(item, from, i), change: last });
+  let last = of(held[0] ?? 0);
+  for (let i = 1; i < item.glyphs.length; i++) {
+    // Glyphs after one another mostly have the same chain.
+    if (held[i] === held[i - 1]) continue;
+    const next = of(held[i] ?? 0);
+    if (next.change?.control !== last.change?.control || next.change?.change !== last.change?.change
+      || next.grown !== last.grown) {
+      parts.push({ item: partOfRun(item, from, i), ...last });
       from = i;
     }
-    last = change;
-  });
-  parts.push({ item: partOfRun(item, from, item.glyphs.length), change: last });
+    last = next;
+  }
+  parts.push({ item: partOfRun(item, from, item.glyphs.length), ...last });
   return parts;
 }
 
@@ -619,6 +684,18 @@ function effectFrom(named: NamedEffect | null): Effect | null {
   }
   return { name, side: named.args[0] ?? "from-left", ms: named.ms ?? EFFECT_MS };
 }
+
+/** The plan of page `part` of a step as it stands, with no effects. */
+function placePlan(effects: SlideEffects, part: number, at: StepPage): Plan {
+  const held = effects.controls.some(growsBy) ? holdersOf(effects, at.step, part) : [];
+  const pieces = at.list.items.map((item, i) =>
+    partsOf(effects, item, held[i], at.step, at.step, at.step)
+      .map(({ item: piece, grown }): Piece => ({ item: piece, group: null, grown })));
+  return { size: at.list, groups: [], before: [], layout: at.list, pieces };
+}
+
+/** Whether a plan's place holds anything grown. */
+const growsIn = (plan: Plan): boolean => plan.pieces.some((pieces) => pieces.some((piece) => piece.grown));
 
 /** Plans the change from one step of a slide to another. */
 function stepPlan(effects: SlideEffects, part: number, from: StepPage, to: StepPage): Plan {
@@ -653,77 +730,112 @@ function stepPlan(effects: SlideEffects, part: number, from: StepPage, to: StepP
   const pauseEffect = effectFrom(pause?.entrance ?? null);
 
   const pieces = to.list.items.map((item, i) =>
-    partsOf(effects, item, toHeld[i], a, b).flatMap(({ item: piece, change }): Piece[] => {
+    partsOf(effects, item, toHeld[i], a, b, b).flatMap(({ item: piece, change, grown }): Piece[] => {
       if (change?.change === "emph") {
         const effect = effectFrom(change.control.emphasis);
         const scales = effect?.name === "grow" || effect?.name === "pulse";
         if (effect && (scales || !matched[i])) {
-          return [{ item: piece, group: groupOf(change.control, scales ? "emphasis" : "emphasis-to", effect) }];
+          return [{ item: piece, group: groupOf(change.control, scales ? "emphasis" : "emphasis-to", effect), grown }];
         }
       } else if (change?.change === "in" && !matched[i]) {
         const effect = effectFrom(change.control.entrance);
-        if (effect) return [{ item: piece, group: groupOf(change.control, "entrance", effect) }];
+        if (effect) return [{ item: piece, group: groupOf(change.control, "entrance", effect), grown }];
       } else if (!change && !matched[i] && pause && pauseEffect && piece.kind === "glyphs") {
         // Text after a pause: what a run gains after the glyphs it had, or
         // a run new on a layout that is otherwise the same.
         const gained = gainedAfter(from.list, left, piece);
         if (gained) {
           return [
-            { item: gained.kept, group: null },
-            { item: gained.added, group: groupOf(pause, "entrance", pauseEffect) },
+            { item: gained.kept, group: null, grown },
+            { item: gained.added, group: groupOf(pause, "entrance", pauseEffect), grown },
           ];
         }
         if (sameLayout && !overlapsLeft(from.list, left, piece)) {
-          return [{ item: piece, group: groupOf(pause, "entrance", pauseEffect) }];
+          return [{ item: piece, group: groupOf(pause, "entrance", pauseEffect), grown }];
         }
       }
-      return [{ item: piece, group: null }];
+      return [{ item: piece, group: null, grown }];
     }));
   const leaving = from.list.items.map((old, i): Piece[] => !left.has(i) ? []
-    : partsOf(effects, old, fromHeld[i], a, b).flatMap(({ item, change }): Piece[] => {
+    : partsOf(effects, old, fromHeld[i], a, b, a).flatMap(({ item, change, grown }): Piece[] => {
       if (change?.change === "out") {
         const effect = effectFrom(change.control.exit);
-        if (effect) return [{ item, group: groupOf(change.control, "exit", effect) }];
+        if (effect) return [{ item, group: groupOf(change.control, "exit", effect), grown }];
       } else if (change?.change === "emph") {
         const effect = effectFrom(change.control.emphasis);
         if (effect && effect.name !== "grow" && effect.name !== "pulse") {
-          return [{ item, group: groupOf(change.control, "emphasis-from", effect) }];
+          return [{ item, group: groupOf(change.control, "emphasis-from", effect), grown }];
         }
       }
       return [];
     }));
+  // What was grown leaves from where it stood.
+  const shownBefore = (pieces: Piece[][]) => onLive(pieces, from.list, from.shown ?? null);
+  const boxes = grownBoxes(shownBefore(placePlan(effects, part, from).pieces));
+  const before = shownBefore(leaving).filter((piece) => piece.group).map((piece) => {
+    const box = piece.grown && boxes.get(piece.grown);
+    return box ? { ...piece, item: grownItem(piece.item, box) } : piece;
+  });
   // The emphasised look is drawn over the look it leaves.
   const order = (g: Group) => (g.role === "emphasis-from" ? 0 : 1);
   return {
     size: to.list, groups: [...groups.values()].sort((x, y) => order(x) - order(y)),
-    before: onLive(leaving, from.list, from.shown ?? null).filter((piece) => piece.group),
+    before,
     layout: to.list, pieces,
   };
+}
+
+/** The box of all that each alert holds grown, in points: it is grown about its middle. */
+function grownBoxes(pieces: Piece[]): Map<StepControl, Box> {
+  const held = new Map<StepControl, Item[]>();
+  for (const { item, grown } of pieces) {
+    if (!grown) continue;
+    const items = held.get(grown);
+    if (items) items.push(item);
+    else held.set(grown, [item]);
+  }
+  return new Map([...held].map(([alert, items]) => [alert, unionBox(items)]));
 }
 
 /**
  * The items of a plan's pictures, the new place as it is `live`: what
  * stands still, and what each effect moves. Once the effects are `held`,
- * only what `grow` emphasises is moved, and what they brought in stands.
+ * all of the new place stands. What is grown lies over the rest of its
+ * picture, and `boxes` are what each `grow` grows its items about.
  */
-function itemsOf(plan: Plan, live: DisplayList | null, held: boolean): { base: Item[]; moved: Map<Group, Item[]> } {
+function itemsOf(plan: Plan, live: DisplayList | null, held: boolean):
+{ base: Item[]; moved: Map<Group, Item[]>; boxes: Map<Group, Box> } {
   const base: Item[] = [];
   const moved = new Map<Group, Item[]>();
-  for (const group of plan.groups) if (!held || group.name === "grow") moved.set(group, []);
-  const add = ({ item, group }: Piece) => ((group && moved.get(group)) ?? base).push(item);
-  if (!held) plan.before.forEach(add);
+  if (!held) for (const group of plan.groups) moved.set(group, []);
   const [first] = plan.groups;
   // A transition moves the whole new slide, whatever its elements add to it.
-  if (first?.role === "transition") moved.set(first, [...(live ?? plan.layout).items]);
-  else onLive(plan.pieces, plan.layout, live).forEach(add);
-  return { base, moved };
+  const whole = !held && first?.role === "transition" ? first : null;
+  const pictureOf = (group: Group | null) => (group && moved.get(group)) ?? base;
+  if (!held) for (const { item, group } of plan.before) pictureOf(group).push(item);
+  const pieces = onLive(plan.pieces, plan.layout, live);
+  const grownAbout = grownBoxes(pieces);
+  const boxes = new Map<Group, Box>();
+  const over: [Item[], Item][] = [];
+  for (const { item, group, grown } of pieces) {
+    const items = pictureOf(whole ?? group);
+    const box = grown && grownAbout.get(grown);
+    if (!box) items.push(item);
+    else if (group?.name === "grow" && moved.has(group)) {
+      // The effect itself grows what it moves.
+      items.push(item);
+      boxes.set(group, box);
+    } else over.push([items, grownItem(item, box)]);
+  }
+  for (const [items, item] of over) items.push(item);
+  return { base, moved, boxes };
 }
 
 /**
  * The pieces of a page as it is shown `live`, given those of each item of
  * its `layout`. Dynamic elements and animations replace items of the layout
  * by others: these move with the effect that moves all they stand for, and
- * stand still where there is no such one.
+ * stand still where there is no such one, and are grown where all of it is.
  */
 function onLive(pieces: Piece[][], layout: DisplayList, live: DisplayList | null): Piece[] {
   if (!live || live === layout) return pieces.flat();
@@ -746,9 +858,10 @@ function onLive(pieces: Piece[][], layout: DisplayList, live: DisplayList | null
     if (fresh.length) {
       const stoodFor = next < end ? pieces.slice(next, end).flat()
         : next > 0 && end < pieces.length ? [...pieces[next - 1].slice(-1), ...pieces[end].slice(0, 1)] : [];
-      const group = stoodFor[0]?.group ?? null;
+      const { group, grown } = stoodFor[0] ?? { group: null, grown: null };
       const moves = stoodFor.every((piece) => piece.group === group);
-      for (const item of fresh) out.push({ item, group: moves ? group : null });
+      const grows = stoodFor.every((piece) => piece.grown === grown);
+      for (const item of fresh) out.push({ item, group: moves ? group : null, grown: grows ? grown : null });
     }
     fresh = [];
     next = end;
@@ -810,22 +923,18 @@ function overlapsLeft(list: DisplayList, left: Set<number>, item: Item): boolean
 // ---------------------------------------------------------------------
 // Items.
 
-/**
- * Items moved so that, drawn `GROW` times as large as at `scale`, the centre
- * of `box` (in pixels) stays where it is: a point p lands at c + GROW (p − c).
- */
-function grownItems(items: Item[], box: Box, scale: number): Item[] {
-  const dx = (((box.x + box.w / 2) / scale) * (1 - GROW)) / GROW;
-  const dy = (((box.y + box.h / 2) / scale) * (1 - GROW)) / GROW;
-  return items.map((item) => shiftedItem(item, dx, dy));
-}
-
-/** An item moved by (dx, dy) points. */
-function shiftedItem(item: Item, dx: number, dy: number): Item {
-  const at = (p: Point): Point => ({ x: p.x + dx, y: p.y + dy });
+/** An item drawn `GROW` times as large about the centre of `box`, in points. */
+function grownItem(item: Item, box: Box): Item {
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const at = (p: Point): Point => ({ x: cx + (p.x - cx) * GROW, y: cy + (p.y - cy) * GROW });
+  const rect = (r: Rect): Rect => ({ ...at(r), width: r.width * GROW, height: r.height * GROW });
   switch (item.kind) {
     case "glyphs":
-      return { ...item, origin: at(item.origin) };
+      return {
+        ...item, origin: at(item.origin), size: item.size * GROW,
+        glyphs: item.glyphs.map((g) => ({ ...g, advance: g.advance * GROW, dx: g.dx * GROW, dy: g.dy * GROW })),
+      };
     case "path":
       return {
         ...item,
@@ -833,15 +942,22 @@ function shiftedItem(item: Item, dx: number, dy: number): Item {
           if (s[0] === "C") return ["C", at(s[1]), at(s[2]), at(s[3])];
           return s[0] === "Z" ? s : [s[0], at(s[1])];
         }),
+        stroke: item.stroke && {
+          ...item.stroke, thickness: item.stroke.thickness * GROW,
+          dash: item.stroke.dash && {
+            array: item.stroke.dash.array.map((d) => d * GROW), phase: item.stroke.dash.phase * GROW,
+          },
+        },
       };
     case "frame":
-      return { ...item, rect: { ...item.rect, ...at(item.rect) } };
-    case "image":
+      return { ...item, rect: rect(item.rect) };
+    case "image": {
+      const [tl, tr, br, bl] = item.clip?.radii ?? [0, 0, 0, 0];
       return {
-        ...item,
-        rect: { ...item.rect, ...at(item.rect) },
-        clip: item.clip && { ...item.clip, view: { ...item.clip.view, ...at(item.clip.view) } },
+        ...item, rect: rect(item.rect),
+        clip: item.clip && { view: rect(item.clip.view), radii: [tl * GROW, tr * GROW, br * GROW, bl * GROW] },
       };
+    }
     default:
       return item;
   }
@@ -877,8 +993,8 @@ function itemBox(item: Item): Box | null {
   }
 }
 
-/** The box items draw in together, in pixels at `scale`. */
-function unionBox(items: Item[], scale: number): Box {
+/** The box items draw in together, in points. */
+function unionBox(items: Item[]): Box {
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const item of items) {
     const b = itemBox(item);
@@ -887,5 +1003,5 @@ function unionBox(items: Item[], scale: number): Box {
     x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
   }
   if (!(x1 >= x0)) return { x: 0, y: 0, w: 0, h: 0 };
-  return { x: x0 * scale, y: y0 * scale, w: (x1 - x0) * scale, h: (y1 - y0) * scale };
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
