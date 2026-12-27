@@ -455,7 +455,8 @@ chooses:
 
 - `auto`, the default, decides as above;
 - `shapes` writes a grid of text as shapes too, so that it keeps its own
-  look and its cells can come in one by one;
+  look and its cells can come in one by one. In an easy-to-edit file too,
+  what a cell holds then stands where the PDF slide has it in the cell;
 - `table` keeps a table, and leaves out what a table cannot hold, with a
   warning.
 

@@ -6,6 +6,11 @@
 // arithmetic follows `crates/folio/src/caret.rs` step by step, so that a
 // host and the core agree on every move.
 
+import { byteLength, graphemeAfter, sliceBytes, utf16At } from "./text.ts";
+
+/** Words by UAX #29, for a double click: `don't` and `3.14` are one, `well-known` three with its hyphen. */
+const words = new Intl.Segmenter(undefined, { granularity: "word" });
+
 /**
  * A line of a page: runs of glyphs that share a baseline band, in points.
  * The line of an empty table cell or element body has `cell`, its box as
@@ -226,6 +231,20 @@ export class CaretMap {
     if (file === undefined) return null;
     const i = this.stops.findIndex((s) => s.file === file && s.offset === offset);
     return i < 0 ? null : i;
+  }
+
+  /** Of the stops at byte `offset` of `path`, the one on page `page` nearest `y` down it, or else the first. */
+  copyAt(path: string, offset: number, page: number, y: number): number | null {
+    const file = this.fileOf.get(path);
+    let best: number | null = null;
+    let near = Infinity;
+    this.stops.forEach((s, i) => {
+      if (s.file !== file || s.offset !== offset) return;
+      const line = this.lines[s.line]!;
+      const off = s.page === page ? Math.max(line.top - y, y - line.bottom, 0) : Number.MAX_VALUE;
+      if (off < near) [best, near] = [i, off];
+    });
+    return best;
   }
 
   /**
@@ -685,6 +704,105 @@ export class CaretMap {
   }
 
   /**
+   * The glyph at a point of page `page`, a formula's among them, or beside
+   * it by at most 4pt and above or below its line by at most `reach`: one
+   * of a line that holds the point goes before one just above or below it.
+   */
+  glyphAt(page: number, x: number, y: number, reach: (line: CaretLine) => number = () => 2): CaretSegment | null {
+    let best: CaretSegment | null = null;
+    let near = [Infinity, Infinity];
+    for (const s of this.segments) {
+      const line = this.lines[s.line]!;
+      if (line.page !== page) continue;
+      const off = Math.max(line.top - y, y - line.bottom, 0);
+      const away = Math.max(s.left - x, x - s.right, 0);
+      if (this.paths[s.file] === undefined || off > reach(line) || away > 4) continue;
+      if (off > near[0]! || (off === near[0] && away >= near[1]!)) continue;
+      near = [off, away];
+      best = s;
+    }
+    return best;
+  }
+
+  /** The glyph of stop `index`'s line nearest `x` across it, or null where the line shows none. */
+  glyphNear(index: number, x: number): CaretSegment | null {
+    const stop = this.stops[index];
+    let best: CaretSegment | null = null;
+    let near = Infinity;
+    for (const s of this.segments) {
+      if (!stop || s.line !== stop.line || s.file !== stop.file) continue;
+      const away = Math.max(s.left - x, x - s.right, 0);
+      if (away < near) [best, near] = [s, away];
+    }
+    return best;
+  }
+
+  /**
+   * The bytes of the word a double click on the glyph at bytes `start` to
+   * `end` of `path` selects, in its text as it stands: the word that holds
+   * the glyph, a punctuation mark by itself, and for a space the word at
+   * the caret's stop `beside` it. Only text the pages show as it is
+   * written: null for a formula's symbols, the text a call or a template
+   * writes and the dash of a `--`.
+   */
+  word(path: string, text: string, { start, end }: { start: number; end: number }, beside: number):
+    { start: number; end: number } | null {
+    const file = this.fileOf.get(path);
+    if (file === undefined) return null;
+    let found: { start: number; end: number } | null = null;
+    if (/^\s+$/u.test(shownAs(sliceBytes(text, start, end)))) {
+      const own = this.segments.filter((s) => s.file === file && s.end > s.start);
+      const sides = [own.find((s) => s.end === start), own.find((s) => s.start === end)];
+      if (beside === end) sides.reverse();
+      for (const side of sides) found ??= side ? this.wordOf(file, text, side.start) : null;
+    } else found = this.wordOf(file, text, start);
+    // A formula's symbols have no stops between them.
+    if (!found || this.at(path, found.start) === null || this.at(path, found.end) === null) return null;
+    return found;
+  }
+
+  /** The word or the mark that holds the glyph at byte `offset`, null for a space. */
+  private wordOf(file: number, text: string, offset: number): { start: number; end: number } | null {
+    // No word goes on past its line of source, which is read once.
+    const at = utf16At(text, offset);
+    const head = text.lastIndexOf("\n", at - 1) + 1;
+    const next = text.indexOf("\n", at);
+    const bytes = new TextEncoder().encode(text.slice(head, next < 0 ? text.length : next));
+    const from = offset - byteLength(text.slice(head, at));
+    const written = (start: number, end: number) => decoder.decode(bytes.subarray(start - from, end - from));
+    const glyphs = this.segments
+      .filter((s) => s.file === file && s.start >= from && s.end <= from + bytes.length && s.end > s.start)
+      .sort((a, b) => a.start - b.start || a.end - b.end);
+    // The glyphs written side by side around it, each with where it starts in `run`.
+    let parts: { start: number; end: number; index: number }[] = [];
+    let run = "";
+    let to = -1;
+    const own = () => parts.find((p) => p.start <= offset && offset < p.end);
+    for (const { start, end } of glyphs) {
+      // Content the pages show twice.
+      if (start < to) continue;
+      const source = written(start, end);
+      const shown = shownAs(source);
+      const plain = graphemeAfter(shown, 0) === byteLength(shown);
+      // A hyphen a break may insert (`-?`) is in the word.
+      const soft = source === "-?";
+      if (!soft && (!plain || (to >= 0 && start > to && written(to, start) !== "-?"))) {
+        if (own()) break;
+        parts = [];
+        run = "";
+      }
+      to = end;
+      if (soft || !plain) continue;
+      parts.push({ start, end, index: run.length });
+      run += shown;
+    }
+    const word = own() && words.segment(run).containing(own()!.index);
+    if (!word || /^\s*$/u.test(word.segment)) return null;
+    const inside = parts.filter((p) => p.index >= word.index && p.index < word.index + word.segment.length);
+    return { start: inside[0]!.start, end: inside.at(-1)!.end };
+  }
+
+  /**
    * Bytes `start` to `end` of `path` as the pages show them: the text of
    * its glyph segments, a gap with a blank line between them a line
    * break, any other gap with a space or line break a space, and markup
@@ -715,6 +833,11 @@ export class CaretMap {
     }
     return out;
   }
+}
+
+/** The character a glyph's source shows: an escape the one it escapes, `~` a space that does not break. */
+function shownAs(written: string): string {
+  return written === "~" ? "\u00a0" : /^\\.$/su.test(written) ? written.slice(1) : written;
 }
 
 /** Whether cell `b` is written in cell `a`, which is longer. */
