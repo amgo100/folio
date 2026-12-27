@@ -2,8 +2,8 @@
 //! draws over a page beside the caret (SPEC §12.4, "Page view"; #144):
 //! the block the caret is in, outlined with its element's name and a grip
 //! to drag it by, the blocks around it as a breadcrumb lists them, the
-//! places a dragged block may be dropped, markers of local overrides and
-//! the marks of diagnostics. Each comes as a [`folio_render::Mark`] of an
+//! places a dragged block may be dropped and markers of local overrides.
+//! Each comes as a [`folio_render::Mark`] of an
 //! editor's overlay, which `folio_render::wire::encode_overlay` sends
 //! beside the page's list; the caret and the selection come from
 //! [`CaretMap::overlay`](crate::caret::CaretMap::overlay).
@@ -56,10 +56,6 @@ use folio_core::style::{Override, OverrideForm};
 use folio_core::text::{Text, TextBlock, TextFlow};
 use folio_render::{Handle, HandleKind, Mark};
 use folio_syntax::Span;
-
-use crate::Diagnostic;
-use crate::diag::Files;
-use crate::span_map::{Found, Index};
 
 /// An element of the document tree, by its index in [`Handles`].
 #[derive(Debug, Clone)]
@@ -489,39 +485,6 @@ impl Handles {
         }
         marks
     }
-}
-
-/// The marks of diagnostics on page `page`: a mark under each area of the
-/// page that shows the place a diagnostic points at, as
-/// [`span_map::find`](crate::span_map::find) finds them through `index`,
-/// made from the same pages and `files`.
-pub fn diagnostic_marks(
-    files: &dyn Files,
-    index: &Index,
-    diagnostics: &[Diagnostic],
-    page: usize,
-) -> Vec<Mark> {
-    let mut marks = Vec::new();
-    for diagnostic in diagnostics {
-        let Some(location) = crate::diag::locate(files, diagnostic.span) else {
-            continue;
-        };
-        let severity = match diagnostic.severity {
-            crate::Severity::Error => folio_render::Severity::Error,
-            crate::Severity::Warning => folio_render::Severity::Warning,
-        };
-        marks.extend(
-            index
-                .find(&location.path, location.bytes)
-                .into_iter()
-                .filter(|found| found.page == page)
-                .map(|Found { pos, size, .. }| Mark::Diagnostic {
-                    rect: wire_rect(Rect::new(pos, size)),
-                    severity,
-                }),
-        );
-    }
-    marks
 }
 
 fn bottom(rect: Rect) -> Abs {

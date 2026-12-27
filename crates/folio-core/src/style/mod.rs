@@ -72,6 +72,7 @@ pub(crate) use self::builtin::{builtin, builtin_id, id_of as builtin_id_of};
 pub use self::computed::{Computed, ComputedStyle, PropertyGroup, StyleInterner};
 pub use self::explain::{Declaration, Explained, Explanation, PropertySource, explain};
 pub use self::export::{COLOR_SLOTS, ExportTheme, FONT_SLOTS};
+pub(crate) use self::grid::shown_headers;
 pub use self::grid::{Grow, Place, Track, headers, parse_tracks, place};
 pub use self::languages::{Languages, TextPlace, languages};
 pub use self::overrides::{OVERRIDE_LITERAL, Override, OverrideForm, STYLED, local_overrides};
@@ -109,8 +110,8 @@ pub use self::tree::{
     pre_pass, slide_masters, styles,
 };
 pub(crate) use self::tree::{
-    Child, Restyler, StepDecl, content_elements, holding, plain_view, styled_children,
-    styled_with_steps,
+    Child, Restyler, StepDecl, cell_spec, column_count, content_elements, holding, plain_view,
+    styled_children, styled_with_steps,
 };
 pub(crate) use self::tree::{ScopedMaster, master_view, scoped_masters};
 pub use self::value::{Declared, Sizes, TokenScope, coerce, compute, compute_sized};

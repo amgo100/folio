@@ -72,12 +72,6 @@ impl SlideSheet {
         self.layouts.iter().rev().find(|l| l.name == name)
     }
 
-    /// The layout a slide without `slide-layout` takes: the first one the
-    /// stylesheets define.
-    pub fn default_layout(&self) -> Option<&SlideLayout> {
-        self.layouts.first()
-    }
-
     /// The index in [`Self::masters`] of the master of a name: the last
     /// one the stylesheets define of that name.
     pub fn named(&self, name: &str) -> Option<usize> {
