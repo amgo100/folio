@@ -22,8 +22,9 @@ use folio_ooxml::theme::Rgb;
 use folio_syntax::Span;
 
 use super::Cx;
-use super::body::{Draft, Item, above_rule, stroke_border, trim};
+use super::body::{Draft, Item, above_rule, stroke_border};
 use super::grid::{Snap, SnapKind};
+use super::runs::trim;
 use super::styles::twips;
 
 /// How much of a line rounding may take.
