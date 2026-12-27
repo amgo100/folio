@@ -91,7 +91,7 @@ On 14 December a PPTX build took 3.7 times native in WebAssembly (2,746 ms
 in Chromium against 723 ms). Chromium's profiler (`Profiler.start` through
 Playwright's CDP session, sampling every 0.2 ms) put 87% of it in the
 pictures the deck exports of its drawings and display formulas
-(`pptx::export_box` → `folio_render::export`):
+(`office_pictures::export_box` → `folio_render::export`):
 
 | Where | ms | Fix |
 |---|---:|---|
