@@ -5633,14 +5633,9 @@ impl Builder<'_> {
     /// follows in its element, is kept with nothing where `block` is the
     /// item or element it ends.
     fn keep_lead(&mut self, block: &TextBlock, mut boxed: Arc<BlockBox>) -> Arc<BlockBox> {
-        if (block.part.as_ref()).is_some_and(|p| p.as_str() == crate::style::HEADER_PART) {
-            // The header its template made, which carries its span: a
-            // content field may have the name too.
-            let own = self.stack.iter().find(|(_, at)| *at == block.location);
-            if own.is_some_and(|(b, _)| b.span == block.span) {
-                Arc::make_mut(&mut boxed).keep_with_next = true;
-                self.header = Some((block.location, self.items.len(), self.pending.len()));
-            }
+        if block.template_header {
+            Arc::make_mut(&mut boxed).keep_with_next = true;
+            self.header = Some((block.location, self.items.len(), self.pending.len()));
             return boxed;
         }
         let at = match self.header {
