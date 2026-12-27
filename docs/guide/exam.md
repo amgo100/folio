@@ -396,4 +396,5 @@ your own can open with a title slide and go on with questions. See
   that gives no `marks:` of its own shows no marks in its row: its parts'
   rows show them, so the column adds up to the paper's total.
 - *Turn over* at the foot of a page and *Question N continues on the next
-  page* are not set yet.
+  page* are not set by themselves. A rule in your stylesheet prints them:
+  `page footer { content: continuation-note() " " turn-over(); }`.
