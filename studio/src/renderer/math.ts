@@ -29,7 +29,7 @@ import { keepClipboard, type OverlayLayers } from "./drawing.ts";
 import { MathAnnouncer, MathSourceBar } from "./math-access.ts";
 import { capture, type PagePlace, placeAt } from "./on-pages.ts";
 
-/** What the maths editor calls of the core process (`windowApi` in `studio-core.ts`). */
+/** What the maths editor calls of the core process (`windowApi` in `window-api.ts`). */
 export interface MathsCore {
   readonly build: Build;
   sourceAt(build: Build, page: number, x: number, y: number): Promise<SourceAt | null>;
