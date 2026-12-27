@@ -932,6 +932,7 @@ version = "0.1.0-alpha.7"
 dependencies = [
  "flate2",
  "folio",
+ "folio-component",
  "folio-math",
  "folio-render",
  "folio-syntax",

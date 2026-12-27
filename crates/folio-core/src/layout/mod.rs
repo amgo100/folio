@@ -124,7 +124,7 @@ pub(crate) use self::inline::paints_box;
 pub use self::linebreak::{Clock, Deadline, SystemClock};
 pub use self::master::{
     AlignContent, BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES,
-    PageMaster, Radius, Region, Rules, Sides, stroke,
+    PageMaster, Radius, Region, Rules, Sides,
 };
 pub(crate) use self::math::aspect_ratio;
 use self::math::maths;

@@ -30,7 +30,7 @@ use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Body, Component, ComponentManifest, ComponentName, Declarations, ElementKind, ElementSchema,
     FieldDecl, FieldType, ImportError, ImporterDecl, LintDiagnostic, Location, Name, PropertyDecl,
-    PropertyType, ReferenceDecl, ReferenceInput, ReferenceSet, Target, Value,
+    PropertyType, ReferenceDecl, ReferenceInput, ReferenceSet, Target, Value, suggest,
 };
 use hayagriva::archive::ArchivedStyle;
 use hayagriva::citationberg::json::Item;
@@ -756,41 +756,6 @@ fn resolve(input: &ReferenceInput) -> ReferenceSet {
     out
 }
 
-/// The candidate closest to a word, if one is close enough: within a third
-/// of its length in edits, case-insensitive, with `_` and `-` equal.
-fn suggest<'c>(word: &str, candidates: &[&'c str]) -> Option<&'c str> {
-    let limit = word.chars().count().div_ceil(3).max(1);
-    candidates
-        .iter()
-        .map(|c| (distance(word, c), *c))
-        .filter(|(d, _)| *d <= limit)
-        .min_by_key(|(d, _)| *d)
-        .map(|(_, c)| c)
-}
-
-/// Levenshtein distance, case-insensitive, with `_` and `-` equal.
-fn distance(a: &str, b: &str) -> usize {
-    let norm = |c: char| {
-        if c == '_' {
-            '-'
-        } else {
-            c.to_ascii_lowercase()
-        }
-    };
-    let a: Vec<char> = a.chars().map(norm).collect();
-    let b: Vec<char> = b.chars().map(norm).collect();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.iter().enumerate() {
-        let mut row = vec![i + 1];
-        for (j, cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != cb);
-            row.push((prev[j] + cost).min(prev[j + 1] + 1).min(row[j] + 1));
-        }
-        prev = row;
-    }
-    prev[b.len()]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -801,11 +766,5 @@ mod tests {
             plain("  pp.\u{a0}891–921,\n  1905 "),
             "pp.\u{a0}891–921, 1905"
         );
-    }
-
-    #[test]
-    fn suggestions_are_close_names() {
-        assert_eq!(suggest("iee", &["apa", "ieee"]), Some("ieee"));
-        assert_eq!(suggest("harvard", &["apa", "ieee"]), None);
     }
 }

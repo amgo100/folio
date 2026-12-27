@@ -66,7 +66,7 @@ use super::inline::InlineBox;
 use super::master::PageMaster;
 use super::master::{
     AlignContent, BlockBox, BlockWidth, BreakBefore, Extend, GridSnap, MAX_RULE_LINES, Radius,
-    Rules, Sides, length, space_allowance, space_scale, stroke,
+    Rules, Sides, length, space_allowance, space_scale,
 };
 use super::math::{Display, InRow, Lead, LineFit, Maths, display_content, in_row_with, laid_image};
 use super::overlay::{OnGrid, Over, Overlay, Spare, Spares, past_line};
@@ -6077,7 +6077,7 @@ impl Builder<'_> {
                 block
                     .style
                     .value(self.props, super::builtin(self.props, "header-rule"))
-                    .and_then(stroke)
+                    .and_then(|v| Stroke::from_border(v, None))
                     .map(|s| (s, x, width))
             } else {
                 None

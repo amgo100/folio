@@ -26,7 +26,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use folio_component::{Abs, Location, Value};
+use folio_component::{Abs, Location, MAX_ROMAN, Value, roman};
 use folio_core::text::{CollectedParagraph, TableRole, TextAnchor, TextBlock, TextFlow};
 use folio_ooxml::docx::drawing::{
     Anchored, Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
@@ -378,7 +378,7 @@ fn plan(
             r.footnotes.iter().any(|f| {
                 f.location == note.location
                     && f.numbered_marker
-                    && f.pattern.as_ref().is_some_and(|p| p.counts())
+                    && (f.pattern.as_ref()).is_some_and(|p| p.counts() && word_counts(p, f.value))
             })
         });
     if !numbered {
@@ -2183,33 +2183,9 @@ fn numbering(cx: &mut Cx<'_>, pending: &[Note], order: &[(usize, usize)]) -> Not
     numbering
 }
 
-/// The text Word shows for number `n` in a format.
+/// The text Word shows for number `n` in a format, for the numbers Word
+/// writes: roman ones past [`MAX_ROMAN`] are custom marks ([`word_counts`]).
 fn word_text(format: NoteFormat, n: u64) -> String {
-    fn roman(mut n: u64) -> String {
-        const TABLE: [(u64, &str); 13] = [
-            (1000, "m"),
-            (900, "cm"),
-            (500, "d"),
-            (400, "cd"),
-            (100, "c"),
-            (90, "xc"),
-            (50, "l"),
-            (40, "xl"),
-            (10, "x"),
-            (9, "ix"),
-            (5, "v"),
-            (4, "iv"),
-            (1, "i"),
-        ];
-        let mut out = String::new();
-        for (value, letters) in TABLE {
-            while n >= value {
-                out.push_str(letters);
-                n -= value;
-            }
-        }
-        out
-    }
     // Letters and symbols repeat: a … z, aa … zz; *, †, ‡, §, **, ….
     let repeated = |set: &[&str], n: u64| {
         let len = set.len() as u64;
@@ -2225,10 +2201,20 @@ fn word_text(format: NoteFormat, n: u64) -> String {
         NoteFormat::Decimal => n.to_string(),
         NoteFormat::LowerLetter => repeated(&LETTERS, n),
         NoteFormat::UpperLetter => repeated(&LETTERS, n).to_uppercase(),
-        NoteFormat::LowerRoman => roman(n),
-        NoteFormat::UpperRoman => roman(n).to_uppercase(),
+        NoteFormat::LowerRoman => roman(n).to_lowercase().into(),
+        NoteFormat::UpperRoman => roman(n).into(),
         NoteFormat::Symbols => repeated(&["*", "†", "‡", "§"], n),
     }
+}
+
+/// Whether Word may write a footnote's number itself: not a roman one past
+/// [`MAX_ROMAN`], where Word goes on with `mmmm` and Folio writes digits.
+fn word_counts(pattern: &folio_core::resolve::Pattern, value: u64) -> bool {
+    value <= MAX_ROMAN
+        || !matches!(
+            note_format(pattern),
+            Some(NoteFormat::LowerRoman | NoteFormat::UpperRoman)
+        )
 }
 
 /// The format Word writes a pattern's numbers in, where it has one.

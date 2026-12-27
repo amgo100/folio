@@ -92,10 +92,12 @@ mod project_template;
 mod property;
 mod reference;
 mod registry;
+mod roman;
 mod runtime;
 mod slide;
 mod state;
 mod studio;
+mod suggest;
 mod template;
 mod text;
 mod units;
@@ -155,6 +157,7 @@ pub use self::reference::{
     DataFile, FilePlace, ReferenceDecl, ReferenceInput, ReferenceInstance, ReferenceSet,
 };
 pub use self::registry::{Registered, Registry, RegistryError};
+pub use self::roman::{MAX_ROMAN, roman};
 pub use self::runtime::{
     Control, Event, FallbackPiece, FallbackWord, Key, PointerKind, PublishedValue, Role,
     RuntimeBehaviour, RuntimeDecl, RuntimeSignature, SessionTime, StateBlob, StaticFallback,
@@ -166,6 +169,7 @@ pub use self::studio::{
     ColumnValue, CommandAction, CommandDecl, StatusItemDecl, StudioContributions, SummaryColumn,
     SummaryPanelDecl, VariantRoleDecl,
 };
+pub use self::suggest::{edit_distance, suggest};
 pub use self::template::TemplateDecl;
 pub use self::text::{FontId, Glyph, GlyphRun, Location, SourceRef};
 pub use self::units::{ConstantDecl, PhraseDecl, PrefixDecl, UnitDecl, UnitWordsDecl};

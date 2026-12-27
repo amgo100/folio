@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::FontId;
-use folio_text::{Feature, ItemKind, Paragraph, Segment, SegmentKind, TextFont};
+use folio_text::{Feature, ItemKind, Paragraph, Segment, SegmentKind, TextFont, is_combining_mark};
 use skrifa::raw::tables::math::{Math, MathConstant, MathKernCorner, StretchAxis};
 use skrifa::raw::{FontRef, TableProvider};
 use skrifa::{GlyphId, MetadataProvider};
@@ -575,7 +575,7 @@ impl MathFont {
         // circle; only the mark's glyph is kept, at its own advance.
         let mark = {
             let mut chars = text.chars();
-            matches!((chars.next(), chars.next()), (Some(c), None) if is_mark(c))
+            matches!((chars.next(), chars.next()), (Some(c), None) if is_combining_mark(c))
         };
         let shaped_text: EcoString = if mark {
             eco_format!("\u{A0}{text}")
@@ -696,19 +696,6 @@ impl Debug for MathFont {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write!(f, "MathFont({})", self.0.id.0)
     }
-}
-
-/// Whether a character is a combining mark, which shapers attach to the
-/// character before it.
-fn is_mark(c: char) -> bool {
-    matches!(
-        c,
-        '\u{300}'..='\u{36F}'
-            | '\u{1AB0}'..='\u{1AFF}'
-            | '\u{1DC0}'..='\u{1DFF}'
-            | '\u{20D0}'..='\u{20FF}'
-            | '\u{FE20}'..='\u{FE2F}'
-    )
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

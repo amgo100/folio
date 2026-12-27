@@ -2062,7 +2062,7 @@ impl<'a> Vm<'a> {
             .into_iter()
             .filter(|n| first(n) == first(name))
             .collect();
-        match crate::project::suggest(name, &names) {
+        match folio_component::suggest(name, &names) {
             Some(close) => error.with_hint(eco_format!("did you mean `{close}`?")),
             None => error,
         }
