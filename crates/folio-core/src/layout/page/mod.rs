@@ -5525,7 +5525,19 @@ mod tests {
         assert_eq!(events, [(false, 1.0), (true, 11.0), (true, 17.0)]);
         assert_eq!(b.walk(Walk::Bottom, |_, _| {}), Abs::zero());
         let mut tops = Vec::new();
-        assert_eq!(b.walk(Walk::Top, |_, y| tops.push(y.to_pt())), pt(2.0));
-        assert_eq!(tops, [0.0, 2.0]);
+        // 2 + 4 + 1: the padding holds the space and the leading in its box.
+        assert_eq!(b.walk(Walk::Top, |_, y| tops.push(y.to_pt())), pt(7.0));
+        assert_eq!(tops, [0.0, 6.0]);
+        // At the foot, 1 + 5 + 3 inside the box, and nothing after it.
+        let foot = boundary(vec![
+            Part::Lead(pt(1.0)),
+            Part::Solid(Abs::zero()),
+            Part::Close,
+            Part::Space(pt(5.0)),
+            Part::Solid(pt(3.0)),
+            Part::Close,
+            Part::Space(pt(6.0)),
+        ]);
+        assert_eq!(foot.walk(Walk::Bottom, |_, _| {}), pt(9.0));
     }
 }

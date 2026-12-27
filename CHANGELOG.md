@@ -8,7 +8,8 @@ yet a release. The design is in [docs/SPEC.md](docs/SPEC.md); the roadmap in its
 
 ## Unreleased
 
-An exam and its mark scheme, from one source, to PDF.
+Exams with their mark schemes, notes and lesson slides, from shared sources,
+to PDF, live presentations, Word and PowerPoint.
 The [user guide](docs/guide/README.md) shows how to build Folio and
 write with it, starting with [Getting started](docs/guide/getting-started.md).
 
@@ -200,6 +201,17 @@ warning that offers to move its pin.
   with a countdown, a graph that sliders redraw, drawings, plots and an
   animation. It builds the slides as step pages and as a PowerPoint deck,
   and a handout for students with space to write the worked answers.
+- **Present a lesson live**: `folio present` shows the slides in the
+  browser, step by step, with countdowns, sliders and the drawings they
+  change, and a presenter view with the next step, the speaker notes and
+  the time.
+- **Write Word files**: a variant with the `docx` target writes a document
+  with Word's own styles, numbering, tables and equations, so changing a
+  style in Word changes everything set in it.
+- **Edit on the page** in Folio Studio, the desktop editor: type into the
+  pages, change their look, present the slides and export every file.
+- **Move figures out of the text** where a stylesheet asks: to the top or
+  foot of a page, into the margin, or with the text wrapped beside them.
 - **See every edit at once**: `folio watch` rebuilds as you save and shows
   the pages in your browser; clicking a page jumps to its source in your
   editor.
@@ -221,23 +233,15 @@ warning that offers to move its pin.
 
 ### Known limitations
 
-- **Figures sit in the flow** of the text, where they are written. Floats
-  (figures that move to the top or bottom of a page), margin notes and text
-  wrapped around figures come with page layout (M3 in SPEC §15), with
-  exam page furniture.
-- **PDF and PowerPoint only.** Word (DOCX) and live presentations are
-  designed but not written yet: a build that asks for them reports that
-  they are not supported. PowerPoint files get displayed formulas as
-  pictures and inline formulas as their reading until editable equations.
-  A DOCX or PPTX build already says, once per element and way of export,
-  which components' elements have no Word or PowerPoint mapping of their
-  own and how they will be exported instead (by their template, as a
-  picture, as their text, or as a placeholder); such an element never
-  fails the build. Drawings are ready for those writers: each
-  exports as an SVG picture, with its labels as outlines and its `alt`
-  text as its description, and a PNG for readers without SVG, the same
-  bytes on every platform. `export-as: native` (editable Office shapes) is
-  accepted but warns, and exports the picture.
+- **Word and PowerPoint files are not the PDF.** In the files written by
+  default, for editing, lines and pages may break elsewhere and decoration
+  Office has no ordinary form for is left out; `office = "match-pdf"` stays
+  as close to the PDF as Office allows. `folio build --report export` lists
+  what a file leaves out. To print or to teach from, use the PDF and
+  `folio present`.
+- **Drawings and plots are pictures in Office files** unless a rule asks for
+  editable shapes with `export-as: native`; a drawing that shapes cannot
+  express stays a picture, listed in the same report.
 - **macOS output is not yet verified byte-identical** with Linux and
   Windows output. The same sources should give the same PDF on every
   platform; that is checked on Linux and on 64-bit ARM, not yet on macOS

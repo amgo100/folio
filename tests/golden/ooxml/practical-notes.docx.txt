@@ -47,7 +47,7 @@
                 <wp:positionV relativeFrom="paragraph">
                   <wp:posOffset>336032</wp:posOffset>
                 </wp:positionV>
-                <wp:extent cx="1440000" cy="1388970"/>
+                <wp:extent cx="1440000" cy="1482474"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
                 <wp:wrapSquare wrapText="bothSides"/>
                 <wp:docPr descr="" id="1" name="project.equipment"/>
@@ -59,7 +59,7 @@
                       <wps:spPr>
                         <a:xfrm>
                           <a:off x="0" y="0"/>
-                          <a:ext cx="1440000" cy="1388970"/>
+                          <a:ext cx="1440000" cy="1482474"/>
                         </a:xfrm>
                         <a:prstGeom prst="rect">
                           <a:avLst/>
@@ -158,7 +158,7 @@
                   <wp:posOffset>3276000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>1277296</wp:posOffset>
+                  <wp:posOffset>1370800</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="415374"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -211,6 +211,32 @@
     </w:p>
     <w:p>
       <w:r>
+        <w:t xml:space="preserve">Time twenty swings, and divide by twenty for the period. Repeat for five lengths between 0.4 m and 1.4 m, as in </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;swing&quot; </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Figure 1</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, and record each length with its period in a table.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading2"/>
+      </w:pPr>
+      <w:r>
         <mc:AlternateContent>
           <mc:Choice Requires="wps">
             <w:drawing>
@@ -220,7 +246,7 @@
                   <wp:posOffset>3276000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>951770</wp:posOffset>
+                  <wp:posOffset>253640</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="239008"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -317,32 +343,6 @@
         </mc:AlternateContent>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Time twenty swings, and divide by twenty for the period. Repeat for five lengths between 0.4 m and 1.4 m, as in </w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;swing&quot; </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">Figure 1</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">, and record each length with its period in a table.</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Heading2"/>
-      </w:pPr>
-      <w:r>
         <w:t xml:space="preserve">Analysis</w:t>
       </w:r>
     </w:p>
@@ -357,7 +357,7 @@
                   <wp:posOffset>3276000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>84419</wp:posOffset>
+                  <wp:posOffset>177923</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="1250795"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -477,9 +477,9 @@
                   <wp:posOffset>3276000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>146902</wp:posOffset>
+                  <wp:posOffset>186114</wp:posOffset>
                 </wp:positionV>
-                <wp:extent cx="1440000" cy="1139961"/>
+                <wp:extent cx="1440000" cy="1233465"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
                 <wp:wrapSquare wrapText="bothSides"/>
                 <wp:docPr descr="" id="6" name="project.equipment"/>
@@ -491,7 +491,7 @@
                       <wps:spPr>
                         <a:xfrm>
                           <a:off x="0" y="0"/>
-                          <a:ext cx="1440000" cy="1139961"/>
+                          <a:ext cx="1440000" cy="1233465"/>
                         </a:xfrm>
                         <a:prstGeom prst="rect">
                           <a:avLst/>

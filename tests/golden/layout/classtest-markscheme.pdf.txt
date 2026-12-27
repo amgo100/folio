@@ -127,8 +127,8 @@ page 1 419.53 × 595.28, 22 line(s)
                                   text (144.77, 13.61) SourceSerif4-Regular 8.50 w 9.60 2 glyph(s) "B2"
 page 2 419.53 × 595.28, 13 line(s)
   box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 13.61..303.97
-    box (0.00, 0.00) 334.49 × 310.55 main.fol:1:2 baselines 13.61..303.97
-      box (0.00, 0.00) 334.49 × 310.55 main.fol:3:1 baselines 13.61..303.97
+    box (0.00, 0.00) 334.49 × 313.80 main.fol:1:2 baselines 13.61..303.97
+      box (0.00, 0.00) 334.49 × 313.80 main.fol:3:1 baselines 13.61..303.97
         box (0.00, 0.00) 334.49 × 87.86 main.fol:20:2 baselines 13.61..78.03
           box (0.00, 0.00) 334.49 × 59.42 main.fol:20:2 baselines 13.61..48.32
             box (0.00, 0.00) 334.49 × 59.42 main.fol:20:2 baselines 13.61..48.32
@@ -202,7 +202,7 @@ page 2 419.53 × 595.28, 13 line(s)
           box (0.00, 84.63) 334.49 × 23.44 main.fol:37:2 baselines 13.61..13.61
             shape (0.00, 0.00) M(0.00, 23.24) L(334.49, 23.24) stroke #000000ff 0.40 Butt Miter main.fol:37:2
             text (190.44, 13.61) SourceSerif4-Bold 10.00 w 144.05 32 glyph(s) "(Total for Question 2 = 3 marks)"
-        box (0.00, 225.94) 334.49 × 84.61 main.fol:42:2 baselines 13.61..78.03
+        box (0.00, 225.94) 334.49 × 87.86 main.fol:42:2 baselines 13.61..78.03
           box (0.00, 0.00) 334.49 × 59.42 main.fol:42:2 baselines 13.61..48.32
             box (0.00, 0.00) 334.49 × 59.42 main.fol:42:2 baselines 13.61..48.32
               box (0.00, 0.00) 334.49 × 59.42 main.fol:42:2 baselines 13.61..48.32
@@ -220,6 +220,6 @@ page 2 419.53 × 595.28, 13 line(s)
                       box (6.50, 9.50) 298.81 × 20.21 main.fol:44:21 baselines 13.61..13.61
                         text (0.00, 13.61) SourceSerif4-Regular 10.00 w 154.73 36 glyph(s) "The drag is larger than the weight. "
                         text (154.73, 13.61) SourceSerif4-Regular 8.50 w 9.60 2 glyph(s) "B2"
-          box (0.00, 64.42) 334.49 × 20.19 main.fol:42:2 baselines 13.61..13.61
-            shape (0.00, 0.00) M(0.00, 19.99) L(334.49, 19.99) stroke #000000ff 0.40 Butt Miter main.fol:42:2
+          box (0.00, 64.42) 334.49 × 23.44 main.fol:42:2 baselines 13.61..13.61
+            shape (0.00, 0.00) M(0.00, 23.24) L(334.49, 23.24) stroke #000000ff 0.40 Butt Miter main.fol:42:2
             text (190.44, 13.61) SourceSerif4-Bold 10.00 w 144.05 32 glyph(s) "(Total for Question 3 = 2 marks)"
