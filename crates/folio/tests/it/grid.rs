@@ -1511,6 +1511,46 @@ fn cells_beside_a_page_break_go_on() {
     assert_eq!(laid.pages.len(), 2);
 }
 
+/// A cell that waits at its page break costs the row nothing, though the
+/// block before the break keeps with it, and its content past the break
+/// takes no room beside the other cells (#1206).
+#[test]
+fn a_cell_that_waits_at_its_page_break_is_free() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 .tall { min-height: 150mm; keep-together: true; }\n\
+                 grid { row-breakable: true; }\ncell { background: #dddddd; }\n";
+    let lines = |n: usize| -> String { (0..n).map(|i| format!("Line{i}.\n\n")).collect() };
+    let make = |before: &str, first: &str, second: &str| {
+        let text = format!(
+            "{before}#grid(column-tracks: (1fr, 1fr))[\n#cell[{first}]\n#cell[{second}]\n]\n"
+        );
+        pages(&world(style, &text))
+    };
+    let broken = "Head.\n\n= Title\n\n#figure(class: \"pb\")[Moved.]";
+    let laid = make("", broken, &lines(80));
+    let alone = make("", "Head.", &lines(80));
+    assert_eq!(laid.pages.len(), alone.pages.len());
+    assert_eq!(page_of(&laid, "Title"), Some(0));
+    assert_eq!(page_of(&laid, "Moved."), Some(1));
+
+    let before = lines(8);
+    let broken = format!("Head.\n\n#figure(class: \"pb\")[Moved.]\n\n{}", lines(60));
+    let second = "Short.\n\n#figure(class: \"tall\")[Tall.]";
+    let laid = make(&before, &broken, second);
+    assert_eq!(page_of(&laid, "Short."), Some(0));
+    assert_eq!(page_of(&laid, "Tall."), Some(1));
+    let mut boxes = Vec::new();
+    fills(
+        &laid.pages[0].fragment,
+        Point::new(Abs::zero(), Abs::zero()),
+        &mut boxes,
+    );
+    let text = find(&laid.pages[0], "Short.").unwrap();
+    let foot = boxes.iter().map(|(b, _)| b[3]).fold(0.0, f64::max);
+    assert!(foot > text.y.to_pt(), "{boxes:?}");
+    assert!(foot < text.y.to_pt() + 30.0, "{foot} {text:?}");
+}
+
 /// A page break asked for at the start of a grid nested at a cell's start
 /// breaks before the row; one inside a nested grid whose rows may not
 /// break is reported; and one on a block that adds no height inside a

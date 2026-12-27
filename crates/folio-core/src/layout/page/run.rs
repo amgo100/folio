@@ -1304,16 +1304,6 @@ impl<'a> Run<'a> {
             }
             None => full,
         };
-        let mut cuts: Vec<Abs> = if repeat || band.areas.is_some() {
-            Vec::new()
-        } else {
-            heights
-                .iter()
-                .flatten()
-                .copied()
-                .filter(|&c| c.to_pt() > EPSILON && c.to_pt() < full.to_pt() - EPSILON)
-                .collect()
-        };
         // A cell whose grid continues sets its header bands again, and the
         // band's first part takes the leaf after them, as a page does
         // (SPEC §7.4): a part that ended among or right after them would
@@ -1327,7 +1317,6 @@ impl<'a> Run<'a> {
             .filter(|(run, _)| run.fixed > 0)
             .filter_map(|(run, h)| h.get(run.fixed).copied())
             .fold(Abs::zero(), Abs::max);
-        cuts.retain(|&c| c.to_pt() >= least.to_pt() - EPSILON);
         // Where each cell asks for a page break inside it (#593): the parts
         // through the one that ends the page keep nothing of the cell past
         // it, even after a leaf that adds no height.
@@ -1359,6 +1348,26 @@ impl<'a> Run<'a> {
                 })
                 .fold(least, Abs::max)
         });
+        // Where the band may break: at the foot of a leaf. Through `end`,
+        // only of those that a part before it may hold, or a part would be
+        // taller than what stands in it.
+        let mut cuts: Vec<Abs> = if repeat || band.areas.is_some() {
+            Vec::new()
+        } else {
+            let past = |c: Abs| end.is_none_or(|end| c.to_pt() > end.to_pt() + EPSILON);
+            heights
+                .iter()
+                .zip(&forced)
+                .flat_map(|(h, m)| {
+                    let m = m.unwrap_or(h.len());
+                    (h.iter().enumerate())
+                        .filter(move |(i, c)| *i < m || past(**c))
+                        .map(|(_, c)| *c)
+                })
+                .filter(|&c| c.to_pt() > EPSILON && c.to_pt() < full.to_pt() - EPSILON)
+                .filter(|&c| c.to_pt() >= least.to_pt() - EPSILON)
+                .collect()
+        };
         cuts.extend(end);
         cuts.push(full);
         cuts.sort_by(|a, b| a.to_pt().total_cmp(&b.to_pt()));
@@ -1500,10 +1509,16 @@ impl<'a> Run<'a> {
                 } else {
                     if m < total[c] {
                         let b = run.boundary(m);
-                        next.penalty += b.penalty;
-                        next.spreads += b.spreads;
-                        next.soft += b.soft;
-                        next.constraints.extend(b.constraints.iter().copied());
+                        // A cell that waits at its own page break costs
+                        // nothing there: the break is made wherever the
+                        // band breaks.
+                        let waits = forced[c] == Some(m) && stop.is_some_and(|s| index <= s);
+                        if !waits {
+                            next.penalty += b.penalty;
+                            next.spreads += b.spreads;
+                            next.soft += b.soft;
+                            next.constraints.extend(b.constraints.iter().copied());
+                        }
                         // A page break a block inside a cell asks for
                         // breaks the row, where it may break (#593), once
                         // the other cells have ended too (D-1206-1);
