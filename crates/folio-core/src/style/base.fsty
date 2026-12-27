@@ -25,7 +25,9 @@ list, enum, terms { space-before: 0.5em; space-after: 0.5em; padding-start: 1.5e
 list-item > paragraph, enum-item > paragraph, terms-item > paragraph {
   space-before: 0.2em; space-after: 0.2em;
 }
-terms-item > term { font-weight: bold; }
+// A term is kept with its description, which starts below it; one without
+// a description is kept with nothing (SPEC §7.2, D-1219-1).
+terms-item > term { font-weight: bold; keep-with-next: true; }
 
 // Displays in a row stand apart as paragraphs do (SPEC §8.2, D-1981-1):
 // `auto` is no space beside anything but another display.

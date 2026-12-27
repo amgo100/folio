@@ -60,20 +60,20 @@ page 2 419.53 × 595.28, 19 line(s)
               text (0.00, 35.51) SourceSerif4-Regular 10.50 w 62.08 12 glyph(s) "damping are:"
             box (0.00, 70.28) 328.82 × 180.26 main.fol:21:1 baselines 14.29..173.33
               box (15.75, 0.00) 313.07 × 65.76 main.fol:21:1 baselines 14.29..58.83
-                box (0.00, 0.00) 313.07 × 21.22 main.fol:21:1 baselines 14.29..14.29
+                box (0.00, 0.00) 313.07 × 21.22 main.fol:21:1 baselines 14.29..14.29 keep penalty 10000
                   text (0.00, 14.29) SourceSerif4-Bold 10.50 w 70.49 13 glyph(s) "Light damping"
                 box (0.00, 23.32) 313.07 × 42.44 main.fol:21:18 baselines 14.29..35.51
                   text (0.00, 14.29) SourceSerif4-Regular 10.50 w 313.07 66 glyph(s) "the amplitude decreases exponentially and the oscillator completes"
                   text (0.00, 35.51) SourceSerif4-Regular 10.50 w 59.90 12 glyph(s) "many cycles."
               box (15.75, 67.86) 313.07 × 65.76 main.fol:22:1 baselines 14.29..58.83
-                box (0.00, 0.00) 313.07 × 21.22 main.fol:22:1 baselines 14.29..14.29
+                box (0.00, 0.00) 313.07 × 21.22 main.fol:22:1 baselines 14.29..14.29 keep penalty 10000
                   text (0.00, 14.29) SourceSerif4-Bold 10.50 w 81.31 16 glyph(s) "Critical damping"
                 box (0.00, 23.32) 313.07 × 42.44 main.fol:22:21 baselines 14.29..35.51
                   text (0.00, 14.29) SourceSerif4-Regular 10.50 w 309.79 68 glyph(s) "the system returns to equilibrium in the shortest possible time with"
                   text (309.79, 14.29) SourceSerif4-Regular 10.50 w 3.28 1 glyph(s) "-"
                   text (0.00, 35.51) SourceSerif4-Regular 10.50 w 81.87 17 glyph(s) "out overshooting."
               box (15.75, 135.72) 313.07 × 44.54 main.fol:23:1 baselines 14.29..37.61
-                box (0.00, 0.00) 313.07 × 21.22 main.fol:23:1 baselines 14.29..14.29
+                box (0.00, 0.00) 313.07 × 21.22 main.fol:23:1 baselines 14.29..14.29 keep penalty 10000
                   text (0.00, 14.29) SourceSerif4-Bold 10.50 w 74.88 13 glyph(s) "Heavy damping"
                 box (0.00, 23.32) 313.07 × 21.22 main.fol:23:18 baselines 14.29..14.29
                   text (0.00, 14.29) SourceSerif4-Regular 10.50 w 311.64 68 glyph(s) "the system returns to equilibrium slowly, again without oscillating."

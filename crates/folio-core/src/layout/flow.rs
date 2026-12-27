@@ -5571,6 +5571,13 @@ impl Builder<'_> {
         self.frame = outer_frame;
         self.sized -= usize::from(sized);
         self.clears.pop();
+        // A term without a description is kept with nothing (D-1219-1).
+        if block.is_lone_term()
+            && let Some(Event::Close(term)) = self.pending.last_mut()
+            && term.keep_with_next
+        {
+            Arc::make_mut(term).keep_with_next = false;
+        }
         self.pending.push(Event::Close(boxed));
     }
 

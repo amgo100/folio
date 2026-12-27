@@ -228,6 +228,7 @@ Folio ships one stylesheet, always on, at the lowest origin. It gives a project 
 - bold headings sized by level, with more space above than below, kept with what follows;
 - space between paragraphs and no indent;
 - indented lists, with items marked •, – and ◦ and enum items numbered *1.*, *(a)* and *(i)* by depth, and later lines starting under the item's text (`list-item, enum-item { marker-position: inside; }` starts them under the marker in PDF and Word; PowerPoint hangs a slide's markers either way);
+- bold terms in `/ term: description` lists, each kept with its description;
 - centred figures with space around them, and a figure with a caption kept together;
 - tables with light rules above, below and under the header rows;
 - bold `strong`, italic `emph`, and code in Source Code Pro;

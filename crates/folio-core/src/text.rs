@@ -4929,6 +4929,25 @@ fn is_image(name: &QualifiedName) -> bool {
 }
 
 /// Whether an element is the built-in element of a name.
+impl TextBlock {
+    /// Whether this is an item of a list of terms that shows no
+    /// description, as it has none or its variant leaves it out: its term
+    /// is kept with nothing by its own `keep-with-next`, as what follows it
+    /// is another item (SPEC §7.2, D-1219-1).
+    pub fn is_lone_term(&self) -> bool {
+        is_builtin(&self.element, "terms-item")
+            && self.part.is_none()
+            && matches!(self.children.last(), Some(TextFlow::Block(b))
+                if b.location == self.location && b.is_term())
+    }
+
+    /// Whether this is the term of an item of a list of terms.
+    pub fn is_term(&self) -> bool {
+        is_builtin(&self.element, "terms-item")
+            && self.part.as_ref().is_some_and(|p| p.as_str() == "term")
+    }
+}
+
 fn is_builtin(name: &QualifiedName, builtin: &str) -> bool {
     name.namespace.is_none() && name.name.as_str() == builtin
 }
