@@ -655,6 +655,45 @@ pub fn font_declaration(db: &dyn Db, build: Build<'_>, location: Location) -> Op
         .map(|(_, span)| span)
 }
 
+/// The elements of a styled tree that `targets` names, with all they hold,
+/// and those that hold them: what declarations of the targets style again.
+pub(crate) fn holding(root: &StyledNode, targets: &HashSet<Location>) -> HashSet<Location> {
+    fn visit(
+        node: &StyledNode,
+        targets: &HashSet<Location>,
+        path: &mut Vec<Location>,
+        out: &mut HashSet<Location>,
+    ) {
+        let element = matches!(node.name, NodeName::Element(_));
+        if element && targets.contains(&node.location) {
+            out.extend(path.iter().copied());
+            mark_all(node, out);
+            return;
+        }
+        if element {
+            path.push(node.location);
+        }
+        for child in &node.children {
+            visit(child, targets, path, out);
+        }
+        if element {
+            path.pop();
+        }
+    }
+    /// Records every element `node` holds, and itself.
+    fn mark_all(node: &StyledNode, out: &mut HashSet<Location>) {
+        if matches!(node.name, NodeName::Element(_)) {
+            out.insert(node.location);
+        }
+        for child in &node.children {
+            mark_all(child, out);
+        }
+    }
+    let mut out = HashSet::new();
+    visit(root, targets, &mut Vec::new(), &mut out);
+    out
+}
+
 /// What [`style_build`] gives: the styles, the places of grids' blocks
 /// and the `font` declarations recorded.
 type StyleBuild = (
@@ -1410,7 +1449,7 @@ impl<'a> Walker<'a> {
                     .expect("a valid project path"),
                 Some(sheet),
             ),
-            None => (self.file_of(declaration.span()), None),
+            None => (self.build.file_of(self.db, declaration.span()), None),
         };
         let values = Values::new(self.compiler.values, file)
             .in_sheet(sheet)
@@ -2455,7 +2494,7 @@ impl<'a> Walker<'a> {
                             .expect("a valid project path"),
                         Some(sheet),
                     ),
-                    None => (self.file_of(declaration.span()), None),
+                    None => (self.build.file_of(self.db, declaration.span()), None),
                 };
                 let mut values = Values::new(self.compiler.values, file)
                     .in_sheet(sheet)
@@ -2551,7 +2590,7 @@ impl<'a> Walker<'a> {
                         .expect("a valid project path"),
                     Some(sheet),
                 ),
-                None => (self.file_of(declaration.span()), None),
+                None => (self.build.file_of(self.db, declaration.span()), None),
             };
             // A page rule sets no tokens; a slide's backdrop is drawn in
             // those the slide sets (D-1638-1). Its errors are reported,
@@ -3025,7 +3064,7 @@ impl<'a> Walker<'a> {
         });
         // Values are evaluated in the file that holds the rule, which
         // function calls see as theirs.
-        let file = self.file_of(node.span());
+        let file = self.build.file_of(self.db, node.span());
         let values = Values::new(self.compiler.values, file).applying(applies);
         self.order += 1;
         self.compiler.applies.set(applies);
@@ -3124,20 +3163,6 @@ impl<'a> Walker<'a> {
                 )
             })
         })
-    }
-
-    /// The path of the file a span is in, or the entry file's.
-    fn file_of(&self, span: Span) -> ProjectPath {
-        let project = self.build.project(self.db);
-        span.id()
-            .and_then(|id| {
-                project
-                    .sources(self.db)
-                    .iter()
-                    .find(|(_, file)| file.source(self.db).id() == id)
-                    .map(|(path, _)| path.clone())
-            })
-            .unwrap_or_else(|| project.manifest(self.db).project.entry.v.clone())
     }
 
     /// The language a style sets text in: its `lang`, or the manifest's
@@ -3506,7 +3531,8 @@ impl<'a> Walker<'a> {
         if !holds_token(value) {
             return Some(Declared::Value(value.clone()));
         }
-        let values = Values::new(self.compiler.values, self.file_of(span)).applying(applies);
+        let values =
+            Values::new(self.compiler.values, self.build.file_of(self.db, span)).applying(applies);
         resolve_tokens(&values, value, span, at)
     }
 
