@@ -237,6 +237,7 @@ impl Session {
         }
         let shown = self.current.map(|(slide, _)| slide);
         self.repause(shown.filter(|&slide| self.is_paused(slide)));
+        self.settle_pauses();
     }
 
     /// Works out which slides are paused after the elements or timelines
@@ -300,10 +301,14 @@ impl Session {
         // they report it (#1363): it pauses a slide where something moves,
         // and resumes one where nothing moves and something is paused,
         // such as one a click paused; else it flips the flag.
+        // Where nothing is left to pause or to start, it does nothing.
+        if !self.is_pausable(slide) {
+            return;
+        }
         let pause = match self.motion(slide) {
             Motion::Moving => true,
             Motion::Paused => false,
-            Motion::Still => !self.triggers.paused.contains(&slide),
+            Motion::Still => !self.is_paused(slide),
         };
         if pause {
             self.triggers.paused.insert(slide);
@@ -380,6 +385,49 @@ impl Session {
         }
     }
 
+    /// Whether the pause key does anything on a slide, which a presenter
+    /// view offers its pause button by (D-2027-2): something on it moves or
+    /// is held, or something on it has not started yet, which a slide paused
+    /// ahead starts held. Once a slide's countdowns and animations have
+    /// ended, or where it has none, there is nothing to pause.
+    pub fn is_pausable(&self, slide: usize) -> bool {
+        if self.motion(slide) != Motion::Still {
+            return true;
+        }
+        let unstarted = |id: &ElementId| !self.triggers.triggered.contains(id);
+        let elements = self.on_slide(slide).into_iter().any(|id| {
+            self.runtime.signature(id).is_some_and(|sig| sig.control)
+                && (self.triggers.held.contains(&id)
+                    || self.placements[&id].start.is_some() && unstarted(&id))
+        });
+        let mut timelines = self.triggers.timelines.iter();
+        elements || timelines.any(|(id, (timeline, _))| timeline.slide == slide && unstarted(id))
+    }
+
+    /// Takes the pause from the slides that have nothing left to pause, such
+    /// as one whose countdown a click let go on after the pause key and that
+    /// has ended: what starts there next runs.
+    pub(super) fn settle_pauses(&mut self) {
+        let ended: Vec<usize> = self
+            .triggers
+            .paused
+            .iter()
+            .copied()
+            .filter(|&slide| !self.is_pausable(slide))
+            .collect();
+        for slide in ended {
+            self.triggers.paused.remove(&slide);
+        }
+    }
+
+    /// Notes that an element runs again by itself after the pause held it, as
+    /// a countdown clicked does: the pause holds it no more.
+    pub(super) fn note_running(&mut self, id: ElementId) {
+        if self.runtime.tick_rate(id).is_some() {
+            self.triggers.held.remove(&id);
+        }
+    }
+
     /// The elements and timelines of the current slide that are waiting
     /// for the start key, but those on another page of it than the one
     /// shown: their start is `manual` and the session has not triggered them
@@ -446,6 +494,23 @@ impl Session {
             Run::Running { since, before } => TimelineRun::Running { since, before },
             Run::Held { elapsed } => TimelineRun::Held { elapsed },
         })
+    }
+
+    /// When the next running timeline of a slide reaches its end, by the
+    /// session clock; `None` where none runs. A host that ticks no faster
+    /// than its elements ask ticks then too, so that its presenter view
+    /// learns that nothing is left to pause ([`Session::is_pausable`]).
+    pub fn next_end(&self, slide: usize) -> Option<SessionTime> {
+        let timelines = self.triggers.timelines.iter();
+        timelines
+            .filter(|&(&id, (timeline, _))| timeline.slide == slide && self.timeline_active(id))
+            .filter_map(|(_, (timeline, run))| match *run {
+                Run::Running { since, before } => {
+                    Some(since.after(timeline.duration.saturating_sub(before)))
+                }
+                _ => None,
+            })
+            .min()
     }
 
     fn timeline_active(&self, id: ElementId) -> bool {
@@ -700,7 +765,12 @@ impl Session {
             Event::Control(Control::Pause)
                 if !element || self.runtime.signature(id).is_some_and(|sig| sig.control) =>
             {
-                self.triggers.held.insert(id);
+                // An element that neither runs nor is paused, such as one
+                // that has ended, has nothing to hold.
+                let paused = || self.runtime.view(id).is_some_and(|view| view.is(PAUSED));
+                if !element || self.runtime.tick_rate(id).is_some() || paused() {
+                    self.triggers.held.insert(id);
+                }
             }
             Event::Control(Control::Resume) => {
                 self.triggers.held.remove(&id);
