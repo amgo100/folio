@@ -333,3 +333,39 @@ fn awkward_data() {
         "{found:?}"
     );
 }
+
+/// One rule fills each series' bars, and its swatch in the legend, in the
+/// series' own palette colour (SPEC §9.2, #1231); the legend's frame keeps
+/// its white, and a frame told to take the palette is not filled.
+#[test]
+fn bars_filled_by_series() {
+    let text = "#plot(alt: \"Bars.\")[\n\
+        #series(name: \"A\", data: ((\"coal\", 40), (\"gas\", 30)), kind: \"bar\")\n\
+        #series(name: \"B\", data: ((\"coal\", 17), (\"gas\", 31)), kind: \"bar\")\n\
+        #series(name: \"C\", data: ((\"coal\", 2), (\"gas\", 28)), kind: \"bar\")\n]\n";
+    let filled = |sheet: &str, colour: &str| {
+        let w = world(sheet, text);
+        assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+        let (shapes, _) = drawn(&w);
+        shapes
+            .iter()
+            .filter(|s| {
+                let fill = s.split("fill: ").nth(1).unwrap();
+                fill.split("stroke: ").next().unwrap().contains(colour)
+            })
+            .count()
+    };
+    let rule = "series { fill: palette; stroke-color: #000000; }\n";
+    for colour in [
+        "r: 31, g: 95, b: 168",
+        "r: 192, g: 57, b: 43",
+        "r: 46, g: 133, b: 64",
+    ] {
+        // Two bars and the swatch.
+        assert_eq!(filled(rule, colour), 3, "{colour}");
+        assert_eq!(filled("", colour), 0, "{colour}");
+    }
+    let white = "r: 255, g: 255, b: 255";
+    assert_eq!(filled(rule, white), 1);
+    assert_eq!(filled("legend { fill: palette; }\n", white), 0);
+}

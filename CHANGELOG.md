@@ -53,7 +53,8 @@ warning that offers to move its pin.
   axes with ticks and labels, set on a coordinate system. The stylesheet
   gives them their look (line widths and colours, fills, hatching, arrow
   heads, symbols, a palette of colours), so a greyscale version for
-  photocopying is one token change. Labels are set in the document's fonts,
+  photocopying is one token change. `series { fill: palette; }` fills
+  each series of a bar chart in its own colour. Labels are set in the document's fonts,
   with maths, and placed where they overlap nothing; a label that cannot be
   placed is reported. Drawings are vector paths in the PDF, tagged as
   figures with their `alt` text.
