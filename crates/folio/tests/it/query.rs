@@ -8,6 +8,8 @@ use folio::loader::Loader;
 use folio::query::{self, Match, Query};
 use folio::{BuildKey, Name, Target, World};
 
+use super::support::manifest;
+
 fn paper() -> World {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/paper");
     let mut loader = Loader::new(&root).unwrap();
@@ -169,9 +171,7 @@ fn finds_what_the_variant_shows() {
 /// from the grid's `column-tracks` and the cells' spans (#644).
 #[test]
 fn columns_are_the_style_stages() {
-    let mut world =
-        World::new("[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n")
-            .unwrap();
+    let mut world = World::new(manifest!("")).unwrap();
     world
         .set_source(
             "main.fol",
@@ -210,8 +210,7 @@ fn columns_are_the_style_stages() {
     // Where the stylesheet tests columns too, and hides a cell, the query
     // finds the cells the rule styles: the hidden cell takes no column, so
     // the cells after it move one column back.
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    styles = [\"main.fsty\"]\n";
+    let manifest = manifest!("styles = [\"main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(
@@ -257,8 +256,7 @@ fn columns_are_the_style_stages() {
 /// back, for `:nth-col(n)` rules and for queries alike.
 #[test]
 fn a_cell_a_scoped_rule_hides_takes_no_column() {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    styles = [\"main.fsty\"]\n";
+    let manifest = manifest!("styles = [\"main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("main.fsty", "cell:nth-col(1) { color: #d62728; }\n")

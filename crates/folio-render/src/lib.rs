@@ -46,6 +46,7 @@
 #![forbid(unsafe_code)]
 
 mod export;
+mod figure;
 mod image;
 mod list;
 mod overlay;
@@ -57,6 +58,7 @@ pub mod wire;
 pub use self::export::{
     ExportError, ExportOptions, Exported, Fallback, MAX_FALLBACK_PIXELS, export, export_svg,
 };
+pub use self::figure::{Rgba, fold_family, gif_frame, select_svg_font};
 pub use self::list::{
     Command, DisplayList, FRAME_THICKNESS, GlyphItem, GlyphSpan, Glyphs, Hit, ImageClip, ImageItem,
     Item, PathShape, Point, Rect, Segment, Span, SpanMap, SpanMismatch, Stroke, Unknown,

@@ -4,7 +4,9 @@
 
 use folio::{Target, World, diag};
 
-const MANIFEST: &str = "[components]\nunits = {}\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+use super::support::{self, manifest};
+
+const MANIFEST: &str = manifest!("[components]\nunits = {}\nexam = {}\n\n", "");
 
 fn rendered(main: &str) -> String {
     let mut world = World::new(MANIFEST).unwrap();
@@ -58,14 +60,16 @@ fn windows_cut_at_character_boundaries() {
 #[test]
 fn an_unknown_family_points_at_its_declaration() {
     let manifest = format!("{MANIFEST}styles = [\"main.fsty\"]\n");
-    let mut world = World::new(&manifest).unwrap();
-    world
-        .set_source(
-            "main.fsty",
-            "doc { font: \"Source Serif 4\", \"Nonexistent Family\"; }\n",
-        )
-        .unwrap();
-    world.set_source("main.fol", "Text.\n").unwrap();
+    let world = support::world(
+        &manifest,
+        &[
+            (
+                "main.fsty",
+                "doc { font: \"Source Serif 4\", \"Nonexistent Family\"; }\n",
+            ),
+            ("main.fol", "Text.\n"),
+        ],
+    );
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
     let text = diag::render(&world, &compiled.diagnostics, false);
     assert!(
@@ -79,10 +83,10 @@ fn an_unknown_family_points_at_its_declaration() {
 /// The rendered diagnostics of a build of two stylesheets and some content.
 fn rendered_styles(a: &str, b: &str, main: &str) -> String {
     let manifest = format!("{MANIFEST}styles = [\"a.fsty\", \"b.fsty\"]\n");
-    let mut world = World::new(&manifest).unwrap();
-    world.set_source("a.fsty", a).unwrap();
-    world.set_source("b.fsty", b).unwrap();
-    world.set_source("main.fol", main).unwrap();
+    let world = support::world(
+        &manifest,
+        &[("a.fsty", a), ("b.fsty", b), ("main.fol", main)],
+    );
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
     diag::render(&world, &compiled.diagnostics, false)
 }

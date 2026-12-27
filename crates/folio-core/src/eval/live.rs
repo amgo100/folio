@@ -23,7 +23,7 @@
 //! A region is sealed: its content may not hold what would reach outside
 //! it, which this checks once its function has made it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{BODY, ElementKind, Location, Name, QualifiedName};
@@ -249,7 +249,7 @@ impl Vm<'_> {
     fn scope_inputs(&self, element: &Element) -> Vec<Input> {
         let mut out = Vec::new();
         for (_, value) in element.fields.iter() {
-            for content in contents(value) {
+            for content in value.contents() {
                 self.collect_inputs(content, &mut out);
             }
         }
@@ -269,7 +269,7 @@ impl Vm<'_> {
                 continue;
             }
             for (_, value) in element.fields.iter() {
-                for content in contents(value) {
+                for content in value.contents() {
                     self.collect_inputs(content, out);
                 }
             }
@@ -820,7 +820,7 @@ impl Vm<'_> {
         let keys: Vec<EcoString> = element
             .fields
             .iter()
-            .filter(|(_, v)| !contents(v).is_empty())
+            .filter(|(_, v)| !v.contents().is_empty())
             .map(|(k, _)| k.clone())
             .collect();
         for key in keys {
@@ -862,7 +862,7 @@ impl Vm<'_> {
                     return Ok(done.clone());
                 }
                 let list = Value::Array(items);
-                if contents(&list).is_empty() {
+                if list.contents().is_empty() {
                     return Ok(list);
                 }
                 let Value::Array(items) = &list else {
@@ -1322,7 +1322,7 @@ fn params(func: &Func, span: Span) -> EvalResult<Vec<Param>> {
 fn labelled_dynamic(slide: &Element) -> HashMap<EcoString, Element> {
     fn walk(element: &Element, out: &mut HashMap<EcoString, Element>) {
         for (_, value) in element.fields.iter() {
-            for content in contents(value) {
+            for content in value.contents() {
                 for node in content.nodes() {
                     if let Node::Element(child) = node {
                         if let Some(label) = &child.label
@@ -1341,31 +1341,13 @@ fn labelled_dynamic(slide: &Element) -> HashMap<EcoString, Element> {
     out
 }
 
-/// The content a field's value holds, each list it shares looked at once:
-/// `a = (a, a)` forty times is a list of 2^40 items (#491).
-pub(super) fn contents(value: &Value) -> Vec<&Content> {
-    fn add<'v>(value: &'v Value, seen: &mut HashSet<(usize, usize)>, out: &mut Vec<&'v Content>) {
-        match value {
-            Value::Content(content) => out.push(content),
-            Value::Array(items) if seen.insert((items.storage(), items.len())) => {
-                for item in items.iter() {
-                    add(item, seen, out);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    add(value, &mut HashSet::new(), &mut out);
-    out
-}
-
 fn holds_live(element: &Element) -> bool {
     element.fields.iter().any(|(_, v)| holds_live_value(v))
 }
 
 fn holds_live_value(value: &Value) -> bool {
-    contents(value)
+    value
+        .contents()
         .into_iter()
         .any(|content| content.nodes().iter().any(node_holds_live))
 }
@@ -1433,7 +1415,7 @@ fn sealed(
             .into());
         }
         for (_, value) in element.fields.iter() {
-            for inner in contents(value) {
+            for inner in value.contents() {
                 sealed(inner, span, reference)?;
             }
         }

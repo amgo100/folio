@@ -7,12 +7,11 @@
 //! where the variant, or a project without variants, gives none.
 
 use ecow::{EcoString, eco_format};
-use folio_component::{ElementSchema, FieldDecl, FieldType, Name, Value as Constant};
+use folio_component::{ElementSchema, FieldDecl, FieldType, Name, Value as Constant, suggest};
 use folio_syntax::ast;
 
 use crate::db::{Db, Project};
 use crate::eval::{Element, Value};
-use crate::project::suggest;
 
 /// The field of `#in-variant` and `#except-variant` that names one variant.
 pub(crate) const VARIANT: &str = "variant";

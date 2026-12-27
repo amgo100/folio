@@ -8,14 +8,11 @@ use std::sync::{Arc, Mutex};
 use folio::loader::{LoadError, Loader};
 use folio::{Event, FileKind, Target, World};
 
-const MANIFEST: &str =
-    "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+use super::support::manifest;
 
-fn write(root: &Path, path: &str, text: &str) {
-    let path = root.join(path);
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, text).unwrap();
-}
+use super::support::write;
+
+const MANIFEST: &str = manifest!("");
 
 /// A project directory with a manifest and the given files, and a world
 /// loaded from it whose executed queries are logged.

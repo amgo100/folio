@@ -1340,6 +1340,8 @@ fn page_labels_read_as_folio_writes_them() {
     use PageNumbering::*;
     assert_eq!(label("", Some(LowerRoman), 4).text(), "iv");
     assert_eq!(label("", Some(UpperRoman), 1994).text(), "MCMXCIV");
+    assert_eq!(label("", Some(LowerRoman), 3999).text(), "mmmcmxcix");
+    assert_eq!(label("A-", Some(LowerRoman), 4000).text(), "A-4000");
     assert_eq!(label("", Some(Arabic), 12).text(), "12");
     assert_eq!(label("4", Some(LowerAlpha), 1).text(), "4a");
     assert_eq!(label("4", Some(LowerAlpha), 26).text(), "4z");
@@ -1358,10 +1360,10 @@ fn page_labels_read_as_folio_writes_them() {
 #[test]
 fn writes_page_labels_that_differ_from_plain_numbers() {
     let one = one_page();
-    let pages = vec![one.clone(), one.clone(), one.clone(), one.clone(), one];
+    let pages = vec![one; 6];
     let structure = structure();
     let plain = Navigation {
-        page_labels: (1..=5).map(PageLabel::arabic).collect(),
+        page_labels: (1..=6).map(PageLabel::arabic).collect(),
         ..Navigation::default()
     };
     let document = Document {
@@ -1382,7 +1384,14 @@ fn writes_page_labels_that_differ_from_plain_numbers() {
         number,
     };
     let labelled = Navigation {
-        page_labels: vec![roman(1), roman(2), PageLabel::arabic(1), step(1), step(27)],
+        page_labels: vec![
+            roman(1),
+            roman(2),
+            PageLabel::arabic(1),
+            step(1),
+            step(27),
+            roman(4000),
+        ],
         ..Navigation::default()
     };
     let document = Document {
@@ -1394,12 +1403,13 @@ fn writes_page_labels_that_differ_from_plain_numbers() {
     let pdf = text(&written.bytes);
     assert!(pdf.contains("/PageLabels"), "{pdf}");
     // i, ii; 1; 1a; then 1aa as a prefix alone, which PDF's letters
-    // cannot write.
+    // cannot write, and 4000, where PDF's numerals would be `mmmm`.
     assert!(pdf.contains("/Nums[0 "), "{pdf}");
     assert!(pdf.contains("/S/r/St 1"), "{pdf}");
     assert!(pdf.contains("/S/D/St 1"), "{pdf}");
     assert!(pdf.contains("/S/a/P(1)/St 1"), "{pdf}");
     assert!(pdf.contains("/P(1aa)"), "{pdf}");
+    assert!(pdf.contains("/P(4000)"), "{pdf}");
 }
 
 /// Two references of one source that meet, as those of a loop can where

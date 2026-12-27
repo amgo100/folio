@@ -8,6 +8,8 @@ use std::path::Path;
 
 use folio::{Target, World};
 
+use super::support;
+
 /// A world of `main`, a paper and its mark scheme in every target.
 pub(crate) fn world(lang: &str, main: &str, style: &str) -> World {
     let manifest = format!(
@@ -17,11 +19,7 @@ pub(crate) fn world(lang: &str, main: &str, style: &str) -> World {
          [variants.markscheme]\ntargets = [\"pdf\", \"docx\", \"pptx\"]\n\n\
          [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n"
     );
-    let mut world = World::builder().build(&manifest, None).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world.set_source("main.fol", main).unwrap();
-    world.set_source("main.fsty", style).unwrap();
-    world
+    support::match_pdf_world(&manifest, &[("main.fol", main), ("main.fsty", style)])
 }
 
 /// Every build of `world` as text: its key, the text its output shows and
@@ -229,20 +227,19 @@ fn the_exam_s_furniture_prints_nothing_on_slides() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
         lang = \"en\"\nstyles = [\"main.fsty\"]\n\n[components]\nexam = {}\n\n\
         [variants.deck]\ntargets = [\"pdf\"]\n";
-    let mut world = World::builder().build(manifest, None).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source(
-            "main.fol",
-            "#slide[One.]\n\n#slide[Two.]\n\n#slide[Three.]\n",
-        )
-        .unwrap();
-    world
-        .set_source(
-            "main.fsty",
-            "page footer { content: \"Foot\" turn-over() continuation-note(); }\n",
-        )
-        .unwrap();
+    let world = support::match_pdf_world(
+        manifest,
+        &[
+            (
+                "main.fol",
+                "#slide[One.]\n\n#slide[Two.]\n\n#slide[Three.]\n",
+            ),
+            (
+                "main.fsty",
+                "page footer { content: \"Foot\" turn-over() continuation-note(); }\n",
+            ),
+        ],
+    );
     let variant = folio::Name::new("deck");
     let compiled = folio::compile(&world, Target::Pdf, variant.as_ref()).unwrap();
     let pages = folio_pdf::extract_text(compiled.output.as_ref().unwrap())

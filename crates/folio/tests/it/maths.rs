@@ -3,7 +3,9 @@
 //! displays as the content of their blocks with their numbers, and the
 //! characters the math font cannot set as warnings.
 
-use folio::{Abs, FragmentItem, Lines, Severity, Target, Text, World};
+use folio::{Abs, FragmentItem, Lines, Severity, Target, World};
+
+use super::support::text;
 
 /// The page is 100mm wide with 10mm margins: lines are 80mm wide.
 const PAGE: &str = "page { page-size: (100mm, 150mm); margin-inner: 10mm; margin-outer: 10mm; }\n";
@@ -24,10 +26,6 @@ fn world(style: &str, text: &str) -> World {
 
 fn lines(world: &World) -> Lines {
     folio::lines(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-fn text(world: &World) -> Text {
-    folio::text(world, Target::Pdf, None).unwrap().unwrap()
 }
 
 /// For each line of a paragraph, the chunks of formulas it holds, as

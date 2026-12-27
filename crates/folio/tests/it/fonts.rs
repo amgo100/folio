@@ -11,6 +11,8 @@ use folio::{
     FontVariant, Pin, Severity, SystemFont, Target, World, bundled_fonts,
 };
 
+use super::support;
+
 const MANIFEST: &str = r#"
 [project]
 entry = "main.fol"
@@ -41,10 +43,7 @@ fn lock(postscript_name: &str, hash: FontHash) -> String {
 
 /// A world with a stylesheet and text, and only the bundled fonts.
 fn world(style: &str, text: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("styles/main.fsty", style).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(MANIFEST, &[("styles/main.fsty", style), ("main.fol", text)])
 }
 
 /// A world without bundled fonts, for a project that brings its own: one

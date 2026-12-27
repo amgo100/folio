@@ -60,9 +60,11 @@ function show() {
     revision++;
     const ms = movedAt ? performance.now() - movedAt : null;
     movedAt = 0;
+    const drawing = performance.now();
     const exact = draw(shownPage);
     statusEl.textContent = "";
     report(exact, ms);
+    if (typeof animationShown === "function") animationShown(drawing, performance.now() - drawing, exact);
   } else if (slides.size) {
     statusEl.textContent = failure && failure.slide === at.slide
       ? failure.text

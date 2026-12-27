@@ -2,24 +2,11 @@
 //! slides, questions and their parts, with numbers, titles and where each
 //! starts on the pages.
 
-use std::path::{Path, PathBuf};
-
 use folio::handles::Handles;
-use folio::loader::Loader;
 use folio::outline::{EntryKind, OutlineEntry, outline};
 use folio::{Name, Target, World};
 
-fn corpus(name: &str) -> World {
-    let dir: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/corpus")
-        .join(name);
-    let mut loader = Loader::new(&dir).unwrap();
-    let mut world = loader.world(World::builder()).unwrap();
-    let mut warnings = Vec::new();
-    loader.load(&mut world, &mut warnings).unwrap();
-    world.load_fonts(&dir, None).unwrap();
-    world
-}
+use super::support::{self, corpus, manifest};
 
 fn entries(world: &World, target: Target, variant: Option<&Name>) -> (Vec<OutlineEntry>, Handles) {
     let document = folio::document(world, variant).unwrap().unwrap();
@@ -131,19 +118,16 @@ fn a_deck_lists_its_sections_and_slides() {
 
 #[test]
 fn headings_nest_by_level_with_their_numbers() {
-    let mut world = World::new(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nstyles = [\"s.fsty\"]\n",
-    )
-    .unwrap();
-    world
-        .set_source("s.fsty", "heading { numbering: \"1.1\"; }\n")
-        .unwrap();
-    world
-        .set_source(
-            "main.fol",
-            "= Forces\n\nText.\n\n== Weight\n\nMore.\n\n= Energy\n\nEnd.\n",
-        )
-        .unwrap();
+    let world = support::world(
+        manifest!("styles = [\"s.fsty\"]\n"),
+        &[
+            ("s.fsty", "heading { numbering: \"1.1\"; }\n"),
+            (
+                "main.fol",
+                "= Forces\n\nText.\n\n== Weight\n\nMore.\n\n= Energy\n\nEnd.\n",
+            ),
+        ],
+    );
     let (entries, _) = entries(&world, Target::Pdf, None);
     assert_eq!(
         brief(&entries),

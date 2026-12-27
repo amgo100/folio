@@ -2,9 +2,9 @@
 //! Word as shapes anchored in the section's headers, in PowerPoint as
 //! shapes on the slide master, or on its layouts where they differ.
 
-use std::io::{Cursor, Read};
-
 use folio::{BuildKey, Name, ReportItem, Target, World};
+
+use super::support;
 
 type Parts = Vec<(String, String)>;
 
@@ -31,16 +31,7 @@ fn parts(world: &World, target: Target) -> Parts {
     let messages: Vec<_> = compiled.diagnostics.iter().map(|d| &d.message).collect();
     assert_eq!(messages, Vec::<&ecow::EcoString>::new());
     let bytes = compiled.output.expect("the build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    (0..archive.len())
-        .map(|i| {
-            let mut file = archive.by_index(i).unwrap();
-            let name = file.name().unwrap().into_owned();
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).unwrap();
-            (name, String::from_utf8_lossy(&data).into_owned())
-        })
-        .collect()
+    support::parts(&bytes)
 }
 
 fn part<'a>(parts: &'a Parts, name: &str) -> &'a str {
@@ -208,13 +199,10 @@ fn powerpoint_draws_the_backdrop_of_a_document_without_slides() {
          backdrop: shape(rect((0%, 0%), (100%, 10mm))); }",
     );
     let compiled = folio::compile(&world, Target::Pptx, Name::new("a").as_ref()).unwrap();
-    let mut archive = zip::ZipArchive::new(Cursor::new(compiled.output.unwrap().to_vec())).unwrap();
-    let mut master = String::new();
-    archive
-        .by_name("ppt/slideMasters/slideMaster1.xml")
-        .unwrap()
-        .read_to_string(&mut master)
-        .unwrap();
+    let master = support::read_part(
+        &compiled.output.unwrap(),
+        "ppt/slideMasters/slideMaster1.xml",
+    );
     assert!(master.contains("Folio: backdrop"));
 }
 

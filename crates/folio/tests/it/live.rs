@@ -4,6 +4,8 @@
 
 use folio::{Diagnostic, Severity, Target, World};
 
+use super::support::diagnostics;
+
 const MANIFEST: &str = "[components]\nunits = {}\ninputs = {}\n\"@school/clock\" = { path = \"clock\" }\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
 
@@ -13,13 +15,6 @@ fn world(style: &str, text: &str) -> World {
     world.set_source("styles/main.fsty", style).unwrap();
     world.set_source("main.fol", text).unwrap();
     world
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
 }
 
 fn errors(world: &World) -> Vec<Diagnostic> {

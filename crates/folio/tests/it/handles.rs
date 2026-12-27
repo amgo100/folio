@@ -8,12 +8,12 @@ use folio::handles::Handles;
 use folio::{Point, Target, World};
 use folio_render::{HandleKind, Mark};
 
-const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+use super::support::{self, manifest};
+
+const MANIFEST: &str = manifest!("[components]\nexam = {}\n\n", "");
 
 fn world(text: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fol", text)])
 }
 
 fn handles(world: &World) -> (Handles, folio::Pages) {

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { applyChanges, mapOffset, MathEditor, next, prev, nextSlot, exit, up, down, slotOf, stopAt } from "../src/index.ts";
+import { applyChanges, MathEditor, next, prev, nextSlot, exit, up, down, slotOf, stopAt } from "../src/index.ts";
 
 const formula = JSON.parse(readFileSync(new URL("fixture.json", import.meta.url), "utf8"));
 const text = "Text $x^2 + 1/2$ end.\n";
@@ -32,9 +32,6 @@ test("moves through the structure", () => {
 test("follows an edit's changes", () => {
   const changes = [[{ start: 13, end: 13, text: "0" }], [{ start: 6, end: 7, text: "y" }]];
   assert.equal(applyChanges(text, changes), "Text $y^2 + 10/2$ end.\n");
-  assert.equal(mapOffset(15, changes), 16);
-  assert.equal(mapOffset(13, changes), 14);
-  assert.equal(mapOffset(5, changes), 5);
 });
 
 /** A core that answers with the fixture and records what it was asked. */

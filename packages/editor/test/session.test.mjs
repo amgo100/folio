@@ -6,7 +6,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  addonCore, applyReplacements, byteAt, byteLength, CaretMap, closers, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, insertedAt, mapOffset, REFUSALS, utf16At,
+  addonCore, applyReplacements, byteAt, byteLength, CaretMap, closers, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, insertedAt, mapOffset, mapThrough, REFUSALS, utf16At,
   writtenAt,
 } from "../src/index.ts";
 import { blankList, caretData, PAGE, toyCore } from "./toy.mjs";
@@ -31,6 +31,13 @@ test("offsets move through replacements as a caret does", () => {
   assert.equal(mapOffset(6, r), 7); // Inside a deletion: its end.
   assert.equal(mapOffset(9, r), 9);
   assert.equal(endOfEdit(r), 7);
+  // The sides callers choose, at an insertion, at the start of replaced text and inside it.
+  const sides = (...side) => [2, 5, 6].map((at) => mapOffset(at, [{ start: 2, end: 2, text: "ab" }, { start: 5, end: 7, text: "xyz" }], ...side));
+  assert.deepEqual(sides(), [4, 10, 10]);
+  assert.deepEqual(sides("before"), [2, 7, 10]);
+  assert.deepEqual(sides("insertion"), [4, 7, 10]); // The maths editor's.
+  assert.deepEqual(sides("insertion", "start"), [4, 7, 7]); // The graphic editor's and Studio's.
+  assert.equal(mapThrough(9, [[{ start: 2, end: 8, text: "x" }], [{ start: 0, end: 1, text: "" }]]), 3);
   // Typed before a star that is escaped with it, and after one.
   const at = (start, text, end = start) => ({ start, end, text });
   assert.deepEqual(insertedAt([[at(1, "x"), at(1, "\\")]], 1), { start: 1, end: 2, aside: 0 });

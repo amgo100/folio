@@ -290,7 +290,7 @@ fn find<'a>(
 fn sample(db: &dyn Db, build: Build<'_>, element: &Element, n: u32) -> Option<Vec<Content>> {
     let (from, to) = crate::eval::times(element)?;
     let project = build.project(db);
-    let file = generate::file_of(db, build, element.span);
+    let file = build.file_of(db, element.span);
     let mut out = Vec::new();
     for k in 0..n {
         let time = from + (to - from) * f64::from(k) / f64::from(n);

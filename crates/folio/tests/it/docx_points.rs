@@ -3,9 +3,9 @@
 //! their own centre with an indent on one side, and margin notes set off
 //! from their line where their paragraph began on an earlier page.
 
-use std::io::{Cursor, Read};
-
 use folio::{Name, ReportItem, Target, World};
+
+use super::support;
 
 /// Source Serif 4 at 11pt: its capitals are 0.67em tall, its "x" 0.475em.
 const CAPITALS: f64 = 11.0 * 0.67;
@@ -40,11 +40,7 @@ fn document(world: &World) -> String {
     let variant = Name::new("notes").unwrap();
     let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut file = archive.by_name("word/document.xml").unwrap();
-    let mut xml = String::new();
-    file.read_to_string(&mut xml).unwrap();
-    xml
+    support::read_part(&bytes, "word/document.xml")
 }
 
 /// The value after each `start` in `xml`, up to the next `"` or `<`.

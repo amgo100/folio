@@ -28,7 +28,7 @@ use folio_component::{
 use folio_text::{Lang, Paragraph, Segment, SegmentKind};
 
 use super::track::{self, Track};
-use super::{Seen, contents, plain_pieces};
+use super::{Seen, plain_pieces};
 use crate::db::{Build, Db, component_host};
 use crate::eval::{Element, Node, Value};
 use crate::layout::Page;
@@ -254,7 +254,7 @@ pub(super) fn collect<'e>(
     f(element, slide);
     let mut seen = Seen::new();
     for (_, value) in element.fields.iter() {
-        for content in contents(value, &mut seen) {
+        for content in value.contents_unseen(&mut seen) {
             for node in content.nodes() {
                 if let Node::Element(child) = node {
                     collect(child, slide, slide_of, f);

@@ -4,6 +4,8 @@
 
 use folio::{Name, Severity, Target, World};
 
+use super::support;
+
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
     compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
     [components]\nexam = {}\n\n\
@@ -16,10 +18,7 @@ const STYLE: &str = "exam.question { numbering: \"1\"; }\n\
     @variant markscheme { .scheme-only { display: auto; } }\n";
 
 fn world_with(manifest: &str, text: &str) -> World {
-    let mut world = World::new(manifest).unwrap();
-    world.set_source("main.fsty", STYLE).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(manifest, &[("main.fsty", STYLE), ("main.fol", text)])
 }
 
 fn world(text: &str) -> World {

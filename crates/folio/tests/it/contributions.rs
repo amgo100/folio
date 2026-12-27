@@ -4,23 +4,11 @@
 //! the roles of the paper and the mark scheme, in English and Polish; and
 //! a project that uses no component that contributes gets none.
 
-use std::path::{Path, PathBuf};
-
 use folio::contributions::{self, Action};
 use folio::loader::Loader;
 use folio::{BuildKey, Name, Target, World};
 
-fn corpus(name: &str) -> World {
-    let dir: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/corpus")
-        .join(name);
-    let mut loader = Loader::new(&dir).unwrap();
-    let mut world = loader.world(World::builder()).unwrap();
-    let mut warnings = Vec::new();
-    loader.load(&mut world, &mut warnings).unwrap();
-    world.load_fonts(&dir, None).unwrap();
-    world
-}
+use super::support::{corpus, manifest};
 
 fn build(variant: &str) -> BuildKey {
     BuildKey {
@@ -164,8 +152,7 @@ fn exam_project(main: &str) -> (tempfile::TempDir, World) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("folio.toml"),
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
-         [components]\nexam = {}\n\n[variants.exam]\ntargets = [\"pdf\"]\n",
+        manifest!("\n[components]\nexam = {}\n\n[variants.exam]\ntargets = [\"pdf\"]\n"),
     )
     .unwrap();
     std::fs::write(dir.path().join("main.fol"), main).unwrap();

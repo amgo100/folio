@@ -6,6 +6,8 @@ use folio::{
     Abs, BuildKey, Diagnostic, Fragment, FragmentItem, Page, Point, Severity, Target, World,
 };
 
+use super::support::{self, manifest};
+
 /// A5 with 15mm margins.
 const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
                     margin-inner: 15mm; margin-outer: 15mm; }\n\
@@ -16,16 +18,14 @@ const RUN_IN: &str = "heading { display: run-in; font-size: 1em; }\n";
 const DECLS: &str = "#element idea() {\n  kind: block\n  body: inline\n}\n\n";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world
-        .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
-        .unwrap();
-    world
-        .set_source("main.fol", &format!("{DECLS}{text}"))
-        .unwrap();
-    world
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n");
+    support::world(
+        manifest,
+        &[
+            ("styles/main.fsty", &format!("{PAGE}{style}")),
+            ("main.fol", &format!("{DECLS}{text}")),
+        ],
+    )
 }
 
 fn pages(world: &World) -> Vec<Page> {
