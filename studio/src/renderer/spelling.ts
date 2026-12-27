@@ -167,7 +167,7 @@ export class Spelling {
     this.show();
     // Through the session's queue, after the calls before it; the core
     // checks the word where it stands then and makes the edit in the same
-    // step (`correctSpelling` in `studio-core.ts`).
+    // step (`correctSpelling` in `window-api.ts`).
     const op = { op: "correctSpelling", misspelling, suggestion } as unknown as Op;
     await this.session.edit(misspelling.path, "Correct spelling", [op]);
   }

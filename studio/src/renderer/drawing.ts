@@ -24,7 +24,7 @@ import type { Overlay } from "@folio/viewer";
 import type { EditEvent } from "../shared/messages.ts";
 import { capture, type PagePlace, pagesOf, placeAt } from "./on-pages.ts";
 
-/** What the drawing editor calls of the core process (`windowApi` in `studio-core.ts`). */
+/** What the drawing editor calls of the core process (`windowApi` in `window-api.ts`). */
 export interface DrawingCore {
   readonly build: Build;
   /** Whether the pages show what the variant hides (#153): drawings are then not opened. */

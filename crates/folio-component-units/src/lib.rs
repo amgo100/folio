@@ -47,7 +47,7 @@ use folio_component::{
     Component, ComponentIssue, ComponentManifest, ComponentName, ComponentsCx, Decimal,
     Declarations, MathArgs, MathError, MathFunctionDecl, MathNode, MathOutput, MathParamDecl,
     MathParamKind, MathSpace, Measured, Name, PropertyDecl, PropertyType, SpeechPiece, Target,
-    TextPiece, Value,
+    TextPiece, Value, suggest,
 };
 
 pub use self::registry::{
@@ -457,39 +457,4 @@ fn constant(args: &MathArgs, registry: &UnitRegistry) -> Result<MathOutput, Math
         plain,
         speech,
     ))
-}
-
-/// The name closest to `word`, if it is close enough to be a likely typo,
-/// as the core suggests names.
-fn suggest<'c>(word: &str, candidates: &[&'c str]) -> Option<&'c str> {
-    let limit = word.chars().count().div_ceil(3).max(1);
-    candidates
-        .iter()
-        .map(|c| (distance(word, c), *c))
-        .filter(|(d, _)| *d <= limit)
-        .min_by_key(|(d, _)| *d)
-        .map(|(_, c)| c)
-}
-
-/// Levenshtein distance, case-insensitive, with `_` and `-` equal.
-fn distance(a: &str, b: &str) -> usize {
-    let norm = |c: char| {
-        if c == '_' {
-            '-'
-        } else {
-            c.to_ascii_lowercase()
-        }
-    };
-    let a: Vec<char> = a.chars().map(norm).collect();
-    let b: Vec<char> = b.chars().map(norm).collect();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.iter().enumerate() {
-        let mut row = vec![i + 1];
-        for (j, cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != cb);
-            row.push((prev[j] + cost).min(prev[j + 1] + 1).min(row[j] + 1));
-        }
-        prev = row;
-    }
-    prev[b.len()]
 }
