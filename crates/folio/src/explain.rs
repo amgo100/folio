@@ -205,6 +205,13 @@ pub fn value_text(value: &folio_component::Value) -> String {
         V::Call(name, _) if name.as_str() == folio_component::DRAWING_FURNITURE => {
             "<drawing>".into()
         }
+        // A component's word, as a stylesheet names it (D-2127-1).
+        V::Call(name, args)
+            if name.as_str() == folio_component::WORD_FURNITURE
+                && let [V::Keyword(key), V::Keyword(component)] = args.as_slice() =>
+        {
+            format!("{name}({component}.{key})")
+        }
         V::Call(name, args) => format!("{name}({})", list(args, ", ")),
         V::Array(items) if items.iter().all(|v| matches!(v, V::Str(_))) => list(items, ", "),
         V::Array(items) => list(items, " "),

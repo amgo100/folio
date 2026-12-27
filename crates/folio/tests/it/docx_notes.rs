@@ -1049,3 +1049,22 @@ fn a_display_in_a_footnote_has_the_size_of_its_text() {
     let style = &style[..style.find("</w:style>").unwrap()];
     assert!(style.contains("<w:sz w:val=\"16\"/>"), "{style}");
 }
+
+/// Past 3999, where Word's roman numerals go on (`mmmm`), Folio writes
+/// digits, and so does the Word file (#2163).
+#[test]
+fn a_roman_footnote_number_past_3999_is_digits() {
+    let world = world(
+        "footnote { numbering: \"i\"; }\n",
+        "#for i in range(4001) [A.#footnote[B.] ]\n",
+    );
+    let (parts, _) = compile(&world);
+    let document = part(&parts, "word/document.xml");
+    let custom = |id: u32, mark: &str| {
+        document.contains(&format!(
+            r#"<w:footnoteReference w:customMarkFollows="1" w:id="{id}"/><w:t xml:space="preserve">{mark}</w:t>"#
+        ))
+    };
+    assert_eq!(document.matches("w:customMarkFollows").count(), 2);
+    assert!(custom(4000, "4000") && custom(4001, "4001"));
+}

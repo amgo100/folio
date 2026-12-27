@@ -3082,7 +3082,7 @@ impl Walk<'_> {
                 r.label
             ),
         );
-        let diagnostic = match crate::project::suggest(&r.label, &labels) {
+        let diagnostic = match folio_component::suggest(&r.label, &labels) {
             Some(close) => diagnostic.with_hint(eco_format!("did you mean `<{close}>`?")),
             None => diagnostic
                 .with_hint("label the element the reference means, such as `= Forces <forces>`"),

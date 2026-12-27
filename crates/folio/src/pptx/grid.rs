@@ -1190,7 +1190,7 @@ impl<'a> Cx<'a> {
             &block
                 .style
                 .value(self.props, self.props.builtin("header-rule"))
-                .and_then(folio_core::layout::stroke),
+                .and_then(|v| folio_component::Stroke::from_border(v, None)),
             grid_under,
         )
         .filter(|_| header_rows > 0)

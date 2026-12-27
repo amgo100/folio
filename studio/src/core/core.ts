@@ -8,7 +8,8 @@ import { createRequire } from "node:module";
 import { serve } from "@folio/client";
 
 import type { CoreMessage, MainMessage, SlideStep } from "../shared/messages.ts";
-import { type Addon, AUTOSAVE_IDLE, StudioCore, windowApi } from "./studio-core.ts";
+import { type Addon, AUTOSAVE_IDLE, StudioCore } from "./studio-core.ts";
+import { windowApi } from "./window-api.ts";
 import { Presentation } from "./present.ts";
 import { dictionaryFolder, loadDictionaries } from "./dictionaries.ts";
 

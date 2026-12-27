@@ -29,8 +29,9 @@ use folio::{Date, Diagnostic, FileRead, Manifest, World};
 use folio_preview::{Event, Options, Outputs, Preview};
 use semver::Version;
 
-use super::build::{Written, build_name_text, declares, error, print, try_write};
-use super::{Color, FAILURE, parse_date, project, toolchain};
+use super::build::{Written, build_name_text, error, print, refuse, try_write};
+use super::project::{self, Served};
+use super::{Color, FAILURE, parse_date, toolchain};
 
 /// The arguments of `folio watch`.
 #[derive(Debug, Args)]
@@ -89,27 +90,19 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
         print(&TextFiles::new(), &[error(message)], color);
         ExitCode::from(FAILURE)
     };
-    let root = match project::find_root(args.root.as_deref()) {
-        Ok(root) => root,
-        Err(message) => return fail(message),
-    };
-    let entry = match project::entry(&root, args.entry.as_deref()) {
-        Ok(entry) => entry,
-        Err(message) => return fail(message),
-    };
     let current = args.compiler.is_some();
-    let Ok(pin) = check_pin(&root, current, color) else {
-        return ExitCode::from(FAILURE);
+    let served = project::serve(
+        args.root.as_deref(),
+        args.entry.as_deref(),
+        current,
+        args.variant.as_slice(),
+        args.version.as_slice(),
+        |warning| print(&warning.files, &warning.diagnostics, color),
+    );
+    let Served { root, entry, pin } = match served {
+        Ok(served) => served,
+        Err(errors) => return refuse(&errors, color),
     };
-    // A variant or version the manifest does not declare is an error, as
-    // for `folio build`. A manifest with errors is the preview's to report.
-    if let Ok(text) = std::fs::read_to_string(root.join(project::MANIFEST))
-        && let Ok(manifest) = Manifest::parse_for(&text, World::MANIFEST, entry.as_ref())
-        && let Err(error) = declares(&manifest, args.variant.as_slice(), args.version.as_slice())
-    {
-        print(&TextFiles::new(), &[error], color);
-        return ExitCode::from(FAILURE);
-    }
     // Whether writing has stopped; held while a revision's outputs are
     // checked and written, since quiet revisions write on threads that may
     // overlap.
@@ -123,7 +116,7 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
     let mut options = Options::new(&root)
         .port(args.port)
         .today(args.today)
-        .entry(entry.clone())
+        .entry(entry)
         .on_event({
             let shown = shown.clone();
             move |event| updated(event, &shown, color)
@@ -175,31 +168,6 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(e.to_string()),
     }
-}
-
-/// Checks the compiler version that the manifest pins, as `folio build`
-/// does when it runs the build itself (`toolchain::check`), and prints the
-/// result. It is an error, `Err`, for another pin without `--compiler
-/// current`, which `folio` hands to the pinned version when it is
-/// installed. Otherwise returns the pin, or `None` for a manifest without a
-/// valid one, which the preview reports.
-fn check_pin(root: &Path, current: bool, color: bool) -> Result<Option<Version>, ()> {
-    let Ok(text) = std::fs::read_to_string(root.join(project::MANIFEST)) else {
-        return Ok(None);
-    };
-    let Some(pin) = Manifest::compiler_pin(&text, World::MANIFEST) else {
-        return Ok(None);
-    };
-    if let Some(diagnostic) = toolchain::check_version(&pin, current) {
-        let failed = diagnostic.is_error();
-        let mut files = TextFiles::new();
-        files.insert(World::MANIFEST, project::MANIFEST, text);
-        print(&files, &[diagnostic], color);
-        if failed {
-            return Err(());
-        }
-    }
-    Ok(Some(pin.v))
 }
 
 /// Whether the manifest on disk pins another compiler version than it did

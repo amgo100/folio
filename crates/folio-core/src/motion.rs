@@ -11,13 +11,11 @@
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{Location, Scalar};
-use folio_syntax::Span;
 
 use crate::db::{Build, Db};
 use crate::eval::{
     Content, Element, MotionKey, Node, Sampled, Value, drawings, is_animation, sampled_motion,
 };
-use crate::project::ProjectPath;
 
 pub use crate::eval::INTERVALS;
 
@@ -144,7 +142,7 @@ fn animation(db: &dyn Db, build: Build<'_>, element: &Element) -> Option<Animati
         });
     }
     let project = build.project(db);
-    let file = file_of(db, build, element.span);
+    let file = build.file_of(db, element.span);
     let key = MotionKey::new(db, project, file.clone(), element.clone(), None);
     let sampled = match sampled_motion(db, key) {
         Sampled::NeedsVariant => {
@@ -220,18 +218,4 @@ fn find_in_content<'a>(content: &'a Content, out: &mut Vec<&'a Element>) {
             _ => {}
         }
     }
-}
-
-/// The project file whose code made the node at `span`.
-fn file_of(db: &dyn Db, build: Build<'_>, span: Span) -> ProjectPath {
-    let project = build.project(db);
-    span.id()
-        .and_then(|id| {
-            project
-                .sources(db)
-                .iter()
-                .find(|(_, file)| file.source(db).id() == id)
-                .map(|(path, _)| path.clone())
-        })
-        .unwrap_or_else(|| project.manifest(db).project.entry.v.clone())
 }

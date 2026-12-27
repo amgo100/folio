@@ -651,6 +651,7 @@ name = "folio-ooxml"
 version = "0.1.0-alpha.7"
 dependencies = [
  "flate2",
+ "folio-component",
  "folio-math",
  "quick-xml 0.42.0",
  "zip",
@@ -665,7 +666,7 @@ dependencies = [
  "folio-draw",
  "folio-fonts",
  "folio-math",
- "gif",
+ "folio-render",
  "hayro-svg",
  "krilla",
  "krilla-svg",

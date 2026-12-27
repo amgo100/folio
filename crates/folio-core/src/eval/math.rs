@@ -24,6 +24,7 @@ use folio_component::{Name, QualifiedName};
 use folio_math::{self as math, Atom, Formula, Line, MathClass, Number, Row};
 use folio_syntax::ast::{self, AstNode, MathTextKind};
 use folio_syntax::{Span, SubRange, SyntaxKind};
+use folio_text::is_combining_mark;
 
 use super::MAX_NESTING;
 use super::content::{Content, Node};
@@ -1723,7 +1724,7 @@ fn combining(row: &Row) -> Option<char> {
         '→' => '\u{20D7}',
         '←' => '\u{20D6}',
         '↔' => '\u{20E1}',
-        c if is_combining(c) => c,
+        c if is_combining_mark(c) => c,
         _ => return None,
     })
 }
@@ -1912,11 +1913,6 @@ fn number_nodes(value: &Number, span: Span, out: &mut Vec<math::Node>) {
         pre_sup: None,
         span,
     })));
-}
-
-/// Whether a character is a combining mark of the blocks that hold accents.
-fn is_combining(c: char) -> bool {
-    matches!(c, '\u{300}'..='\u{36F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}' | '\u{20D0}'..='\u{20FF}' | '\u{FE20}'..='\u{FE2F}')
 }
 
 /// The error of a function of math called with the wrong arguments.

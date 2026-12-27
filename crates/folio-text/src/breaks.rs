@@ -205,7 +205,7 @@ fn hyphenate<'a>(
     let rest = &piece[first..];
     let len = rest
         .char_indices()
-        .find(|&(_, c)| !c.is_alphabetic() && !is_mark(c))
+        .find(|&(_, c)| !c.is_alphabetic() && !is_combining_mark(c))
         .map_or(rest.len(), |(i, _)| i);
     let word = &rest[..len];
     // A word that continues past letters (`H2O`, `don't`) is left whole;
@@ -250,7 +250,7 @@ fn binds<'a>(
     let start = word_end
         .char_indices()
         .rev()
-        .find(|&(_, c)| !c.is_alphanumeric() && !is_mark(c))
+        .find(|&(_, c)| !c.is_alphanumeric() && !is_combining_mark(c))
         .map_or(0, |(i, c)| i + c.len_utf8());
     let word = &word_end[start..];
     if word.is_empty() {
@@ -342,9 +342,9 @@ fn slashes(chars: impl Iterator<Item = char>) -> usize {
         .count()
 }
 
-/// Whether a character is a combining mark, which belongs to the letter
-/// before it.
-fn is_mark(c: char) -> bool {
+/// Whether a character is a combining mark, which belongs to the character
+/// before it and which shapers attach to it.
+pub fn is_combining_mark(c: char) -> bool {
     matches!(c, '\u{300}'..='\u{36F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}' | '\u{20D0}'..='\u{20FF}' | '\u{FE20}'..='\u{FE2F}')
 }
 

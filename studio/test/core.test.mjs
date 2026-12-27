@@ -6,7 +6,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { assetPath, FileStore, projectFilePath, StudioCore, windowApi } from "../dist/core/studio-core.js";
+import { assetPath, FileStore, projectFilePath, StudioCore } from "../dist/core/studio-core.js";
+import { windowApi } from "../dist/core/window-api.js";
 
 const bytes = (text) => new TextEncoder().encode(text);
 const decode = (b) => new TextDecoder().decode(b);

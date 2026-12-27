@@ -27,14 +27,13 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
-use folio::loader::{LoadError, Loader};
 use folio::{Diagnostic, FileKind, Fix, World};
 use folio_syntax::fmt::{self, FormatError};
 use folio_syntax::{DiagSpan, FileId, SyntaxNode};
 
 use super::FmtArgs;
 use super::build::{Report, error, replace};
-use super::project;
+use super::project::{self, Opened};
 use super::{FAILURE, toolchain};
 
 /// The code of the error that `--check` reports for a file that is not
@@ -55,46 +54,39 @@ pub(crate) fn fmt(args: &FmtArgs) -> ExitCode {
 
 /// Formats or checks the project's files; whether there were errors.
 fn run(args: &FmtArgs, report: &mut Report) -> bool {
-    let mut fail = |message: String| {
-        report.diagnostics(&folio::diag::TextFiles::new(), &[error(message)]);
-        true
-    };
-    let root = match project::find_root(args.root.as_deref()) {
-        Ok(root) => root,
-        Err(message) => return fail(message),
-    };
-    let mut loader = match Loader::new(&root) {
-        Ok(loader) => loader,
-        Err(e) => return fail(e.to_string()),
-    };
-    let entry = match project::entry(&root, args.entry.as_deref()) {
-        Ok(entry) => entry,
-        Err(message) => return fail(message),
-    };
     // A world that turns a panic of the evaluations below into an error,
     // so that formatting, which needs no build, still runs.
-    let mut world = match loader.world(World::builder().long_lived(true).entry(entry)) {
-        Ok(world) => world,
-        Err(LoadError::Project(errors)) => {
-            report.diagnostics(&errors.files, &errors.diagnostics);
+    let mut project = match project::open(
+        args.root.as_deref(),
+        args.entry.as_deref(),
+        World::builder().long_lived(true),
+    ) {
+        Ok(project) => project,
+        Err(errors) => {
+            report.refuse(&errors);
             return true;
         }
-        Err(e) => return fail(e.to_string()),
     };
     // The pinned compiler formats, as it builds (SPEC §2.4); a project
     // that pins another version was handed to it before the arguments were
     // parsed (`toolchain::dispatch`).
     let mut diagnostics: Vec<Diagnostic> =
-        toolchain::check(world.manifest(), args.compiler.is_some())
+        toolchain::check(project.world.manifest(), args.compiler.is_some())
             .into_iter()
             .collect();
     if diagnostics.iter().any(Diagnostic::is_error) {
-        report.diagnostics(&world, &diagnostics);
+        report.diagnostics(&project.world, &diagnostics);
         return true;
     }
-    if let Err(e) = loader.load(&mut world, &mut diagnostics) {
-        return fail(e.to_string());
+    if let Err(errors) = project.load(&mut diagnostics) {
+        report.refuse(&errors);
+        return true;
     }
+    let Opened {
+        root,
+        world,
+        loader,
+    } = project;
     // The sources the builds read, under every path they name them by: a
     // file no build reads is left alone, as `folio check` leaves it
     // (D-601-2). Sources are named literally and found from the sources'
@@ -200,7 +192,11 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     }
     let canonical = match root.canonicalize() {
         Ok(path) => path,
-        Err(e) => return fail(format!("cannot read the project directory: {e}")),
+        Err(e) => {
+            let message = format!("cannot read the project directory: {e}");
+            report.diagnostics(&folio::diag::TextFiles::new(), &[error(message)]);
+            return true;
+        }
     };
 
     let mut paths: Vec<String> = world
