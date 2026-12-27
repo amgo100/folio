@@ -74,28 +74,17 @@ export class Inserting {
    */
   async insertTable(): Promise<void> {
     const panels = this.host.panels;
-    const session = this.host.session;
-    if (!panels || !session) return;
+    if (!panels) return;
     const shape = await this.tableDialog.ask();
     if (!shape) return;
-    const { fields, text } = tableItem(shape);
+    const { fields, text, caret } = tableItem(shape);
     const made = await panels.insert.insert({
       name: "grid", label: "Table", detail: "built in", kind: "block", required: [], body: "blocks",
-      entry: null, fields, text,
+      entry: null, fields, text, caret,
     });
     if (!made) {
       this.host.status("No table can be inserted here.");
       return;
-    }
-    // The caret in the first cell: `insert` selects the body's first line,
-    // the first row, whose first pipe it starts at.
-    await session.drained();
-    const range = session.range();
-    const focus = session.focus;
-    const source = focus ? session.text(focus.path) : null;
-    if (range && source !== null) {
-      const row = new TextDecoder().decode(new TextEncoder().encode(source).subarray(range.start, range.end));
-      if (/^\|/u.test(row)) await session.select(range.path, range.start + 2, range.start + 2);
     }
     this.host.status(`Inserted a table of ${shape.rows} × ${shape.columns}: Format > Table adds rows and columns.`);
   }

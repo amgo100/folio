@@ -1178,14 +1178,19 @@ export class EditorSession {
     return this.run(async () => {
       await this.endComposition();
       await this.ensureOpen(path);
-      if (this.focus?.path !== path || this.focus.offset !== focus) this.selects += 1;
-      this.anchor = { path, offset: anchor };
-      this.focus = { path, offset: focus };
-      this.goalX = null;
-      this.typing = null;
-      await this.reach();
-      this.emit({ kind: "selection" });
+      await this.choose(path, anchor, focus);
     }).then(() => undefined);
+  }
+
+  /** `select`, run in the queue. */
+  private async choose(path: string, anchor: number, focus: number): Promise<void> {
+    if (this.focus?.path !== path || this.focus.offset !== focus) this.selects += 1;
+    this.anchor = { path, offset: anchor };
+    this.focus = { path, offset: focus };
+    this.goalX = null;
+    this.typing = null;
+    await this.reach();
+    this.emit({ kind: "selection" });
   }
 
   /**
@@ -1193,16 +1198,24 @@ export class EditorSession {
    * before are made, as an undo step of its own: what a host's panels do
    * (set a field or the classes of an element, insert one). The caret
    * moves through it, or with `caret: "end"` to the end of its last
-   * change. Resolves with the editing event, or null where the core
-   * refused it (reported to `onError`).
+   * change, or where a function of the edit made says, as `select` would
+   * put it, before anything typed since the call. Resolves with the
+   * editing event, or null where the core refused it (reported to
+   * `onError`).
    */
-  edit(path: string, label: string, ops: Op[], options: { caret?: "map" | "end" } = {}): Promise<EditEvent | null> {
+  edit(path: string, label: string, ops: Op[], options: {
+    caret?: "map" | "end" | ((event: EditEvent) => { anchor: number; focus: number } | null);
+  } = {}): Promise<EditEvent | null> {
     return this.run(async () => {
       await this.endComposition();
       await this.ensureOpen(path);
       this.typing = null;
       const event = await this.core.transact(path, label, ops, this.nextGroup());
-      this.apply(event, options.caret ?? "map");
+      const caret = options.caret ?? "map";
+      this.apply(event, typeof caret === "string" ? caret : "map");
+      const at = typeof caret === "string" || event.changes.length === 0 ? null : caret(event);
+      // The edit is made whether the caret's page can be had or not.
+      if (at) await this.choose(path, at.anchor, at.focus).catch((error) => this.report(error));
       return event;
     }).then((event) => event ?? null);
   }

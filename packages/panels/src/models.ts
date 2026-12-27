@@ -18,7 +18,8 @@ import type {
 } from "./core.ts";
 import { formOfFields, sourceOf, stepped } from "./inspector.ts";
 import {
-  blockEnd, callOf, caretIn, headOf, type InsertItem, itemOfEntry, itemOfInsertable, sourceText, uniqueNames,
+  blockEnd, callOf, caretIn, headOf, type InsertItem, indented, itemOfEntry, itemOfInsertable, sourceText,
+  uniqueNames,
 } from "./insert.ts";
 
 /** Something a panel shows, with listeners. */
@@ -574,10 +575,14 @@ export class InsertMenu extends Model {
       const ops: Op[] = before ? [{ op: "insertText", at: start, text: before }] : [];
       const at = start + byteLength(before);
       ops.push({ op: "insertCall", range: before ? { start: at, end: at } : { start, end }, source: out.text });
-      const event = await session.edit(path, label, ops);
+      const event = await session.edit(path, label, ops, {
+        caret: ({ changes }) => {
+          const base = writtenAt(changes, out.text) ?? start + byteLength(before);
+          const [anchor, focus] = out.caret.map((c) => base + byteLength(out.text.slice(0, c))) as [number, number];
+          return { anchor, focus };
+        },
+      });
       if (!event || event.changes.length === 0) return false;
-      const base = writtenAt(event.changes, out.text) ?? start + byteLength(before);
-      await session.select(path, base + byteLength(out.text.slice(0, out.caret[0])), base + byteLength(out.text.slice(0, out.caret[1])));
       await this.panels.refreshAround();
       return true;
     }
@@ -622,14 +627,21 @@ export class InsertMenu extends Model {
     if (before || after) ops.push({ op: "editSource", range: { start: at, end: at }, text: before + after });
     const callAt = at + byteLength(before);
     ops.push({ op: "insertElement", at: callAt, callee: it.name, fields: it.fields, body });
-    const event = await session.edit(path, label, ops);
-    if (!event || event.changes.length === 0) return false;
     const call = callOf(it, indent, nl);
-    const caret = caretIn(call, headOf(it).length);
-    const base = writtenAt(event.changes, call) ?? callAt;
-    const start = base + byteLength(call.slice(0, caret.start));
-    const end = base + byteLength(call.slice(0, caret.end));
-    await session.select(path, start, end);
+    let caret = caretIn(call, headOf(it).length);
+    if (it.text !== null && it.caret !== undefined) {
+      // After the head and its `[`, the text up to there as it is written.
+      const place = headOf(it).length + 1 + indented(it.text.slice(0, it.caret), indent, nl).length;
+      caret = { start: place, end: place };
+    }
+    // Put there with the edit, so that what is typed meanwhile goes there.
+    const event = await session.edit(path, label, ops, {
+      caret: ({ changes }) => {
+        const base = writtenAt(changes, call) ?? callAt;
+        return { anchor: base + byteLength(call.slice(0, caret.start)), focus: base + byteLength(call.slice(0, caret.end)) };
+      },
+    });
+    if (!event || event.changes.length === 0) return false;
     await this.panels.refreshAround();
     return true;
   }
