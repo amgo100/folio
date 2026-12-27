@@ -425,13 +425,7 @@ fn render_regions(
         if given.is_empty() {
             return Some(true);
         }
-        let file = element.span.id().and_then(|id| {
-            project
-                .sources(db)
-                .iter()
-                .find(|(_, file)| file.source(db).id() == id)
-                .map(|(path, _)| path.clone())
-        })?;
+        let file = crate::db::path_of(db, project, element.span)?;
         let body =
             crate::eval::live_body_at(db, project, file, mode.clone(), origin?, element, given)?;
         let Some(body) = body else {
@@ -944,7 +938,7 @@ impl Blocks<'_> {
             return;
         }
         let run = std::mem::take(&mut self.run);
-        let span = run.iter().find_map(node_span).unwrap_or(Span::detached());
+        let span = run.iter().find_map(Node::span).unwrap_or(Span::detached());
         let body: Content = run.into_iter().collect();
         let paragraph = match self.memo {
             Some(db) => made_paragraph(db, body, span).clone(),
@@ -1493,16 +1487,6 @@ fn is_doc(name: &QualifiedName) -> bool {
 
 fn doc_name() -> QualifiedName {
     QualifiedName::unqualified(Name::new("doc").expect("built-in names are identifiers"))
-}
-
-fn node_span(node: &Node) -> Option<Span> {
-    match node {
-        Node::Text { span, .. } => Some(*span),
-        Node::Element(element) => Some(element.span),
-        Node::Slot(slot) => Some(slot.span),
-        Node::Rule(rule) => Some(rule.span()),
-        Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) | Node::Quote { .. } => None,
-    }
 }
 
 /// Reports labels that more than one element has: a reference to one could

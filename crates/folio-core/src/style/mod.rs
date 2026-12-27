@@ -109,7 +109,8 @@ pub use self::tree::{
     pre_pass, slide_masters, styles,
 };
 pub(crate) use self::tree::{
-    Child, Restyler, StepDecl, content_elements, plain_view, styled_children, styled_with_steps,
+    Child, Restyler, StepDecl, content_elements, holding, plain_view, styled_children,
+    styled_with_steps,
 };
 pub(crate) use self::tree::{ScopedMaster, master_view, scoped_masters};
 pub use self::value::{Declared, Sizes, TokenScope, coerce, compute, compute_sized};
