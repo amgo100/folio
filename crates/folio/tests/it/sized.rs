@@ -375,13 +375,14 @@ fn a_full_page_box_with_padding_and_a_border_fits_the_body() {
         ),
     ];
     // The heights of the answer spaces' content boxes, by case: the body
-    // less the box's padding and border, and less the outer box's.
+    // less the box's padding and border, and less the outer box's and the
+    // 11pt above and below the box that it holds.
     let body = Abs::mm(180.0);
     let heights = [
         None,
         Some(body - Abs::pt(14.0)),
         None,
-        Some(body - Abs::pt(28.0)),
+        Some(body - Abs::pt(28.0 + 22.0)),
     ];
     for ((style, text), height) in cases.into_iter().zip(heights) {
         let world = world(style, &format!("Before.\n\n{text}\nAfter.\n"));

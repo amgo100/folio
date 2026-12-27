@@ -2253,3 +2253,68 @@ fn incremental_layout_of_short_and_level_sets_matches_a_fresh_build() {
         assert_eq!(pdf(&world), pdf(&fresh), "after {from:?}");
     }
 }
+
+/// Where the first line on a page of `sheet` and `main` that starts with
+/// `text` stands, from the page's top left corner.
+fn line_at(sheet: &str, main: &str, text: &str) -> Point {
+    let world = world_with(main, &format!("{SHEET}{sheet}"));
+    let pages = pages(&world);
+    let runs = pages.pages.iter().flat_map(|page| page_runs(page));
+    (runs.into_iter().find(|(_, t)| t.starts_with(text)))
+        .unwrap_or_else(|| panic!("a line that starts with {text:?}"))
+        .0
+}
+
+/// The spaces after the last paragraph of a column set collapse with those
+/// after the set, as they would without columns (#1166).
+#[test]
+fn the_space_after_a_set_is_as_without_columns() {
+    let gap = |sheet: &str, class: &str| {
+        let main = format!(
+            "{ELEMENT}#set(class: \"{class}\")[\nLeft column.\n\n\
+             #set(class: \"cut\")[Right column.]\n]\n\n#set(class: \"after\")[After.]\n"
+        );
+        (line_at(sheet, &main, "After").y - line_at(sheet, &main, "Right").y).to_pt()
+    };
+    let spaces = "paragraph { space-before: 0pt; space-after: 9pt; }\n\
+                  .after { space-before: 4pt; }\n.cut { break-before: column; }\n";
+    for sheet in [
+        spaces.to_string(),
+        // The larger space is outside the set.
+        spaces.replace("space-before: 4pt", "space-before: 20pt"),
+        // Inside the padding of the set's element.
+        format!("{spaces}.one, .two {{ padding: 5pt; }}\n"),
+        // Held in the box of the set's last block.
+        format!("{spaces}.cut {{ padding: 5pt; }}\n"),
+    ] {
+        let (one, two) = (gap(&sheet, "one"), gap(&sheet, "two"));
+        assert!(
+            (two - one).abs() < 0.01,
+            "{one}pt, in columns {two}pt: {sheet}"
+        );
+    }
+}
+
+/// A set in a table cell that starts or ends with a padded block keeps its
+/// columns: the room it is laid out in counts the spaces that the padding
+/// holds (#1167).
+#[test]
+fn a_set_in_a_cell_with_padded_blocks_keeps_its_columns() {
+    let sheet = "paragraph { space-before: 9pt; space-after: 9pt; }\n.boxed { padding: 4pt; }\n\
+                 .right { break-before: column; }\n";
+    let main = format!(
+        "{ELEMENT}#grid(column-tracks: (1fr,))[#cell[#set(class: \"two\")[\n\
+         #set(class: \"boxed\")[Left column.]\n\n\
+         #set(class: \"boxed right\")[Right column.]\n]]]\n"
+    );
+    let left = line_at(sheet, &main, "Left");
+    let right = line_at(sheet, &main, "Right");
+    assert!(
+        right.x.to_pt() > left.x.to_pt() + 100.0,
+        "{left:?} {right:?}"
+    );
+    assert!(
+        (right.y - left.y).to_pt().abs() < 0.01,
+        "{left:?} {right:?}"
+    );
+}

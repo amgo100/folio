@@ -4341,7 +4341,12 @@ fn natural_spaces(
     // What leaves the text has no line of PowerPoint's in it.
     let under = |l: &Location| {
         let set = line_sets.get(l).filter(|_| owners.contains(l));
-        half(l) - set.map_or(0, LineSet::deeper)
+        // The leading below a set's last line is below its box already.
+        let half = match extents.unled_below.contains(l) {
+            true => 0,
+            false => half(l),
+        };
+        half - set.map_or(0, LineSet::deeper)
     };
     let boxes = |l: &Location| extents.get(l).map_or(&[][..], |e| e.as_slice());
     let first = |l: &Location| boxes(l).first().copied();
@@ -4432,6 +4437,9 @@ fn title_spaces(
             }
             if extents.unled.contains(owner) {
                 own.unled.insert(*owner);
+            }
+            if extents.unled_below.contains(owner) {
+                own.unled_below.insert(*owner);
             }
             if let Some((inside, leading)) = inside(*owner) {
                 insides.insert(*owner, inside);
@@ -6401,11 +6409,18 @@ fn block_spaces(owners: &[Location], measured: Measured<'_>) -> Vec<Option<(i64,
             let above = on_lines(before).filter(|(p, ..)| *p == page);
             let foot = match above {
                 Some((.., foot)) => foot,
-                None => boxed(before)?
-                    .iter()
-                    .filter(|(p, _)| *p == page)
-                    .map(|(_, f)| f.y + f.height - half(before) + deeper(before))
-                    .max()?,
+                None => {
+                    // Below the box already, at the foot of a set.
+                    let below = match measured.extents.unled_below.contains(&owners[before]) {
+                        true => 0,
+                        false => half(before),
+                    };
+                    boxed(before)?
+                        .iter()
+                        .filter(|(p, _)| *p == page)
+                        .map(|(_, f)| f.y + f.height - below + deeper(before))
+                        .max()?
+                }
             };
             Some(((top - foot).max(0), own.is_some() && above.is_some()))
         })
@@ -14069,6 +14084,9 @@ struct Extents {
     /// The blocks whose first line starts a column set of one column, which
     /// layout keeps the leading above it outside of (SPEC §3.3).
     unled: HashSet<Location>,
+    /// The blocks whose last line ends a column set, which layout keeps the
+    /// leading below it outside of too (SPEC §3.3).
+    unled_below: HashSet<Location>,
     /// The left and right edges of the column set of one column each block
     /// in one stands in, in EMU.
     single: HashMap<Location, (i64, i64)>,
@@ -14426,13 +14444,19 @@ fn boxes(
         columns: Option<Location>,
         /// Whether a box there keeps the leading at the set's top.
         kept: bool,
+        /// The foot of the innermost column set, of one column or more.
+        foot: Option<Abs>,
         unled: HashSet<Location>,
+        unled_below: HashSet<Location>,
         single: HashMap<Location, (i64, i64)>,
     }
     impl Walk<'_> {
         fn walk(&mut self, fragment: &Fragment, origin: folio_component::Point, page: usize) {
             let location = fragment.location();
-            let outer = (self.set, self.columns, self.kept);
+            let outer = (self.set, self.columns, self.kept, self.foot);
+            if fragment.one_column || self.columned.contains(&location) {
+                self.foot = Some(origin.y + fragment.size.height);
+            }
             if fragment.one_column {
                 self.set = Some((location, origin, fragment.size.width));
                 self.columns = self.columns.filter(|of| *of != location);
@@ -14476,6 +14500,14 @@ fn boxes(
                 {
                     self.unled.insert(location);
                 }
+                let foot = origin.y + fragment.size.height;
+                let ends = |set: Abs| (set - foot).to_pt().abs() < 0.01;
+                // By the last of its boxes, as one of them may end a column
+                // that it goes on from.
+                match self.foot.is_some_and(ends) && !self.kept {
+                    true => self.unled_below.insert(location),
+                    false => self.unled_below.remove(&location),
+                };
                 self.first_lines.entry(location).or_insert_with(|| {
                     let marker = self.markers.get(&location);
                     let marker =
@@ -14514,7 +14546,7 @@ fn boxes(
                     _ => {}
                 }
             }
-            (self.set, self.columns, self.kept) = outer;
+            (self.set, self.columns, self.kept, self.foot) = outer;
         }
     }
     let mut walk = Walk {
@@ -14531,7 +14563,9 @@ fn boxes(
         set: None,
         columns: None,
         kept: false,
+        foot: None,
         unled: HashSet::new(),
+        unled_below: HashSet::new(),
         single: HashMap::new(),
     };
     for (i, page) in pages.pages.iter().enumerate() {
@@ -14543,6 +14577,7 @@ fn boxes(
         first_lines,
         lone,
         unled,
+        unled_below,
         single,
         ..
     } = walk;
@@ -14563,6 +14598,7 @@ fn boxes(
         first_lines,
         lone,
         unled,
+        unled_below,
         single,
         ..Extents::default()
     };

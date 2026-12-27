@@ -2831,9 +2831,11 @@ fn a_title_that_holds_blocks_stands_on_layouts_baseline() {
     // By its first paragraph, where it holds several.
     let several = of(&make("blocks", "#banner[\n    Named\n\n    Second\n  ]"));
     close(several[1], inline[1]);
-    // And below what stands above that in the element.
+    // And below what stands above that in the element: its padding, which
+    // holds half the leading of the line, 0.65em of 11pt, at the top of the
+    // area too (D-1166-1).
     let padded = of(&make("blocks", "#banner(class: \"low\")[Named]"));
-    close(padded[1], inline[1] + 6.0);
+    close(padded[1], inline[1] + 6.0 + 3.6);
 }
 
 /// A slide whose title is a `banner` that holds blocks, 20pt high.

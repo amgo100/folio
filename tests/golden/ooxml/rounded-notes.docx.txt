@@ -565,7 +565,7 @@
                 <wp:positionV relativeFrom="paragraph">
                   <wp:posOffset>50800</wp:posOffset>
                 </wp:positionV>
-                <wp:extent cx="4248000" cy="1008226"/>
+                <wp:extent cx="4248000" cy="1087601"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
                 <wp:wrapTopAndBottom/>
                 <wp:docPr descr="" id="7" name="project.example"/>
@@ -577,7 +577,7 @@
                       <wps:spPr>
                         <a:xfrm>
                           <a:off x="0" y="0"/>
-                          <a:ext cx="4248000" cy="1008226"/>
+                          <a:ext cx="4248000" cy="1087601"/>
                         </a:xfrm>
                         <a:custGeom>
                           <a:avLst/>
@@ -586,7 +586,7 @@
                           <a:cxnLst/>
                           <a:rect b="b" l="l" r="r" t="t"/>
                           <a:pathLst>
-                            <a:path h="1008226" w="4248000">
+                            <a:path h="1087601" w="4248000">
                               <a:moveTo>
                                 <a:pt x="0" y="0"/>
                               </a:moveTo>
@@ -595,11 +595,11 @@
                               </a:lnTo>
                               <a:arcTo hR="76200" stAng="16200000" swAng="5400000" wR="76200"/>
                               <a:lnTo>
-                                <a:pt x="4248000" y="932026"/>
+                                <a:pt x="4248000" y="1011401"/>
                               </a:lnTo>
                               <a:arcTo hR="76200" stAng="0" swAng="5400000" wR="76200"/>
                               <a:lnTo>
-                                <a:pt x="76200" y="1008226"/>
+                                <a:pt x="76200" y="1087601"/>
                               </a:lnTo>
                               <a:arcTo hR="76200" stAng="5400000" swAng="5400000" wR="76200"/>
                               <a:lnTo>

@@ -488,6 +488,8 @@ pub(super) fn anchor(
                 let body = pages.pages[page].master.body;
                 let starts = (at.y - body.origin.y).to_pt().abs() < 0.01;
                 let more = match laid.len() > 1 && !rooms && starts {
+                    // Folio keeps it too inside padding or a border.
+                    true if k == 0 && inset_top > Abs::zero() => Abs::zero(),
                     true => {
                         let on = (&range, page, k == 0);
                         page_leading((cx, made), drafts, pages, paragraphs, on)
