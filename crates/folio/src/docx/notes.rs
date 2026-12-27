@@ -27,6 +27,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use folio_component::{Abs, Location, MAX_ROMAN, Value, roman};
+use folio_core::resolve::{Resolution, Target};
 use folio_core::text::{CollectedParagraph, TableRole, TextAnchor, TextBlock, TextFlow};
 use folio_ooxml::docx::drawing::{
     Anchored, Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
@@ -378,8 +379,8 @@ fn plan(
             r.footnotes.iter().any(|f| {
                 f.location == note.location
                     && f.numbered_marker
-                    && (f.pattern.as_ref()).is_some_and(|p| p.counts() && word_counts(p, f.value))
-            })
+                    && f.pattern.as_ref().is_some_and(|p| p.counts())
+            }) && word_counts(r, note.location)
         });
     if !numbered {
         made.custom = Some(match text.is_empty() {
@@ -2207,14 +2208,34 @@ fn word_text(format: NoteFormat, n: u64) -> String {
     }
 }
 
-/// Whether Word may write a footnote's number itself: not a roman one past
-/// [`MAX_ROMAN`], where Word goes on with `mmmm` and Folio writes digits.
-fn word_counts(pattern: &folio_core::resolve::Pattern, value: u64) -> bool {
-    value <= MAX_ROMAN
-        || !matches!(
-            note_format(pattern),
-            Some(NoteFormat::LowerRoman | NoteFormat::UpperRoman)
-        )
+/// Whether Word may count a footnote itself, as [`counts_alike`] says of its
+/// number in the format Word has for all footnotes, that of the first it
+/// numbers ([`numbering`]).
+fn word_counts(resolution: &Resolution, note: Location) -> bool {
+    let number = resolution.number(Target::element(note));
+    let Some(&value) = number.and_then(|number| number.values.first()) else {
+        return true;
+    };
+    let first = (resolution.footnotes.iter())
+        .filter(|f| f.numbered_marker)
+        .find_map(|f| f.pattern.as_ref().filter(|p| p.counts()));
+    counts_alike(
+        first.and_then(note_format),
+        value,
+        resolution.footnotes_per_page,
+    )
+}
+
+/// Whether Word counts past `value` in a format as Folio does: not past
+/// [`MAX_ROMAN`] in roman numerals, which Word goes on with as `mmmm` where
+/// Folio writes digits. Numbers that start again on each page stay small,
+/// and Word's own follow its pages, whatever the value.
+fn counts_alike(format: Option<NoteFormat>, value: u64, per_page: bool) -> bool {
+    let roman = matches!(
+        format,
+        Some(NoteFormat::LowerRoman | NoteFormat::UpperRoman)
+    );
+    per_page || value <= MAX_ROMAN || !roman
 }
 
 /// The format Word writes a pattern's numbers in, where it has one.
@@ -2234,4 +2255,20 @@ fn note_format(pattern: &folio_core::resolve::Pattern) -> Option<NoteFormat> {
         .iter()
         .find(|(_, expected)| shown.iter().zip(expected).all(|(a, b)| a == b))
         .map(|(format, _)| *format)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn word_counts_roman_footnotes_to_3999() {
+        let roman = Some(NoteFormat::LowerRoman);
+        assert!(counts_alike(roman, 3999, false));
+        assert!(!counts_alike(roman, 4000, false));
+        assert!(!counts_alike(Some(NoteFormat::UpperRoman), 4000, false));
+        assert!(counts_alike(roman, 4000, true));
+        assert!(counts_alike(Some(NoteFormat::Decimal), 4000, false));
+        assert!(counts_alike(None, 4000, false));
+    }
 }
