@@ -44,8 +44,10 @@ use folio_ooxml::deck::motion::Begin;
 use folio_ooxml::deck::{DeckPicture, DeckSlide, Shape};
 use folio_ooxml::provenance::ProvenanceId;
 
+use super::extents::Boxes;
+use super::matched::Draft;
 use super::motion::{Cx, insert, replace, visible};
-use super::{Boxes, Draft, Drawings, FreeKind};
+use super::place::{Drawings, FreeKind};
 
 /// The animations of a build that play a flipbook, by the `draw` instance
 /// of their final state: those that start on a step, are not a pure

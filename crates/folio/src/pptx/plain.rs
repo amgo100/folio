@@ -12,12 +12,52 @@
 //! A slide's steps are clicks with PowerPoint's own effects where it has
 //! them; a step they cannot show is a slide of its own.
 
-use folio_core::pipeline::slides::{SlideLayout, SlideSheet};
-use folio_core::pipeline::steps::{StepControl, StepStyles};
-use folio_ooxml::deck::Align;
-use folio_ooxml::template::{Template, TemplateLayout};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-use super::*;
+use ecow::EcoString;
+use folio_component::{Location, Mapping, Value};
+use folio_core::diag::{self, Diagnostic};
+use folio_core::eval::Element;
+use folio_core::pipeline::slides::{Slide, SlideLayout, SlideSheet, Slides};
+use folio_core::pipeline::steps::{Effect, StepControl, StepStyles};
+use folio_core::style::Styled;
+use folio_core::text::{TableRole, TextBlock, TextFlow, collect_text};
+use folio_ooxml::deck::{
+    Align, AreaPlaceholder, AreaText, Bullet, Color, DeckRun, DeckSlide, Frame, Layout,
+    LayoutPlaceholder, Master, Paragraph, PlaceholderKind, Shape, Shrink, Table, TableCell,
+    TextBody, TextStyle,
+};
+use folio_ooxml::provenance::ProvenanceId;
+use folio_ooxml::report::SplitReason;
+use folio_ooxml::template::{Template, TemplateLayout};
+use folio_ooxml::theme::{ColorSlot, Rgb};
+use folio_syntax::Span;
+
+use super::boxed::{BlockId, block_id};
+use super::cx::Cx;
+use super::drawings::math_tabs;
+use super::extents::{Boxes, Extents, Marks, Raised, boxes, has_words, raised};
+use super::finish::{MadeSlides, finish};
+use super::fit::{
+    Fitting, INSET_X, INSET_Y, Overflow, WHOLE, report_shrunk, shrink_text, shrinking,
+};
+use super::inline_boxes::InlineParts;
+use super::lines::{
+    LineSet, SINGLE, leading_of, line_sets_of, most_percent, percent_for, percent_of, pitch_of,
+};
+use super::looks::Look;
+use super::measured::{Measured, space_points};
+use super::place::{Drawings, Free, FreeKind, place, with_paragraphs_of};
+use super::placeholders::{
+    area_frame, area_places, default_body, default_frame, frame_of_area, stand_in, title_part,
+};
+use super::setup::Setup;
+use super::steps::{Shown, StepView};
+use super::styles::{ThemeFonts, rgb_color, run_style};
+use super::table::grid_overflows;
+use super::{EMU_PER_PT, Made, Unplayed, coverage, grid, native, parts};
+use crate::office_shapes::{emu, emu_pt};
+
 use arrange::{Node, Page, Slot, Sort, What};
 use layouts::Layouts;
 
@@ -133,33 +173,33 @@ struct Walked {
 
 /// What the slides are made of.
 #[derive(Clone, Copy)]
-pub(super) struct Of<'a, 'b> {
-    pub styled: &'a Styled,
-    pub sheet: &'a SlideSheet,
-    pub slides: &'b Slides,
-    pub frames: &'b [[Frame; 2]],
-    pub layout_index: &'b HashMap<EcoString, usize>,
+struct Of<'a, 'b> {
+    styled: &'a Styled,
+    sheet: &'a SlideSheet,
+    slides: &'b Slides,
+    frames: &'b [[Frame; 2]],
+    layout_index: &'b HashMap<EcoString, usize>,
     /// The layouts, the template's where there is one.
-    pub declared: &'b [Layout],
-    pub others: &'b [(EcoString, Master)],
-    pub master: &'b Master,
-    pub fonts: &'b ThemeFonts,
-    pub notes_font: Option<&'b str>,
-    pub note_elements: &'b HashMap<Location, &'a Element>,
-    pub step_styles: Option<&'b std::sync::Arc<StepStyles>>,
-    pub template: Option<&'b Template>,
-    pub size: (i64, i64),
-    pub scale: (f64, f64),
+    declared: &'b [Layout],
+    others: &'b [(EcoString, Master)],
+    master: &'b Master,
+    fonts: &'b ThemeFonts,
+    notes_font: Option<&'b str>,
+    note_elements: &'b HashMap<Location, &'a Element>,
+    step_styles: Option<&'b std::sync::Arc<StepStyles>>,
+    template: Option<&'b Template>,
+    size: (i64, i64),
+    scale: (f64, f64),
 }
 
 /// The slides, as [`Made`] has them.
-pub(super) struct Built {
-    pub slides: Vec<DeckSlide>,
-    pub groups: Vec<(usize, std::ops::Range<usize>, usize)>,
-    pub plannings: Vec<coverage::Recorded>,
-    pub layouts: Vec<Layout>,
+struct Built {
+    slides: Vec<DeckSlide>,
+    groups: Vec<(usize, std::ops::Range<usize>, usize)>,
+    plannings: Vec<coverage::Recorded>,
+    layouts: Vec<Layout>,
     /// The declared layout each of the layouts comes from, by its place.
-    pub bases: Vec<usize>,
+    bases: Vec<usize>,
 }
 
 /// Where Folio's layout sets what is not text.
@@ -187,8 +227,49 @@ struct Source<'s> {
     master: usize,
 }
 
+/// The deck.
+pub(super) fn deck<'a>(mut cx: Cx<'a>, setup: Setup<'a>) -> Made {
+    cx.parents = folio_core::mapping::parents_of(setup.root);
+    let made = slides(
+        &mut cx,
+        Of {
+            styled: setup.styled,
+            sheet: setup.sheet,
+            slides: &setup.slides,
+            frames: &setup.frames,
+            layout_index: &setup.layout_index,
+            declared: &setup.layouts,
+            others: &setup.others,
+            master: &setup.master,
+            fonts: &setup.fonts,
+            notes_font: setup.notes_font.as_deref(),
+            note_elements: &setup.note_elements,
+            step_styles: setup.step_styles.as_ref(),
+            template: setup.template.as_ref().map(|(_, read)| &**read),
+            size: setup.size,
+            scale: setup.scale,
+        },
+        setup.layouts.clone(),
+    );
+    let setup = Setup {
+        layouts: made.layouts,
+        frames: Vec::new(),
+        ..setup
+    };
+    let made = MadeSlides {
+        slides: made.slides,
+        groups: made.groups,
+        plannings: made.plannings,
+        dynamics: Default::default(),
+        unplayed: Unplayed::default(),
+        played: None,
+        bases: made.bases,
+    };
+    finish(cx, setup, made)
+}
+
 /// Makes the deck's slides.
-pub(super) fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>) -> Built {
+fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>) -> Built {
     cx.plain = Some(Box::new(State {
         scale: of.scale,
         ..State::default()

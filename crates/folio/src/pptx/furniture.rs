@@ -16,8 +16,12 @@ use folio_ooxml::deck::{
 };
 use folio_ooxml::provenance::ProvenanceId;
 
-use super::{Cx, Look, TextLine, ThemeFonts, emu, run_style};
+use super::cx::Cx;
+use super::lines::TextLine;
+use super::looks::Look;
+use super::styles::{ThemeFonts, run_style};
 use crate::docx::embed::Extra;
+use crate::office_shapes::emu;
 
 /// Gives each slide of `fitted` the furniture of its source slide's first
 /// page in `pages`: `groups` holds the slides each source slide made, by

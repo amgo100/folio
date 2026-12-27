@@ -3,7 +3,20 @@
 //! squared paper (`background-grid`) is drawn, where Folio's layout of the
 //! slide sets each. The lines of one block are one path.
 
-use super::*;
+use std::collections::HashSet;
+
+use folio_component::{Abs, Fragment, FragmentItem, Location};
+use folio_core::style::{ComputedStyle, Properties};
+use folio_core::text::{SpaceKind, TableRole, TextBlock, TextFlow};
+use folio_ooxml::deck::{Shape, TextBody};
+use folio_ooxml::provenance::ProvenanceId;
+use folio_ooxml::theme::{ColorSlot, Rgb};
+use folio_syntax::Span;
+
+use super::cx::{Cx, Render};
+use super::looks::{Backdrop, mark};
+use super::table::is_row;
+use crate::office_shapes::emu;
 
 /// How the name of a shape of ruled lines ends, after its element's.
 const NAME: &str = " ruled lines";

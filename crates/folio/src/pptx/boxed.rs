@@ -5,9 +5,17 @@
 //! a shape where layout sets it, and the text is divided into the pieces
 //! that stand in them, between them and below them, each a text box.
 
-use folio_ooxml::deck::Panel;
+use std::collections::HashSet;
 
-use super::*;
+use folio_component::Location;
+use folio_core::text::TextBlock;
+use folio_ooxml::deck::{Frame, Panel, TextBody};
+
+use super::grid;
+use super::lines::SINGLE;
+use super::looks::Look;
+use super::measured::{Measured, natural_spaces, rounded_space};
+use crate::office_shapes::emu;
 
 /// A block on the way from an element or a cell down to one inside it: its
 /// location, and how many boxes of that location stand before it in the
@@ -35,7 +43,7 @@ pub(super) enum Mark {
 /// text, or is a row, whose cells are texts of their own.
 #[derive(Debug, Clone)]
 pub(super) struct InnerBox {
-    /// The way down to the block from the text's own ([`nested_box`]).
+    /// The way down to the block from the text's own ([`super::extents::nested_box`]).
     pub(super) path: Vec<Step>,
     pub(super) look: Look,
     pub(super) block: BlockId,

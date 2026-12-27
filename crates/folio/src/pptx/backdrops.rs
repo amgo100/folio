@@ -11,7 +11,8 @@ use folio_core::style::MasterStyle;
 use folio_ooxml::deck::{BackdropShape, Frame, Layout, MasterBackdrops};
 use folio_ooxml::provenance::ProvenanceId;
 
-use super::Cx;
+use super::cx::Cx;
+use crate::office_shapes::emu;
 
 /// The shapes of the backdrops of the masters a deck writes, in the order it
 /// writes them, each by its index in the sheet; `layouts` are the deck's,
@@ -129,8 +130,7 @@ fn backdrop_shapes(
                 .push(("backdrop", piece.drawing.name.clone(), provenance));
             continue;
         }
-        let scaled =
-            |abs: folio_component::Abs, by: f64| (super::emu(abs) as f64 * by).round() as i64;
+        let scaled = |abs: folio_component::Abs, by: f64| (emu(abs) as f64 * by).round() as i64;
         out.push(BackdropShape {
             frame: Frame {
                 x: scaled(piece.at.x, scale.0),
