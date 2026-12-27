@@ -597,7 +597,7 @@ impl Vm<'_> {
                             let names: Vec<String> =
                                 slots.iter().map(|s| format!("`#{}[..]`", s.name)).collect();
                             return Err(EvalError::new(
-                                node_span(other).unwrap_or(span),
+                                other.span().unwrap_or(span),
                                 eco_format!("the body of `{name}` holds only its slots"),
                             )
                             .with_hint(eco_format!("put this content in {}", names.join(" or ")))
@@ -1199,17 +1199,6 @@ pub(crate) fn misplaced_slot(slot: &Slot) -> EvalError {
             slot.parent
         ),
     )
-}
-
-/// Where a node was made, if it records it.
-fn node_span(node: &Node) -> Option<Span> {
-    match node {
-        Node::Text { span, .. } => Some(*span),
-        Node::Element(element) => Some(element.span),
-        Node::Slot(slot) => Some(slot.span),
-        Node::Rule(rule) => Some(rule.span()),
-        Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) | Node::Quote { .. } => None,
-    }
 }
 
 fn check_classes(names: &[Value], span: Span) -> EvalResult<()> {
