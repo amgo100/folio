@@ -10,8 +10,8 @@
 use std::collections::HashSet;
 
 use folio_component::{
-    Abs, Color, Fragment, FragmentItem, LineCap, Location, Name, Paint, Path, Point, Rect, Role,
-    RuntimeSignature, Shape, Size, SourceRef, Stroke, Value, View,
+    Abs, Color, Fragment, FragmentItem, LineCap, Location, Name, Paint, Path, PathItem, Point,
+    Rect, Role, RuntimeSignature, Shape, Size, SourceRef, Stroke, Value, View,
 };
 
 use super::sites::{Site, advance, area, own_glyphs};
@@ -126,24 +126,60 @@ fn scale(fragment: &Fragment, rect: Rect, size: Abs) -> Option<Abs> {
 /// The top of what stands first below a box, across its width.
 fn next_top(fragment: &Fragment, rect: Rect, offset: Point, top: &mut Option<Abs>) {
     let (left, foot) = (rect.origin.x, rect.origin.y + rect.size.height);
+    // A picture that begins in the caption's upper half is part of it.
+    let half = rect.origin.y + rect.size.height * 0.5;
+    let picture = |at: Point, size: Size| {
+        let below = if at.y > half {
+            at.y + size.height
+        } else {
+            at.y
+        };
+        (at.x, at.y, size.width, below)
+    };
     for (pos, item) in &fragment.items {
         let at = Point::new(offset.x + pos.x, offset.y + pos.y);
-        // Where it stands on the page, its width and how high it rises.
-        let (width, rise) = match item {
+        // The box it takes, and whether it stands below the slider's: text by
+        // its baseline and a picture by its foot, as either may begin a little
+        // above, and a line or a frame by its top, as a frame may hold the
+        // slider itself.
+        let (x, y, width, below) = match item {
             FragmentItem::Group(inner) => {
                 next_top(inner, rect, at, top);
                 continue;
             }
-            FragmentItem::Text(run) => (advance(run, 0..run.glyphs.len()), run.size * CAPITALS),
-            FragmentItem::Image(image) => (image.size.width, Abs::zero()),
+            FragmentItem::Text(run) => {
+                let width = advance(run, 0..run.glyphs.len());
+                (at.x, at.y - run.size * CAPITALS, width, at.y)
+            }
+            FragmentItem::Image(image) => picture(at, image.size),
+            FragmentItem::Object(object) => picture(at, object.size),
+            FragmentItem::Shape { shape, .. } => {
+                let Some((left, top, right)) = extent(&shape.path) else {
+                    continue;
+                };
+                (at.x + left, at.y + top, right - left, at.y + top)
+            }
             _ => continue,
         };
-        let across = at.x < left + rect.size.width && at.x + width > left;
-        if across && at.y > foot {
-            let this = at.y - rise;
-            *top = Some(top.map_or(this, |top| top.min(this)));
+        if below > foot && x < left + rect.size.width && x + width > left {
+            *top = Some(top.map_or(y, |top| top.min(y)));
         }
     }
+}
+
+/// The left, top and right of a path, with its curves' control points.
+fn extent(path: &Path) -> Option<(Abs, Abs, Abs)> {
+    path.0
+        .iter()
+        .flat_map(|item| match *item {
+            PathItem::MoveTo(p) | PathItem::LineTo(p) => vec![p],
+            PathItem::CubicTo(a, b, p) => vec![a, b, p],
+            PathItem::ClosePath => Vec::new(),
+        })
+        .fold(None, |extent, p| {
+            let (left, top, right) = extent.unwrap_or((p.x, p.y, p.x));
+            Some((left.min(p.x), top.min(p.y), right.max(p.x)))
+        })
 }
 
 /// A page with a slider's track drawn on it for a view. `laid_out` is the page
@@ -199,4 +235,32 @@ fn circle(r: Abs) -> Path {
     path.cubic_to(Point::new(k, -r), Point::new(r, -k), Point::new(r, o));
     path.close_path();
     path
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The scale of the track of a caption 10pt high at the top of a page,
+    /// in text of 10pt, with an item below it.
+    fn beside(at: f64, item: FragmentItem) -> Option<f64> {
+        let mut page = Fragment::new(Size::new(Abs::pt(100.), Abs::pt(100.)));
+        page.push(Point::new(Abs::zero(), Abs::pt(at)), item);
+        let caption = Rect::new(Point::zero(), Size::new(Abs::pt(50.), Abs::pt(10.)));
+        scale(&page, caption, Abs::pt(10.)).map(Abs::to_pt)
+    }
+
+    #[test]
+    fn a_track_keeps_above_the_lines_and_frames_below_it() {
+        let frame = |height| {
+            let path = Path::rect(Abs::pt(80.), Abs::pt(height));
+            let shape = Shape::stroked(path, Stroke::solid(Color::BLACK, Abs::pt(1.)));
+            FragmentItem::shape(shape, SourceRef::default())
+        };
+        assert_eq!(beside(30., frame(20.)), Some(10.));
+        let close = beside(12., frame(20.)).unwrap();
+        assert!(close > 0. && close < 10., "{close}");
+        // One around the caption leaves it as it is.
+        assert_eq!(beside(0., frame(60.)), Some(10.));
+    }
 }
