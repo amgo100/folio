@@ -141,7 +141,11 @@ pub(crate) fn drawing(
     let mut stack: Vec<(Location, Group)> = Vec::new();
     let mut top: Vec<Item> = Vec::new();
     fn close(stack: &mut Vec<(Location, Group)>, top: &mut Vec<Item>) {
-        if let Some((_, group)) = stack.pop() {
+        // One whose primitives draw nothing, such as a series' line with
+        // `stroke: none`, is no group to write.
+        if let Some((_, group)) = stack.pop()
+            && !group.items.is_empty()
+        {
             match stack.last_mut() {
                 Some((_, outer)) => outer.items.push(Item::Group(group)),
                 None => top.push(Item::Group(group)),

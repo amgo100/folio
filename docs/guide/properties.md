@@ -219,7 +219,7 @@ Applies to drawings (`#draw`) and their graphic primitives (`shape`, `path`, `ar
 | `fill` | `none`, `auto` (none), a colour, or `palette`: the inside of a closed shape or path; `palette` takes the shape's entry of the `palette`, whatever colour its line has, so `series { fill: palette; }` fills each series' bars in its own colour | `auto` | yes | yes |
 | `opacity` | A ratio or a number from 0 to 1, which fades lines and fills | `100%` | yes | yes |
 | `hatch` | `none`, or an angle and a distance: lines across a closed shape, `45deg 3pt` | `none` | yes | yes |
-| `symbol` | `auto` (none), `none`, `circle`, `square`, `diamond`, `triangle`, `cross`, `plus`, optionally with its size (`cross 3pt`): a mark at each point of a path or arrow | `auto` | yes | yes |
+| `symbol` | `auto` (none), `none`, `circle`, `square`, `diamond`, `triangle`, `cross`, `plus`, optionally with its size (`cross 3pt`): a mark at each point of a path or arrow, in the line's colour; with a `fill`, filled with it and outlined in the line's colour, so `fill: #ffffff` makes a hollow circle | `auto` | yes | yes |
 | `symbol-size` | `auto` (the size `symbol` gives, else 4pt), or a length: how large symbols are | `auto` | yes | yes |
 | `head` | `auto` (a stealth head on an arrow, none elsewhere), `none`, or a kind (`stealth`, `triangle`, `open`, `bar`, `dot`) and optionally its length: `stealth 5pt`; a length alone sizes the line's own head | `auto` | yes | yes |
 | `tail` | As `head`, at a line's start | `none` | yes | yes |

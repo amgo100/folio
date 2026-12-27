@@ -140,7 +140,9 @@ pub struct TextDrawing {
     pub fraction: Option<LineFraction>,
     /// The ratio of its `y` unit to its `x` unit: `aspect`, 1 by default.
     pub aspect: Scalar,
-    /// Its primitives, in document order: groups are flattened.
+    /// Its primitives, in the order they are drawn: document order, with
+    /// those a generator drew on top ([`DrawItem::on_top`]) after the
+    /// others. Groups are flattened.
     pub items: EcoVec<DrawItem>,
     /// Its `alt` text, the description PDF/UA-1 asks for (SPEC §9.4).
     pub alt: Option<EcoString>,
@@ -278,6 +280,9 @@ pub struct DrawItem {
     pub held_back: bool,
     /// Its place in the palette (`:nth`), if it takes a colour of it.
     pub nth: Option<usize>,
+    /// Whether its generator draws it over the drawing's other primitives
+    /// (`GraphicItem::on_top`, SPEC §3.2).
+    pub on_top: bool,
 }
 
 /// A primitive's place in a legend.
@@ -694,6 +699,9 @@ impl Collector<'_> {
             if within.is_some() && !drawn.items.is_empty() {
                 items = self.drawn_from_children(items, drawn);
             }
+            // What the generator draws on top after the rest, each in the
+            // order written.
+            items.sort_by_key(|item| item.on_top);
         }
         let style = &node.style;
         let unit = match element.field("unit") {
@@ -1573,6 +1581,7 @@ impl Collector<'_> {
                 Some(eval::Value::Bool(true))
             ),
             nth,
+            on_top: element.field(eval::DRAWN_ON_TOP).is_some(),
         })
     }
 

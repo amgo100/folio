@@ -9800,9 +9800,9 @@
 == ppt/media/image15.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 12470 bytes, sha256 4e5cdac0f96eba68dfb4c7845e4bc9548541203db9baa35539100b67610d8dfe
 == ppt/media/image16.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-40835 bytes, sha256 97f978cc054a91c9e5aa3421d4d70e0acc4a21d3182991c1dec2187a69e99432
+20782 bytes, sha256 058db72ef7afd144208091425a785ffb68268a842b9b3fa098c68a2eb680654d
 == ppt/media/image16.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-13915 bytes, sha256 ebc8297229ec60893859092f5da4c13742d3ae652cd92233f0a45dd74084d334
+13915 bytes, sha256 5ac9d5f665211b483d8b32f504d913dc8ac0f0239a59fdf037aa04e26dbeee9a
 == ppt/slides/slide16.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
