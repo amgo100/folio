@@ -5,8 +5,19 @@
 //! as much smaller as makes it fit, or where that would leave too little of
 //! them, its pictures and its text (#1797).
 
-use super::*;
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use folio_component::{Abs, Location};
+use folio_core::style::ComputedStyle;
 use folio_core::text::CollectedParagraph;
+use folio_ooxml::deck::{Frame, Shrink};
+
+use super::EMU_PER_PT;
+use super::extents::{Boxes, Extents};
+use super::fit::{INSET_X, INSET_Y, Overflow, line_share};
+use super::matched::Draft;
+use super::place::{Free, FreeKind};
+use super::seat::TEXT_SLACK;
 
 /// The boxes of a build, the extents of its text and the lines of blocks.
 type Set<'a> = (&'a mut Boxes, &'a mut Extents);

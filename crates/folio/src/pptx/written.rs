@@ -6,13 +6,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use folio_component::Location;
 use folio_ooxml::deck::{
     Bullet, Deck, DeckSlide, FontRef, Master, Shape, TableCell, TextBody, TextStyle,
 };
 use folio_ooxml::provenance::ProvenanceId;
 use folio_syntax::Span;
 
-use super::{Location, ThemeFonts};
+use super::styles::ThemeFonts;
 use crate::docx::embed::{Extra, extra, labels};
 
 /// The text of the slides of `deck`, one entry for each family and style,

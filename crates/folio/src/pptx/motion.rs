@@ -30,7 +30,8 @@ use folio_ooxml::pptx::Frame;
 use folio_ooxml::provenance::ProvenanceId;
 use folio_syntax::Span;
 
-use super::{Boxes, Render};
+use super::cx::Render;
+use super::extents::{Boxes, inner_box};
 
 /// Points per EMU.
 const PT_PER_EMU: f64 = 1.0 / 12_700.0;
@@ -196,7 +197,7 @@ fn moved(
     }
     // The picture is of the drawing's box in its line, the drawing inside
     // it at `at`; EMU per point of it.
-    let at = super::inner_box(boxed, location, Point::zero()).map_or(Point::zero(), |(at, _)| at);
+    let at = inner_box(boxed, location, Point::zero()).map_or(Point::zero(), |(at, _)| at);
     let scale = (
         frame.width as f64 / boxed.size.width.to_pt().max(f64::MIN_POSITIVE),
         frame.height as f64 / boxed.size.height.to_pt().max(f64::MIN_POSITIVE),

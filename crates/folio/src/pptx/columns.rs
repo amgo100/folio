@@ -9,8 +9,15 @@
 //! the heights here are PowerPoint's own, of the spacing its lines have, and
 //! err on the short side.
 
-use super::*;
-use folio_ooxml::deck::Anchor;
+use std::collections::HashMap;
+
+use folio_component::Location;
+use folio_ooxml::deck::{Anchor, Bullet, DeckSlide, Frame, Paragraph, TextBody};
+
+use super::fit::INSET_Y;
+use super::lines::percent_share;
+use super::measured::Measured;
+use super::seat::{TEXT_SLACK, across};
 
 /// The steps' texts by their step and area, `None` for the body, with how
 /// tall each one's columns are, in EMU: `None` where its box should stay as

@@ -62,7 +62,7 @@ use folio_ooxml::shapes::{self, Drawing, Geometry, Item, Preset as Outline, Rgba
 use folio_ooxml::theme::Rgb;
 use folio_syntax::Span;
 
-use super::Boxes;
+use super::extents::Boxes;
 use crate::dynamic::{Drawn, Dynamic, Key, Part};
 
 /// The dynamic elements of a deck, by location: each as the last of its slides' steps

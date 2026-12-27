@@ -3,8 +3,16 @@
 //! text, such as a plot's axis numbers, keeps the size its stylesheet gives
 //! it. What else such a picture shows is scaled with it.
 
-use super::*;
+use std::collections::{HashMap, HashSet};
+
+use ecow::eco_format;
+use folio_component::{Abs, Fragment, FragmentItem, Location};
+use folio_core::db::{Build, Db};
+use folio_core::diag::{self, Diagnostic};
 use folio_core::layout::{Refit, refitted};
+use folio_syntax::Span;
+
+use super::extents::Boxes;
 
 /// Draws the drawings in the pictures `smaller` again, each with its slide
 /// and the share of its size it keeps, in the boxes of the build and those

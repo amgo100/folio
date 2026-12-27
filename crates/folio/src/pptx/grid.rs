@@ -12,10 +12,29 @@
 //! own, and a cell a step changes inside has its text apart from its box,
 //! so that each comes in by its own effect.
 
-use folio_core::layout::BlockBox;
+use std::collections::{HashMap, HashSet};
 
-use super::*;
-use crate::office_shapes::line_wants;
+use folio_component::{Abs, ExportBlock, Location, Mapping, Value};
+use folio_core::layout::BlockBox;
+use folio_core::pipeline::slides::Slide;
+use folio_core::style::{ComputedStyle, Properties};
+use folio_core::text::{SpaceKind, TableRole, TextBlock, TextFlow};
+use folio_ooxml::deck::{Color, Frame, Paragraph, Shape, Table, TableCell, TextBody};
+use folio_ooxml::theme::Rgb;
+use folio_syntax::Span;
+
+use super::EMU_PER_PT;
+use super::boxed::{BoxedText, InnerBox, Laid, Step, block_id, divided};
+use super::cx::Cx;
+use super::extents::{Boxes, frame_of, nested_box};
+use super::lines::{SINGLE, Whole};
+use super::looks::{Backdrop, Look};
+use super::measured::{Measured, space_points};
+use super::place::{Free, FreeKind};
+use super::seat::{hang_items, laid_within};
+use super::steps::Shown;
+use super::styles::ThemeFonts;
+use crate::office_shapes::{emu, line_wants};
 
 /// What a grid's cells draw together, or, where a step changes the grid,
 /// what one of them does ([`FreeKind::Cells`]).
@@ -209,7 +228,7 @@ pub(super) struct Stands {
     /// How far below the top of its cell in layout it starts.
     top: i64,
     /// How tall PowerPoint sets it, and how much less of that it counts
-    /// where it places the text in its row ([`LineSet::cut`]).
+    /// where it places the text in its row ([`super::lines::LineSet::cut`]).
     height: i64,
     cut: i64,
 }
