@@ -123,6 +123,10 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// SPEC §13.2): in the regions of a layout container, not where the
     /// core sets a container's flow as one column itself.
     pub(in crate::layout) column_breaks: bool,
+    /// Whether the rows of grids break at the page breaks asked for inside
+    /// their cells: not in a cell of a row that may not break itself, which
+    /// makes no such break (SPEC §7.4, #593).
+    pub(in crate::layout) row_breaks: bool,
     /// For a region of a layout container, the leaf of the flow it ends
     /// before at the latest, even where that leaf would fit
     /// (`LayoutCx::flow_into_before`, SPEC §3.3, D-1126-1).
@@ -1156,6 +1160,7 @@ impl<'a> Run<'a> {
             drops_start: false,
             container_floats: None,
             column_breaks: false,
+            row_breaks: true,
             until: None,
             end: None,
             taller: None,
@@ -1173,12 +1178,16 @@ impl<'a> Run<'a> {
     /// lines stand on the page's grid as it runs from the area's top (SPEC
     /// §7.3, §11.3).
     pub(super) fn band_pages(&self, band: &Band) -> Vec<PageRequest<'a>> {
+        let page = || PageRequest {
+            row_breaks: self.page.row_breaks && band.breakable,
+            ..self.cell_page()
+        };
         let Some((_, areas)) = band.areas.as_ref() else {
-            return vec![self.cell_page()];
+            return vec![page()];
         };
         let area_page = || PageRequest {
             drops_start: true,
-            ..self.cell_page()
+            ..page()
         };
         let Some(grid) = self.page.grid else {
             return vec![area_page()];
@@ -1322,7 +1331,8 @@ impl<'a> Run<'a> {
         // it, even after a leaf that adds no height.
         // And a column break, in a layout container's region (#1185).
         let columns = self.page.column_breaks;
-        let forced: Vec<Option<usize>> = if band.breakable && !repeat {
+        let breaks = band.breakable && self.page.row_breaks && !repeat;
+        let mut forced: Vec<Option<usize>> = if breaks {
             runs.iter()
                 .zip(&heights)
                 .map(|(run, h)| {
@@ -1335,6 +1345,22 @@ impl<'a> Run<'a> {
         } else {
             vec![None; runs.len()]
         };
+        // A cell of a row below such a cell, which a spanning cell joins to
+        // it, waits for the rest of it on the next page: where the break
+        // is, from the top of the read.
+        let waits: Vec<Option<Abs>> = (band.cells.iter())
+            .map(|cell| {
+                (band.cells.iter().zip(&forced).zip(&heights))
+                    .filter(|((above, _), _)| above.bottom.to_pt() <= cell.top.to_pt() + EPSILON)
+                    .filter_map(|((_, m), h)| m.map(|m| h[m - 1]))
+                    .reduce(Abs::min)
+            })
+            .collect();
+        for (m, wait) in forced.iter_mut().zip(&waits) {
+            if wait.is_some() {
+                *m = Some(0);
+            }
+        }
         // The other cells go on beside such a break as far as the page has
         // room, to their ends or their own breaks (D-1206-1): the part that
         // ends the page there is as tall as the tallest cell is by then.
@@ -1343,7 +1369,7 @@ impl<'a> Run<'a> {
                 .iter()
                 .zip(&heights)
                 .filter_map(|(m, h)| match *m {
-                    Some(m) => h.get(m - 1).copied(),
+                    Some(m) => m.checked_sub(1).map(|last| h[last]),
                     None => h.last().copied(),
                 })
                 .fold(least, Abs::max)
@@ -1504,7 +1530,10 @@ impl<'a> Run<'a> {
                 at[c] = if m == 0 {
                     CellAt {
                         state: start.state.clone(),
-                        wait: (start.wait - cut).max(Abs::zero()),
+                        wait: {
+                            let by = waits[c].filter(|_| stop.is_some_and(|s| index <= s));
+                            (start.wait - by.map_or(cut, |by| by.min(cut))).max(Abs::zero())
+                        },
                     }
                 } else {
                     if m < total[c] {
@@ -1512,8 +1541,8 @@ impl<'a> Run<'a> {
                         // A cell that waits at its own page break costs
                         // nothing there: the break is made wherever the
                         // band breaks.
-                        let waits = forced[c] == Some(m) && stop.is_some_and(|s| index <= s);
-                        if !waits {
+                        let held = forced[c] == Some(m) && stop.is_some_and(|s| index <= s);
+                        if !held {
                             next.penalty += b.penalty;
                             next.spreads += b.spreads;
                             next.soft += b.soft;

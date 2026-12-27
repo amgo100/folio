@@ -1551,6 +1551,57 @@ fn a_cell_that_waits_at_its_page_break_is_free() {
     assert!(foot < text.y.to_pt() + 30.0, "{foot} {text:?}");
 }
 
+/// A page break in a cell moves the rows below it, which a spanning cell
+/// joins to its row, on to the next page with the rest of the cell, below
+/// it; the spanning cell goes on (#1206).
+#[test]
+fn rows_below_a_page_break_wait_for_the_rest_of_its_cell() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 grid { row-breakable: true; }\n";
+    let lines =
+        |name: &str, n: usize| -> String { (0..n).map(|i| format!("{name}{i}.\n\n")).collect() };
+    for below in [1, 40] {
+        for spanning in [1, 12] {
+            let text = format!(
+                "#grid(column-tracks: (1fr, 1fr))[\n#cell(rowspan: 2)[{}]\n\
+                 #cell[First.\n\n#figure(class: \"pb\")[Moved.]\n\n{}]\n#cell[{}]\n]\n",
+                lines("Span", spanning),
+                lines("After", 3),
+                lines("Second", below)
+            );
+            let laid = pages(&world(style, &text));
+            assert_eq!(page_of(&laid, "First."), Some(0));
+            let last = format!("Span{}.", spanning - 1);
+            assert_eq!(page_of(&laid, &last), Some(0));
+            for text in ["Moved.", "After2.", "Second0."] {
+                assert_eq!(page_of(&laid, text), Some(1), "{text}");
+            }
+            let y = |text: &str| find(&laid.pages[1], text).unwrap().y.to_pt();
+            let gap = y("Second0.") - y("After2.");
+            assert!((10.0..60.0).contains(&gap), "{gap}");
+        }
+    }
+}
+
+/// A page break in a breakable row nested in one that may not break is not
+/// made where the outer row, too tall for its page, breaks all the same
+/// (#593, #1206).
+#[test]
+fn no_break_in_a_row_nested_in_one_that_may_not_break() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 .rows { row-breakable: true; }\n";
+    let lines: String = (0..60).map(|i| format!("Line{i}.\n\n")).collect();
+    let text = format!(
+        "#grid(column-tracks: (1fr,))[\n#cell[#grid(class: \"rows\", column-tracks: (1fr, 1fr))[\
+         #cell[First.\n\n#figure(class: \"pb\")[Moved.]\n\nAfter.] #cell[{lines}]]]\n]\n"
+    );
+    let laid = pages(&world(style, &text));
+    for text in ["First.", "Moved.", "After."] {
+        assert_eq!(page_of(&laid, text), Some(0), "{text}");
+    }
+    assert!(page_of(&laid, "Line59.") > Some(0));
+}
+
 /// A page break asked for at the start of a grid nested at a cell's start
 /// breaks before the row; one inside a nested grid whose rows may not
 /// break is reported; and one on a block that adds no height inside a

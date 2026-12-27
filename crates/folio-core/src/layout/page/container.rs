@@ -845,6 +845,7 @@ impl Cx<'_> {
             drops_start: self.top,
             container_floats: self.edges,
             column_breaks: self.columns,
+            row_breaks: true,
             until,
             end: None,
             taller,

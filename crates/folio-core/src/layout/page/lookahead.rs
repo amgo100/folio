@@ -118,6 +118,7 @@ impl Frame {
             drops_start: false,
             container_floats: None,
             column_breaks: false,
+            row_breaks: true,
             until: None,
             end: None,
             taller: None,
