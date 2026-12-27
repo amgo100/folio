@@ -1079,6 +1079,10 @@ pub(super) fn make(
             backdrop(even_and_odd, left, mirrored),
         ]);
         section.from = plan.from;
+        // Word takes page 0 for a left-hand page.
+        if mirrored && numberings.sections[index].cover {
+            std::mem::swap(&mut section.page.left, &mut section.page.right);
+        }
         sections.push(section);
     }
 
@@ -1498,6 +1502,8 @@ struct SectionNumbers {
     /// Whether it starts at an odd number on an even page, or the other
     /// way round: Word takes the sides of pages from their numbers.
     turned: bool,
+    /// Whether it is page 0 alone: a cover on a page of its own.
+    cover: bool,
     /// Whether its letters go on past *aa*, where Word has *bb* and Folio
     /// *ab*.
     doubled: bool,
@@ -1682,6 +1688,14 @@ fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan]) -> Numberings {
                     format: format(pattern).unwrap_or_default(),
                     start: start.map(|(number, _)| number),
                 },
+                cover: start.is_some_and(|(number, _)| number == 0)
+                    && match plans.get(1) {
+                        Some(next) => {
+                            next.start != SectionStart::Continuous
+                                && opens.get(1).copied().flatten() == Some(1)
+                        }
+                        None => pages.len() == 1,
+                    },
                 turned: start.is_some_and(|(number, place)| number as usize % 2 != place % 2),
                 doubled: lettered(pattern) && last(pattern) > 27,
                 count: count(pattern),

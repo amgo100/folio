@@ -306,7 +306,7 @@ section.front { break-before: page(front); }
 page:first { page-numbering: none; }      // a cover without a number
 ```
 
-The pages of `#section(class: "front")[..]` are i, ii, iii, and the text after it starts at page 1 by itself, as each numbering counts its own pages. `"A-1"` numbers an appendix A-1, A-2. References to pages, contents lists and the page box of a PDF viewer show the same numbers, and `page-count()` counts the pages numbered like the page it is on: *Page ii of iii*, then *Page 2 of 5*. A Word file numbers its pages the same way, with Word's own page numbers, which follow your edits; a count of pages in several sections is fixed text there, and references lose the `A-` of *A-1* once Word updates them.
+The pages of `#section(class: "front")[..]` are i, ii, iii, and the text after it starts at page 1 by itself, as each numbering counts its own pages. `"A-1"` numbers an appendix A-1, A-2. References to pages, contents lists and the page box of a PDF viewer show the same numbers, and `page-count()` counts the pages numbered like the page it is on: *Page ii of iii*, then *Page 2 of 5*. A Word file numbers its pages the same way, with Word's own page numbers, which follow your edits; in a two-sided document it adds a blank page so that page 1 is a right-hand page; a count of pages in several sections is fixed text there, and references lose the `A-` of *A-1* once Word updates them.
 
 A header or footer can set text at the start, the centre and the end of its line, each part styled on its own:
 

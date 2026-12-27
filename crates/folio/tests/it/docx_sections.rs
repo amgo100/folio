@@ -1065,6 +1065,34 @@ fn a_lowercase_footer_has_small_numbers() {
     assert_eq!(footer, r"page {PAGE \* roman}i/{NUMPAGES \* roman}i");
 }
 
+/// Word mirrors the margins of page 0, so a cover alone in its section has
+/// them the other way round; one that shares its section cannot.
+#[test]
+fn a_two_sided_cover_keeps_its_margins() {
+    let styles = "page { sides: two; }\npage:first { page-numbering: none; }\n\
+                  page.front { page-numbering: \"i\"; }\n\
+                  section.front { break-before: page(front); }\n";
+    let front = "#section(class: \"front\")[\n= Front\n\nText.\n]\n";
+    for (text, left) in [
+        (format!("Cover.\n\n{front}"), "850"),
+        (
+            format!("Cover.\n\n#section(class: \"next\")[\n= Next\n]\n\n{front}"),
+            "1417",
+        ),
+    ] {
+        let styles = format!("{styles}section.next {{ break-before: page; }}\n");
+        let (parts, _) = compile(&world(&styles, &text));
+        let found = sections(part(&parts, "word/document.xml"));
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(
+            found[0].contains(&format!(r#"w:left="{left}""#)),
+            "{}",
+            found[0]
+        );
+        assert!(found[1].contains(r#"w:left="1417""#), "{}", found[1]);
+    }
+}
+
 /// Letters past *aa* are others in Word.
 #[test]
 fn letters_past_aa_are_in_the_report() {
