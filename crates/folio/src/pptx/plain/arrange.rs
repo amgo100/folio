@@ -555,6 +555,7 @@ impl Stacker<'_> {
                     let inner = width - left - right;
                     top + bottom + self.lines(&mut body.iter(), inner)
                 }
+                Some(Object::Together(_, around)) => around.height,
                 Some(object @ Object::Shape(shape, _)) => {
                     let own = native::frame_of(shape);
                     let fits = (width as f64 / own.width.max(1) as f64).min(1.0);
@@ -686,6 +687,30 @@ pub(super) fn object_frame(object: &Object, slot: &Slot) -> Frame {
     let at = slot.frame;
     let (own, align) = match object {
         Object::Callout(_) => return at,
+        Object::Together(_, own) => {
+            // As layout has it where the slot is only narrower by the gap
+            // beside it and its rounding, as a line of its text may just fit
+            // its cell; else as wide as there is room for, and in its place
+            // across the slide.
+            if own.width > at.width && own.width - at.width <= 2 * GAP {
+                let least = at.x - (own.width - at.width);
+                let (width, height) = (own.width, own.height);
+                let x = own.x.clamp(least, at.x);
+                return Frame {
+                    x,
+                    width,
+                    height,
+                    ..at
+                };
+            }
+            let width = own.width.min(at.width);
+            return Frame {
+                x: own.x.clamp(at.x, at.x + at.width - width),
+                width,
+                height: own.height,
+                ..at
+            };
+        }
         Object::Shape(shape, align) => (native::frame_of(shape), *align),
     };
     let across = at.width as f64 / own.width.max(1) as f64;
@@ -721,6 +746,36 @@ pub(super) fn object_frame(object: &Object, slot: &Slot) -> Frame {
     }
 }
 
+/// The shapes of a grid that keep their places by each other, in the
+/// `frame` where the arrangement has all of them, `sized`.
+pub(super) fn together(
+    shapes: &[(Location, Shape)],
+    sized: &Object,
+    frame: Frame,
+) -> Vec<(Location, Shape)> {
+    let Object::Together(_, own) = sized else {
+        return shapes.to_vec();
+    };
+    let across = frame.width as f64 / own.width.max(1) as f64;
+    let scaled = |v: i64| (v as f64 * across).round() as i64;
+    let moved = |(at, shape): &(Location, Shape)| {
+        let was = native::frame_of(shape);
+        // Text keeps its height, and a picture its shape.
+        let height = match shape {
+            Shape::Picture { .. } | Shape::Drawing { .. } => scaled(was.height),
+            _ => was.height,
+        };
+        let to = Frame {
+            x: frame.x + scaled(was.x - own.x),
+            y: frame.y + was.y - own.y,
+            width: scaled(was.width),
+            height,
+        };
+        (*at, resized(shape, to))
+    };
+    shapes.iter().map(moved).collect()
+}
+
 /// The shape of an object at a frame.
 pub(super) fn shape(object: &Object, frame: Frame) -> Shape {
     let shape = match object {
@@ -746,11 +801,20 @@ pub(super) fn shape(object: &Object, frame: Frame) -> Shape {
             };
         }
         Object::Shape(shape, _) => shape,
+        // Written by `together`.
+        Object::Together(shapes, _) => &shapes[0].1,
     };
+    resized(shape, frame)
+}
+
+/// A shape at a frame, with what it holds.
+fn resized(shape: &Shape, frame: Frame) -> Shape {
     let own = native::frame_of(shape);
     let mut shape = shape.clone();
-    let scale = frame.width as f64 / own.width.max(1) as f64;
-    let scaled = |v: i64| (v as f64 * scale).round() as i64;
+    let by = |to: i64, from: i64| to as f64 / from.max(1) as f64;
+    let (across, down) = (by(frame.width, own.width), by(frame.height, own.height));
+    let scaled = |v: i64| (v as f64 * across).round() as i64;
+    let lower = |v: i64| (v as f64 * down).round() as i64;
     match &mut shape {
         Shape::Table { table, .. } => {
             for column in &mut table.columns {
@@ -761,14 +825,14 @@ pub(super) fn shape(object: &Object, frame: Frame) -> Shape {
         Shape::Group { panels, lines, .. } => {
             let (x, y) = (
                 |v: i64| frame.x + scaled(v - own.x),
-                |v: i64| frame.y + scaled(v - own.y),
+                |v: i64| frame.y + lower(v - own.y),
             );
             for panel in panels {
                 panel.frame = Frame {
                     x: x(panel.frame.x),
                     y: y(panel.frame.y),
                     width: scaled(panel.frame.width),
-                    height: scaled(panel.frame.height),
+                    height: lower(panel.frame.height),
                 };
             }
             for line in lines {

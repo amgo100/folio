@@ -50,6 +50,13 @@ pub(super) struct State {
     ink: Option<Color>,
     /// The colour of the text of the slide's master.
     color: Option<Color>,
+    /// The colour behind the outermost box that the text written now is in.
+    outside: Option<Rgb>,
+    /// Whether what is written now is in the cells of a grid that
+    /// `pptx-grid` asks to be shapes, which stand where layout has them.
+    placed: bool,
+    /// The grids too tall for their slide that are reported.
+    tall: HashSet<Span>,
     scale: (f64, f64),
 }
 
@@ -69,6 +76,9 @@ enum Item {
     Text(Box<Paragraph>, Location, Captions),
     /// A picture, a table or a drawing.
     Free(Free, Align),
+    /// A grid as shapes, and what stands in its cells, at the places layout
+    /// gives them.
+    Grid(Location, Vec<Free>),
     /// A box with its text.
     Callout(Box<Callout>),
     /// What stands side by side: each column with the grid's cells whose
@@ -94,6 +104,9 @@ type Key = (Location, usize);
 enum Object {
     Shape(Shape, Align),
     Callout(Callout),
+    /// Shapes that keep their places by each other, each with its element,
+    /// and the box around them.
+    Together(Vec<(Location, Shape)>, Frame),
 }
 
 /// A region of a slide: a stretch of it whose items are stacked.
@@ -156,6 +169,11 @@ struct Measures {
     /// Those of the steps that change a drawing, by slide and step.
     stepped: HashMap<(usize, u32), Boxes>,
     drawings: Drawings,
+    /// Where the text in the cells of grids written as shapes stands.
+    extents: Extents,
+    line_sets: HashMap<Location, LineSet>,
+    /// The leading of its lines, in EMU.
+    leadings: HashMap<Location, i64>,
 }
 
 /// The slide being written.
@@ -229,6 +247,7 @@ pub(super) fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>)
         let slide = source.slide;
         let last = slide.last_step().max(1);
         let notes = cx.notes(of.note_elements, notes, of.notes_font);
+        cx.changed = changed(cx, &of, *source);
         let start = out.slides.len();
         let mut maker = Maker {
             of: &of,
@@ -355,13 +374,16 @@ fn measure<'a>(
 ) -> Measures {
     let mut wanted: HashSet<Location> = HashSet::new();
     let mut natives: HashSet<Location> = HashSet::new();
+    let mut texts: HashSet<Location> = HashSet::new();
     // The steps that change a drawing, with what they place.
     let mut changing: Vec<(usize, u32, HashSet<Location>)> = Vec::new();
     for (source, _) in sources {
         cx.step = None;
-        let (own, drawn) = placed_by(cx, of, *source);
+        cx.changed = changed(cx, of, *source);
+        let (own, drawn, measured) = placed_by(cx, of, *source);
         wanted.extend(own.iter().copied());
         natives.extend(drawn);
+        texts.extend(measured);
         let last = source.slide.last_step();
         if last < 2 {
             continue;
@@ -386,13 +408,31 @@ fn measure<'a>(
     let Some(pages) = folio_core::layout::pages(db, pass).as_ref() else {
         return out;
     };
-    let marks = Marks {
+    let mut marks = Marks {
         markers: &cx.markers,
         led: HashSet::new(),
         columned: HashSet::new(),
     };
-    let (none, raised) = (HashSet::new(), Raised::new());
-    out.boxes = boxes(pages, &wanted, &none, &marks, &raised, of.scale).0;
+    // What only the text in grids' cells needs.
+    let (none, mut raised) = (HashSet::new(), Raised::new());
+    if !texts.is_empty() {
+        marks.add(&cx.collected.root, cx.props);
+        raised = self::raised(db, pass);
+        out.leadings = texts
+            .iter()
+            .filter_map(|at| {
+                let block = cx.blocks.get(at)?;
+                Some((*at, leading_of(cx.render.fonts, cx.props, block)))
+            })
+            .collect();
+    }
+    (out.boxes, out.extents) = boxes(pages, &wanted, &texts, &marks, &raised, of.scale);
+    if !texts.is_empty()
+        && let Some(lines) = folio_core::layout::lines(db, pass).as_ref()
+        && let Some(text) = folio_core::text::text(db, pass).as_ref()
+    {
+        out.line_sets = line_sets_of(cx, (lines, text), of.scale, of.template.is_some());
+    }
     for at in natives {
         if let Some(drawing) = folio_core::layout::placed_drawing(db, pass, at) {
             out.drawings.insert((at, 0), drawing.clone());
@@ -427,38 +467,56 @@ fn measure<'a>(
     out
 }
 
-/// The elements whose boxes a slide's step needs, and the drawings among
-/// them that are written as shapes.
+/// The elements whose boxes a slide's step needs, the drawings among them
+/// that are written as shapes, and those that place the text of grids'
+/// cells.
 fn placed_by<'a>(
     cx: &mut Cx<'a>,
     of: &Of<'a, '_>,
     source: Source<'_>,
-) -> (HashSet<Location>, HashSet<Location>) {
-    fn add(items: &[Item], boxes: &mut HashSet<Location>, drawn: &mut HashSet<Location>) {
-        for item in items {
-            match item {
-                Item::Text(..) | Item::Callout(_) => {}
-                Item::Free(free, _) => {
-                    boxes.extend(free.placed_at());
-                    if matches!(free.kind, FreeKind::Native(_)) {
-                        drawn.insert(free.location);
+) -> (HashSet<Location>, HashSet<Location>, HashSet<Location>) {
+    #[derive(Default)]
+    struct Wanted {
+        boxes: HashSet<Location>,
+        drawn: HashSet<Location>,
+        texts: HashSet<Location>,
+    }
+    impl Wanted {
+        fn add(&mut self, items: &[Item]) {
+            for item in items {
+                match item {
+                    Item::Text(..) | Item::Callout(_) => {}
+                    Item::Free(free, _) => self.free(free),
+                    Item::Grid(grid, held) => {
+                        self.boxes.insert(*grid);
+                        for free in held {
+                            self.free(free);
+                            self.texts.extend(free.measured());
+                        }
                     }
-                }
-                Item::Row(columns) => {
-                    for (cells, items) in columns {
-                        boxes.extend(cells.iter().copied());
-                        add(items, boxes, drawn);
+                    Item::Row(columns) => {
+                        for (cells, items) in columns {
+                            self.boxes.extend(cells.iter().copied());
+                            self.add(items);
+                        }
                     }
                 }
             }
         }
+
+        fn free(&mut self, free: &Free) {
+            self.boxes.extend(free.placed_at());
+            if matches!(free.kind, FreeKind::Native(_)) {
+                self.drawn.insert(free.location);
+            }
+        }
     }
-    let (mut boxes, mut drawn) = (HashSet::new(), HashSet::new());
+    let mut wanted = Wanted::default();
     let raw = walk(cx, of, source);
     for region in raw.regions.iter().map(|r| &r.items).chain([&raw.foot]) {
-        add(region, &mut boxes, &mut drawn);
+        wanted.add(region);
     }
-    (boxes, drawn)
+    (wanted.boxes, wanted.drawn, wanted.texts)
 }
 
 impl<'a, 'b> Of<'a, 'b> {
@@ -526,6 +584,15 @@ fn view(of: &Of<'_, '_>, source: Source<'_>, step: u32) -> StepView {
     let mut view = StepView::new(source.slide, step, styles);
     view.alerted.values_mut().for_each(simple_emphasis);
     view
+}
+
+/// What the steps of a slide change, which the writing of its grids reads.
+fn changed(cx: &Cx<'_>, of: &Of<'_, '_>, source: Source<'_>) -> grid::Changed {
+    if source.slide.last_step() < 2 {
+        return grid::Changed::default();
+    }
+    let styles = of.step_styles.and_then(|s| s.slides.get(source.index));
+    grid::Changed::new(source.slide, styles, &cx.parents)
 }
 
 /// The items of a region before they are measured.
@@ -879,6 +946,13 @@ impl<'a> Maker<'_, 'a, '_> {
                         out.objects.insert(key, Object::Shape(shape, align));
                     }
                 }
+                Item::Grid(at, held) => {
+                    if let Some(grid) = self.together(cx, at, held, step) {
+                        let key = out.key(at);
+                        nodes.push(Node::Object(key));
+                        out.objects.insert(key, grid);
+                    }
+                }
                 Item::Row(columns) => {
                     let width = |cells: &[Location]| -> f64 {
                         let own = cells.iter().map(|cell| {
@@ -946,6 +1020,107 @@ impl<'a> Maker<'_, 'a, '_> {
             }
         }
         scratch.shapes
+    }
+
+    /// A grid as shapes and what stands in its cells, the text where layout
+    /// has it; `None` where nothing of it shows.
+    fn together(
+        &self,
+        cx: &mut Cx<'a>,
+        grid: Location,
+        mut held: Vec<Free>,
+        step: Option<u32>,
+    ) -> Option<Object> {
+        let under = cx.under;
+        let pad = |at: Location| match cx.blocks.get(&at) {
+            Some(block) => Look::of(cx.props, block, under).padding,
+            None => [0; 4],
+        };
+        let measures = self.measures;
+        let measured = Measured {
+            extents: &measures.extents,
+            opened: &cx.opened,
+            natural: false,
+            tighter: &HashMap::new(),
+            singles: &HashMap::new(),
+            leadings: &measures.leadings,
+            tops: &HashMap::new(),
+            area_tops: &HashMap::new(),
+            exact: &[],
+            line_sets: &measures.line_sets,
+            scale: self.of.scale.1,
+            keep_room: true,
+            spaces: None,
+            vacated: &HashSet::new(),
+            boxed_in: &cx.boxed_in,
+            list_insets: &HashMap::new(),
+            fitted: &cx.fitted,
+        };
+        let broken = grid::settle(&mut held, measured, self.of.scale, &pad);
+        for free in &mut held {
+            match &mut free.kind {
+                FreeKind::Group(grouped) => {
+                    grouped.space(free.location, measured, self.of.scale);
+                }
+                FreeKind::Cells(cells) => cells.wider = true,
+                _ => {}
+            }
+        }
+        // The spacing of its lines, in the steps of the rest of the slide.
+        for (body, owners) in held.iter_mut().flat_map(Free::texts_mut) {
+            for (paragraph, owner) in body.paragraphs.iter_mut().zip(owners) {
+                paragraph.line_percent = match measures.line_sets.contains_key(owner) {
+                    true => paragraph.line_percent.and_then(in_steps),
+                    false => cx.blocks.get(owner).and_then(|b| cx.plain_percent(b)),
+                };
+            }
+        }
+        for span in broken {
+            if cx.plain_state().tall.insert(span) {
+                grid_overflows(cx.db, span);
+            }
+        }
+        let mut scratch = DeckSlide::new(0);
+        let at = (self.source.index, step.unwrap_or(0));
+        // What is not there on a step moves the grid on the step's page, but
+        // not on the slide.
+        let stepped = measures.stepped.get(&at).map(|own| {
+            let mut own = own.clone();
+            if let (Some(whole), Some(here)) = (measures.boxes.get(&grid), own.get(&grid)) {
+                let (x, y) = (whole.0.x - here.0.x, whole.0.y - here.0.y);
+                for (corner, ..) in own.values_mut() {
+                    (corner.x, corner.y) = (corner.x + x, corner.y + y);
+                }
+            }
+            own
+        });
+        let mut placed = place(
+            &mut scratch,
+            held,
+            default_body(self.of.size),
+            (&measures.boxes, stepped.as_ref()),
+            (&measures.drawings, at.1),
+            (&InlineParts::new(), None),
+            self.of.scale,
+            &mut cx.render,
+        );
+        placed.note(&scratch, None);
+        let shapes = scratch.behind.into_iter().zip(placed.behind);
+        let shapes = shapes.chain(scratch.shapes.into_iter().zip(placed.shapes));
+        let shapes: Vec<_> = shapes
+            .map(|(shape, of)| (of.unwrap_or(grid), shape))
+            .collect();
+        let around = shapes.iter().map(|(_, s)| native::frame_of(s));
+        let around = around.reduce(|a, b| {
+            let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+            Frame {
+                x,
+                y,
+                width: (a.x + a.width).max(b.x + b.width) - x,
+                height: (a.y + a.height).max(b.y + b.height) - y,
+            }
+        })?;
+        Some(Object::Together(shapes, around))
     }
 
     /// The slides of steps that one arrangement shows, and where it cannot,
@@ -1315,6 +1490,13 @@ impl<'a> Maker<'_, 'a, '_> {
                     };
                     let sized = full.objects.get(key).unwrap_or(object);
                     let frame = arrange::object_frame(sized, slot);
+                    if let Object::Together(shapes, _) = object {
+                        for (at, shape) in arrange::together(shapes, sized, frame) {
+                            slide.shapes.push(shape);
+                            placed.shapes.push(Some(at));
+                        }
+                        continue;
+                    }
                     slide.shapes.push(arrange::shape(object, frame));
                     placed.shapes.push(Some(key.0));
                 }
@@ -1405,6 +1587,25 @@ impl<'a> Cx<'a> {
         (self.plain_items(body, owners, free), columns)
     }
 
+    /// Whether what is written now takes the forms of an easy-to-edit slide,
+    /// not in a grid's cells, which stand where layout has them.
+    pub(super) fn is_plain(&self) -> bool {
+        self.plain.as_ref().is_some_and(|state| !state.placed)
+    }
+
+    /// The colour that text takes for a fill that is left out, taken away
+    /// where it stands on a fill `of_its_own`, until
+    /// [`Self::plain_ink_back`].
+    pub(super) fn plain_ink(&mut self, of_its_own: bool) -> Option<Color> {
+        (self.plain.as_mut().filter(|_| of_its_own)).and_then(|state| state.ink.take())
+    }
+
+    pub(super) fn plain_ink_back(&mut self, ink: Option<Color>) {
+        if let Some(state) = self.plain.as_mut().filter(|_| ink.is_some()) {
+            state.ink = ink;
+        }
+    }
+
     fn plain_state(&mut self) -> &mut State {
         self.plain.get_or_insert_default()
     }
@@ -1458,7 +1659,7 @@ impl<'a> Cx<'a> {
 
     /// Notes the space a block asks for above it.
     pub(super) fn plain_enters(&mut self, block: &TextBlock) {
-        if self.plain.is_some() {
+        if self.is_plain() {
             let space = emu(self.box_of(block).space_before);
             let state = self.plain_state();
             state.gap = state.gap.max(space);
@@ -1473,7 +1674,7 @@ impl<'a> Cx<'a> {
         body: &TextBody,
         free: &mut Vec<Free>,
     ) {
-        if self.plain.is_none() {
+        if !self.is_plain() {
             return;
         }
         let space = emu(self.box_of(block).space_after);
@@ -1492,6 +1693,16 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// The line spacing of a block's text, where it is not single.
+    fn plain_percent(&self, block: &TextBlock) -> Option<u32> {
+        let size = match (block.style).value(self.props, self.props.builtin("font-size")) {
+            Some(Value::Length(size)) => size.to_pt(),
+            _ => 0.0,
+        };
+        let pitch = pitch_of(self.faces, self.props, block) as f64 / EMU_PER_PT;
+        in_steps(percent_for(pitch, size.max(1.0) * 1.2))
+    }
+
     /// Gives a paragraph the space and line spacing its blocks declare;
     /// `first` says that nothing is above it.
     pub(super) fn plain_paragraph(&mut self, mut paragraph: Paragraph, first: bool) -> Paragraph {
@@ -1499,14 +1710,7 @@ impl<'a> Cx<'a> {
             return paragraph;
         }
         if let Some(block) = self.enclosing_blocks.last() {
-            let size = match (block.style).value(self.props, self.props.builtin("font-size")) {
-                Some(Value::Length(size)) => size.to_pt(),
-                _ => 0.0,
-            };
-            let pitch = pitch_of(self.faces, self.props, block) as f64 / EMU_PER_PT;
-            // To 5%, as PowerPoint's own styles have it.
-            let percent = (percent_for(pitch, size.max(1.0) * 1.2) + 2_500) / 5_000 * 5_000;
-            paragraph.line_percent = (percent != SINGLE).then_some(percent.max(5_000));
+            paragraph.line_percent = self.plain_percent(block);
         }
         let is_caption = |b: &TextBlock| b.part.as_ref().is_some_and(|p| p.as_str() == "caption");
         let blocks = &self.enclosing_blocks;
@@ -1522,19 +1726,21 @@ impl<'a> Cx<'a> {
         };
         let on_slide = self.owners.is_some();
         let state = self.plain_state();
-        let gap = std::mem::take(&mut state.gap);
-        let space = (space_points(gap, state.scale) + 5) / 10 * 10;
-        paragraph.own_space = (!first).then_some(space);
-        if on_slide {
-            state.captions.push(caption);
+        // In a grid's cell layout says how far apart they are.
+        if !state.placed {
+            let gap = std::mem::take(&mut state.gap);
+            let space = (space_points(gap, state.scale) + 5) / 10 * 10;
+            paragraph.own_space = (!first).then_some(space);
+            if on_slide {
+                state.captions.push(caption);
+            }
         }
         // Light text on a dark fill that is not drawn takes its colour.
         if let Some(ink) = state.ink {
-            for run in &mut paragraph.runs {
-                run.style.color = Some(ink);
-            }
-            for math in &mut paragraph.math {
-                math.style.color = Some(ink);
+            let runs = paragraph.runs.iter_mut().map(|r| &mut r.style.color);
+            let maths = paragraph.math.iter_mut().map(|m| &mut m.style.color);
+            for color in runs.chain(maths).filter(|c| c.is_none_or(|c| !dark(c))) {
+                *color = Some(ink);
             }
         }
         paragraph
@@ -1567,7 +1773,9 @@ impl<'a> Cx<'a> {
     /// Writes a margin note or a footnote at the slide's foot.
     pub(super) fn plain_note(&mut self, note: &'a TextBlock, base: &TextStyle, fonts: &ThemeFonts) {
         let open = block_id(note);
-        self.plain_state().open.push(open);
+        let state = self.plain_state();
+        state.open.push(open);
+        let placed = std::mem::take(&mut state.placed);
         let grouped = self.grouped.take();
         let items = self.plain_flow(|cx, body, free| {
             cx.block(note, base, fonts, 0, body, free, true);
@@ -1575,6 +1783,7 @@ impl<'a> Cx<'a> {
         self.grouped = grouped;
         let state = self.plain_state();
         state.open.pop();
+        state.placed = placed;
         state.foot.extend(items);
     }
 
@@ -1669,7 +1878,8 @@ impl<'a> Cx<'a> {
             self.plain_note(block, base, fonts);
             return true;
         }
-        if let Some(TableRole::Grid { .. }) = &block.table {
+        let placed = self.plain_state().placed;
+        if !placed && let Some(TableRole::Grid { .. }) = &block.table {
             // `pptx-grid` says what it is written as.
             let asked = block
                 .style
@@ -1689,13 +1899,31 @@ impl<'a> Cx<'a> {
                     return true;
                 }
             }
-            if asked || !on_slide || !self.plain_apart(block) {
-                return self.plain_table(block, fonts, free, asked);
+            // One in a box stands below it, off its fill.
+            let outside = (self.plain_state().outside).filter(|_| on_slide && self.hiding == 0);
+            let under = self.under;
+            let ink = self.plain_state().ink;
+            if let Some(outside) = outside {
+                let (fill, light) = (Color::Rgb(under), !dark(Color::Rgb(outside)));
+                self.under = outside;
+                self.plain_state().ink = ink.or((light && dark(fill)).then_some(fill));
             }
-            self.plain_columns(block, base, fonts, body);
-            return true;
+            let written = if asked && on_slide && self.as_shapes(block).is_some() {
+                self.plain_shapes(block, fonts, body);
+                true
+            } else if asked || !on_slide || !self.plain_apart(block) {
+                self.plain_table(block, fonts, free, asked)
+            } else {
+                self.plain_columns(block, base, fonts, body);
+                true
+            };
+            if outside.is_some() {
+                self.under = under;
+                self.plain_state().ink = ink;
+            }
+            return written;
         }
-        if matches!(block.table, Some(TableRole::Cell(_))) {
+        if !placed && matches!(block.table, Some(TableRole::Cell(_))) {
             // Text on a fill of the cell's own keeps its colour.
             if self.plain_state().ink.is_none() || self.look_of(block, self.under).fill.is_none() {
                 return false;
@@ -1724,10 +1952,51 @@ impl<'a> Cx<'a> {
             }
             return true;
         }
+        if placed {
+            // Text on a fill drawn in the cell keeps its colour.
+            let filled = self.plain_state().ink.is_some()
+                && (block.backdrop.is_some() || self.look_of(block, self.under).fill.is_some());
+            if !filled {
+                return false;
+            }
+            let state = self.plain_state();
+            let ink = state.ink.take();
+            state.open.push(id);
+            self.block_inner(block, base, fonts, depth, body, free, lists);
+            let state = self.plain_state();
+            state.open.pop();
+            state.ink = ink;
+            return true;
+        }
         if self.hiding == 0 && own && block.backdrop.is_some() {
             self.leaves_out("backdrop", block);
         }
         self.plain_boxed(block, base, fonts, (depth, lists), body, free)
+    }
+
+    /// Writes a grid as shapes, where `pptx-grid` asks for them: each cell
+    /// where layout has it, with what stands in it.
+    fn plain_shapes(&mut self, block: &'a TextBlock, fonts: &ThemeFonts, body: &TextBody) {
+        let (Some(TableRole::Grid { header_rows }), 0) = (&block.table, self.hiding) else {
+            return;
+        };
+        self.plain_state().placed = true;
+        // Its cells are no text of what it stands in.
+        let around = (self.marks_in.take(), self.row_cells.take());
+        let mut held = Vec::new();
+        self.grid_shapes(block, *header_rows, None, fonts, &mut held);
+        (self.marks_in, self.row_cells) = around;
+        for free in &mut held {
+            if let FreeKind::Table(table, _) = &mut free.kind
+                && table.header
+            {
+                self.plain_header(table);
+            }
+        }
+        let state = self.plain_state();
+        state.placed = false;
+        let at = body.paragraphs.len();
+        state.marks.push((at, Item::Grid(block.location, held)));
     }
 
     /// Writes a grid as a table.
@@ -1761,9 +2030,11 @@ impl<'a> Cx<'a> {
     /// whose letters go with its fill, but for a colour other than the
     /// text's around it and bold letters.
     fn plain_header(&mut self, table: &mut Table) {
-        let usual = self.plain_state().color;
+        // That of a fill left out is the text's around it too.
+        let state = self.plain_state();
+        let usual = [state.color, state.ink];
         let plain = |style: &mut TextStyle| {
-            style.color = style.color.filter(|color| Some(*color) != usual);
+            style.color = style.color.filter(|color| !usual.contains(&Some(*color)));
             style.bold = style.bold.filter(|bold| *bold);
         };
         let Some((_, cells)) = table.rows.first_mut() else {
@@ -1931,6 +2202,8 @@ impl<'a> Cx<'a> {
         let state = self.plain_state();
         state.open.push(id);
         state.boxed += 1;
+        let outside = state.outside;
+        state.outside.get_or_insert(under);
         let ink = state.ink.take();
         let drawn = std::mem::replace(&mut self.inner_drawn, HashSet::from([id]));
         let plain = TextStyle::default();
@@ -1943,6 +2216,7 @@ impl<'a> Cx<'a> {
         let state = self.plain_state();
         state.open.pop();
         state.boxed -= 1;
+        state.outside = outside;
         state.ink = ink;
         let mut text = TextBody::default();
         let mut others = Vec::new();
@@ -1977,6 +2251,13 @@ impl<'a> Cx<'a> {
             .extend(others.into_iter().map(|item| (at, item)));
         true
     }
+}
+
+/// A line spacing to 5%, as PowerPoint's own styles have it, where it is not
+/// single.
+fn in_steps(percent: u32) -> Option<u32> {
+    let percent = (percent + 2_500) / 5_000 * 5_000;
+    (percent != SINGLE).then_some(percent.max(5_000))
 }
 
 /// Adds a paragraph to the end of another's line, after a space.
