@@ -101,11 +101,13 @@ pub(super) mod container;
 pub(super) mod floats;
 mod lookahead;
 mod margin;
+mod number;
 mod run;
 mod spread;
 
 pub use self::cache::{PageCache, PageStats};
 pub(super) use self::container::alone_height;
+pub use self::number::PageNumber;
 pub(super) use self::run::{PageRequest, Placing, Reach, Run};
 
 /// How much a page's emptiness costs: an empty page would cost this much.
@@ -465,6 +467,9 @@ pub struct Page {
     /// asks for, `blank` for a padding page, `None` for the default
     /// master. Not part of the page's content hash.
     pub master_name: Option<EcoString>,
+    /// Its number (SPEC §7.1, D-881-1). Not part of the page's content
+    /// hash, which its furniture gives where it prints it.
+    pub number: PageNumber,
     /// Its furniture, part by part, as it is drawn in [`Page::fragment`]
     /// (#1638): what PowerPoint writes as text boxes of each slide. Not
     /// part of the page's content hash, which its fragment gives.
@@ -3768,7 +3773,21 @@ fn build_pages(
             ends_spread: keeps_spreads && spread::ends_spread(n),
         }
     };
-    let mut pages = EcoVec::new();
+    // The number of each page (D-881-1): by the `page-numbering` of its
+    // master, or, in a deck, whose pages show the numbers of their slides,
+    // its place.
+    let mut numbers = number::PageCounts::default();
+    let numbering_of = |page: &ComputedStyle| -> Option<EcoString> {
+        if deck.is_some() {
+            return Some("1".into());
+        }
+        match page.value(props, super::builtin(props, "page-numbering")) {
+            Some(Value::None) => None,
+            Some(Value::Str(pattern)) => Some(pattern.clone()),
+            _ => Some("1".into()),
+        }
+    };
+    let mut pages: EcoVec<Page> = EcoVec::new();
     // The slices of broken blocks whose backdrops wait for every page,
     // by the page they are on (SPEC §5.3).
     let mut sliced: Vec<(usize, EcoVec<assemble::Slice>)> = Vec::new();
@@ -3893,10 +3912,13 @@ fn build_pages(
             // The markers of notes moved on name the next page, which
             // sets them when it has a margin column, as the whole run
             // finds.
-            let next = pages.len() + 1;
+            let next = furniture(pages.len(), name.as_ref());
+            let next = numbers
+                .next(numbering_of(&master_style(&next).page), false)
+                .label();
             if let Some(furnisher) = furnisher.as_ref() {
                 for marker in &margin_markers {
-                    mark(&mut pages, &mut hashes, furnisher, marker, next, &lang);
+                    mark(&mut pages, &mut hashes, furnisher, marker, &next, &lang);
                 }
             }
             break;
@@ -3914,13 +3936,16 @@ fn build_pages(
             let page_master = master_of(&blank);
             let body = Fragment::new(page_master.body.size);
             let style = master_style(&blank);
+            let number = numbers.next(numbering_of(&style.page), true);
             let hash = page_hash(content_hash(&body), &page_master);
             let mut page = dress(&body, root, &page_master);
             let (hash, reserved) = backed(&mut page, hash, &page_master, style);
             let (fragment, hash, furniture) = furnished(
                 page,
                 hash,
-                &view_of(pages.len() + 1, &carried, &[]).with_lang(lang.clone()),
+                &view_of(pages.len() + 1, &carried, &[])
+                    .with_label(number.label())
+                    .with_lang(lang.clone()),
                 &page_master,
                 style,
                 true,
@@ -3938,6 +3963,7 @@ fn build_pages(
                 beside: EcoVec::new(),
                 regions: reserved,
                 master_name: blank.master.clone(),
+                number,
                 furniture,
                 backdrop: style.backdrop.clone(),
                 whole: None,
@@ -4071,7 +4097,8 @@ fn build_pages(
         };
         // The number of the page, as `page-number()` prints it and the
         // markers of margin notes moved on to it name it.
-        let printed = pages.len() + 1;
+        let number = numbers.next(numbering_of(&style.page), false);
+        let printed = number.label();
         // The margin notes (SPEC §7.6): those moved from the pages before,
         // then those anchored on the page. The anchor line of each that
         // moves on gets a marker once a page sets it, naming that page.
@@ -4145,7 +4172,7 @@ fn build_pages(
                     continue;
                 }
                 if let Some(furnisher) = furnisher.as_ref() {
-                    mark(&mut pages, &mut hashes, furnisher, &marker, printed, &lang);
+                    mark(&mut pages, &mut hashes, furnisher, &marker, &printed, &lang);
                 }
             }
             margin_markers = waiting;
@@ -4184,7 +4211,8 @@ fn build_pages(
             );
             keep_notes(&placed.reported);
         }
-        let view = view_of(printed, &carried, &set)
+        let view = view_of(pages.len() + 1, &carried, &set)
+            .with_label(printed)
             .with_last(last)
             .with_lang(lang.clone())
             .with_open(open);
@@ -4288,6 +4316,7 @@ fn build_pages(
                 .collect(),
             regions: reserved,
             master_name: dressing.master.clone(),
+            number,
             master: page_master,
             furniture,
             backdrop: style.backdrop.clone(),
@@ -4379,6 +4408,7 @@ fn build_pages(
         let page_master = master_of(&blank);
         let body = Fragment::new(page_master.body.size);
         let style = master_style(&blank);
+        let number = numbers.next(numbering_of(&style.page), true);
         let hash = page_hash(content_hash(&body), &page_master);
         let mut page = dress(&body, root, &page_master);
         let (hash, reserved) = backed(&mut page, hash, &page_master, style);
@@ -4386,6 +4416,7 @@ fn build_pages(
             page,
             hash,
             &view_of(pages.len() + 1, &carried, &[])
+                .with_label(number.label())
                 .with_last(true)
                 .with_lang(lang.clone()),
             &page_master,
@@ -4405,6 +4436,7 @@ fn build_pages(
             beside: EcoVec::new(),
             regions: reserved,
             master_name: blank.master.clone(),
+            number,
             furniture,
             backdrop: style.backdrop.clone(),
             whole: None,
@@ -4412,9 +4444,10 @@ fn build_pages(
     }
     // The furniture that waited for the count, mixed into its page's hash.
     if let Some(furnisher) = furnisher.as_ref() {
-        let count = Some(pages.len());
         for (at, view, master, style, blank) in unfurnished {
-            let Some((group, parts)) = furnisher.furniture(&view, count, &master, &style, blank)
+            let count = pages.get(at).map(|page| numbers.last(&page.number));
+            let Some((group, parts)) =
+                furnisher.furniture(&view, count.as_deref(), &master, &style, blank)
             else {
                 continue;
             };
@@ -4627,7 +4660,7 @@ fn mark(
     hashes: &mut EcoVec<u64>,
     furnisher: &Furnisher<'_, '_>,
     marker: &margin::Pending<'_>,
-    number: usize,
+    number: &str,
     lang: &str,
 ) {
     let Some((at, drawn)) = margin::marker(furnisher, marker, number, lang) else {
