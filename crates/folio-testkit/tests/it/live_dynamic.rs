@@ -97,6 +97,7 @@ fn a_dragged_slider_repaints_its_value_in_its_box() {
     session.start();
     session.go_to(1, 1);
     let angle = &dynamics.elements()[1];
+    let sliders = [angle.id, dynamics.elements()[2].id];
     let rect = angle.placement.rect;
     // Dragged to the far end of its box: the largest angle.
     let y = rect.origin.y + rect.size.height * 0.5;
@@ -128,12 +129,18 @@ fn a_dragged_slider_repaints_its_value_in_its_box() {
     assert!(after.contains("12"), "{after}");
     assert_eq!(painted.fragment.size, page.fragment.size);
 
-    // Nothing to paint for views at the defaults.
+    // Nothing to paint for views at the defaults but the sliders' tracks.
     let fresh = dynamics.session();
-    let unchanged = dynamics
-        .paint(&world, page, 1, 1, |id| fresh.runtime().view(id))
-        .unwrap();
-    assert!(unchanged.is_none());
+    let unchanged = |tracks: bool| {
+        let view = |id| {
+            let slider = sliders.contains(&id);
+            fresh.runtime().view(id).filter(|_| tracks || !slider)
+        };
+        dynamics.paint(&world, page, 1, 1, view).unwrap()
+    };
+    assert!(unchanged(false).is_none());
+    let tracks = unchanged(true).expect("the sliders' tracks");
+    assert_eq!(texts(&tracks.fragment), texts(&page.fragment));
 }
 
 #[test]
@@ -219,4 +226,66 @@ fn a_value_with_a_unit_moves_its_unit_along() {
     assert!(moved > Abs::zero(), "{moved:?}");
     let rect = dynamics.elements()[2].placement.rect;
     assert!(x_of(&painted.fragment, "1") < rect.origin.x + rect.size.width);
+}
+
+/// Where the shapes of a fragment stand, in order.
+fn shapes(fragment: &folio_component::Fragment, at: Point, out: &mut Vec<Point>) {
+    for (pos, item) in fragment.items.iter() {
+        let at = Point::new(at.x + pos.x, at.y + pos.y);
+        match item {
+            FragmentItem::Group(inner) => shapes(inner, at, out),
+            FragmentItem::Shape { .. } => out.push(at),
+            _ => {}
+        }
+    }
+}
+
+/// A slider has its track from the start, a line under its caption with the
+/// thumb where its value stands (D-2027-1), and a press on the track reaches
+/// it; the other controls have none.
+#[test]
+fn a_slider_shows_its_track_and_where_its_value_stands() {
+    let (world, variant) = deck();
+    let dynamics = dynamics(&world, &variant);
+    let mut session = dynamics.session();
+    session.start();
+    session.go_to(1, 1);
+    let laid = live::slide(&world, Some(&variant), 1).unwrap().unwrap();
+    let page = &laid.at(1).pages[0];
+    let drawn = |fragment: &folio_component::Fragment| {
+        let mut out = Vec::new();
+        shapes(fragment, Point::zero(), &mut out);
+        out
+    };
+    let plain = drawn(&page.fragment);
+    let painted = |session: &folio_runtime::Session| {
+        let view = |id| session.runtime().view(id);
+        let page = dynamics.paint(&world, page, 1, 1, view).unwrap().unwrap();
+        let mut shapes = drawn(&page.fragment);
+        shapes.retain(|at| !plain.contains(at));
+        shapes
+    };
+    // Launch angle, 45 of 10 to 80, and launch speed, 12 of 5 to 25.
+    let sliders = &dynamics.elements()[1..3];
+    let tracks = painted(&session);
+    assert_eq!(tracks.len(), 4, "{tracks:?}");
+    for ((slider, track), at) in sliders.iter().zip(tracks.chunks(2)).zip([0.5, 0.35]) {
+        let rect = slider.placement.rect;
+        let &[line, thumb] = track else {
+            panic!("a line and a thumb");
+        };
+        assert_eq!(line.x, rect.origin.x);
+        let along = (thumb.x - line.x).to_pt() / rect.size.width.to_pt();
+        assert!((along - at).abs() < 1e-6, "{along} is not {at}");
+        assert_eq!(line.y, thumb.y);
+        // Inside the box that presses reach.
+        assert!(line.y > rect.origin.y + rect.size.height * 0.8);
+        assert!(line.y < rect.origin.y + rect.size.height);
+    }
+    // Pressed on its left end, the thumb goes there.
+    session.pointer(PointerKind::Down, tracks[0]);
+    session.pointer(PointerKind::Up, tracks[0]);
+    let moved = painted(&session);
+    assert_eq!(moved[1], moved[0]);
+    assert_eq!(moved[2..], tracks[2..]);
 }

@@ -1203,6 +1203,7 @@ impl Session {
                 continue;
             }
             let changed = self.runtime.deliver(id, &event);
+            self.note_running(id);
             self.deliveries.push(Delivery { element: id, event });
             if changed != Some(true) {
                 continue;
@@ -1211,6 +1212,7 @@ impl Session {
             let before = self.published.get(&id).cloned().unwrap_or_default();
             self.publish(id, &before, &mut queue);
         }
+        self.settle_pauses();
     }
 }
 
