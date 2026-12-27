@@ -1172,6 +1172,11 @@ impl<'a> Select<'a> {
                 .get_or_insert_with(|| element.fields.clone())
                 .insert("tree".into(), Value::Math(formula));
         }
+        if let Some(fields) = &mut fields
+            && let Some(rows) = self.shown_headers(element, node, &edits)
+        {
+            fields.insert(HEADER_ROWS.into(), Value::Int(rows));
+        }
         let Some(fields) = fields else {
             return Out::Same;
         };
@@ -1185,6 +1190,49 @@ impl<'a> Select<'a> {
             ..element.clone()
         };
         Out::Changed(Box::new((element, edits.apply(node))))
+    }
+
+    /// The header rows a grid shows, where a rule hides blocks of it that
+    /// `edits` leaves out: those that stay of its header rows as written, so
+    /// that the row after a hidden one does not become the header (SPEC
+    /// §7.4, D-2049-2). `None` where nothing changes them. The blocks a
+    /// variant condition leaves out are no rows of the variant's grid.
+    fn shown_headers(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+        edits: &Edits,
+    ) -> Option<i64> {
+        let Some(Value::Int(rows)) = element.field(HEADER_ROWS) else {
+            return None;
+        };
+        if !is_table(element) || *rows <= 0 || edits.removed.is_empty() {
+            return None;
+        }
+        let Some(Value::Content(body)) = element.field(BODY) else {
+            return None;
+        };
+        let quiet = std::mem::replace(&mut self.quiet, true);
+        let cells: Vec<_> = body
+            .nodes()
+            .iter()
+            .filter_map(|child| match child {
+                Node::Element(child) => Some(child),
+                _ => None,
+            })
+            .filter(|child| self.condition(child) && !self.unlisted.contains(&child.location))
+            .map(|child| {
+                let shown = !edits.removed.contains(&child.location);
+                (crate::style::cell_spec(child), shown)
+            })
+            .collect();
+        self.quiet = quiet;
+        if cells.iter().all(|&(_, shown)| shown) {
+            return None;
+        }
+        let given = crate::style::column_count(&node.style, self.props);
+        let written = usize::try_from(*rows).unwrap_or(0);
+        i64::try_from(crate::style::shown_headers(&cells, given, written)).ok()
     }
 
     /// Selects a part: `None` if it is as it was, `Some(None)` if it is
@@ -1865,6 +1913,11 @@ fn sift(
     changed.then(|| tidy(out))
 }
 
+/// Whether an element is the built-in `grid`, a table.
+fn is_table(element: &Element) -> bool {
+    element.name.namespace.is_none() && element.name.name.as_str() == "grid"
+}
+
 /// Whether the document model made an element to hold content: a
 /// paragraph, a list or a section made from a heading, not one written
 /// with `#section[..]` (SPEC §4.2).
@@ -1984,6 +2037,9 @@ pub(crate) fn keyword_of(
 /// The field of a `math` element that holds a `script-number` element for
 /// each number a script placed in its formula (SPEC §4.4, D-660-1).
 const NUMBERS: &str = "numbers";
+
+/// The field of a `grid` that says how many header rows it has.
+const HEADER_ROWS: &str = "header-rows";
 
 /// Gives a `math` element's fields the formula with its numbers set
 /// ([`script_numbers`]). The `script-number` elements shown stay, in an
