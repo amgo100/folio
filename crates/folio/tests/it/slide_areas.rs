@@ -3,6 +3,8 @@
 
 use folio::{Abs, Fragment, FragmentItem, Pages, Point, Target, World};
 
+use super::support::manifest;
+
 /// Slides of 400pt by 300pt, whose layout has a `kicker` above its title and
 /// a `timer` beside its body.
 const DECK: &str = "doc { font: \"Source Serif 4\"; font-size: 10pt; }\n\
@@ -26,8 +28,7 @@ const SLIDE: &str = "#slide[\n  = Title\n\n  #note(class: \"timer\")[Minutes]\n\
 const NOTE: &str = "#element note() {\n  kind: block\n  body: blocks\n}\n\n";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world.set_source("styles/main.fsty", style).unwrap();
     world

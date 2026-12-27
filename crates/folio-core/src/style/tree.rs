@@ -837,6 +837,14 @@ fn style_walk(
                     two_sided,
                     Some(&mut warned_items),
                 );
+                // What a blank page prints in its body is in the document's
+                // language, unless the page has one of its own (D-2127-1).
+                let own = matched
+                    .iter()
+                    .flat_map(|&r| &cascade.rules[r as usize].declarations)
+                    .any(|decl| decl.prop == builtin_id!("lang"));
+                let lang = walker.language(if own { &style } else { &root.style });
+                let style = walker.with_words(&style, Some(&lang), None);
                 masters.push(MasterStyle {
                     name: name.cloned(),
                     first,
@@ -1121,7 +1129,127 @@ impl<'a> Walker<'a> {
                 .with_hint("draw on the page with `backdrop`, or in its header or footer"),
             );
         }
+        // The words they print, each in the language of its text
+        // (D-2127-1).
+        let header = self.with_words(&header, None, Some((&parts, false, None)));
+        let footer = self.with_words(&footer, None, Some((&parts, true, None)));
+        for in_footer in [false, true] {
+            let items = if in_footer {
+                &parts.footer
+            } else {
+                &parts.header
+            };
+            let items = (items.iter().enumerate())
+                .map(|(i, item)| self.with_words(item, None, Some((&parts, in_footer, Some(i)))))
+                .collect();
+            if in_footer {
+                parts.footer = items;
+            } else {
+                parts.header = items;
+            }
+        }
         (header, footer, backdrop, parts)
+    }
+
+    /// `style`, of page furniture, with each `word(..)` of its `content`
+    /// the word in the language of its text (D-2127-1): in a piece, that of
+    /// the piece's style, which `place` finds among a master's by whether it
+    /// is in the footer and in which item; else that of `lang`, or of
+    /// `style` where it is `None`.
+    fn with_words(
+        &self,
+        style: &ComputedStyle,
+        lang: Option<&Lang>,
+        place: Option<(&FurnitureParts, bool, Option<usize>)>,
+    ) -> ComputedStyle {
+        use folio_component::Value;
+        let props = &self.cascade.properties;
+        let id = super::builtin(props, "content");
+        let is_word = |value: &Value| matches!(value, Value::Call(name, _) if name.as_str() == folio_component::WORD_FURNITURE);
+        fn items(value: &Value) -> &[Value] {
+            match value {
+                Value::Array(items) => items.as_slice(),
+                single => std::slice::from_ref(single),
+            }
+        }
+        fn piece(value: &Value) -> Option<(&Name, &[Value])> {
+            match value {
+                Value::Call(name, args) if name.as_str() == super::rules::FURNITURE_PIECE => {
+                    Some((name, args))
+                }
+                _ => None,
+            }
+        }
+        let computed = style.get(props, id);
+        let Some(value) = computed.value() else {
+            return style.clone();
+        };
+        let holds = items(value).iter().any(|item| {
+            is_word(item)
+                || piece(item)
+                    .and_then(|(_, args)| args.first())
+                    .is_some_and(|held| items(held).iter().any(is_word))
+        });
+        if !holds {
+            return style.clone();
+        }
+        let own = lang.cloned().unwrap_or_else(|| self.language(style));
+        // `value` with its own words set in `lang`.
+        let set = |value: &Value, lang: &Lang| {
+            let one = |item: &Value| match item {
+                Value::Call(_, args) if is_word(item) => {
+                    Value::Str(self.furniture_word(args, lang).unwrap_or_default())
+                }
+                other => other.clone(),
+            };
+            match value {
+                Value::Array(items) => Value::Array(items.iter().map(one).collect()),
+                single => one(single),
+            }
+        };
+        let in_pieces = |item: &Value| {
+            let Some((name, [held, rest @ ..])) = piece(item) else {
+                return item.clone();
+            };
+            let classes = match rest.first() {
+                Some(Value::Str(classes)) => classes.as_str(),
+                _ => "",
+            };
+            let lang = place
+                .and_then(|(parts, footer, item)| parts.piece(footer, item, classes))
+                .map_or_else(|| own.clone(), |style| self.language(style));
+            let args = std::iter::once(set(held, &lang)).chain(rest.iter().cloned());
+            Value::Call(name.clone(), args.collect())
+        };
+        let value = match set(value, &own) {
+            Value::Array(items) => Value::Array(items.iter().map(in_pieces).collect()),
+            single => in_pieces(&single),
+        };
+        let computed = match computed {
+            Computed::Drawn(_, declaration) => Computed::Drawn(value, declaration.clone()),
+            _ => Computed::Value(value),
+        };
+        style.with_value(props, id, computed)
+    }
+
+    /// The word that `word(..)` in page furniture, with the arguments
+    /// `args`, names in `lang` (D-2127-1): its key and, for a component's
+    /// word, the component's namespace.
+    fn furniture_word(&self, args: &[folio_component::Value], lang: &Lang) -> Option<EcoString> {
+        use folio_component::Value;
+        let [Value::Keyword(key), component @ ..] = args else {
+            return None;
+        };
+        let word = match component.first() {
+            Some(Value::Keyword(namespace)) => {
+                let host = crate::db::component_host(self.db, self.build.project(self.db));
+                let component =
+                    (host.as_ref()?.components()).find(|c| c.manifest.namespace() == *namespace)?;
+                crate::locale::component_word(component, lang, key.as_str())?
+            }
+            _ => crate::locale::word(lang, key.as_str())?,
+        };
+        Some(word.text.into())
     }
 
     /// The drawings of the graphic primitives in a master's header and

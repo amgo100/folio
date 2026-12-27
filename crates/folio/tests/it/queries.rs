@@ -2,7 +2,12 @@
 //! tree, and `#outline` and `#list-of` over the variant's own tree, which
 //! never list what the variant hides.
 
-use folio::{Name, QueryResult, Registry, Resolution, Severity, Target, World};
+use folio::{QueryResult, Registry, Severity, Target, World};
+
+use super::support::{
+    self, name, variant_diagnostics as diagnostics, variant_paragraphs as paragraphs,
+    variant_resolution as resolution,
+};
 
 const STYLE: &str = "heading { numbering: \"1.\"; }\n\
                      figure { numbering: \"1\"; }\n\
@@ -40,16 +45,6 @@ fn world(group: bool, text: &str) -> World {
     world
 }
 
-fn name(variant: &str) -> Name {
-    Name::new(variant).unwrap()
-}
-
-fn resolution(world: &World, variant: &str) -> Resolution {
-    folio::resolve(world, Target::Pdf, Some(&name(variant)))
-        .unwrap()
-        .unwrap()
-}
-
 /// The results of a variant's queries: a total as its text, a list as
 /// `level marker|title` per entry, with no-break spaces written `~`.
 fn results(world: &World, variant: &str) -> Vec<Vec<String>> {
@@ -73,27 +68,6 @@ fn results(world: &World, variant: &str) -> Vec<Vec<String>> {
                 })
                 .collect(),
         })
-        .collect()
-}
-
-/// The text of every paragraph a variant sets, with no-break spaces
-/// written `~`.
-fn paragraphs(world: &World, variant: &str) -> Vec<String> {
-    folio::text(world, Target::Pdf, Some(&name(variant)))
-        .unwrap()
-        .unwrap()
-        .paragraphs
-        .iter()
-        .map(|p| p.shaped.text().replace('\u{a0}', "~"))
-        .collect()
-}
-
-fn diagnostics(world: &World, variant: &str) -> Vec<(Severity, String)> {
-    folio::compile(world, Target::Pdf, Some(&name(variant)))
-        .unwrap()
-        .diagnostics
-        .iter()
-        .map(|d| (d.severity, d.message.to_string()))
         .collect()
 }
 
@@ -361,13 +335,16 @@ fn entries_drop_a_final_full_stop_unless_styled_to_keep_it() {
             "1 Figure~2: |And so on…"
         ]]
     );
-    let mut kept = World::new(&manifest(false)).unwrap();
-    kept.set_source(
-        "styles/main.fsty",
-        &format!("{STYLE}list-of {{ title-stop: keep; }}\n"),
-    )
-    .unwrap();
-    kept.set_source("main.fol", text).unwrap();
+    let kept = support::world(
+        &manifest(false),
+        &[
+            (
+                "styles/main.fsty",
+                &format!("{STYLE}list-of {{ title-stop: keep; }}\n"),
+            ),
+            ("main.fol", text),
+        ],
+    );
     assert_eq!(
         results(&kept, "exam"),
         [vec![

@@ -5,14 +5,14 @@
 
 use folio::{Fragment, FragmentItem, Severity, Target, World};
 
+use super::support::{self, manifest};
+
 fn world(lang: &str, text: &str) -> World {
     let manifest = format!(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"{lang}\"\ntoday = 2026-11-24\n"
     );
-    let mut world = World::new(&manifest).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(&manifest, &[("main.fol", text)])
 }
 
 /// The text of the glyph runs of a fragment and its descendants.
@@ -95,11 +95,8 @@ fn selectors_see_past_dates() {
     use folio_component::{Color, Value};
     const RED: Color = Color::rgb(0xd6, 0x27, 0x28);
     let colours = |style: &str, text: &str, element: &str| {
-        let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\ntoday = 2026-11-24\nstyles = [\"main.fsty\"]\n";
-        let mut world = World::new(manifest).unwrap();
-        world.set_source("main.fsty", style).unwrap();
-        world.set_source("main.fol", text).unwrap();
+        let manifest = manifest!("today = 2026-11-24\nstyles = [\"main.fsty\"]\n");
+        let world = support::world(manifest, &[("main.fsty", style), ("main.fol", text)]);
         let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
         assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
         let styled = folio::styles(&world, Target::Pdf, None).unwrap().unwrap();

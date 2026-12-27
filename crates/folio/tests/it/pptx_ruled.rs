@@ -7,6 +7,8 @@ use std::io::{Cursor, Read};
 use folio::{BuildKey, Name, ReportItem, Severity, Target, World};
 use folio_component::{Fragment, FragmentItem, PathItem};
 
+use super::support;
+
 const ELEMENTS: &str = "#element card() {\n  kind: block\n  body: blocks\n}\n\n\
                         #element answer() {\n  kind: block\n  body: blocks\n}\n\n";
 
@@ -26,15 +28,13 @@ fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.a]\ntargets = [\"pptx\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source("main.fsty", &format!("{STYLES}{styles}"))
-        .unwrap();
-    world
-        .set_source("main.fol", &format!("{ELEMENTS}#slide[\n{text}\n]\n"))
-        .unwrap();
-    world
+    support::match_pdf_world(
+        manifest,
+        &[
+            ("main.fsty", &format!("{STYLES}{styles}")),
+            ("main.fol", &format!("{ELEMENTS}#slide[\n{text}\n]\n")),
+        ],
+    )
 }
 
 fn slides(world: &World) -> Vec<String> {

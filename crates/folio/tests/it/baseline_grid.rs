@@ -3,6 +3,10 @@
 
 use folio::{Abs, Fragment, FragmentItem, Pages, Point, Target, World};
 
+use super::support::manifest;
+
+use super::support::{pages, prose};
+
 /// A5 pages with a body 20mm from the top, text 10pt on an 18pt grid whose
 /// leading would put lines 16.7pt apart.
 const PAGE: &str = "page { page-size: A5; margin-top: 20mm; margin-bottom: 20mm; \
@@ -13,18 +17,13 @@ const PAGE: &str = "page { page-size: A5; margin-top: 20mm; margin-bottom: 20mm;
                     figure { font-size: 9pt; }\n";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("main.fsty", &format!("{PAGE}{style}"))
         .unwrap();
     world.set_source("main.fol", text).unwrap();
     world
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
 }
 
 /// Every glyph run: its page, its baseline's start on the page, its font
@@ -60,18 +59,6 @@ fn prose_run(size: Abs, text: &str) -> bool {
 fn on_grid(y: Abs, step: Abs, offset: Abs) -> bool {
     let from = (y - Abs::mm(20.0) - offset).to_pt() / step.to_pt();
     (from - from.round()).abs() < 1e-3
-}
-
-/// A paragraph of `n` words starting with `first`.
-fn prose(first: &str, n: usize) -> String {
-    let words = ["force", "energy", "momentum", "field", "charge", "wave"];
-    let mut out = String::from(first);
-    for i in 0..n {
-        out.push(' ');
-        out.push_str(words[i % words.len()]);
-    }
-    out.push('.');
-    out
 }
 
 /// Headings, display maths, a table and a figure among paragraphs, over

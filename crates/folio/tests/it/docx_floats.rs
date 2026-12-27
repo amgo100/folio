@@ -6,14 +6,14 @@
 //! of laid-out boxes: whole when layout cuts them at a page break, and
 //! never longer than Word's largest page.
 
-use std::io::{Cursor, Read};
-
 use ecow::EcoVec;
 use folio::{Name, Registry, Target, World};
 use folio_component::{
     Abs, Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
     ElementSchema, Fallback, Fragment, FragmentItem, Location, MappingDecl,
 };
+
+use super::support;
 
 const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bottom: 12mm; \
                     margin-inner: 12mm; margin-outer: 12mm; }\n\
@@ -59,10 +59,7 @@ fn compile(world: &World) -> (String, Vec<String>) {
         .map(|d| d.message.to_string())
         .collect();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut file = archive.by_name("word/document.xml").unwrap();
-    let mut xml = String::new();
-    file.read_to_string(&mut xml).unwrap();
+    let xml = support::read_part(&bytes, "word/document.xml");
     (xml, messages)
 }
 

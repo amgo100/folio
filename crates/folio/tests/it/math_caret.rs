@@ -7,8 +7,9 @@ use folio::caret::CaretMap;
 use folio::edit::math::Formula;
 use folio::{Abs, Point, Target, World};
 
-const MANIFEST: &str = "[components]\nunits = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en\"\n";
+use super::support::manifest;
+
+const MANIFEST: &str = manifest!("[components]\nunits = {}\n\n", "lang = \"en\"\n");
 
 const TEXT: &str = "Then $x^2 + 1/2 = qty(9.81, \"m s^-2\")$ holds.\n";
 

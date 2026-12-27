@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 
 use folio::{Fragment, FragmentItem, Line, Target, World};
 
+use super::support::manifest;
+
 const WORDS: &str = "The coefficient of friction is different for different surfaces, and an \
     efficient office staff finds sufficient affluent offers difficult. Baffling effects \
     suffice to shuffle the afflicted officers; effluent affects the scaffolding, and the \
@@ -17,8 +19,7 @@ const SOFT: &str = "of\u{ad}fi\u{ad}ce wa\u{ad}f\u{ad}fle ef\u{ad}f\u{ad}icient 
     dif\u{ad}f\u{ad}icult waf\u{ad}f\u{ad}le of\u{ad}fer f\u{ad}lee";
 
 fn world(width: f64, style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     let sheet = format!(
         "page {{ page-size: ({}pt, 700pt); margin-inner: 20pt; margin-outer: 20pt; }}\n\

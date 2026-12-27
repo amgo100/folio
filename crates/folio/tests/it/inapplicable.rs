@@ -6,6 +6,8 @@
 
 use folio::{Diagnostic, Name, Severity, Target, World};
 
+use super::support;
+
 const MANIFEST: &str = r#"
 [project]
 entry = "main.fol"
@@ -20,10 +22,7 @@ targets = ["pdf"]
 const MAIN: &str = "= Forces\n\nA *strong* word and _emphasis_.\n\n#figure[Body][Caption]\n";
 
 fn world(main: &str, sheet: &str) -> World {
-    let mut world = World::builder().build(MANIFEST, None).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world.set_source("styles/main.fsty", sheet).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fol", main), ("styles/main.fsty", sheet)])
 }
 
 /// The warnings of the exam build, which must have no errors.

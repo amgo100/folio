@@ -5,8 +5,9 @@
 use folio::editable::{Class, Classifier, Editable};
 use folio::{Fragment, FragmentItem, Target, World, span_map};
 
-const MANIFEST: &str =
-    "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+use super::support::manifest;
+
+const MANIFEST: &str = manifest!("");
 
 const LIB: &str = "#let shout(x) = [Loud #x end]\n#let note = [Imported]\n\
                    #let tag(x) = [#strong[Tag #x]]\n";

@@ -26,7 +26,7 @@ import type { SpellingAnswer, SpellingCore } from "./spelling.ts";
 
 /**
  * The core process as this window calls it (`windowApi` in
- * `studio-core.ts`): @folio/editor's core and @folio/panels' core on one
+ * `window-api.ts`): @folio/editor's core and @folio/panels' core on one
  * port, and the window's own calls. `build` is the build the pages are
  * laid out for, the same object the panels' build switcher changes.
  */

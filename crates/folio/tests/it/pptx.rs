@@ -9,6 +9,8 @@ use std::io::{Cursor, Read};
 use crate::pptx_layouts::with_layout_frames;
 use folio::{Name, Target, World};
 
+use super::support::{self, part};
+
 const MASTER: &str = r#"
 slide-master "Lesson" {
   slide-size: 4:3;
@@ -97,14 +99,6 @@ fn compile(world: &World) -> (Vec<(String, String)>, Vec<String>) {
         }
     }
     (parts, messages)
-}
-
-fn part<'a>(parts: &'a [(String, String)], name: &str) -> &'a str {
-    &parts
-        .iter()
-        .find(|(n, _)| n == name)
-        .unwrap_or_else(|| panic!("no part {name}"))
-        .1
 }
 
 #[test]
@@ -1379,10 +1373,10 @@ fn exam_deck_of(variant: &str, text: &str) -> (Vec<(String, String)>, Vec<String
          lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
          [variants.{variant}]\ntargets = [\"pptx\"]\n\n[components]\nunits = {{}}\nexam = {{}}\n"
     );
-    let mut world = World::new(&manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world.set_source("styles/main.fsty", MASTER).unwrap();
-    world.set_source("main.fol", text).unwrap();
+    let world = support::match_pdf_world(
+        &manifest,
+        &[("styles/main.fsty", MASTER), ("main.fol", text)],
+    );
     let variant = Name::new(variant).unwrap();
     let compiled = folio::compile(&world, Target::Pptx, Some(&variant)).unwrap();
     let messages: Vec<String> = compiled
@@ -1392,16 +1386,7 @@ fn exam_deck_of(variant: &str, text: &str) -> (Vec<(String, String)>, Vec<String
         .filter(|m| !m.contains("inline formulas"))
         .collect();
     let bytes = compiled.output.expect("a PPTX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let parts = (0..archive.len())
-        .map(|i| {
-            let mut file = archive.by_index(i).unwrap();
-            let name = file.name().unwrap().into_owned();
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).unwrap();
-            (name, String::from_utf8_lossy(&data).into_owned())
-        })
-        .collect();
+    let parts = support::parts(&bytes);
     (parts, messages)
 }
 

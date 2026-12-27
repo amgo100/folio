@@ -5,6 +5,8 @@
 
 use folio::{Fragment, FragmentItem, Name, Pages, Target, World};
 
+use super::support::{self};
+
 /// A5 with 15mm margins.
 // Figures stay where they are written, as blocks of the flow (SPEC §7.5).
 const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
@@ -24,15 +26,14 @@ fn world(text: &str) -> World {
                     [variants.exam]\ntargets = [\"pdf\"]\n\n\
                     [variants.markscheme]\ntargets = [\"pdf\"]\n\
                     styles = [\"styles/markscheme.fsty\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world
-        .set_source("styles/main.fsty", &format!("{PAGE}{STYLE}"))
-        .unwrap();
-    world
-        .set_source("styles/markscheme.fsty", MARKSCHEME)
-        .unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(
+        manifest,
+        &[
+            ("styles/main.fsty", &format!("{PAGE}{STYLE}")),
+            ("styles/markscheme.fsty", MARKSCHEME),
+            ("main.fol", text),
+        ],
+    )
 }
 
 fn pages(world: &World, variant: &str) -> Pages {
@@ -44,14 +45,7 @@ fn pages(world: &World, variant: &str) -> Pages {
 
 /// A paragraph of `n` words.
 fn prose(n: usize) -> String {
-    let words = ["force", "energy", "momentum", "field", "charge", "wave"];
-    let mut out = String::from("Text");
-    for i in 0..n {
-        out.push(' ');
-        out.push_str(words[i % words.len()]);
-    }
-    out.push('.');
-    out
+    support::prose("Text", n)
 }
 
 /// The text of each page's glyph runs, in order, and how many shapes each

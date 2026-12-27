@@ -69,7 +69,7 @@ use std::sync::Arc;
 use ecow::{EcoString, eco_format};
 use folio_component::{
     Abs, Em, FillRule, FontId, Fragment, FragmentItem, GlyphRun, ImageBox, LineCap, LineJoin,
-    Location, Paint, PathItem, Point, Shape, SourceRef,
+    Location, MAX_ROMAN, Paint, PathItem, Point, Shape, SourceRef, roman,
 };
 use folio_fonts::Font;
 use krilla::annotation::{Annotation, LinkAnnotation, Target};
@@ -453,6 +453,13 @@ impl PageLabel {
         let style = match self.numbering {
             _ if self.number == 0 => None,
             Some(PageNumbering::Arabic) => Some(S::Arabic),
+            // PDF's numerals go on past 3999 (`MMMM`) where Folio writes
+            // digits.
+            Some(PageNumbering::LowerRoman | PageNumbering::UpperRoman)
+                if u64::from(self.number) > MAX_ROMAN =>
+            {
+                None
+            }
             Some(PageNumbering::LowerRoman) => Some(S::LowerRoman),
             Some(PageNumbering::UpperRoman) => Some(S::UpperRoman),
             // PDF's letters differ from Folio's after `z`.
@@ -482,40 +489,12 @@ impl PageNumbering {
     pub fn format(self, number: u32) -> EcoString {
         match self {
             Self::Arabic => eco(number.to_string()),
-            Self::LowerRoman => roman(number).to_lowercase(),
-            Self::UpperRoman => roman(number),
+            Self::LowerRoman => roman(number.into()).to_lowercase(),
+            Self::UpperRoman => roman(number.into()),
             Self::LowerAlpha => letters(number, b'a'),
             Self::UpperAlpha => letters(number, b'A'),
         }
     }
-}
-
-/// A number in Roman numerals, upper case; above 3999, as many `M`s as it
-/// takes.
-fn roman(mut number: u32) -> EcoString {
-    const NUMERALS: [(u32, &str); 13] = [
-        (1000, "M"),
-        (900, "CM"),
-        (500, "D"),
-        (400, "CD"),
-        (100, "C"),
-        (90, "XC"),
-        (50, "L"),
-        (40, "XL"),
-        (10, "X"),
-        (9, "IX"),
-        (5, "V"),
-        (4, "IV"),
-        (1, "I"),
-    ];
-    let mut text = EcoString::new();
-    for (value, numeral) in NUMERALS {
-        while number >= value {
-            text.push_str(numeral);
-            number -= value;
-        }
-    }
-    text
 }
 
 /// A number, from 1, in letters from `first`: a … z, aa, ab, … zz, aaa.

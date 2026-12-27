@@ -2,7 +2,11 @@
 //! the penalty of a page break that parts two spreads inside one, the
 //! warning at a block that crosses spreads, and the page cache.
 
-use folio::{Diagnostic, Pages, Severity, Target, Text, World};
+use folio::{Diagnostic, Severity, Target, World};
+
+use super::support::manifest;
+
+use super::support::{pages, text};
 
 /// A5 with 15mm margins, its paragraphs without spaces between them.
 const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
@@ -15,21 +19,12 @@ const TWO: &str = "page { sides: two; }\n";
 const KEEP: &str = "section { keep-on-spread: true; }\n";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     let sheet = format!("{PAGE}{style}");
     world.set_source("styles/main.fsty", &sheet).unwrap();
     world.set_source("main.fol", text).unwrap();
     world
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-fn text(world: &World) -> Text {
-    folio::text(world, Target::Pdf, None).unwrap().unwrap()
 }
 
 fn crossings(world: &World) -> Vec<Diagnostic> {

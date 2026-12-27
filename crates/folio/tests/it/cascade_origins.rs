@@ -3,7 +3,9 @@
 
 use folio::style::{NodeName, Styled};
 use folio::{Name, Target, World};
-use folio_component::{Abs, Value};
+use folio_component::Value;
+
+use super::support::pt;
 
 /// A world whose project lists `styles`, with the stylesheets `sheets`.
 fn project(styles: &[&str], overlay: Option<&str>, sheets: &[(&str, &str)]) -> World {
@@ -44,10 +46,6 @@ fn heading_size(world: &World) -> Value {
         .find(|n| matches!(&n.name, NodeName::Element(q) if q.to_string() == "heading"))
         .expect("a heading");
     styled.value(heading, "font-size").cloned().unwrap()
-}
-
-fn pt(value: f64) -> Value {
-    Value::Length(Abs::pt(value))
 }
 
 const A: (&str, &str) = (

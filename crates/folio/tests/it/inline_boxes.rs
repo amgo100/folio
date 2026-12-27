@@ -6,6 +6,8 @@
 use folio::{Fragment, FragmentItem, Name, Target, World};
 use folio_component::{PathItem, Point};
 
+use super::support;
+
 const MANIFEST: &str = r#"
 [project]
 entry = "main.fol"
@@ -27,17 +29,16 @@ variants = ["a", "b"]
 const PILL: &str = "#element pill() {\n  kind: inline\n  body: inline\n}\n\n";
 
 fn world(main: &str, sheet: &str) -> World {
-    let mut world = World::builder().build(MANIFEST, None).unwrap();
-    world
-        .set_source("main.fol", &format!("{PILL}{main}"))
-        .unwrap();
-    world
-        .set_source(
-            "styles/main.fsty",
-            &format!("doc {{ font: \"Source Serif 4\"; font-size: 10pt; }}\n{sheet}"),
-        )
-        .unwrap();
-    world
+    support::world(
+        MANIFEST,
+        &[
+            ("main.fol", &format!("{PILL}{main}")),
+            (
+                "styles/main.fsty",
+                &format!("doc {{ font: \"Source Serif 4\"; font-size: 10pt; }}\n{sheet}"),
+            ),
+        ],
+    )
 }
 
 /// What the first page draws: each glyph run's text with its start, and

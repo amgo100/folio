@@ -4,7 +4,9 @@
 //! the element does not have, and tokens defined in terms of each other,
 //! even when no rule uses them.
 
-use folio::{Severity, Target, World};
+use folio::{Severity, Target};
+
+use super::support;
 
 const MANIFEST: &str = r#"
 [components]
@@ -20,9 +22,7 @@ styles = ["styles/main.fsty"]
 /// The diagnostics a build of this content with this stylesheet reports,
 /// with their severity and the text they point at.
 fn diagnostics(style: &str, text: &str) -> Vec<(Severity, String, String)> {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("styles/main.fsty", style).unwrap();
-    world.set_source("main.fol", text).unwrap();
+    let world = support::world(MANIFEST, &[("styles/main.fsty", style), ("main.fol", text)]);
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
     compiled
         .diagnostics
@@ -175,9 +175,10 @@ fn an_unknown_language_code_warns() {
         "compiler = \"0.0.0\"",
         "compiler = \"0.0.0\"\nlang = \"xx-ZZ\"",
     );
-    let mut world = World::new(&manifest).unwrap();
-    world.set_source("styles/main.fsty", "").unwrap();
-    world.set_source("main.fol", "Text.\n").unwrap();
+    let world = support::world(
+        &manifest,
+        &[("styles/main.fsty", ""), ("main.fol", "Text.\n")],
+    );
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
     assert!(
         compiled
@@ -196,9 +197,10 @@ fn an_unknown_language_code_warns() {
 #[test]
 fn a_qualified_show_only_name_keeps_the_element() {
     let shown = |style: &str| {
-        let mut world = World::new(MANIFEST).unwrap();
-        world.set_source("styles/main.fsty", style).unwrap();
-        world.set_source("main.fol", PAPER).unwrap();
+        let world = support::world(
+            MANIFEST,
+            &[("styles/main.fsty", style), ("main.fol", PAPER)],
+        );
         let selected = folio::select(&world, Target::Pdf, None).unwrap().unwrap();
         format!("{:?}", selected.root)
     };
