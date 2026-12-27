@@ -41,10 +41,9 @@ use super::super::flow::{
 use super::super::furniture::Furnisher;
 use super::super::math::{OVERFULL_DISPLAY, display_overflow};
 use super::super::paragraph::{ObjectMetrics, ParagraphLayout};
+use super::Reports;
 use super::assemble::Keepout;
-use super::floats::Limits;
 use super::run::{PageRequest, item_widen, layout_page, placed_band};
-use super::{Reports, State};
 use crate::locate::Location;
 
 use crate::style::ComputedStyle;
@@ -499,44 +498,13 @@ pub(super) fn lay(
     note_grid: Option<Abs>,
 ) -> Laid {
     let request = PageRequest {
-        flow: &note.flow,
-        caches,
-        region: Size::new(width, Abs::inf()),
-        full: Abs::inf(),
-        state: State::START,
-        queue: &[],
-        width,
-        body: note.body,
-        reserve: None,
-        floats: &[],
-        limits: Limits::DEFAULT,
-        margin: None,
-        margin_right: false,
-        margin_gap: Abs::zero(),
-        margin_outer: false,
-        grid: None,
         note_grid,
         note: true,
         sought: match note.margin.map(|m| m.point) {
             Some(AlignPoint::Part(from, to)) => Some((from, to)),
             _ => None,
         },
-        places_notes: true,
-        in_container: false,
-        known: None,
-        in_note: false,
-        outer_right: true,
-        ends_spread: false,
-        drops_start: false,
-        container_floats: None,
-        column_breaks: false,
-        row_breaks: true,
-        until: None,
-        end: None,
-        taller: None,
-        align: None,
-        area_tops: EcoVec::new(),
-        area_grid: None,
+        ..PageRequest::new(&note.flow, caches, Size::new(width, Abs::inf()), note.body)
     };
     let (out, ..) = layout_page(&request);
     // The space before its first block's box, which parts it from the note

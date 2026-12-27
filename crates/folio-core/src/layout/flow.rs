@@ -2610,7 +2610,6 @@ impl Flow {
             .filter(|(_, m)| m.display)
             .map(|(i, m)| (m.location, i))
             .collect();
-        let displays = Arc::new(displays);
         let spaces = RefCell::new(Vec::new());
         let heights = RefCell::new(HashMap::new());
         let space_at: SpaceIndex = text
@@ -2619,10 +2618,10 @@ impl Flow {
             .enumerate()
             .map(|(i, s)| ((s.location, s.part.clone()), i))
             .collect();
-        let builder = Builder {
+        let cx = BuildCx {
             sizes,
             check: &check,
-            displays,
+            displays: &displays,
             text,
             cache,
             shared,
@@ -2632,52 +2631,20 @@ impl Flow {
             slots,
             props,
             fonts,
-            width,
-            body: width,
             height,
-            outer: Abs::zero(),
-            around: EcoVec::new(),
-            metrics: FaceMetrics::new(fonts),
-            stack: EcoVec::new(),
-            header: None,
-            pending: Vec::new(),
-            prev: None,
-            row_above: None,
-            items: Vec::new(),
-            origins: Vec::new(),
-            in_note: false,
-            in_cell: false,
-            edged: false,
-            fills: Vec::new(),
             grids: Grids {
                 here: &grids,
                 body: &grids,
             },
-            cells: Vec::new(),
             spaces: &spaces,
             heights: &heights,
             space_at: &space_at,
-            marks: Vec::new(),
+        };
+        let builder = Builder {
             floats: true,
-            columns: false,
             masters: &masters,
-            anchored: EcoVec::new(),
-            beside: EcoVec::new(),
-            holder: None,
-            clears: Vec::new(),
-            over: None,
-            regions_over: None,
-            sized: 0,
-            unextended: false,
-            beyond: Abs::zero(),
-            narrower: Abs::zero(),
-            spanning: None,
             settings,
-            notes,
-            resized: false,
-            frame: None,
-            areas: None,
-            part: None,
+            ..Builder::new(cx, width, notes)
         };
         let mut flow = builder.flow(&text.root);
         // A page break comes where the named master of the pages changes
@@ -4173,13 +4140,15 @@ impl<'a> Grids<'a> {
     }
 }
 
-struct Builder<'a> {
+/// What every builder of a build reads, a nested one as the build's own.
+#[derive(Copy, Clone)]
+struct BuildCx<'a> {
     sizes: Sizes<'a>,
     /// Runs before each block, and may unwind.
     check: &'a dyn Fn(),
     /// The displays of the build, by the location of their element, as
     /// indices into [`Text::maths`].
-    displays: Arc<HashMap<Location, usize>>,
+    displays: &'a HashMap<Location, usize>,
     text: &'a Text,
     cache: &'a Cache,
     shared: &'a Shared,
@@ -4191,15 +4160,30 @@ struct Builder<'a> {
     slots: &'a [LineSlot],
     props: &'a Properties,
     fonts: &'a Fonts,
+    /// The height of the body: no `min-height` is taller than it, less the
+    /// padding and borders around the content box ([`Builder::room`]), so
+    /// that a block's foot always fits on a page.
+    height: Abs,
+    /// The grids laid out, by location (SPEC §7.4).
+    grids: Grids<'a>,
+    /// The spaces laid out so far, shared with the builders of notes and
+    /// cells ([`Flow::spaces`]).
+    spaces: &'a RefCell<Vec<SpaceHeight>>,
+    /// The heights of the contents of blocks over their space, which are
+    /// measured inside each other ([`Builder::content_height`]).
+    heights: &'a RefCell<HashMap<ContentKey, Abs>>,
+    /// The spaces of the text, by element instance and part, as indices
+    /// into [`Text::spaces`].
+    space_at: &'a SpaceIndex,
+}
+
+struct Builder<'a> {
+    cx: BuildCx<'a>,
     /// The width of the body.
     width: Abs,
     /// The width of the page's body, which a footnote's note is as wide
     /// as, also where content is measured in a block of another width.
     body: Abs,
-    /// The height of the body: no `min-height` is taller than it, less the
-    /// padding and borders around the content box ([`Builder::room`]), so
-    /// that a block's foot always fits on a page.
-    height: Abs,
     /// The padding and borders, top and bottom, of the blocks open around
     /// the root of a builder of a cell or of measured content, which a
     /// sized block inside it fits within with its own; zero for the
@@ -4235,19 +4219,8 @@ struct Builder<'a> {
     /// the spaces of its first and last blocks (SPEC §7.4). A slide's areas
     /// and a container's regions keep those inside padding, as pages do.
     edged: bool,
-    /// The grids laid out, by location (SPEC §7.4).
-    grids: Grids<'a>,
     /// Where the leaves of each band's cells come from ([`Flow::cells`]).
     cells: CellOrigins,
-    /// The spaces laid out so far, shared with the builders of notes and
-    /// cells ([`Flow::spaces`]).
-    spaces: &'a RefCell<Vec<SpaceHeight>>,
-    /// The heights of the contents of blocks over their space, which are
-    /// measured inside each other ([`Builder::content_height`]).
-    heights: &'a RefCell<HashMap<ContentKey, Abs>>,
-    /// The spaces of the text, by element instance and part, as indices
-    /// into [`Text::spaces`].
-    space_at: &'a SpaceIndex,
     /// The running marks set so far ([`Flow::marks`]).
     marks: Vec<(usize, Mark)>,
     /// Whether floats leave this flow (SPEC §7.5): the build's own and a
@@ -4544,12 +4517,72 @@ struct Fill {
     min: Abs,
 }
 
+impl<'a> Builder<'a> {
+    /// A builder in a body `width` wide, which sets notes at the widths
+    /// `notes`, with nothing built and nothing around it. Callers set what
+    /// differs, so a new field has its default here alone.
+    fn new(cx: BuildCx<'a>, width: Abs, notes: NoteWidths) -> Self {
+        Self {
+            cx,
+            width,
+            body: width,
+            outer: Abs::zero(),
+            around: EcoVec::new(),
+            metrics: FaceMetrics::new(cx.fonts),
+            stack: EcoVec::new(),
+            pending: Vec::new(),
+            header: None,
+            prev: None,
+            row_above: None,
+            items: Vec::new(),
+            origins: Vec::new(),
+            in_note: false,
+            fills: Vec::new(),
+            in_cell: false,
+            edged: false,
+            cells: Vec::new(),
+            marks: Vec::new(),
+            floats: false,
+            masters: &[],
+            columns: false,
+            anchored: EcoVec::new(),
+            beside: EcoVec::new(),
+            clears: Vec::new(),
+            holder: None,
+            over: None,
+            regions_over: None,
+            sized: 0,
+            unextended: false,
+            beyond: Abs::zero(),
+            narrower: Abs::zero(),
+            spanning: None,
+            settings: EcoVec::new(),
+            notes,
+            resized: false,
+            frame: None,
+            areas: None,
+            part: None,
+        }
+    }
+
+    /// A builder for content inside this one's, such as a cell or a note, in
+    /// the same body: as [`Self::new`] gives it, with what every such builder
+    /// takes from the one around it.
+    fn nested(&self) -> Self {
+        Self {
+            body: self.body,
+            resized: self.resized,
+            ..Self::new(self.cx, self.width, self.notes.clone())
+        }
+    }
+}
+
 impl Builder<'_> {
     /// Whether the children of the block being built are the top-level
     /// blocks of the build's own flow: the root's, or those of the root's
     /// only block (#1120).
     fn at_body(&self) -> bool {
-        let depth = match self.text.root.children.as_slice() {
+        let depth = match self.cx.text.root.children.as_slice() {
             [TextFlow::Block(b)]
                 if b.element.namespace.is_none() && b.element.name.as_str() == "section" =>
             {
@@ -4586,7 +4619,7 @@ impl Builder<'_> {
     ) {
         let names = |child: &TextFlow| match child {
             TextFlow::Block(b) => {
-                let own = boxed.child(&b.style, self.props, b.span);
+                let own = boxed.child(&b.style, self.cx.props, b.span);
                 matches!(own.break_before, BreakBefore::Named(_))
             }
             TextFlow::Paragraph(_) => false,
@@ -4597,7 +4630,7 @@ impl Builder<'_> {
             if names(&children[i]) {
                 if let TextFlow::Block(b) = &children[i] {
                     let child = self.child_box(boxed, b);
-                    let child = self.shared.block(child, self.now);
+                    let child = self.cx.shared.block(child, self.cx.now);
                     self.block(b, child);
                 }
                 i += 1;
@@ -4637,7 +4670,7 @@ impl Builder<'_> {
     fn memoises(&self) -> bool {
         // A root that holds one block, such as a document of one section,
         // has that block's children as its top-level blocks.
-        let depth = match self.text.root.children.as_slice() {
+        let depth = match self.cx.text.root.children.as_slice() {
             [TextFlow::Block(_)] => 2,
             _ => 1,
         };
@@ -4647,8 +4680,8 @@ impl Builder<'_> {
             && !self.in_container()
             && self.masters.is_empty()
             && self.stack.len() == depth
-            && self.sizes.inline.is_none()
-            && self.sizes.block.is_none()
+            && self.cx.sizes.inline.is_none()
+            && self.cx.sizes.block.is_none()
     }
 
     /// Top-level block `block` with its box `boxed` (#831): its leaves as
@@ -4656,8 +4689,8 @@ impl Builder<'_> {
     /// builder was in the same state, or else built and kept.
     fn segment(&mut self, block: &TextBlock, boxed: Arc<BlockBox>) {
         let key = self.segment_key(block, &boxed);
-        if let Some(segment) = self.shared.segment(&key, self.now) {
-            (self.check)();
+        if let Some(segment) = self.cx.shared.segment(&key, self.cx.now) {
+            (self.cx.check)();
             let base = self.items.len();
             self.items.extend(segment.items.iter().cloned());
             self.origins.extend(segment.origins.iter().copied());
@@ -4678,7 +4711,8 @@ impl Builder<'_> {
                 end: base + fill.end,
                 ..fill.clone()
             }));
-            self.spaces
+            self.cx
+                .spaces
                 .borrow_mut()
                 .extend(segment.spaces.iter().cloned());
             self.pending = segment.pending.clone();
@@ -4690,7 +4724,7 @@ impl Builder<'_> {
         }
         let base = self.items.len();
         let (cells, marks, fills) = (self.cells.len(), self.marks.len(), self.fills.len());
-        let spaces = self.spaces.borrow().len();
+        let spaces = self.cx.spaces.borrow().len();
         self.block(block, boxed);
         let segment = Segment {
             key,
@@ -4712,14 +4746,14 @@ impl Builder<'_> {
                     ..fill.clone()
                 })
                 .collect(),
-            spaces: self.spaces.borrow()[spaces..].to_vec(),
+            spaces: self.cx.spaces.borrow()[spaces..].to_vec(),
             pending: self.pending.clone(),
             prev: self.prev.clone(),
             row_above: self.row_above,
             anchored: self.anchored.clone(),
             beside: self.beside.clone(),
         };
-        self.shared.keep_segment(segment, self.now);
+        self.cx.shared.keep_segment(segment, self.cx.now);
     }
 
     /// What top-level block `block`, with its box `boxed`, reads (#831),
@@ -4727,12 +4761,12 @@ impl Builder<'_> {
     fn segment_key(&self, block: &TextBlock, boxed: &Arc<BlockBox>) -> SegmentKey {
         let mut reads = Reads::default();
         self.reads(block, &mut reads);
-        let text = self.text;
+        let text = self.cx.text;
         SegmentKey {
-            measures_only: self.containers.measures_only(),
+            measures_only: self.cx.containers.measures_only(),
             width: self.width,
             body: self.body,
-            height: self.height,
+            height: self.cx.height,
             stack: self.stack.clone(),
             clears: self.clears.clone(),
             boxed: boxed.clone(),
@@ -4749,8 +4783,8 @@ impl Builder<'_> {
                 .map(|&i| {
                     (
                         i,
-                        self.layouts[i].clone(),
-                        self.slots[i],
+                        self.cx.layouts[i].clone(),
+                        self.cx.slots[i],
                         text.paragraphs[i].clone(),
                     )
                 })
@@ -4771,7 +4805,7 @@ impl Builder<'_> {
                 .iter()
                 .flat_map(|&i| text.paragraphs[i].objects.iter())
                 .map(|o| {
-                    let maths = self.sizes.maths;
+                    let maths = self.cx.sizes.maths;
                     let (metrics, items) = maths.object(o)?;
                     Some((metrics, items.clone(), maths.fit(o).cloned()))
                 })
@@ -4783,7 +4817,7 @@ impl Builder<'_> {
                     (
                         i,
                         text.maths[i].clone(),
-                        self.sizes.maths.display(i).cloned(),
+                        self.cx.sizes.maths.display(i).cloned(),
                     )
                 })
                 .collect(),
@@ -4801,7 +4835,7 @@ impl Builder<'_> {
             grids: reads
                 .grids
                 .iter()
-                .filter_map(|l| self.grids.get(l).cloned())
+                .filter_map(|l| self.cx.grids.get(l).cloned())
                 .collect(),
             settings: match reads.grids.is_empty() {
                 true => EcoVec::new(),
@@ -4824,15 +4858,15 @@ impl Builder<'_> {
     /// displays and the paragraphs of their markers, its grids, and the
     /// spaces of its blocks with the content they measure.
     fn reads(&self, block: &TextBlock, out: &mut Reads) {
-        if let Some(&i) = self.space_at.get(&(block.location, block.part.clone()))
+        if let Some(&i) = self.cx.space_at.get(&(block.location, block.part.clone()))
             && out.spaces.insert(i)
-            && let Some(measure) = &self.text.spaces[i].measure
+            && let Some(measure) = &self.cx.text.spaces[i].measure
         {
             self.reads(measure, out);
         }
-        if let Some(&i) = self.displays.get(&block.location)
+        if let Some(&i) = self.cx.displays.get(&block.location)
             && out.maths.insert(i)
-            && let Some(lead) = self.text.maths[i].lead
+            && let Some(lead) = self.cx.text.maths[i].lead
         {
             self.read_paragraph(lead, out);
         }
@@ -4856,7 +4890,7 @@ impl Builder<'_> {
         if !out.paragraphs.insert(index) {
             return;
         }
-        let text = self.text;
+        let text = self.cx.text;
         for anchor in &text.paragraphs[index].notes {
             if out.notes.insert(anchor.note) {
                 if let Some(note) = text.notes.get(anchor.note) {
@@ -4872,13 +4906,19 @@ impl Builder<'_> {
     /// The flow of the blocks of `root`, the outermost a box as wide as the
     /// body.
     fn flow(self, root: &TextBlock) -> Flow {
-        let root_box = BlockBox::of(&root.style, self.props, root.span, Abs::zero(), self.width);
+        let root_box = BlockBox::of(
+            &root.style,
+            self.cx.props,
+            root.span,
+            Abs::zero(),
+            self.width,
+        );
         self.flow_in(root, root_box)
     }
 
     /// The flow of the blocks of `root`, the outermost the box `root_box`.
     fn flow_in(mut self, root: &TextBlock, root_box: BlockBox) -> Flow {
-        let root_box = self.shared.block(Arc::new(root_box), self.now);
+        let root_box = self.cx.shared.block(Arc::new(root_box), self.cx.now);
         self.block(root, root_box);
         let end = self.boundary(None);
         let mut flow = Flow {
@@ -4910,7 +4950,7 @@ impl Builder<'_> {
         }
         let sets = match block
             .style
-            .value(self.props, super::builtin(self.props, "running-mark"))
+            .value(self.cx.props, super::builtin(self.cx.props, "running-mark"))
         {
             // A slide always marks its pages, so that they know it
             // (D-1638-1).
@@ -4934,8 +4974,8 @@ impl Builder<'_> {
         }
         let text = match first_text(block) {
             Some((paragraph, range)) => {
-                let paragraph = self.text.paragraphs.get(paragraph)?;
-                mark_text(&with_formulas(paragraph, range, &self.text.maths))
+                let paragraph = self.cx.text.paragraphs.get(paragraph)?;
+                mark_text(&with_formulas(paragraph, range, &self.cx.text.maths))
             }
             // A slide without text still marks its pages.
             None if is_slide(block) => EcoString::new(),
@@ -4955,8 +4995,9 @@ impl Builder<'_> {
         // A declared note is set as a sidenote is (#1334).
         let figure = block.element.namespace.is_none()
             && matches!(block.element.name.as_str(), "marginfigure" | "figure");
-        let min_width = length(&block.style, self.props, "note-min-width").max(Abs::zero());
-        let bleed = match (block.style).value(self.props, super::builtin(self.props, "bleed")) {
+        let min_width = length(&block.style, self.cx.props, "note-min-width").max(Abs::zero());
+        let bleed = match (block.style).value(self.cx.props, super::builtin(self.cx.props, "bleed"))
+        {
             Some(Value::Array(items)) if figure => match items.as_slice() {
                 [Value::Keyword(k), Value::Length(l)] if k.as_str() == "body" => {
                     (*l).clamp(Abs::zero(), self.width / 2.0)
@@ -4966,64 +5007,13 @@ impl Builder<'_> {
             _ => Abs::zero(),
         };
         let mut builder = Builder {
-            sizes: self.sizes,
-            displays: self.displays.clone(),
-            text: self.text,
-            cache: self.cache,
-            shared: self.shared,
-            now: self.now,
-            containers: self.containers,
-            check: self.check,
-            layouts: self.layouts,
-            slots: self.slots,
-            props: self.props,
-            fonts: self.fonts,
             width: self.body,
-            body: self.body,
-            height: self.height,
-            outer: Abs::zero(),
-            around: EcoVec::new(),
-            metrics: FaceMetrics::new(self.fonts),
-            stack: EcoVec::new(),
-            pending: Vec::new(),
-            header: None,
-            prev: None,
-            row_above: None,
-            items: Vec::new(),
-            origins: Vec::new(),
             in_note: true,
-            in_cell: false,
-            edged: false,
-            fills: Vec::new(),
-            grids: self.grids,
-            cells: Vec::new(),
-            spaces: self.spaces,
-            heights: self.heights,
-            space_at: self.space_at,
-            marks: Vec::new(),
-            floats: false,
-            columns: false,
-            masters: &[],
-            anchored: EcoVec::new(),
-            beside: EcoVec::new(),
-            holder: None,
-            clears: Vec::new(),
-            over: None,
-            regions_over: None,
-            sized: 0,
-            unextended: false,
-            beyond: Abs::zero(),
-            narrower: Abs::zero(),
-            spanning: None,
             settings: match block.margin {
                 true => self.notes.margin(self.body, min_width, bleed),
                 false => self.notes.foot.clone(),
             },
-            notes: self.notes.clone(),
-            resized: self.resized,
-            frame: None,
-            areas: None,
-            part: None,
+            ..self.nested()
         };
         let mark = continued.and_then(|i| builder.paragraph_info(i));
         let part = self.asked_part(block).filter(|_| block.margin);
@@ -5054,16 +5044,16 @@ impl Builder<'_> {
             point,
             figure,
             // `auto`: as far as the column's top, as `\marginpar` (D-81-3).
-            max_raise: match block
-                .style
-                .value(self.props, super::builtin(self.props, "note-max-raise"))
-            {
+            max_raise: match block.style.value(
+                self.cx.props,
+                super::builtin(self.cx.props, "note-max-raise"),
+            ) {
                 Some(Value::Length(l)) => (*l).max(Abs::zero()),
                 _ => Abs::inf(),
             },
             min_width,
             bleed,
-            gap: length(&block.style, self.props, "wrap-gap").max(Abs::zero()),
+            gap: length(&block.style, self.cx.props, "wrap-gap").max(Abs::zero()),
         });
         Arc::new(Note {
             location: block.location,
@@ -5080,7 +5070,8 @@ impl Builder<'_> {
     /// The part of `block` whose first baseline its `align-point:
     /// baseline(..)` takes (SPEC §7.1).
     fn asked_part(&self, block: &TextBlock) -> Option<Name> {
-        let asked = (block.style).value(self.props, super::builtin(self.props, "align-point"));
+        let asked =
+            (block.style).value(self.cx.props, super::builtin(self.cx.props, "align-point"));
         match asked {
             Some(Value::Call(_, args)) => match args.as_slice() {
                 [Value::Keyword(part)] => Some(part.clone()),
@@ -5093,7 +5084,8 @@ impl Builder<'_> {
     /// The point of `block` that its `align-point` names, where the leaves
     /// `found` are those of the part it asks for.
     fn align_point(&self, block: &TextBlock, found: Option<(usize, usize)>) -> AlignPoint {
-        let asked = (block.style).value(self.props, super::builtin(self.props, "align-point"));
+        let asked =
+            (block.style).value(self.cx.props, super::builtin(self.cx.props, "align-point"));
         match (asked, found) {
             (_, Some((from, to))) => AlignPoint::Part(from, to),
             (Some(Value::Keyword(k)), _) => match k.as_str() {
@@ -5121,7 +5113,7 @@ impl Builder<'_> {
         let value = |name: &str| {
             block
                 .style
-                .value(self.props, super::builtin(self.props, name))
+                .value(self.cx.props, super::builtin(self.cx.props, name))
         };
         let mut place = match value("placement") {
             None | Some(Value::Auto) => FloatPlace::Auto,
@@ -5166,6 +5158,7 @@ impl Builder<'_> {
         // overlay`): it stands where the space does.
         if boxed.overlay
             || self
+                .cx
                 .space_at
                 .contains_key(&(block.location, block.part.clone()))
         {
@@ -5199,63 +5192,12 @@ impl Builder<'_> {
             false => regions.copied().collect(),
         };
         let builder = Builder {
-            sizes: self.sizes,
-            displays: self.displays.clone(),
-            text: self.text,
-            cache: self.cache,
-            shared: self.shared,
-            now: self.now,
-            containers: self.containers,
-            check: self.check,
-            layouts: self.layouts,
-            slots: self.slots,
-            props: self.props,
-            fonts: self.fonts,
-            width: self.width,
-            body: self.body,
-            height: self.height,
-            outer: Abs::zero(),
-            around: EcoVec::new(),
-            metrics: FaceMetrics::new(self.fonts),
-            stack: EcoVec::new(),
-            pending: Vec::new(),
-            header: None,
-            prev: None,
-            row_above: None,
-            items: Vec::new(),
-            origins: Vec::new(),
-            in_note: false,
-            in_cell: false,
-            edged: false,
-            fills: Vec::new(),
-            grids: self.grids,
-            cells: Vec::new(),
-            spaces: self.spaces,
-            heights: self.heights,
-            space_at: self.space_at,
-            marks: Vec::new(),
-            floats: false,
-            columns: false,
-            masters: &[],
-            anchored: EcoVec::new(),
-            beside: EcoVec::new(),
-            holder: None,
-            clears: Vec::new(),
-            over: None,
-            regions_over: None,
-            sized: 0,
-            unextended: false,
             beyond: self.beyond(),
-            narrower: Abs::zero(),
-            spanning: None,
             settings,
-            notes: self.notes.clone(),
-            resized: self.resized,
-            frame: None,
-            areas: None,
             part: part
                 .clone()
                 .map(|name| (block.location, name, found.clone())),
+            ..self.nested()
         };
         let mut flow = builder.flow_in(block, (**boxed).clone());
         if holds_container(&flow) {
@@ -5311,7 +5253,7 @@ impl Builder<'_> {
             .collect();
         let held = match &place {
             FloatPlace::Wrap(rules) => {
-                held_widths(&flow, self.width, rules.width, self.cache).map(Arc::new)
+                held_widths(&flow, self.width, rules.width, self.cx.cache).map(Arc::new)
             }
             _ => None,
         };
@@ -5340,7 +5282,7 @@ impl Builder<'_> {
         let narrower = self.narrower;
         if let Some((index, by)) = self.spanning
             && by > Abs::zero()
-            && self.containers.spans(index, &block.style)
+            && self.cx.containers.spans(index, &block.style)
         {
             self.narrower = (narrower - by).max(Abs::zero());
             self.spanning = None;
@@ -5360,7 +5302,7 @@ impl Builder<'_> {
     }
 
     fn own_block(&mut self, block: &TextBlock, boxed: Arc<BlockBox>) {
-        (self.check)();
+        (self.cx.check)();
         let boxed = self.with_backdrop(block, boxed);
         let holder = self.holder.take();
         // A block in the margin leaves the flow where it is written. The
@@ -5400,8 +5342,8 @@ impl Builder<'_> {
         if block.float {
             self.frame = Some(boxed.content());
         }
-        let sized = asked_width(block, self.props, &self.text.pictures).is_some()
-            || in_body(block, self.props);
+        let sized = asked_width(block, self.cx.props, &self.cx.text.pictures).is_some()
+            || in_body(block, self.cx.props);
         self.sized += usize::from(sized);
         let clearing = block.element.namespace.is_none()
             && matches!(
@@ -5409,11 +5351,15 @@ impl Builder<'_> {
                 "heading" | "raw" | "grid" | "math"
             )
             || block.table.is_some()
-            || self.containers.find(&block.style, self.props).is_some();
+            || self
+                .cx
+                .containers
+                .find(&block.style, self.cx.props)
+                .is_some();
         let clear = !matches!(
             block
                 .style
-                .value(self.props, super::builtin(self.props, "wrap-clear")),
+                .value(self.cx.props, super::builtin(self.cx.props, "wrap-clear")),
             Some(Value::None)
         );
         self.clears.push(clearing.then_some(clear));
@@ -5433,7 +5379,7 @@ impl Builder<'_> {
             self.over.replace(over)
         });
         let grid = match block.table {
-            Some(TableRole::Grid { .. }) => self.grids.get(&block.location),
+            Some(TableRole::Grid { .. }) => self.cx.grids.get(&block.location),
             _ => None,
         };
         if let Some(layout) = grid {
@@ -5456,7 +5402,7 @@ impl Builder<'_> {
                         .as_ref()
                         .is_some_and(|areas| areas.body().is_some()) =>
             {
-                self.containers.find(&block.style, self.props)
+                self.cx.containers.find(&block.style, self.cx.props)
             }
             _ => None,
         };
@@ -5525,12 +5471,12 @@ impl Builder<'_> {
                         && let Some((item, paragraph)) = own
                         && self.wrappable(item)
                     {
-                        let objects = &self.text.paragraphs[paragraph].objects;
+                        let objects = &self.cx.text.paragraphs[paragraph].objects;
                         let anchor = objects.iter().find(|o| o.location == b.location);
                         self.holder = anchor.map(|o| (item, o.at));
                     }
                     let child = self.child_box(&boxed, b);
-                    let child = self.shared.block(child, self.now);
+                    let child = self.cx.shared.block(child, self.cx.now);
                     let closes = self.closes_grid(&block.children[..n], b, &child);
                     let start = self.items.len();
                     // One that joins a paragraph built before it is not a
@@ -5727,7 +5673,7 @@ impl Builder<'_> {
                     backdrop: Some(backdrop.clone()),
                     ..(*boxed).clone()
                 });
-                self.shared.block(drawn, self.now)
+                self.cx.shared.block(drawn, self.cx.now)
             }
             _ => boxed,
         }
@@ -5743,7 +5689,7 @@ impl Builder<'_> {
         space: Option<&Blanks>,
         min_height: Abs,
     ) -> Leaf {
-        let size = self.sizes.block.and_then(|f| f(block));
+        let size = self.cx.sizes.block.and_then(|f| f(block));
         let cell = space.and_then(|b| b.cell);
         match size {
             Some(size) => Leaf::Box(Arc::new(BlockObject {
@@ -5802,7 +5748,7 @@ impl Builder<'_> {
             space_after: none,
             ..(*boxed).clone()
         });
-        self.shared.block(unspaced, self.now)
+        self.cx.shared.block(unspaced, self.cx.now)
     }
 
     /// Puts what `grid-snap-align` places above the innermost open block,
@@ -5868,8 +5814,8 @@ impl Builder<'_> {
         if line.part.is_none() || boxed.shows() || !ends_with_grid(above, line.span) {
             return false;
         }
-        let space = (self.space_at.get(&(line.location, line.part.clone())))
-            .and_then(|&index| self.text.spaces[index].measure.as_ref());
+        let space = (self.cx.space_at.get(&(line.location, line.part.clone())))
+            .and_then(|&index| self.cx.text.spaces[index].measure.as_ref());
         let shown = space.unwrap_or(line);
         matches!(shown.children.as_slice(), [TextFlow::Paragraph(_)])
     }
@@ -6018,8 +5964,8 @@ impl Builder<'_> {
     ) -> Vec<LaidBand> {
         let grids = self.measurer(&|_| None, |measurer| {
             let mut walk = SlotWalk {
-                props: self.props,
-                pictures: &self.text.pictures,
+                props: self.cx.props,
+                pictures: &self.cx.text.pictures,
                 displays: HashMap::new(),
                 slots: Vec::new(),
                 widths: Vec::new(),
@@ -6028,7 +5974,7 @@ impl Builder<'_> {
                 areas: None,
                 text_area: None,
                 width: self.body,
-                containers: self.containers,
+                containers: self.cx.containers,
                 regions: GridRegions::Blocks,
                 top: block,
             };
@@ -6042,7 +5988,7 @@ impl Builder<'_> {
             return Vec::new();
         };
         let mut builder = self.cell_builder();
-        builder.grids.here = &grids;
+        builder.cx.grids.here = &grids;
         builder.resized = true;
         builder.unextended = self.over_space();
         builder.bands_of(block, boxed, layout, over, &[])
@@ -6110,9 +6056,10 @@ impl Builder<'_> {
         }
         let heights: Vec<Abs> = cells.iter().map(|(_, flow)| flow_height(flow)).collect();
         let breakable = matches!(
-            block
-                .style
-                .value(self.props, super::builtin(self.props, "row-breakable")),
+            block.style.value(
+                self.cx.props,
+                super::builtin(self.cx.props, "row-breakable")
+            ),
             Some(Value::Bool(true))
         );
         let mut headers: EcoVec<Arc<Band>> = EcoVec::new();
@@ -6183,7 +6130,7 @@ impl Builder<'_> {
             let rule = if last_header {
                 block
                     .style
-                    .value(self.props, super::builtin(self.props, "header-rule"))
+                    .value(self.cx.props, super::builtin(self.cx.props, "header-rule"))
                     .and_then(|v| Stroke::from_border(v, None))
                     .map(|s| (s, x, width))
             } else {
@@ -6221,7 +6168,7 @@ impl Builder<'_> {
             let mut hasher = Fx::default();
             band.hash(&mut hasher);
             band.hash = hasher.finish();
-            let band = self.shared.band(band, self.now);
+            let band = self.cx.shared.band(band, self.cx.now);
             if header {
                 headers.push(band.clone());
             }
@@ -6254,14 +6201,14 @@ impl Builder<'_> {
         builder.unextended = self.over_space();
         match child {
             TextFlow::Block(b) => {
-                let mut boxed = BlockBox::of(&b.style, self.props, b.span, x, width);
+                let mut boxed = BlockBox::of(&b.style, self.cx.props, b.span, x, width);
                 if builder.over.is_some() {
                     // Its text stands on the row's last line.
                     boxed.padding.top = Abs::zero();
                     boxed.padding.bottom = Abs::zero();
                 }
                 let boxed = Arc::new(boxed);
-                let boxed = self.shared.block(boxed, self.now);
+                let boxed = self.cx.shared.block(boxed, self.cx.now);
                 builder.block(b, boxed);
             }
             TextFlow::Paragraph(i) => {
@@ -6285,63 +6232,16 @@ impl Builder<'_> {
     /// in this one.
     fn cell_builder(&self) -> Self {
         Builder {
-            sizes: self.sizes,
-            displays: self.displays.clone(),
-            text: self.text,
-            cache: self.cache,
-            shared: self.shared,
-            now: self.now,
-            containers: self.containers,
-            check: self.check,
-            layouts: self.layouts,
-            slots: self.slots,
-            props: self.props,
-            fonts: self.fonts,
-            width: self.width,
-            body: self.body,
-            height: self.height,
             outer: self.open_insets(),
             around: self.held_around(),
-            metrics: FaceMetrics::new(self.fonts),
-            stack: EcoVec::new(),
-            pending: Vec::new(),
-            header: None,
-            prev: None,
-            row_above: None,
-            items: Vec::new(),
-            origins: Vec::new(),
             in_note: self.in_note,
             in_cell: true,
             edged: true,
-            fills: Vec::new(),
-            grids: self.grids,
-            cells: Vec::new(),
-            spaces: self.spaces,
-            heights: self.heights,
-            space_at: self.space_at,
-            marks: Vec::new(),
-            floats: false,
             // A cell of a grid in a layout container's child flow keeps its
             // column breaks, which its band passes to its row (#1185).
             columns: self.columns,
-            masters: &[],
-            anchored: EcoVec::new(),
-            beside: EcoVec::new(),
-            holder: None,
-            clears: Vec::new(),
-            over: None,
-            regions_over: None,
             sized: usize::from(self.resized),
-            unextended: false,
-            beyond: Abs::zero(),
-            narrower: Abs::zero(),
-            spanning: None,
-            settings: EcoVec::new(),
-            notes: self.notes.clone(),
-            resized: self.resized,
-            frame: None,
-            areas: None,
-            part: None,
+            ..self.nested()
         }
     }
 
@@ -6432,7 +6332,7 @@ impl Builder<'_> {
             }
         }
         let mut held = vec![Vec::new(); areas.areas.len()];
-        collect(block, areas, self.props, &mut held);
+        collect(block, areas, self.cx.props, &mut held);
         let mut cells = EcoVec::new();
         let mut origins = Vec::new();
         let mut marks = Vec::new();
@@ -6447,7 +6347,7 @@ impl Builder<'_> {
                 .pending
                 .push(Event::Open(boxed.clone(), Location::DETACHED));
             let container = (areas.body() == Some(index))
-                .then(|| self.containers.find(&block.style, self.props))
+                .then(|| self.cx.containers.find(&block.style, self.cx.props))
                 .flatten();
             if let Some((container, trigger)) = container {
                 let children: Vec<TextFlow> =
@@ -6464,7 +6364,7 @@ impl Builder<'_> {
             } else {
                 for b in blocks {
                     let child = builder.child_box(&boxed, b);
-                    let child = builder.shared.block(child, builder.now);
+                    let child = builder.cx.shared.block(child, builder.cx.now);
                     builder.block(b, child);
                 }
             }
@@ -6520,7 +6420,7 @@ impl Builder<'_> {
         let at = self.items.len();
         self.cells.push((at, origins.into_iter().collect()));
         self.marks.extend(marks.into_iter().map(|m| (at, m)));
-        let band = self.shared.band(band, self.now);
+        let band = self.cx.shared.band(band, self.cx.now);
         self.leaf(Leaf::Band(band), Origin::Empty);
     }
 
@@ -6541,7 +6441,7 @@ impl Builder<'_> {
             if (b.float && self.floats) || b.margin {
                 continue;
             }
-            let plain = seen_through(self.containers, self.props, index, b, parent);
+            let plain = seen_through(self.cx.containers, self.cx.props, index, b, parent);
             if plain {
                 self.seen_blocks(index, &b.children, &b.style, out);
             } else {
@@ -6574,49 +6474,12 @@ impl Builder<'_> {
     ) {
         let block = &opened;
         let mut builder = Builder {
-            sizes: self.sizes,
-            displays: self.displays.clone(),
-            text: self.text,
-            cache: self.cache,
-            shared: self.shared,
-            now: self.now,
-            containers: self.containers,
-            check: self.check,
-            layouts: self.layouts,
-            slots: self.slots,
-            props: self.props,
-            fonts: self.fonts,
-            width: self.width,
-            body: self.body,
-            height: self.height,
             outer: self.open_insets(),
             around: self.held_around(),
-            metrics: FaceMetrics::new(self.fonts),
-            stack: EcoVec::new(),
-            pending: Vec::new(),
-            header: None,
-            prev: None,
-            row_above: None,
-            items: Vec::new(),
-            origins: Vec::new(),
             in_note: self.in_note,
             in_cell: self.in_cell,
-            edged: false,
-            fills: Vec::new(),
-            grids: self.grids,
-            cells: Vec::new(),
-            spaces: self.spaces,
-            heights: self.heights,
-            space_at: self.space_at,
-            marks: Vec::new(),
             floats: self.floats,
             columns: true,
-            masters: &[],
-            anchored: EcoVec::new(),
-            beside: EcoVec::new(),
-            holder: None,
-            clears: Vec::new(),
-            over: None,
             // One that keeps its own spacing, or snaps as a block, has no
             // grid to put its lines on.
             regions_over: (self.over.as_ref())
@@ -6628,21 +6491,15 @@ impl Builder<'_> {
                 .cloned(),
             sized: self.sized,
             unextended: self.over_space(),
-            beyond: Abs::zero(),
-            narrower: Abs::zero(),
-            spanning: None,
-            settings: EcoVec::new(),
-            notes: self.notes.clone(),
-            resized: self.resized,
-            frame: None,
             areas: self.areas.clone(),
-            part: None,
+            ..self.nested()
         };
         // Inside the columns of an outer set, the region is as much
         // narrower as they are. A set that `extend` widens on a page is
         // counted at the columns of its unwidened box.
         let outer = self.narrower.min(width);
         let narrower = self
+            .cx
             .containers
             .flow_width(index, &trigger, block.location, &block.style, width - outer)
             .map_or(Abs::zero(), |w| width - outer - w);
@@ -6658,7 +6515,7 @@ impl Builder<'_> {
                 continue;
             };
             let (style, at) = (&block.style, block.location);
-            let column = (self.containers)
+            let column = (self.cx.containers)
                 .flow_width(index, &trigger, at, style, region)
                 .unwrap_or(region);
             for widen in [column - width, region - width] {
@@ -6678,8 +6535,9 @@ impl Builder<'_> {
             }
         }
         let content = self
+            .cx
             .shared
-            .block(Arc::new(plain_box(block.span, x, width)), self.now);
+            .block(Arc::new(plain_box(block.span, x, width)), self.cx.now);
         builder.stack.push((content.clone(), Location::DETACHED));
         builder
             .pending
@@ -6690,7 +6548,7 @@ impl Builder<'_> {
                 TextFlow::Block(b) if self.leaves_flow(b) => {}
                 TextFlow::Block(b) => {
                     let child = builder.child_box(&content, b);
-                    let child = self.shared.block(child, self.now);
+                    let child = self.cx.shared.block(child, self.cx.now);
                     let closes = builder.closes_grid(&block.children[..n], b, &child);
                     let start = builder.items.len();
                     builder.block(b, child);
@@ -6784,7 +6642,7 @@ impl Builder<'_> {
         });
         leaf.keeps_width = self.over_space() || counted;
         leaf.in_note = self.in_note;
-        leaf.measured = self.containers.measures_only();
+        leaf.measured = self.cx.containers.measures_only();
         // The spaces and leading before the child flow's first leaf stand
         // before the leaf, inside the element's padding and border, where
         // they collapse with the spaces there as they would without the
@@ -6806,7 +6664,7 @@ impl Builder<'_> {
             });
             let (metrics, size) = match &text {
                 Some(info) => (&info.metrics[..], info.style.font_size),
-                None => (&[][..], length(&block.style, self.props, "font-size")),
+                None => (&[][..], length(&block.style, self.cx.props, "font-size")),
             };
             let on = over.set(snap, top, metrics, size);
             if on.grid.is_some() {
@@ -6814,10 +6672,10 @@ impl Builder<'_> {
             }
             leaf.over = Some(on);
             let caches = Caches {
-                cache: self.cache,
-                shared: self.shared,
-                now: self.now,
-                containers: self.containers,
+                cache: self.cx.cache,
+                shared: self.cx.shared,
+                now: self.cx.now,
+                containers: self.cx.containers,
             };
             // Its notes go to the foot of the page, but in a cell or a note.
             let notes = !self.in_cell && !self.in_note;
@@ -6842,14 +6700,18 @@ impl Builder<'_> {
         if block.part.is_some() {
             return None;
         }
-        let index = *self.displays.get(&block.location)?;
-        let display = self.sizes.maths.display(index)?;
-        let size = length(&block.style, self.props, "font-size");
+        let index = *self.cx.displays.get(&block.location)?;
+        let display = self.cx.sizes.maths.display(index)?;
+        let size = length(&block.style, self.cx.props, "font-size");
         let width = boxed.content().1;
         let lead = self.lead(index);
         let content = display_content(display, width, size, lead.as_deref());
-        let (above, below) =
-            in_row_with(&mut self.metrics, &block.style, self.props, content.reach());
+        let (above, below) = in_row_with(
+            &mut self.metrics,
+            &block.style,
+            self.cx.props,
+            content.reach(),
+        );
         Some(BlockObject {
             size: content.size,
             location: block.location,
@@ -6872,7 +6734,7 @@ impl Builder<'_> {
     /// The markers set beside display `index` (SPEC §4.5, D-326-1): the
     /// first line of their paragraph, from the start of its baseline.
     fn lead(&mut self, index: usize) -> Option<Arc<Lead>> {
-        let paragraph = self.text.maths.get(index)?.lead?;
+        let paragraph = self.cx.text.maths.get(index)?.lead?;
         let info = self.paragraph_info(paragraph)?;
         let line = info.layout.lines.first()?.clone();
         // Drawn from the start of its first line, with its indent, as a
@@ -6913,10 +6775,10 @@ impl Builder<'_> {
         block: &TextBlock,
         boxed: Arc<BlockBox>,
     ) -> (Arc<BlockBox>, Option<Blanks>) {
-        let Some(&index) = self.space_at.get(&(block.location, block.part.clone())) else {
+        let Some(&index) = self.cx.space_at.get(&(block.location, block.part.clone())) else {
             return (boxed, None);
         };
-        let space = &self.text.spaces[index];
+        let space = &self.cx.text.spaces[index];
         // The content measured is the space's block as it would be shown.
         if space
             .measure
@@ -6981,7 +6843,7 @@ impl Builder<'_> {
                     }
                 }
                 // A hidden cell is set whole, as tall as the shown cell.
-                sized.min_height.min(self.height) + blanks.height()
+                sized.min_height.min(self.cx.height) + blanks.height()
             }
             // A rendering the overflow check of a live region measures
             // (SPEC §10.6): its height recorded, and no space taken.
@@ -6998,7 +6860,7 @@ impl Builder<'_> {
                     let (_, height, _) = extent(&self.measure(m, &boxed, Bare::MinHeight));
                     height
                 });
-                self.spaces.borrow_mut().push(SpaceHeight {
+                self.cx.spaces.borrow_mut().push(SpaceHeight {
                     location: block.location,
                     part: block.part.clone(),
                     kind: space.kind,
@@ -7007,13 +6869,17 @@ impl Builder<'_> {
                     in_row: (None, None),
                     first: None,
                 });
-                return (self.shared.block(Arc::new(sized), self.now), Some(blanks));
+                return (
+                    self.cx.shared.block(Arc::new(sized), self.cx.now),
+                    Some(blanks),
+                );
             }
             SpaceKind::Sized if sized.rules.is_some() => {
                 let breakable = matches!(
-                    block
-                        .style
-                        .value(self.props, super::builtin(self.props, "space-breakable")),
+                    block.style.value(
+                        self.cx.props,
+                        super::builtin(self.cx.props, "space-breakable")
+                    ),
                     Some(Value::Bool(true))
                 );
                 let rules = sized.rules.as_mut().expect("checked");
@@ -7026,7 +6892,7 @@ impl Builder<'_> {
                 let value = |name: &str| {
                     block
                         .style
-                        .value(self.props, super::builtin(self.props, name))
+                        .value(self.cx.props, super::builtin(self.cx.props, name))
                 };
                 let height = self.space_height(block, &sized, space.measure.as_ref());
                 let full = sized.min_height.max(height);
@@ -7035,7 +6901,7 @@ impl Builder<'_> {
                     // Slices a page break may fall between, as between
                     // ruled lines with `rule-breakable: true`.
                     let spacing =
-                        length(&block.style, self.props, "rule-spacing").max(Abs::pt(1.0));
+                        length(&block.style, self.cx.props, "rule-spacing").max(Abs::pt(1.0));
                     blanks = slices(full, Abs::zero(), spacing, self.room(Some(&sized)));
                     sized.min_height = Abs::zero();
                     blanks.height()
@@ -7054,7 +6920,7 @@ impl Builder<'_> {
             (Some((_, first)), _) => *first,
             (None, blank) => blank.and_then(|b| b.first).map(|y| blanks.head_gap + y),
         };
-        self.spaces.borrow_mut().push(SpaceHeight {
+        self.cx.spaces.borrow_mut().push(SpaceHeight {
             location: block.location,
             part: block.part.clone(),
             kind: space.kind,
@@ -7063,7 +6929,10 @@ impl Builder<'_> {
             in_row,
             first,
         });
-        (self.shared.block(Arc::new(sized), self.now), Some(blanks))
+        (
+            self.cx.shared.block(Arc::new(sized), self.cx.now),
+            Some(blanks),
+        )
     }
 
     /// The height the content box of a sized block may take (SPEC §6.3):
@@ -7072,7 +6941,7 @@ impl Builder<'_> {
     /// so that the block's foot fits on a page with theirs.
     fn room(&self, own: Option<&BlockBox>) -> Abs {
         let inset = own.map_or(Abs::zero(), |b| b.inset().top + b.inset().bottom);
-        (self.height - self.open_insets() - inset - self.held(own)).max(Abs::zero())
+        (self.cx.height - self.open_insets() - inset - self.held(own)).max(Abs::zero())
     }
 
     /// The spaces that the padding and borders of the blocks open here hold,
@@ -7128,19 +6997,19 @@ impl Builder<'_> {
     /// (#1679).
     fn child_box(&self, parent: &BlockBox, child: &TextBlock) -> Arc<BlockBox> {
         let body = self.frame().unwrap_or_else(|| parent.content());
-        let within = in_body(child, self.props);
+        let within = in_body(child, self.cx.props);
         let at = if within { body } else { parent.content() };
-        let own = BlockBox::within(at, &child.style, self.props, child.span);
+        let own = BlockBox::within(at, &child.style, self.cx.props, child.span);
         let extended = own.extend != Extend::None;
         if extended && !self.over_space() {
             return placed_in(own, within, child);
         }
-        let pictures = &self.text.pictures;
+        let pictures = &self.cx.text.pictures;
         let boxed = child_box(
             parent.content(),
             body,
             child,
-            self.props,
+            self.cx.props,
             pictures,
             |b, w| self.max_content(b, w),
         );
@@ -7171,7 +7040,7 @@ impl Builder<'_> {
         // is, as it does once the block is made as wide as its content
         // ([`InlineObject::beyond`]).
         let mut filled = HashMap::new();
-        if self.sizes.maths.fitted().next().is_some() {
+        if self.cx.sizes.maths.fitted().next().is_some() {
             self.filled(block, (Abs::zero(), available), &mut filled);
         }
         self.measurer(&|i| filled.get(&i).copied(), |measurer| {
@@ -7183,6 +7052,7 @@ impl Builder<'_> {
     /// out, by which tables and `fit-content` are sized (SPEC §6.3).
     fn with_measured<'b>(&self, block: &'b TextBlock) -> Cow<'b, TextBlock> {
         let spaces: HashMap<(Location, Option<Name>), &TextBlock> = self
+            .cx
             .text
             .spaces
             .iter()
@@ -7202,12 +7072,12 @@ impl Builder<'_> {
         line: &dyn Fn(usize) -> Option<Abs>,
         f: impl FnOnce(&mut Measurer<'_>) -> T,
     ) -> T {
-        let text = self.text;
-        let maths = self.sizes.maths;
-        let metrics = RefCell::new(FaceMetrics::new(self.fonts));
+        let text = self.cx.text;
+        let maths = self.cx.sizes.maths;
+        let metrics = RefCell::new(FaceMetrics::new(self.cx.fonts));
         let paragraph = |i: usize| {
             let paragraph = &text.paragraphs[i];
-            let mut input = input_with(paragraph, self.props, &mut metrics.borrow_mut());
+            let mut input = input_with(paragraph, self.cx.props, &mut metrics.borrow_mut());
             input.objects = maths.metrics(&paragraph.objects);
             if let Some(line) = line(i) {
                 let sizes = input.objects.make_mut().iter_mut();
@@ -7215,23 +7085,23 @@ impl Builder<'_> {
                     if object.drawing.is_some()
                         && let Some(fit) = maths.fit(object)
                     {
-                        *size = fit.at(line, Abs::zero(), self.cache).metrics;
+                        *size = fit.at(line, Abs::zero(), self.cx.cache).metrics;
                     }
                 }
             }
-            super::paragraph_measures(paragraph, &input, self.cache)
+            super::paragraph_measures(paragraph, &input, self.cx.cache)
         };
         let display = |location: Location| {
-            let i = *self.displays.get(&location)?;
+            let i = *self.cx.displays.get(&location)?;
             Some(maths.display(i)?.math.width)
         };
         f(&mut Measurer {
-            props: self.props,
+            props: self.cx.props,
             paragraph: &paragraph,
             display: &display,
             grids: HashMap::new(),
-            memo: Some((self.cache, &text.paragraphs[..], maths)),
-            containers: self.containers,
+            memo: Some((self.cx.cache, &text.paragraphs[..], maths)),
+            containers: self.cx.containers,
             measured: HashMap::new(),
             framed: super::paragraph::Measures::default(),
             pictures: &text.pictures,
@@ -7253,19 +7123,19 @@ impl Builder<'_> {
         if block.table.is_some() {
             return;
         }
-        let content = BlockBox::within(at, &block.style, self.props, block.span).content();
+        let content = BlockBox::within(at, &block.style, self.cx.props, block.span).content();
         for child in &block.children {
             match child {
                 TextFlow::Paragraph(i) => {
                     out.insert(*i, content.1);
                 }
                 TextFlow::Block(child) => {
-                    let pictures = &self.text.pictures;
+                    let pictures = &self.cx.text.pictures;
                     let boxed = child_box(
                         content,
                         self.frame().unwrap_or(content),
                         child,
-                        self.props,
+                        self.cx.props,
                         pictures,
                         |_, w| w,
                     );
@@ -7295,64 +7165,28 @@ impl Builder<'_> {
         let discarded = RefCell::new(Vec::new());
         let unextended = self.over_space();
         let mut builder = Builder {
-            sizes: self.sizes,
-            displays: self.displays.clone(),
-            text: self.text,
-            cache: self.cache,
-            shared: self.shared,
-            now: self.now,
-            containers: self.containers,
-            check: self.check,
-            layouts: self.layouts,
-            slots: self.slots,
-            props: self.props,
-            fonts: self.fonts,
+            cx: BuildCx {
+                spaces: &discarded,
+                ..self.cx
+            },
             width,
-            body: self.body,
-            height: self.height,
             outer: self.open_insets(),
             around,
-            metrics: FaceMetrics::new(self.fonts),
-            stack: EcoVec::new(),
-            pending: Vec::new(),
-            header: None,
-            prev: None,
-            row_above: None,
-            items: Vec::new(),
-            origins: Vec::new(),
             in_note: self.in_note,
             in_cell: self.in_cell,
             edged: self.edged,
-            fills: Vec::new(),
-            grids: self.grids,
-            cells: Vec::new(),
-            spaces: &discarded,
-            heights: self.heights,
-            space_at: self.space_at,
-            marks: Vec::new(),
-            floats: false,
             columns: self.columns,
-            masters: &[],
-            anchored: EcoVec::new(),
-            beside: EcoVec::new(),
-            holder: None,
-            clears: Vec::new(),
-            over: None,
-            regions_over: None,
             sized: self.sized,
             unextended,
             beyond,
             narrower: self.narrower,
             spanning: self.spanning,
-            settings: EcoVec::new(),
-            notes: self.notes.clone(),
-            resized: self.resized,
             // Its place across the page changes no height.
             frame: self.frame().map(|(_, width)| (Abs::zero(), width)),
             areas: self.areas.clone(),
-            part: None,
+            ..self.nested()
         };
-        let mut root = BlockBox::of(&block.style, self.props, block.span, Abs::zero(), width);
+        let mut root = BlockBox::of(&block.style, self.cx.props, block.span, Abs::zero(), width);
         builder.unextended |= root.overlay;
         match bare {
             Bare::MinHeight => {
@@ -7522,9 +7356,10 @@ impl Builder<'_> {
         }
         let mut rest = None;
         let breakable = matches!(
-            block
-                .style
-                .value(self.props, super::builtin(self.props, "space-breakable")),
+            block.style.value(
+                self.cx.props,
+                super::builtin(self.cx.props, "space-breakable")
+            ),
             Some(Value::Bool(true))
         );
         let mut sized = (*boxed).clone();
@@ -7538,7 +7373,7 @@ impl Builder<'_> {
                     true => left,
                     false => left - (full - self.room(Some(&sized))).max(Abs::zero()),
                 };
-                self.spaces.borrow_mut().push(SpaceHeight {
+                self.cx.spaces.borrow_mut().push(SpaceHeight {
                     location: block.location,
                     part: block.part.clone(),
                     kind: SpaceKind::Sized,
@@ -7553,7 +7388,7 @@ impl Builder<'_> {
                 if breakable {
                     let spacing = match &self.over {
                         Some(outer) if sized.lines().is_none() => outer.step(),
-                        _ => length(&block.style, self.props, "rule-spacing"),
+                        _ => length(&block.style, self.cx.props, "rule-spacing"),
                     };
                     rest = Some(Rest {
                         full,
@@ -7572,7 +7407,7 @@ impl Builder<'_> {
                 }
             }
         }
-        (self.shared.block(Arc::new(sized), self.now), rest)
+        (self.cx.shared.block(Arc::new(sized), self.cx.now), rest)
     }
 
     /// How tall the content of `block`, whose box is `boxed`, is set on one
@@ -7583,18 +7418,18 @@ impl Builder<'_> {
             block.part.clone(),
             [
                 boxed.width,
-                self.height,
+                self.cx.height,
                 self.open_insets() + self.held(None),
                 boxed.beyond(self.beyond()),
             ],
         );
-        if let Some(height) = self.heights.borrow().get(&key) {
+        if let Some(height) = self.cx.heights.borrow().get(&key) {
             return *height;
         }
         let inset = boxed.inset();
         let (_, height, _) = extent(&self.measure(block, boxed, Bare::MinHeight));
         let height = (height - inset.top - inset.bottom).max(Abs::zero());
-        self.heights.borrow_mut().insert(key, height);
+        self.cx.heights.borrow_mut().insert(key, height);
         height
     }
 
@@ -7642,16 +7477,16 @@ impl Builder<'_> {
         let value = |name: &str| {
             block
                 .style
-                .value(self.props, super::builtin(self.props, name))
+                .value(self.cx.props, super::builtin(self.cx.props, name))
         };
         let height = match value("space-height") {
             Some(Value::Length(height)) => *height,
             _ => {
                 content.map_or(Abs::zero(), |m| self.content_height(m, boxed))
-                    * space_allowance(&block.style, self.props)
+                    * space_allowance(&block.style, self.cx.props)
             }
         };
-        height * space_scale(&block.style, self.props)
+        height * space_scale(&block.style, self.cx.props)
     }
 
     /// How far below the top of the content of the open block over lines
@@ -7786,7 +7621,7 @@ impl Builder<'_> {
             }
             taken += 1;
         }
-        self.spaces.borrow_mut().push(SpaceHeight {
+        self.cx.spaces.borrow_mut().push(SpaceHeight {
             location: block.location,
             part: block.part.clone(),
             kind: SpaceKind::Sized,
@@ -7868,13 +7703,13 @@ impl Builder<'_> {
             // Two lines of the block on either side of a break, not of
             // each of its paragraphs.
             if let Leaf::Paragraph(info) = &mut item.leaf {
-                *info = self.shared.paragraph(
+                *info = self.cx.shared.paragraph(
                     ParagraphInfo {
                         orphans: 2usize.saturating_sub(above).max(1),
                         widows: 2usize.saturating_sub(below).max(1),
                         ..(**info).clone()
                     },
-                    self.now,
+                    self.cx.now,
                 );
             }
             above = total - below;
@@ -7894,22 +7729,22 @@ impl Builder<'_> {
                 over.in_regions(block.grid_snap, &info.metrics, &info.style)
             });
             let info = match (on_grid, in_regions) {
-                (None, Some(grid)) => self.shared.paragraph(
+                (None, Some(grid)) => self.cx.shared.paragraph(
                     ParagraphInfo {
                         layout: grid.paragraph(&info.layout),
                         on_grid: Some(grid),
                         ..(*info).clone()
                     },
-                    self.now,
+                    self.cx.now,
                 ),
-                (Some(grid), _) => self.shared.paragraph(
+                (Some(grid), _) => self.cx.shared.paragraph(
                     ParagraphInfo {
                         layout: grid.paragraph(&info.layout),
                         leading: Abs::zero(),
                         on_grid: Some(grid),
                         ..(*info).clone()
                     },
-                    self.now,
+                    self.cx.now,
                 ),
                 (None, None) => info,
             };
@@ -7926,7 +7761,7 @@ impl Builder<'_> {
             objects: object_metrics(&info.objects),
             boxes: info.box_metrics(),
         };
-        let layout = self.cache.layout(
+        let layout = self.cx.cache.layout(
             &input,
             &[LineSlot {
                 offset: Abs::zero(),
@@ -7935,7 +7770,7 @@ impl Builder<'_> {
             None,
         );
         let layout = on_grid(info.on_grid.as_ref(), layout);
-        let segments = paints(self.cache, &info.shaped, &layout, &info.segments);
+        let segments = paints(self.cx.cache, &info.shaped, &layout, &info.segments);
         Arc::new(ParagraphInfo {
             line_slots: EcoVec::new(),
             layout,
@@ -7948,9 +7783,9 @@ impl Builder<'_> {
     /// Paragraph `index` of the text broken into lines, or `None` when it
     /// has none.
     fn paragraph_info(&mut self, index: usize) -> Option<Arc<ParagraphInfo>> {
-        let text = self.text;
+        let text = self.cx.text;
         let paragraph = &text.paragraphs[index];
-        let layout = self.layouts[index].clone();
+        let layout = self.cx.layouts[index].clone();
         if layout.lines.is_empty() {
             return None;
         }
@@ -7962,7 +7797,7 @@ impl Builder<'_> {
                 let (offset, width) = boxed.content();
                 LineSlot { offset, width }
             }
-            _ => self.slots[index],
+            _ => self.cx.slots[index],
         };
         // Over a space in a layout container's child flow, broken at the
         // width its regions set it at, so that the lines the space counts
@@ -7982,12 +7817,13 @@ impl Builder<'_> {
             width: slot.width - narrowed,
             ..slot
         };
-        let reslotted = slot.width != self.slots[index].width;
-        let mut input = input_with(paragraph, self.props, &mut self.metrics);
+        let reslotted = slot.width != self.cx.slots[index].width;
+        let mut input = input_with(paragraph, self.cx.props, &mut self.metrics);
         let style = input.style;
         let mut objects: EcoVec<InlineObject> = EcoVec::new();
-        let maths = self.sizes.maths;
+        let maths = self.cx.sizes.maths;
         let hooked = self
+            .cx
             .sizes
             .inline
             .is_some_and(|size| paragraph.objects.iter().any(|o| size(o).is_some()));
@@ -7997,7 +7833,7 @@ impl Builder<'_> {
                 .iter()
                 .map(|o| {
                     let object = InlineObject::of(o, maths);
-                    match self.sizes.inline.and_then(|size| size(o)) {
+                    match self.cx.sizes.inline.and_then(|size| size(o)) {
                         Some(hook) => InlineObject {
                             metrics: Some(hook),
                             content: None,
@@ -8030,7 +7866,7 @@ impl Builder<'_> {
             let width = slot.width;
             objects = objects
                 .iter()
-                .map(|o| o.resized(width, style.indent, self.cache))
+                .map(|o| o.resized(width, style.indent, self.cx.cache))
                 .collect();
         }
         let layout = if !hooked && !resized && !reslotted {
@@ -8038,7 +7874,7 @@ impl Builder<'_> {
         } else {
             // Sized objects change the breaks the paragraph had without.
             input.objects = object_metrics(&objects);
-            self.cache.layout(
+            self.cx.cache.layout(
                 &input,
                 &[LineSlot {
                     offset: Abs::zero(),
@@ -8049,7 +7885,7 @@ impl Builder<'_> {
         };
         let count = |name: &str| match paragraph
             .style
-            .value(self.props, super::builtin(self.props, name))
+            .value(self.cx.props, super::builtin(self.cx.props, name))
         {
             Some(Value::Int(n)) => usize::try_from(*n).unwrap_or(0),
             _ => 0,
@@ -8062,13 +7898,13 @@ impl Builder<'_> {
                 face: seg.face.and_then(|f| u32::try_from(f).ok()),
                 size: metrics.size,
                 tracking: metrics.tracking,
-                fill: fill(&seg.style, self.props),
+                fill: fill(&seg.style, self.cx.props),
                 shift: metrics.shift,
                 gap: metrics.gap,
                 hyphens: EcoVec::new(),
             })
             .collect();
-        let paints = paints(self.cache, &paragraph.shaped, &layout, &base);
+        let paints = paints(self.cx.cache, &paragraph.shaped, &layout, &base);
         let notes = if self.in_note {
             EcoVec::new()
         } else {
@@ -8084,7 +7920,7 @@ impl Builder<'_> {
                 })
                 .collect()
         };
-        let info = self.shared.paragraph(
+        let info = self.cx.shared.paragraph(
             ParagraphInfo {
                 line_slots: EcoVec::new(),
                 shaped: paragraph.shaped.clone(),
@@ -8103,11 +7939,11 @@ impl Builder<'_> {
                 hooked,
                 notes,
                 trailer: paragraph.trailer,
-                boxes: super::inline::boxes(paragraph, self.props),
+                boxes: super::inline::boxes(paragraph, self.cx.props),
                 on_grid: None,
                 run_ins: paragraph.run_ins.clone(),
             },
-            self.now,
+            self.cx.now,
         );
         Some(info)
     }

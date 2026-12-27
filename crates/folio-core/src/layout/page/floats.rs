@@ -50,11 +50,11 @@ use folio_component::{Abs, FragmentItem, Point, Size};
 use folio_syntax::Span;
 
 use super::super::flow::{
-    AlignPoint, Boundary, Float, FloatPlace, Level, Part, Walk, WrapRules, WrapSide,
+    AlignPoint, Boundary, Float, FloatPlace, Flow, Level, Part, Walk, WrapRules, WrapSide,
 };
 use super::super::footnote::NoteSet;
 use super::run::{PageRequest, Run, layout_page};
-use super::{BesideLine, EPSILON, State};
+use super::{BesideLine, EPSILON};
 use crate::locate::Location;
 
 /// The cost of a page break that leaves a float anchored on the page
@@ -1141,66 +1141,15 @@ fn once(
 pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Arc<Float>, top: bool) -> Laid {
     let first = float.flow.items.first();
     let top = top && first.is_some_and(|i| i.before != float.head);
-    once(page, float, top, None, || lay_float(page, float, top))
-}
-
-fn lay_float(page: &PageRequest<'_>, float: &Float, top: bool) -> Laid {
-    let headed;
-    let flow = if top {
-        let mut flow = float.flow.clone();
-        flow.items[0].before = float.head.clone();
-        headed = flow;
-        &headed
-    } else {
-        &float.flow
-    };
-    let request = PageRequest {
-        flow,
-        caches: page.caches,
-        region: Size::new(page.width, Abs::inf()),
-        full: page.full,
-        state: State::START,
-        queue: &[],
-        width: page.width,
-        body: float.body,
-        reserve: None,
-        floats: &[],
-        limits: page.limits,
-        margin: None,
-        margin_right: false,
-        margin_gap: Abs::zero(),
-        margin_outer: false,
-        grid: None,
-        note_grid: None,
-        note: false,
-        sought: None,
-        places_notes: true,
-        in_container: false,
-        known: None,
-        in_note: false,
-        outer_right: page.outer_right,
-        ends_spread: false,
-        drops_start: false,
-        container_floats: None,
-        column_breaks: false,
-        row_breaks: true,
-        until: None,
-        end: None,
-        taller: None,
-        align: None,
-        area_tops: EcoVec::new(),
-        area_grid: None,
-    };
-    let (out, ..) = layout_page(&request);
-    let fragment = &out.fragment;
-    let lined = fragment.first_baseline != Abs::zero() || fragment.last_baseline != Abs::zero();
-    Laid {
-        items: fragment.items.clone(),
-        height: out.used,
-        baselines: lined.then_some((fragment.first_baseline, fragment.last_baseline)),
-        reports: out.reports.clone(),
-        part: out.point,
-    }
+    once(page, float, top, None, || {
+        let headed = top.then(|| {
+            let mut flow = float.flow.clone();
+            flow.items[0].before = float.head.clone();
+            flow
+        });
+        let flow = headed.as_ref().unwrap_or(&float.flow);
+        lay(page, float, flow, page.width, None)
+    })
 }
 
 /// `float` laid out whole in a region `width` wide, or the page's where
@@ -1214,53 +1163,34 @@ pub(in crate::layout) fn measure_at(
         return measure(page, float, false);
     }
     once(page, float, false, Some(width), || {
-        lay_at(page, float, width)
-    })
-}
-
-fn lay_at(page: &PageRequest<'_>, float: &Float, width: Abs) -> Laid {
-    let request = PageRequest {
-        flow: float.held.as_deref().unwrap_or(&float.flow),
-        caches: page.caches,
-        region: Size::new(width, Abs::inf()),
-        full: page.full,
-        state: State::START,
-        queue: &[],
-        width,
-        body: float.body,
-        reserve: None,
-        floats: &[],
-        limits: page.limits,
-        margin: None,
-        margin_right: false,
-        margin_gap: Abs::zero(),
-        margin_outer: false,
-        grid: None,
-        note_grid: None,
-        note: false,
-        sought: match float.place {
+        let flow = float.held.as_deref().unwrap_or(&float.flow);
+        let sought = match float.place {
             FloatPlace::Wrap(WrapRules {
                 point: AlignPoint::Part(from, to),
                 ..
             }) => Some((from, to)),
             _ => None,
-        },
-        places_notes: true,
-        in_container: false,
-        known: None,
-        in_note: false,
+        };
+        lay(page, float, flow, width, sought)
+    })
+}
+
+/// `flow`, one of those of `float`, laid out whole on `page` in a region
+/// `width` wide, with the first baseline of its leaves `sought`.
+fn lay(
+    page: &PageRequest<'_>,
+    float: &Float,
+    flow: &Flow,
+    width: Abs,
+    sought: Option<(usize, usize)>,
+) -> Laid {
+    let region = Size::new(width, Abs::inf());
+    let request = PageRequest {
+        full: page.full,
+        limits: page.limits,
+        sought,
         outer_right: page.outer_right,
-        ends_spread: false,
-        drops_start: false,
-        container_floats: None,
-        column_breaks: false,
-        row_breaks: true,
-        until: None,
-        end: None,
-        taller: None,
-        align: None,
-        area_tops: EcoVec::new(),
-        area_grid: None,
+        ..PageRequest::new(flow, page.caches, region, float.body)
     };
     let (out, ..) = layout_page(&request);
     let fragment = &out.fragment;

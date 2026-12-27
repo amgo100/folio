@@ -3180,6 +3180,15 @@ impl Drop for Sweep<'_> {
     }
 }
 
+/// Draws the backdrop of a page's master on it, whose hash it is given: the
+/// hash of what the page then shows, and the boxes the backdrop reserves.
+type Backed<'a> = dyn FnMut(&mut Fragment, u64, &PageMaster, &MasterStyle) -> (u64, EcoVec<super::ReservedRegion>)
+    + 'a;
+
+/// A page whose furniture waits for the count of pages: its index, what the
+/// furniture is set from, and whether it is a blank page.
+type Unfurnished = (usize, PageView, PageMaster, MasterStyle, bool);
+
 /// The backdrop of a page master placed on its pages: the backdrop, the master,
 /// what it draws with its content hash, and the boxes it reserves.
 type PlacedOnce = (
@@ -3522,7 +3531,7 @@ fn build_pages(
     // are all laid out (D-1330-1): each page's waits, by its index, with
     // what it is set from.
     let counts = furnisher.is_some() && super::furniture::counts_pages(styled);
-    let mut unfurnished: Vec<(usize, PageView, PageMaster, MasterStyle, bool)> = Vec::new();
+    let mut unfurnished: Vec<Unfurnished> = Vec::new();
     // A page with its furniture (SPEC §7.1), and the hash of what it shows;
     // the page as it is where its furniture waits for the count.
     let furnished = |mut fragment: Fragment,
@@ -3531,7 +3540,7 @@ fn build_pages(
                      master: &PageMaster,
                      style: &MasterStyle,
                      blank: bool,
-                     unfurnished: &mut Vec<(usize, PageView, PageMaster, MasterStyle, bool)>,
+                     unfurnished: &mut Vec<Unfurnished>,
                      at: usize| {
         if counts {
             unfurnished.push((at, view.clone(), *master, style.clone(), blank));
@@ -3787,6 +3796,46 @@ fn build_pages(
             _ => Some("1".into()),
         }
     };
+    // Page `at` as a page of the `blank` master, which pads the document, and
+    // its hash; `last` where it stands after the end of the content.
+    let blank_page = |at: usize,
+                      carried: &[Mark],
+                      last: bool,
+                      numbers: &mut number::PageCounts,
+                      master_of: &mut dyn FnMut(&Furniture) -> PageMaster,
+                      backed: &mut Backed<'_>,
+                      unfurnished: &mut Vec<Unfurnished>| {
+        let blank = furniture(at, Some(&blank_name));
+        let master = master_of(&blank);
+        let style = master_style(&blank);
+        let number = numbers.next(numbering_of(&style.page), true);
+        let body = Fragment::new(master.body.size);
+        let hash = page_hash(content_hash(&body), &master);
+        let mut page = dress(&body, root, &master);
+        let (hash, regions) = backed(&mut page, hash, &master, style);
+        let view = view_of(at + 1, carried, &[])
+            .with_label(number.label())
+            .with_last(last)
+            .with_lang(lang.clone());
+        let (fragment, hash, furniture) =
+            furnished(page, hash, &view, &master, style, true, unfurnished, at);
+        let page = Page {
+            fragment,
+            lines: EcoVec::new(),
+            contained: EcoVec::new(),
+            master,
+            baselines: EcoVec::new(),
+            rebroken: EcoVec::new(),
+            beside: EcoVec::new(),
+            regions,
+            master_name: blank.master,
+            number,
+            furniture,
+            backdrop: style.backdrop.clone(),
+            whole: None,
+        };
+        (page, keyed(hash))
+    };
     let mut pages: EcoVec<Page> = EcoVec::new();
     // The slices of broken blocks whose backdrops wait for every page,
     // by the page they are on (SPEC §5.3).
@@ -3932,42 +3981,17 @@ fn build_pages(
             && let Some(odd) = flow.boundary(state.item).parity
             && pages.len().is_multiple_of(2) != odd
         {
-            let blank = furniture(pages.len(), Some(&blank_name));
-            let page_master = master_of(&blank);
-            let body = Fragment::new(page_master.body.size);
-            let style = master_style(&blank);
-            let number = numbers.next(numbering_of(&style.page), true);
-            let hash = page_hash(content_hash(&body), &page_master);
-            let mut page = dress(&body, root, &page_master);
-            let (hash, reserved) = backed(&mut page, hash, &page_master, style);
-            let (fragment, hash, furniture) = furnished(
-                page,
-                hash,
-                &view_of(pages.len() + 1, &carried, &[])
-                    .with_label(number.label())
-                    .with_lang(lang.clone()),
-                &page_master,
-                style,
-                true,
-                &mut unfurnished,
+            let (page, hash) = blank_page(
                 pages.len(),
+                &carried,
+                false,
+                &mut numbers,
+                &mut master_of,
+                &mut backed,
+                &mut unfurnished,
             );
-            hashes.push(keyed(hash));
-            pages.push(Page {
-                fragment,
-                lines: EcoVec::new(),
-                contained: EcoVec::new(),
-                master: page_master,
-                baselines: EcoVec::new(),
-                rebroken: EcoVec::new(),
-                beside: EcoVec::new(),
-                regions: reserved,
-                master_name: blank.master.clone(),
-                number,
-                furniture,
-                backdrop: style.backdrop.clone(),
-                whole: None,
-            });
+            hashes.push(hash);
+            pages.push(page);
             // The page after it may have another master, and so another
             // flow.
             layout = page_start.part;
@@ -4404,43 +4428,17 @@ fn build_pages(
     // `page-count-multiple` pads the document with pages of the `blank`
     // master.
     while complete && !pages.len().is_multiple_of(multiple) {
-        let blank = furniture(pages.len(), Some(&blank_name));
-        let page_master = master_of(&blank);
-        let body = Fragment::new(page_master.body.size);
-        let style = master_style(&blank);
-        let number = numbers.next(numbering_of(&style.page), true);
-        let hash = page_hash(content_hash(&body), &page_master);
-        let mut page = dress(&body, root, &page_master);
-        let (hash, reserved) = backed(&mut page, hash, &page_master, style);
-        let (fragment, hash, furniture) = furnished(
-            page,
-            hash,
-            &view_of(pages.len() + 1, &carried, &[])
-                .with_label(number.label())
-                .with_last(true)
-                .with_lang(lang.clone()),
-            &page_master,
-            style,
-            true,
-            &mut unfurnished,
+        let (page, hash) = blank_page(
             pages.len(),
+            &carried,
+            true,
+            &mut numbers,
+            &mut master_of,
+            &mut backed,
+            &mut unfurnished,
         );
-        hashes.push(keyed(hash));
-        pages.push(Page {
-            fragment,
-            lines: EcoVec::new(),
-            contained: EcoVec::new(),
-            master: page_master,
-            baselines: EcoVec::new(),
-            rebroken: EcoVec::new(),
-            beside: EcoVec::new(),
-            regions: reserved,
-            master_name: blank.master.clone(),
-            number,
-            furniture,
-            backdrop: style.backdrop.clone(),
-            whole: None,
-        });
+        hashes.push(hash);
+        pages.push(page);
     }
     // The furniture that waited for the count, mixed into its page's hash.
     if let Some(furnisher) = furnisher.as_ref() {
