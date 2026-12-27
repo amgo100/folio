@@ -50,6 +50,13 @@ Chromium and so run beside no other test. Crates with
 one other test file (`folio-lsp`, `folio-preview`, `folio-release`) keep it
 as it is.
 
+**Shared helpers.** `crates/folio/tests/it/support.rs` holds what `folio`'s
+test files share (#2148): worlds from a manifest and sources
+(`support::world`, `match_pdf_world`, `corpus`), the parts of a written
+Office file (`parts`, `read_part`), and readers of a build's pages,
+diagnostics and styles (`pages`, `runs`, `diagnostics`, …). Look there
+before writing a helper, and move one there when a second file needs it.
+
 **Adding a test file.** Put it in `tests/it/<name>.rs` and add `mod
 <name>;` to `tests/it/main.rs`, in alphabetical order. A file left at
 `tests/<name>.rs` still builds and runs, as an executable of its own,
