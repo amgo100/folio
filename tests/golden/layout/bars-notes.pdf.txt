@@ -1,0 +1,122 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 595.28 × 841.89, 1 page(s)
+page 1 595.28 × 841.89, 9 line(s)
+  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 20.82..614.36
+    box (0.00, 0.00) 481.89 × 616.46 main.fol:1:2 baselines 20.82..614.36
+      box (0.00, 0.00) 481.89 × 29.86 main.fol:1:2 baselines 20.82..20.82 keep penalty 10000
+        text (0.00, 20.82) SourceSerif4-Bold 16.80 w 141.12 17 glyph(s) "Energy Bar Charts"
+      box (0.00, 47.50) 481.89 × 469.22 main.fol:3:1 baselines 18.11..462.29
+        box (0.00, 0.00) 481.89 × 26.32 main.fol:3:1 baselines 18.11..18.11 keep penalty 10000
+          text (0.00, 18.11) SourceSans3-Bold 14.70 w 110.91 16 glyph(s) "Energy resources"
+        box (0.00, 33.67) 481.89 × 21.22 main.fol:5:1 baselines 14.29..14.29
+          text (0.00, 14.29) SourceSerif4-Regular 10.50 w 249.19 55 glyph(s) "Each colour is one year, in the bars and in the legend."
+        box (0.00, 65.39) 481.89 × 196.67 main.fol:7:2 baselines 170.23..189.74
+          box (0.00, 0.00) 481.89 × 175.45 main.fol:8:2 baselines 170.23..170.23
+            box (121.16, 3.41) 239.57 × 166.82 main.fol:8:2
+              shape (0.00, 166.82) M(12.50, -15.34) L(239.27, -15.34) stroke #1a1a1aff 0.60 Butt Miter main.fol:8:2
+              shape (0.00, 166.82) M(12.50, -15.34) L(12.50, -166.52) stroke #1a1a1aff 0.60 Butt Miter main.fol:8:2
+              shape (0.00, 166.82) M(14.50, -15.34) L(10.50, -15.34) M(14.50, -43.86) L(10.50, -43.86) M(14.50, -72.39) L(10.50, -72.39) M(14.50, -100.91) L(10.50, -100.91) M(14.50, -129.44) L(10.50, -129.44) M(14.50, -157.96) L(10.50, -157.96) stroke #1a1a1aff 0.60 Butt Miter main.fol:8:2
+              shape (0.00, 166.82) M(187.27, -160.52) L(233.27, -160.52) L(233.27, -109.50) L(187.27, -109.50) Z fill #ffffffff EvenOdd main.fol:8:2
+              shape (0.00, 166.82) M(187.27, -160.52) L(233.27, -160.52) L(233.27, -109.50) L(187.27, -109.50) Z stroke #b0b0b0ff 0.40 Butt Miter main.fol:8:2
+              shape (0.00, 166.82) M(191.27, -155.35) L(207.27, -155.35) L(207.27, -147.35) L(191.27, -147.35) Z fill #1f5fa8ff EvenOdd main.fol:9:4
+              shape (0.00, 166.82) M(191.27, -155.35) L(207.27, -155.35) L(207.27, -147.35) L(191.27, -147.35) Z stroke #1f5fa8ff 1.00 Butt Round main.fol:9:4
+              shape (0.00, 166.82) M(191.27, -139.01) L(207.27, -139.01) L(207.27, -131.01) L(191.27, -131.01) Z fill #c0392bff EvenOdd main.fol:10:4
+              shape (0.00, 166.82) M(191.27, -139.01) L(207.27, -139.01) L(207.27, -131.01) L(191.27, -131.01) Z stroke #c0392bff 1.00 Butt Round main.fol:10:4
+              shape (0.00, 166.82) M(191.27, -122.67) L(207.27, -122.67) L(207.27, -114.67) L(191.27, -114.67) Z fill #2e8540ff EvenOdd main.fol:11:4
+              shape (0.00, 166.82) M(191.27, -122.67) L(207.27, -122.67) L(207.27, -114.67) L(191.27, -114.67) Z stroke #2e8540ff 1.00 Butt Round main.fol:11:4
+              shape (0.00, 166.82) M(19.63, -129.44) L(38.65, -129.44) L(38.65, -15.34) L(19.63, -15.34) Z fill #1f5fa8ff EvenOdd main.fol:9:4
+              shape (0.00, 166.82) M(19.63, -129.44) L(38.65, -129.44) L(38.65, -15.34) L(19.63, -15.34) Z stroke #1f5fa8ff 1.00 Butt Round main.fol:9:4
+              shape (0.00, 166.82) M(90.94, -100.91) L(109.96, -100.91) L(109.96, -15.34) L(90.94, -15.34) Z fill #1f5fa8ff EvenOdd main.fol:9:4
+              shape (0.00, 166.82) M(90.94, -100.91) L(109.96, -100.91) L(109.96, -15.34) L(90.94, -15.34) Z stroke #1f5fa8ff 1.00 Butt Round main.fol:9:4
+              shape (0.00, 166.82) M(162.25, -26.75) L(181.27, -26.75) L(181.27, -15.34) L(162.25, -15.34) Z fill #1f5fa8ff EvenOdd main.fol:9:4
+              shape (0.00, 166.82) M(162.25, -26.75) L(181.27, -26.75) L(181.27, -15.34) L(162.25, -15.34) Z stroke #1f5fa8ff 1.00 Butt Round main.fol:9:4
+              shape (0.00, 166.82) M(38.65, -63.83) L(57.66, -63.83) L(57.66, -15.34) L(38.65, -15.34) Z fill #c0392bff EvenOdd main.fol:10:4
+              shape (0.00, 166.82) M(38.65, -63.83) L(57.66, -63.83) L(57.66, -15.34) L(38.65, -15.34) Z stroke #c0392bff 1.00 Butt Round main.fol:10:4
+              shape (0.00, 166.82) M(109.96, -103.77) L(128.98, -103.77) L(128.98, -15.34) L(109.96, -15.34) Z fill #c0392bff EvenOdd main.fol:10:4
+              shape (0.00, 166.82) M(109.96, -103.77) L(128.98, -103.77) L(128.98, -15.34) L(109.96, -15.34) Z stroke #c0392bff 1.00 Butt Round main.fol:10:4
+              shape (0.00, 166.82) M(181.27, -66.68) L(200.29, -66.68) L(200.29, -15.34) L(181.27, -15.34) Z fill #c0392bff EvenOdd main.fol:10:4
+              shape (0.00, 166.82) M(181.27, -66.68) L(200.29, -66.68) L(200.29, -15.34) L(181.27, -15.34) Z stroke #c0392bff 1.00 Butt Round main.fol:10:4
+              shape (0.00, 166.82) M(57.66, -21.04) L(76.68, -21.04) L(76.68, -15.34) L(57.66, -15.34) Z fill #2e8540ff EvenOdd main.fol:11:4
+              shape (0.00, 166.82) M(57.66, -21.04) L(76.68, -21.04) L(76.68, -15.34) L(57.66, -15.34) Z stroke #2e8540ff 1.00 Butt Round main.fol:11:4
+              shape (0.00, 166.82) M(128.98, -95.21) L(147.99, -95.21) L(147.99, -15.34) L(128.98, -15.34) Z fill #2e8540ff EvenOdd main.fol:11:4
+              shape (0.00, 166.82) M(128.98, -95.21) L(147.99, -95.21) L(147.99, -15.34) L(128.98, -15.34) Z stroke #2e8540ff 1.00 Butt Round main.fol:11:4
+              shape (0.00, 166.82) M(200.29, -100.91) L(219.30, -100.91) L(219.30, -15.34) L(200.29, -15.34) Z fill #2e8540ff EvenOdd main.fol:11:4
+              shape (0.00, 166.82) M(200.29, -100.91) L(219.30, -100.91) L(219.30, -15.34) L(200.29, -15.34) Z stroke #2e8540ff 1.00 Butt Round main.fol:11:4
+              box (4.50, 145.31) 4.50 × 12.34 main.fol:8:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "0"
+              box (0.00, 116.79) 9.00 × 12.34 main.fol:8:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "10"
+              box (0.00, 88.26) 9.00 × 12.34 main.fol:8:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "20"
+              box (0.00, 59.74) 9.00 × 12.34 main.fol:8:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "30"
+              box (0.00, 31.21) 9.00 × 12.34 main.fol:8:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "40"
+              box (0.00, 2.69) 9.00 × 12.34 main.fol:8:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "50"
+              box (39.86, 154.48) 16.60 × 12.34 main.fol:8:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 16.60 4 glyph(s) "coal"
+              box (112.98, 154.48) 12.97 × 12.34 main.fol:8:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 12.97 3 glyph(s) "gas"
+              box (180.72, 154.48) 20.12 × 12.34 main.fol:8:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 20.12 4 glyph(s) "wind"
+              box (211.27, 9.30) 18.00 × 12.34 main.fol:8:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 18.00 4 glyph(s) "2010"
+              box (211.27, 25.64) 18.00 × 12.34 main.fol:8:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 18.00 4 glyph(s) "2018"
+              box (211.27, 41.98) 18.00 × 12.34 main.fol:8:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 18.00 4 glyph(s) "2025"
+          box (0.00, 175.45) 481.89 × 21.22 main.fol:7:2 baselines 14.29..14.29
+            text (170.50, 14.29) SourceSerif4-Regular 10.50 w 140.90 31 glyph(s) "Electricity supplied by source."
+        box (0.00, 272.55) 481.89 × 196.67 main.fol:15:2 baselines 170.23..189.74
+          box (0.00, 0.00) 481.89 × 175.45 main.fol:16:2 baselines 170.23..170.23
+            box (121.16, 3.41) 239.57 × 166.82 main.fol:16:2
+              shape (0.00, 166.82) M(12.50, -15.34) L(239.27, -15.34) stroke #1a1a1aff 0.60 Butt Miter main.fol:16:2
+              shape (0.00, 166.82) M(12.50, -15.34) L(12.50, -166.52) stroke #1a1a1aff 0.60 Butt Miter main.fol:16:2
+              shape (0.00, 166.82) M(14.50, -15.34) L(10.50, -15.34) M(14.50, -47.03) L(10.50, -47.03) M(14.50, -78.73) L(10.50, -78.73) M(14.50, -110.42) L(10.50, -110.42) M(14.50, -142.12) L(10.50, -142.12) stroke #1a1a1aff 0.60 Butt Miter main.fol:16:2
+              shape (0.00, 166.82) M(19.63, -78.73) L(76.68, -78.73) L(76.68, -15.34) L(19.63, -15.34) Z fill #1f5fa8ff EvenOdd main.fol:17:4
+              shape (0.00, 166.82) M(19.63, -78.73) L(76.68, -78.73) L(76.68, -15.34) L(19.63, -15.34) Z stroke #1a1a1aff 0.60 Butt Round main.fol:17:4
+              shape (0.00, 166.82) M(90.94, -62.88) L(147.99, -62.88) L(147.99, -15.34) L(90.94, -15.34) Z fill #1f5fa8ff EvenOdd main.fol:17:4
+              shape (0.00, 166.82) M(90.94, -62.88) L(147.99, -62.88) L(147.99, -15.34) L(90.94, -15.34) Z stroke #1a1a1aff 0.60 Butt Round main.fol:17:4
+              shape (0.00, 166.82) M(162.25, -21.68) L(219.30, -21.68) L(219.30, -15.34) L(162.25, -15.34) Z fill #1f5fa8ff EvenOdd main.fol:17:4
+              shape (0.00, 166.82) M(162.25, -21.68) L(219.30, -21.68) L(219.30, -15.34) L(162.25, -15.34) Z stroke #1a1a1aff 0.60 Butt Round main.fol:17:4
+              shape (0.00, 166.82) M(19.63, -105.67) L(76.68, -105.67) L(76.68, -78.73) L(19.63, -78.73) Z fill #c0392bff EvenOdd main.fol:18:4
+              shape (0.00, 166.82) M(19.63, -105.67) L(76.68, -105.67) L(76.68, -78.73) L(19.63, -78.73) Z stroke #1a1a1aff 0.60 Butt Round main.fol:18:4
+              shape (0.00, 166.82) M(90.94, -112.01) L(147.99, -112.01) L(147.99, -62.88) L(90.94, -62.88) Z fill #c0392bff EvenOdd main.fol:18:4
+              shape (0.00, 166.82) M(90.94, -112.01) L(147.99, -112.01) L(147.99, -62.88) L(90.94, -62.88) Z stroke #1a1a1aff 0.60 Butt Round main.fol:18:4
+              shape (0.00, 166.82) M(162.25, -50.20) L(219.30, -50.20) L(219.30, -21.68) L(162.25, -21.68) Z fill #c0392bff EvenOdd main.fol:18:4
+              shape (0.00, 166.82) M(162.25, -50.20) L(219.30, -50.20) L(219.30, -21.68) L(162.25, -21.68) Z stroke #1a1a1aff 0.60 Butt Round main.fol:18:4
+              shape (0.00, 166.82) M(19.63, -108.84) L(76.68, -108.84) L(76.68, -105.67) L(19.63, -105.67) Z fill #2e8540ff EvenOdd main.fol:19:4
+              shape (0.00, 166.82) M(19.63, -108.84) L(76.68, -108.84) L(76.68, -105.67) L(19.63, -105.67) Z stroke #1a1a1aff 0.60 Butt Round main.fol:19:4
+              shape (0.00, 166.82) M(90.94, -156.38) L(147.99, -156.38) L(147.99, -112.01) L(90.94, -112.01) Z fill #2e8540ff EvenOdd main.fol:19:4
+              shape (0.00, 166.82) M(90.94, -156.38) L(147.99, -156.38) L(147.99, -112.01) L(90.94, -112.01) Z stroke #1a1a1aff 0.60 Butt Round main.fol:19:4
+              shape (0.00, 166.82) M(162.25, -97.74) L(219.30, -97.74) L(219.30, -50.20) L(162.25, -50.20) Z fill #2e8540ff EvenOdd main.fol:19:4
+              shape (0.00, 166.82) M(162.25, -97.74) L(219.30, -97.74) L(219.30, -50.20) L(162.25, -50.20) Z stroke #1a1a1aff 0.60 Butt Round main.fol:19:4
+              box (4.50, 145.31) 4.50 × 12.34 main.fol:16:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "0"
+              box (0.00, 113.62) 9.00 × 12.34 main.fol:16:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "20"
+              box (0.00, 81.92) 9.00 × 12.34 main.fol:16:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "40"
+              box (0.00, 50.23) 9.00 × 12.34 main.fol:16:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "60"
+              box (0.00, 18.53) 9.00 × 12.34 main.fol:16:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "80"
+              box (39.86, 154.48) 16.60 × 12.34 main.fol:16:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 16.60 4 glyph(s) "coal"
+              box (112.98, 154.48) 12.97 × 12.34 main.fol:16:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 12.97 3 glyph(s) "gas"
+              box (180.72, 154.48) 20.12 × 12.34 main.fol:16:2 baselines 9.32..9.32
+                text (0.00, 9.32) SourceSerif4-Regular 9.00 w 20.12 4 glyph(s) "wind"
+          box (0.00, 175.45) 481.89 × 21.22 main.fol:15:2 baselines 14.29..14.29
+            text (139.44, 14.29) SourceSerif4-Regular 10.50 w 203.02 43 glyph(s) "The same years stacked, with dark outlines."
+      box (0.00, 534.36) 481.89 × 82.10 main.fol:23:1 baselines 18.11..80.00
+        box (0.00, 0.00) 481.89 × 26.32 main.fol:23:1 baselines 18.11..18.11 keep penalty 10000
+          text (0.00, 18.11) SourceSans3-Bold 14.70 w 58.70 8 glyph(s) "Counters"
+        box (0.00, 33.67) 481.89 × 48.43 main.fol:25:2 baselines 46.33..46.33
+          box (0.00, 3.41) 170.88 × 42.92 main.fol:25:2
+            shape (0.00, 42.92) M(38.67, -25.91) C(38.67, -16.52)(31.05, -8.90)(21.66, -8.90) C(12.27, -8.90)(4.65, -16.52)(4.65, -25.91) C(4.65, -35.31)(12.27, -42.92)(21.66, -42.92) C(31.05, -42.92)(38.67, -35.31)(38.67, -25.91) Z fill #1f5fa8ff EvenOdd main.fol:26:4
+            shape (0.00, 42.92) M(81.19, -25.91) C(81.19, -16.52)(73.57, -8.90)(64.18, -8.90) C(54.79, -8.90)(47.17, -16.52)(47.17, -25.91) C(47.17, -35.31)(54.79, -42.92)(64.18, -42.92) C(73.57, -42.92)(81.19, -35.31)(81.19, -25.91) Z fill #c0392bff EvenOdd main.fol:27:4
+            shape (0.00, 42.92) M(123.71, -25.91) C(123.71, -16.52)(116.09, -8.90)(106.70, -8.90) C(97.31, -8.90)(89.69, -16.52)(89.69, -25.91) C(89.69, -35.31)(97.31, -42.92)(106.70, -42.92) C(116.09, -42.92)(123.71, -35.31)(123.71, -25.91) Z fill #2e8540ff EvenOdd main.fol:28:4
+            shape (0.00, 42.92) M(166.23, -25.91) C(166.23, -16.52)(158.61, -8.90)(149.22, -8.90) C(139.83, -8.90)(132.21, -16.52)(132.21, -25.91) C(132.21, -35.31)(139.83, -42.92)(149.22, -42.92) C(158.61, -42.92)(166.23, -35.31)(166.23, -25.91) Z fill #1f5fa8ff EvenOdd main.fol:29:4
+            shape (0.00, 42.92) M(0.40, -0.40) L(170.48, -0.40) stroke #1a1a1aff 0.80 Butt Miter main.fol:30:4

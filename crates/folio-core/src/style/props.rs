@@ -1252,9 +1252,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         word("miter"),
         Paint,
     );
+    // `fill: palette` is the primitive's entry of the `palette`.
     prop(
         "fill",
-        any_of([PropertyType::None, Auto, PropertyType::Color]),
+        any_of([
+            PropertyType::None,
+            Auto,
+            kw(&["palette"]),
+            PropertyType::Color,
+        ]),
         Value::Auto,
         Paint,
     );
