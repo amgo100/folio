@@ -1536,6 +1536,75 @@ fn a_body_in_columns_sets_each_pages_running_marks() {
     assert!(distinct.len() > 2, "{heads:?}");
 }
 
+/// The header each page prints: the first and last heading that it sets,
+/// or that the pages before it set last.
+fn headers(main: &str) -> Vec<String> {
+    let mut world = world(main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!(
+                "{SHEET}page header {{ content: \"Head \" first-mark(heading) \" to \" \
+                 last-mark(heading); }}\n"
+            ),
+        )
+        .unwrap();
+    let pages = pages(&world);
+    (pages.pages.iter())
+        .map(|page| {
+            page_runs(page)
+                .into_iter()
+                .find(|(_, t)| t.starts_with("Head"))
+                .map(|(_, t)| t)
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+/// A page sets the marks of a container nested in another's child flow
+/// that it sets, each once, at whatever depth (SPEC §7.8, #1207).
+#[test]
+fn a_nested_container_sets_running_marks() {
+    let main = format!(
+        "= Early\n\n#cols.set(class: \"two\")[\n{}\n\n#cols.set(class: \"two\")[\n{}\n\n#cols.set(class: \"two\")[\n= Middle\n\n{}\n]\n\n\
+         = Late\n\nThe end.\n]\n]\n",
+        prose(1, 200),
+        prose(2, 200),
+        prose(3, 500),
+    );
+    let heads = headers(&main);
+    let (first, last) = (heads.first().unwrap(), heads.last().unwrap());
+    assert_eq!(first, "Head Early to Early", "{heads:?}");
+    assert_eq!(last, "Head Late to Late", "{heads:?}");
+    let set = heads.iter().filter(|h| h.contains(" to Middle"));
+    assert!(set.count() >= 2, "{heads:?}");
+}
+
+/// The marks of a page stand in document order, whether they are set in a
+/// container, nested or not, or beside one (SPEC §7.8, #1207).
+#[test]
+fn marks_in_and_beside_containers_keep_document_order() {
+    let after = "#cols.set(class: \"two\")[\n= One\n\nWords.\n]\n\n= Two\n\nWords.\n";
+    assert_eq!(headers(after), ["Head One to Two"]);
+    let between = "= One\n\n#cols.set(class: \"two\")[\n= Two\n\n#cols.set(class: \"two\")[\n= Three\n\nWords.\n]\n\n\
+                   = Four\n\nWords.\n]\n";
+    assert_eq!(headers(between), ["Head One to Four"]);
+}
+
+/// The marks of a container in a table's cell are set where its row
+/// starts, as the cell's own are, in document order (SPEC §7.8, #1207).
+#[test]
+fn a_container_in_a_cell_sets_running_marks() {
+    let grid = "#grid(column-tracks: (1fr, 1fr))[\n\
+                #cell[#cols.set(class: \"two\")[\n= One\n\n#cols.set(class: \"two\")[\n= Two\n\nWords.\n]\n]\n\nMore.]\n\
+                #cell[Beside.]\n]\n";
+    assert_eq!(headers(grid), ["Head One to Two"]);
+    let nested = format!("= Zero\n\n#cols.set(class: \"two\")[\n{grid}\n= Three\n\nWords.\n]\n");
+    assert_eq!(headers(&nested), ["Head Zero to Three"]);
+    let last = format!("= Zero\n\n#cols.set(class: \"two\")[\n{grid}\n]\n");
+    assert_eq!(headers(&last), ["Head Zero to Two"]);
+}
+
 /// A world with the column container `columns` (#1122).
 fn world_of(main: &str, columns: &Columns) -> World {
     let mut registry = Registry::new();
