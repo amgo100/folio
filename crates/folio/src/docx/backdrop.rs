@@ -40,8 +40,11 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use folio_component::{Abs, Fragment, FragmentItem, Location, Point, Size};
-use folio_core::text::TextBlock;
+use ecow::EcoVec;
+use folio_component::{Abs, Fragment, FragmentItem, Location, Paint, Point, Size};
+use folio_core::layout::resolved::ResolvedDrawing;
+use folio_core::layout::{BlockBox, Pages};
+use folio_core::text::{BackdropItem, TextBackdrop, TextBlock};
 use folio_ooxml::content::{EMU_PER_PT, Picture};
 use folio_ooxml::docx::dotx::{Dotx, DotxStyleKind};
 use folio_ooxml::docx::drawing::{
@@ -49,6 +52,8 @@ use folio_ooxml::docx::drawing::{
 };
 use folio_ooxml::docx::{Block, FrameSide, Inline, Paragraph, ParagraphFormat, ParagraphStyle};
 use folio_ooxml::provenance::ProvenanceId;
+use folio_ooxml::shapes;
+use folio_syntax::Span;
 
 use super::Cx;
 use super::body::{Draft, Item, frame_of, in_effect};
@@ -100,7 +105,7 @@ pub(super) fn edges(cx: &Cx<'_>, block: &TextBlock) -> Option<[Edge; 4]> {
     if drawn.items.is_empty() || block.part.is_some() || !super::templates::bordered(cx, block) {
         return None;
     }
-    let boxed = folio_core::layout::BlockBox::for_office(&block.style, cx.props, block.span);
+    let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
     let own = &boxed.border;
     if own.top.is_some() || own.left.is_some() || own.bottom.is_some() || own.right.is_some() {
         return None;
@@ -292,7 +297,7 @@ fn skipped(cx: &mut Cx<'_>, block: &TextBlock) {
 /// outermost fragment of a box is a slice: one a page, or one a region
 /// where a layout container sets it in several, such as columns.
 pub(super) fn slices<'p>(
-    pages: &'p folio_core::layout::Pages,
+    pages: &'p Pages,
     wanted: &[Location],
 ) -> HashMap<Location, Vec<(usize, Point, &'p Fragment)>> {
     fn walk<'p>(
@@ -334,7 +339,7 @@ pub(super) fn slices<'p>(
 fn page_leading(
     (cx, made): (&Cx<'_>, &super::styles::Made),
     drafts: &[Draft],
-    pages: &folio_core::layout::Pages,
+    pages: &Pages,
     paragraphs: &HashMap<usize, usize>,
     (range, page, first): (&Range<usize>, usize, bool),
 ) -> Abs {
@@ -365,19 +370,20 @@ fn page_leading(
 pub(super) fn anchor(
     cx: &mut Cx<'_>,
     drafts: &mut [Draft],
-    pages: &folio_core::layout::Pages,
+    pages: &Pages,
     floats: &super::drawing::Floats,
     made: &super::styles::Made,
 ) {
-    let paragraphs = &floats.paragraphs;
+    let written = Written {
+        pages,
+        floats,
+        made,
+    };
     let decorated = std::mem::take(&mut cx.backdrops);
     let wanted: Vec<Location> = decorated.iter().map(|d| d.block.location).collect();
     let all = slices(pages, &wanted);
-    for Decorated {
-        block,
-        drafts: range,
-    } in decorated
-    {
+    for element in decorated {
+        let block = element.block;
         // A rounded block's corners are drawn behind its text with its
         // backdrop, or alone ([`super::rounded`]), and so is the frame of
         // one that holds a display formula ([`super::framing`]).
@@ -386,29 +392,251 @@ pub(super) fn anchor(
         if block.backdrop.is_none() && !rounded {
             continue;
         }
-        // The block's own grid, below its borders, and what its template
-        // draws, above them.
-        let nothing = folio_core::text::TextBackdrop {
-            items: ecow::EcoVec::new(),
-            slice: block.backdrop.as_ref().is_some_and(|b| b.slice),
-        };
-        let (grid, drawn) = block.backdrop.as_ref().map_or((None, None), |b| b.layers());
-        let drawn = drawn.unwrap_or(nothing);
         let Some(laid) = all.get(&block.location) else {
             skipped(cx, block);
             continue;
         };
+        let element = Element::new(cx, drafts, written, element, laid, (rounded, drawn_frame));
+        // Each slice after the first is anchored after the one before.
+        let mut after = element.range.start;
+        let mut above = Abs::zero();
+        // Whether a slice of it is anchored, which the export report says
+        // follows Folio's pages (D-1241-1).
+        let mut framed = false;
+        for k in 0..element.laid.len() {
+            let mut slice = element.slice(k, above);
+            above += slice.size.height;
+            let Some(spot) = element.spot(cx, drafts, &slice, after) else {
+                element.unanchored(cx, &slice);
+                continue;
+            };
+            after = spot.after;
+            element.reach_down(&mut slice, &spot);
+            framed |= element.anchor(cx, drafts, &slice, &spot);
+        }
+        if framed {
+            cx.from_pages
+                .push((block.element.name.to_string(), element.id));
+        }
+    }
+}
+
+/// What the document's backdrops are anchored by: its pages as Folio lays
+/// them out, its text boxes and its styles.
+#[derive(Clone, Copy)]
+struct Written<'p> {
+    pages: &'p Pages,
+    floats: &'p super::drawing::Floats,
+    made: &'p super::styles::Made,
+}
+
+/// A slice of an element's box: its page, where its top-left corner stands
+/// there, and its fragment ([`slices`]).
+type Laid<'p> = (usize, Point, &'p Fragment);
+
+/// An element whose backdrop is anchored, and what holds for all its slices.
+struct Element<'p> {
+    block: &'p TextBlock,
+    /// Its drafts.
+    range: Range<usize>,
+    written: Written<'p>,
+    /// Its slices as Word has them: one, of an answer space Word sets whole.
+    laid: &'p [Laid<'p>],
+    /// The height of each of them ([`slice_heights`]).
+    heights: Vec<Abs>,
+    /// The size of all the slices layout sets, stacked.
+    stacked: Size,
+    /// Whether layout sets in several slices what Word sets in this one.
+    joined: bool,
+    /// Whether each slice draws its part of the backdrop fitted to the
+    /// slices stacked (`backdrop-break: slice`), cut at the breaks: the
+    /// primitives a slice holds whole are shapes, those a break cuts, which
+    /// Word cannot cut, a picture of their parts. A stack too tall draws each
+    /// slice whole, as layout does.
+    sliced: bool,
+    boxed: BlockBox,
+    /// The block's own grid, below its borders.
+    grid: Option<TextBackdrop>,
+    /// What its template draws, above them.
+    drawn: TextBackdrop,
+    /// Whether shapes draw its background and borders.
+    rounded: bool,
+    /// Whether they draw the frame of one that holds a display formula.
+    drawn_frame: bool,
+    /// Whether it is a one-cell table.
+    in_cell: bool,
+    /// The top margin of that table's body, which Word sets at the top of
+    /// each page the cell goes on to.
+    cell_top: Abs,
+    /// Whether it holds only kept space.
+    rooms: bool,
+    /// Its drafts whose paragraphs hold no anchored drawings ([`unheld`]).
+    away: Vec<usize>,
+    /// The drafts in the cells of the tables it holds.
+    celled: Vec<Range<usize>>,
+    /// The ruled lines of its own that each slice holds.
+    ruled: Vec<Range<usize>>,
+    id: ProvenanceId,
+    /// The name of its drawings.
+    name: String,
+}
+
+/// A slice of an [`Element`] whose drawings are anchored.
+struct Slice<'p> {
+    /// Which it is of the element's.
+    k: usize,
+    /// Whether it is the first and the last.
+    ends: (bool, bool),
+    page: usize,
+    /// Where it stands on its page.
+    at: Point,
+    fragment: &'p Fragment,
+    size: Size,
+    /// How far down the slices stacked it starts.
+    offset: Abs,
+    /// Whether it is a later slice that starts its page's body, the only one
+    /// on the page: placed from the body's top, wherever Word breaks the
+    /// lines that stand on the page (#1727).
+    at_top: bool,
+    /// The ruled lines of its own the slice holds.
+    lines: Range<usize>,
+}
+
+/// Where the drawings of a slice are anchored.
+struct Spot {
+    /// The draft of the paragraph.
+    draft: usize,
+    stands: Stands,
+    /// The draft after which the next slice is anchored.
+    after: usize,
+}
+
+/// How a paragraph that holds a slice's drawings stands to the slice.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stands {
+    /// It starts in it, and the slice is placed from it.
+    Starts,
+    /// The slice is placed from the top of its page's body, and anchored in
+    /// this line of the paragraph.
+    Line(usize),
+    /// It is outside the element, on the page of the slice.
+    Beside,
+}
+
+/// What an [`Element`] draws in a slice.
+struct Drawing {
+    /// Its backdrop resolved for the slice, the primitives a break cuts
+    /// aside, and where its origin stands in the slice.
+    resolved: ResolvedDrawing,
+    origin: Point,
+    /// The primitives a break cuts, which a picture draws.
+    cut: Vec<(Span, Location)>,
+    /// A rounded block's own box as Folio draws it in the slice: its
+    /// background and borders, and its header's.
+    decorations: Vec<(Point, folio_component::Shape)>,
+    /// The lines of its grid, inside the corners the block is drawn with.
+    lines: Vec<shapes::Item>,
+    radii: folio_draw::Radii,
+}
+
+/// The element whose space a draft keeps.
+fn space(draft: &Draft) -> Option<Location> {
+    draft.items.iter().find_map(|i| match i {
+        Item::Space { location, .. } => Some(*location),
+        _ => None,
+    })
+}
+
+/// The table whose mark a draft is.
+fn table_at(drafts: &[Draft], at: usize) -> Option<usize> {
+    match drafts.get(at)?.items.as_slice() {
+        [Item::Table(table)] => Some(*table),
+        _ => None,
+    }
+}
+
+/// The drafts of `range`, an element's, whose paragraphs hold no anchored
+/// drawings: those in a text box inside it, a note or the row of an item that
+/// is a formula.
+fn unheld(cx: &Cx<'_>, floats: &super::drawing::Floats, range: &Range<usize>) -> Vec<usize> {
+    let boxed_in: Vec<&Range<usize>> = (floats.list.iter())
+        .map(|f| &f.drafts)
+        .filter(|f| f.start >= range.start && f.end <= range.end && *f != range)
+        .collect();
+    (range.clone())
+        .filter(|d| {
+            cx.notes.holds(*d)
+                || boxed_in.iter().any(|f| f.contains(d))
+                || super::tables::in_item(cx, *d)
+        })
+        .collect()
+}
+
+/// How tall Word's groups of the slices `laid` of the element of drafts
+/// `range` are: taller than the slices by what Word leaves above the first
+/// line of a page and Folio does not, but for kept space (`rooms`).
+fn slice_heights(
+    cx: &Cx<'_>,
+    drafts: &[Draft],
+    written: Written<'_>,
+    laid: &[Laid<'_>],
+    range: &Range<usize>,
+    rooms: bool,
+) -> Vec<Abs> {
+    let Written {
+        pages,
+        floats,
+        made,
+    } = written;
+    (laid.iter().enumerate())
+        .map(|(k, &(page, at, slice))| {
+            let height = slice.size.height;
+            let body = pages.pages[page].master.body;
+            let starts = (at.y - body.origin.y).to_pt().abs() < 0.01;
+            let more = match laid.len() > 1 && !rooms && starts {
+                true => {
+                    let on = (range, page, k == 0);
+                    page_leading((cx, made), drafts, pages, &floats.paragraphs, on)
+                }
+                false => Abs::zero(),
+            };
+            height.max((height + more).min(body.size.height))
+        })
+        .collect()
+}
+
+impl<'p> Element<'p> {
+    /// The element `decorated`, set in the slices `laid`. Shapes draw the
+    /// background and borders of one that is `rounded`, and the frame of one
+    /// that holds a display formula where `drawn_frame`.
+    fn new(
+        cx: &mut Cx<'_>,
+        drafts: &[Draft],
+        written: Written<'p>,
+        decorated: Decorated<'p>,
+        laid: &'p [Laid<'p>],
+        (rounded, drawn_frame): (bool, bool),
+    ) -> Self {
+        let Decorated {
+            block,
+            drafts: range,
+        } = decorated;
+        let (grid, drawn) = block.backdrop.as_ref().map_or((None, None), |b| b.layers());
+        let drawn = drawn.unwrap_or(TextBackdrop {
+            items: EcoVec::new(),
+            slice: block.backdrop.as_ref().is_some_and(|b| b.slice),
+        });
         // An element shown with a header and a body is a one-cell table:
         // its first draft marks the table, the next its cell's first
         // paragraph.
         // So is a rounded block drawn behind its text, with or without one,
         // and an answer over its space ([`super::overlay`]).
-        let in_cell = (rounded
-            || cx.framing.contains(&block.location)
-            || super::templates::template_header(block).is_some())
-            && drafts
-                .get(range.start)
-                .is_some_and(|d| matches!(d.items.as_slice(), [Item::Table(_)]));
+        let table = table_at(drafts, range.start).filter(|_| {
+            rounded
+                || cx.framing.contains(&block.location)
+                || super::templates::template_header(block).is_some()
+        });
+        let in_cell = table.is_some();
         // An answer space: Word sets the room it keeps as one line, which
         // no page breaks, so its slices are one box there. A block of
         // several spaces has a paragraph for each, between which Word's
@@ -420,79 +648,10 @@ pub(super) fn anchor(
             .unwrap_or_default();
         let rooms = !kept.is_empty() && kept.iter().all(room);
         let whole_room = rooms && (kept.len() == 1 || laid.len() == 1);
-        // A draft a slice can be anchored at: a paragraph of text, not a
-        // table's mark nor a space `hidden` or `space` keeps, unless the
-        // block holds nothing else.
-        let holds = |d: &Draft| {
-            !d.items
-                .iter()
-                .any(|i| matches!(i, Item::Table(_)) || !rooms && matches!(i, Item::Space { .. }))
-        };
-        // Nor one in a text box, a note or the row of an item that is a
-        // formula, whose paragraphs hold no anchored
-        // drawings.
-        let boxed_in: Vec<Range<usize>> = (floats.list.iter())
-            .map(|f| f.drafts.clone())
-            .filter(|f| f.start >= range.start && f.end <= range.end && *f != range)
-            .collect();
-        let away: Vec<usize> = (range.clone())
-            .filter(|d| {
-                cx.notes.holds(*d)
-                    || boxed_in.iter().any(|f| f.contains(d))
-                    || super::tables::in_item(cx, *d)
-            })
-            .collect();
-        let anchorable = |drafts: &[Draft], d: usize| !away.contains(&d) && holds(&drafts[d]);
-        // Whether a draft keeps room: a space of no height is no paragraph
-        // in Word, and what is anchored at it is not there either.
-        let tall = |d: &Draft| {
-            d.items.iter().any(|i| match i {
-                Item::Space { location, part } => pages
-                    .spaces
-                    .iter()
-                    .any(|s| s.location == *location && s.part == *part && s.height > Abs::zero()),
-                _ => false,
-            })
-        };
-        // The element whose space a draft keeps.
-        let space = |d: &Draft| {
-            d.items.iter().find_map(|i| match i {
-                Item::Space { location, .. } => Some(*location),
-                _ => None,
-            })
-        };
-        // Each slice after the first is anchored after the one before.
-        let mut after = range.start;
-        let boxed = folio_core::layout::BlockBox::for_office(&block.style, cx.props, block.span);
-        let thickness =
-            |s: &Option<folio_component::Stroke>| s.as_ref().map_or(Abs::zero(), |s| s.thickness);
-        let inset_top = thickness(&boxed.border.top) + boxed.padding.top;
-        let inset_left = thickness(&boxed.border.left) + boxed.padding.left;
+        let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
+        let away = unheld(cx, written.floats, &range);
         let id = cx.id(block.span, block.location);
-        let name = format!("{} backdrop", block.element.name);
-        // With `backdrop-break: slice`, a block broken across pages draws
-        // in each slice its part of the backdrop fitted to the slices
-        // stacked, cut at the breaks: the primitives a slice holds whole
-        // are shapes, those a break cuts, which Word cannot cut, a picture
-        // of their parts. A stack too tall draws each slice whole, as
-        // layout does.
-        // Taller by what Word leaves above the first line of a page and
-        // Folio does not.
-        let heights: Vec<Abs> = (laid.iter().enumerate())
-            .map(|(k, &(page, at, slice))| {
-                let height = slice.size.height;
-                let body = pages.pages[page].master.body;
-                let starts = (at.y - body.origin.y).to_pt().abs() < 0.01;
-                let more = match laid.len() > 1 && !rooms && starts {
-                    true => {
-                        let on = (&range, page, k == 0);
-                        page_leading((cx, made), drafts, pages, paragraphs, on)
-                    }
-                    false => Abs::zero(),
-                };
-                height.max((height + more).min(body.size.height))
-            })
-            .collect();
+        let heights = slice_heights(cx, drafts, written, laid, &range, rooms);
         let stacked = Size::new(
             laid.iter()
                 .map(|(_, _, slice)| slice.size.width)
@@ -508,573 +667,765 @@ pub(super) fn anchor(
         let joined = whole_room && laid.len() > 1;
         let laid = match joined {
             true => &laid[..1],
-            false => &laid[..],
+            false => laid,
         };
         // The padding of a block broken across pages, drawn once, but on a
         // baseline grid, whose rows are padded to it.
-        if let Some([Item::Table(table)]) = drafts.get(range.start).map(|d| d.items.as_slice())
-            && in_cell
+        if let Some(table) = table
             && !rooms
             && laid.len() > 1
             && laid
                 .iter()
-                .all(|(page, ..)| pages.pages[*page].master.grid.is_none())
+                .all(|(page, ..)| written.pages.pages[*page].master.grid.is_none())
         {
-            super::tables::part_padding(cx, *table);
+            super::tables::part_padding(cx, table);
         }
-        // The top margin of its one-cell table's body, which Word sets at the
-        // top of each page the cell goes on to.
-        let cell_top = match drafts.get(range.start).map(|d| d.items.as_slice()) {
-            Some([Item::Table(table)]) if in_cell => {
-                super::styles::points(super::tables::body_top(cx, *table))
-            }
-            _ => Abs::zero(),
-        };
-        // The drafts in the cells of the tables it holds.
-        let celled: Vec<Range<usize>> = (range.start + usize::from(in_cell)..range.end)
-            .filter_map(|d| match drafts[d].items.as_slice() {
-                [Item::Table(table)] => Some(d + 1..super::tables::end(cx, *table)?),
-                _ => None,
-            })
+        let cell_top = table.map_or(Abs::zero(), |table| {
+            super::styles::points(super::tables::body_top(cx, table))
+        });
+        let celled = (range.start + usize::from(in_cell)..range.end)
+            .filter_map(|d| Some(d + 1..super::tables::end(cx, table_at(drafts, d)?)?))
             .collect();
         let ruled = match cx.lined.get(&block.location).filter(|_| drawn_frame) {
             Some(lined) => ruled_slices(&boxed, laid, lined),
             None => Vec::new(),
         };
-        let mut above = Abs::zero();
-        let last = laid.len().saturating_sub(1);
-        // Whether a slice of it is anchored, which the export report says
-        // follows Folio's pages (D-1241-1).
-        let mut framed = false;
-        for (k, &(page, at, slice)) in laid.iter().enumerate() {
-            let mut size = match joined {
-                true => stacked,
-                false => Size::new(slice.size.width, heights[k]),
-            };
-            // A later slice that starts its page's body, the only one on the
-            // page: placed from the body's top, wherever Word breaks the
-            // lines that stand on the page (#1727).
-            let body = pages.pages[page].master.body;
-            let at_top = k > 0
-                && !rooms
-                && (at.y - body.origin.y).to_pt().abs() < 0.01
-                && laid.iter().filter(|(p, ..)| *p == page).count() == 1;
-            let offset = above;
-            above += size.height;
-            // The ruled lines of its own the slice holds.
-            let lines = ruled.get(k).cloned().unwrap_or(0..0);
-            // The lines of the element's paragraphs the slice holds, those
-            // of a table's cells in it aside, from which Word measures.
-            let held: Vec<(usize, usize)> = match at_top {
-                false => Vec::new(),
-                true => pages.pages[page]
-                    .lines
-                    .iter()
-                    .filter_map(|l| {
-                        let draft = (after..range.end).find(|d| {
-                            paragraphs.get(d) == Some(&l.paragraph)
-                                && anchorable(drafts, *d)
-                                && !celled.iter().any(|c| c.contains(d))
-                        })?;
-                        Some((draft, l.line))
-                    })
-                    .chain(lines.clone().map(|d| (d, 0)))
-                    .collect(),
-            };
-            // The paragraph that starts nearest the slice's middle, which is
-            // on the page in Word too where its breaks are a few lines off;
-            // else the middle line of the one paragraph on the page.
-            let starts = |d: &usize| {
-                (pages.pages[page].lines.iter())
-                    .any(|l| l.line == 0 && paragraphs.get(d) == Some(&l.paragraph))
-            };
-            // Where it holds no text, only display formulas, the paragraph of
-            // text that starts next on the page after the element: Word
-            // keeps a formula on a line of its own only alone in its
-            // paragraph, so one of them holds it only where none does
-            // (measured, #1767).
-            let beside = |drafts: &[Draft]| {
-                (range.end..drafts.len())
-                    .take_while(|d| !matches!(drafts[*d].items.as_slice(), [Item::Table(_)]))
-                    .find(|d| {
-                        starts(d)
-                            && holds(&drafts[*d])
-                            && !cx.displays.contains_key(d)
-                            && !cx.notes.holds(*d)
-                            && !floats.list.iter().any(|f| f.drafts.contains(d))
-                    })
-            };
-            let formula = |drafts: &[Draft]| {
-                (after + 1..range.end).find(|d| {
-                    let at = cx.displays.get(d).and_then(|l| top_of(slice, *l));
-                    at.is_some() && anchorable(drafts, *d)
-                })
-            };
-            // Whether it holds one that starts there, which holds it.
-            let texts = match at_top {
-                true => !held.is_empty(),
-                false => (after + 1..range.end).any(|d| anchorable(drafts, d) && starts(&d)),
-            } || !lines.is_empty();
-            // The rows of items that are formulas hold none at all.
-            let row = |_: &[Draft]| {
-                (after + 1..range.end).find(|d| {
-                    let at = cx.displays.get(d).and_then(|l| top_of(slice, *l));
-                    at.is_some() && super::tables::in_item(cx, *d)
-                })
-            };
-            let alone = (k > 0 && !rooms && !texts)
-                .then(|| formula(drafts).or_else(|| row(drafts)))
-                .flatten();
-            let outside = alone.and_then(|_| beside(drafts));
-            // The empty paragraph below the last row holds the last slice
-            // where nothing beside it does ([`super::framing::foot`]).
-            let foot = || {
-                (after + 1..range.end)
-                    .rev()
-                    .find(|&d| anchorable(drafts, d))
-                    .filter(|&d| k == last && drafts[d].items.is_empty())
-            };
-            let own = alone.filter(|_| at_top && outside.is_none());
-            let held = match own.and_then(|d| match away.contains(&d) {
-                true => foot(),
-                false => Some(d),
-            }) {
-                Some(d) => vec![(d, 0)],
-                None => held,
-            };
-            let middle = held.len() / 2;
-            let inside = held
-                .iter()
-                .enumerate()
-                .filter(|(_, (_, line))| *line == 0)
-                .min_by_key(|(i, _)| i.abs_diff(middle))
-                .or_else(|| held.iter().enumerate().nth(middle))
-                .map(|(_, held)| *held);
-            // Its cell's margin stands above the text of its last slice too,
-            // which reaches so much further down, a backdrop of its own aside.
-            if k == last
-                && (inside.is_some() || at_top && outside.is_some())
-                && drawn.items.is_empty()
-                && grid.is_none()
-            {
-                size.height = (size.height + cell_top).min(body.size.height);
-            }
-            // The draft the slice's group is anchored at.
-            let draft = match k {
-                _ if outside.is_some() => outside,
-                _ if inside.is_some() => inside.map(|(draft, _)| draft),
-                0 if rooms => (range.start..range.end).find(|&d| tall(&drafts[d])),
-                0 => (range.start..range.end).find(|&d| anchorable(drafts, d)),
-                // The first space the slice before does not hold too.
-                _ if rooms => (after + 1..range.end).find(|&d| {
-                    tall(&drafts[d])
-                        && space(&drafts[d]).is_some_and(|l| {
-                            top_of(slice, l).is_some() && top_of(laid[k - 1].2, l).is_none()
-                        })
-                }),
-                _ => (after..range.end)
-                    .find(|&d| {
-                        d > after
-                            && anchorable(drafts, d)
-                            && paragraphs.get(&d).is_some_and(|p| {
-                                pages.pages[page]
-                                    .lines
-                                    .iter()
-                                    .any(|l| l.paragraph == *p && l.line == 0)
-                            })
-                    })
-                    .or_else(|| formula(drafts))
-                    .or_else(|| lines.clone().next()),
-            };
-            let Some(draft) = draft else {
-                // Nothing to draw behind.
-                if size.height <= Abs::zero() {
-                    continue;
-                }
-                let message = match k {
-                    0 => {
-                        "this element has no paragraph in the Word file to anchor its backdrop at, \
-                         so the backdrop is left out of it, with the background drawn with it"
-                    }
-                    _ => {
-                        "no paragraph of this element starts on a page Folio breaks it onto, so \
-                         the backdrop of that page's part has nothing to anchor at and is left \
-                         out of the Word file, with the background drawn with it"
-                    }
-                };
-                cx.warn_once("backdrop-unanchored", block.span, message);
-                continue;
-            };
-            // The next slice is after what this one holds.
-            after = alone.filter(|_| outside.is_some()).unwrap_or(draft);
-            // How far below the slice's top its anchor paragraph starts: a
-            // later slice's, below what goes on from the page before, such
-            // as the lines of a paragraph broken across the pages, which
-            // the group must reach up over (#1241).
-            let below = match k {
-                _ if inside.is_some() || outside.is_some() => Abs::zero(),
-                0 => Abs::zero(),
-                _ if lines.contains(&draft) => line_top(&boxed, slice, &ruled, k),
-                _ => space(&drafts[draft])
-                    .or_else(|| {
-                        let p = cx.collected.paragraphs.get(*paragraphs.get(&draft)?)?;
-                        Some(p.location)
-                    })
-                    .or_else(|| cx.displays.get(&draft).copied())
-                    .and_then(|l| top_of(slice, l))
-                    .unwrap_or(Abs::zero()),
-            };
-            // The backdrop resolved for the slice: fitted to the slice with
-            // `clone`; with `slice`, fitted to the slices stacked, moved up
-            // by the slices above, the primitives the slice holds whole
-            // kept as shapes and those a break cuts drawn as a picture of
-            // their parts, which Word cannot cut.
-            let fitted = if sliced { stacked } else { size };
-            // A rounded block's own box as Folio draws it in the slice:
-            // its background and borders, and its header's.
-            let decorations = match rounded {
-                true => super::rounded::decorations(cx, block, slice, size, k == 0, k == last),
-                false => Vec::new(),
-            };
-            let resolved = match drawn.items.is_empty() {
-                true => None,
-                false => folio_core::layout::resolve_backdrop(&drawn, fitted),
-            };
-            // The grid's lines, inside the corners the block is drawn with.
-            let ends = (k == 0, k == last);
-            let radii = match rounded || !super::rounded::rounds(&boxed) {
-                // As its first and last slices are rounded.
-                true if sliced => {
-                    let first = boxed.radii(laid[0].2.size, true, false);
-                    let end = boxed.radii(laid[last].2.size, false, true);
-                    std::array::from_fn(|i| first[i].max(end[i]))
-                }
-                true => boxed.radii(fitted, ends.0, ends.1),
-                false => [0.0; 4],
-            };
-            let lines = grid.as_ref().map_or_else(Vec::new, |grid| {
-                let slice = sliced.then_some((offset, size.height));
-                crate::office_shapes::background_grid(grid, fitted, radii, slice, id)
-            });
-            let Some((mut resolved, origin)) = resolved.or_else(|| {
-                (rounded || !lines.is_empty()).then(|| {
-                    (
-                        folio_core::layout::resolved::ResolvedDrawing::empty(),
-                        Point::zero(),
-                    )
-                })
-            }) else {
-                // A backdrop that draws nothing, over a background then
-                // drawn by none.
-                if boxed.background.is_some() {
-                    skipped(cx, block);
-                }
-                continue;
-            };
-            let origin = match sliced {
-                true => Point::new(origin.x, origin.y - offset),
-                false => origin,
-            };
-            let mut cut = Vec::new();
-            if sliced {
-                let (top, bottom) = (
-                    (k != 0).then_some(Abs::zero()),
-                    (k != last).then_some(size.height),
-                );
-                let mut kept = ecow::EcoVec::new();
-                // Whether a primitive the slice keeps comes after one a
-                // break cuts, which a picture above the group would cover.
-                let mut covered = false;
-                for item in resolved.items.iter() {
-                    match extent(item).map(|(y0, y1)| (y0 + origin.y, y1 + origin.y)) {
-                        // Wholly above or below the slice: drawn elsewhere.
-                        Some((_, y1)) if top.is_some_and(|t| y1 <= t) => {}
-                        Some((y0, _)) if bottom.is_some_and(|b| y0 >= b) => {}
-                        Some((y0, y1))
-                            if top.is_none_or(|t| y0 >= t) && bottom.is_none_or(|b| y1 <= b) =>
-                        {
-                            covered |= !cut.is_empty();
-                            kept.push(item.clone())
-                        }
-                        Some(_) => cut.push((item.provenance.span, item.provenance.location)),
-                        None => {}
-                    }
-                }
-                resolved.items = kept;
-                // Out of drawing order, the slice is one picture of its part.
-                if covered {
-                    resolved.items = ecow::EcoVec::new();
-                    cut = drawn.items.iter().map(|i| (i.span, i.location)).collect();
-                }
-            }
-            let ids: HashMap<(folio_syntax::Span, Location), _> = drawn
-                .items
-                .iter()
-                .map(|item| ((item.span, item.location), cx.id(item.span, item.location)))
-                .collect();
-            let mut provenance = |span, location| ids.get(&(span, location)).copied().unwrap_or(id);
-            let mut label = |_: &folio_core::layout::resolved::ResolvedLabel| None;
-            let mut shapes = crate::office_shapes::drawing(
-                &resolved,
-                size,
-                origin,
-                &name,
-                id,
-                &mut crate::office_shapes::Names {
-                    id: &mut provenance,
-                    label: &mut label,
-                },
-            );
-            // The element's background, at the back of the group, as
-            // Word draws a group behind the text below the text's shading
-            // (SPEC §11.2): the slice's box filled.
-            // A rounded block's, as Folio draws it. The block's grid lies
-            // over it and below the borders.
-            let filled = usize::from(boxed.background.is_some());
-            if rounded {
-                let at = |p: Point| -> folio_ooxml::shapes::Pt { (emu(p.x), emu(p.y)) };
-                let drawn: Vec<_> = decorations
-                    .iter()
-                    .filter_map(|(offset, shape)| {
-                        let at = |p: Point| at(p + *offset);
-                        crate::office_shapes::mark_shape(
-                            shape,
-                            format!("{} border", block.element.name),
-                            id,
-                            &at,
-                        )
-                    })
-                    .map(folio_ooxml::shapes::Item::Shape)
-                    .collect();
-                shapes.items.splice(0..0, drawn);
-                let at = filled.min(shapes.items.len());
-                shapes.items.splice(at..at, lines);
-            } else {
-                shapes.items.splice(0..0, lines);
-                if let Some(folio_component::Paint::Solid(color)) = &boxed.background {
-                    shapes.items.insert(
-                        0,
-                        folio_ooxml::shapes::Item::Shape(folio_ooxml::shapes::Shape {
-                            name: format!("{} background", block.element.name),
-                            geometry: folio_ooxml::shapes::Geometry::Preset {
-                                kind: folio_ooxml::shapes::Preset::Rect,
-                                at: (0, 0),
-                                width: emu(size.width),
-                                height: emu(size.height),
-                            },
-                            fill: Some(folio_ooxml::shapes::Rgba::opaque(folio_ooxml::theme::Rgb(
-                                color.r, color.g, color.b,
-                            ))),
-                            line: None,
-                            text: None,
-                            provenance: id,
-                        }),
-                    );
-                }
-            }
-            // What the backdrop draws in the slice, of the primitives
-            // `keep` keeps, over the background where `filled`.
-            let part = |keep: &dyn Fn(&folio_core::text::BackdropItem) -> bool, filled: bool| {
-                let backdrop = folio_core::text::TextBackdrop {
-                    items: drawn.items.iter().filter(|i| keep(i)).cloned().collect(),
-                    slice: drawn.slice,
-                };
-                let mut fragment = Fragment::new(size);
-                let grid = || match (&grid, sliced) {
-                    (Some(grid), true) => folio_core::layout::grid_slice(
-                        grid,
-                        stacked,
-                        offset,
-                        size.height,
-                        (k == 0, k == last),
-                        radii,
-                    ),
-                    (Some(grid), false) => folio_core::layout::background_grid(grid, size, radii),
-                    (None, _) => Vec::new(),
-                };
-                if filled && rounded {
-                    let fills = usize::from(boxed.background.is_some());
-                    for (i, (offset, shape)) in decorations.iter().enumerate() {
-                        if i == fills {
-                            fragment.items.extend(grid());
-                        }
-                        fragment.push(
-                            *offset,
-                            FragmentItem::shape(
-                                shape.clone(),
-                                folio_core::span_map::source_ref(block.span),
-                            ),
-                        );
-                    }
-                    if decorations.len() <= fills {
-                        fragment.items.extend(grid());
-                    }
-                } else if filled {
-                    if let Some(paint) = &boxed.background {
-                        fragment.push(
-                            Point::zero(),
-                            FragmentItem::shape(
-                                folio_component::Shape::filled(
-                                    folio_component::Path::rect(size.width, size.height),
-                                    paint.clone(),
-                                ),
-                                folio_core::span_map::source_ref(block.span),
-                            ),
-                        );
-                    }
-                    fragment.items.extend(grid());
-                }
-                fragment.items.extend(match sliced {
-                    true => folio_core::layout::backdrop_slice_items(
-                        &backdrop,
-                        stacked,
-                        offset,
-                        size.height,
-                        k == 0,
-                        k == last,
-                    ),
-                    false => folio_core::layout::backdrop_items(&backdrop, size),
-                });
-                fragment
-            };
-            let picture_of = |cx: &mut Cx<'_>, fragment: &Fragment| {
-                cx.render
-                    .exporter
-                    .svg_of(fragment, Some(""))
-                    .map(|image| Picture {
-                        image,
-                        width: emu(size.width),
-                        height: emu(size.height),
-                        alt: String::new(),
-                        provenance: id,
-                        clip: None,
-                    })
-            };
-            // A cell without a header aligns its content, which then stands
-            // below the room `align-content` leaves above it.
-            let room = match in_cell && super::templates::template_header(block).is_none() {
-                true => cx
-                    .aligned_box(block)
-                    .map_or(Abs::zero(), |(_, room)| room.above),
-                false => Abs::zero(),
-            };
-            let mut at_place = place(in_cell, inset_left, inset_top + room, below, at, k);
-            if inside.is_some() {
-                at_place.1 = Position::Offset(Relative::Margin, -emu(cell_top));
-            }
-            // The cell's top margin is not its padding, by what Word sets the
-            // text further down or up in its lines (D-1780-1), and the
-            // paragraph may stand in a cell of a table the element holds.
-            if k == 0 {
-                let (right, down) = super::tables::inset(cx, &range, in_cell, draft);
-                if let Position::Offset(Relative::Column, offset) = &mut at_place.0 {
-                    *offset -= emu(right);
-                }
-                if let Position::Offset(Relative::Paragraph, offset) = &mut at_place.1 {
-                    *offset -= emu(down);
-                }
-            }
-            // Beside the element, where layout sets the slice on its page.
-            if outside.is_some() {
-                at_place = (
-                    Position::Offset(Relative::Page, emu(at.x)),
-                    Position::Offset(Relative::Margin, emu(at.y - body.origin.y)),
-                );
-            }
-            let mut anchors = Vec::new();
-            if !shapes.items.is_empty() {
-                // Its picture, the fallback of applications that do not read
-                // Word's groups, and its whole where it cannot be shapes.
-                // Of the primitives it holds, not the cut ones above it.
-                let uncut =
-                    |i: &folio_core::text::BackdropItem| !cut.contains(&(i.span, i.location));
-                let Some(picture) = picture_of(cx, &part(&uncut, true)) else {
-                    skipped(cx, block);
-                    continue;
-                };
-                let content = match folio_ooxml::shapes::coverage(&shapes) {
-                    Ok(()) => Floated::Drawing(Box::new(InlineDrawing {
-                        drawing: shapes,
-                        fallback: picture,
-                        position: None,
-                    })),
-                    Err(uncovered) => {
-                        cx.pictures.push(folio_ooxml::shapes::Fallback {
-                            element: block.element.name.to_string(),
-                            uncovered,
-                        });
-                        Floated::Picture(picture)
-                    }
-                };
-                anchors.push(anchored_at(content, size, at_place, &name, id));
-            }
-            let cut_picture = match cut.is_empty() {
-                true => None,
-                false => {
-                    let picture =
-                        picture_of(cx, &part(&|i| cut.contains(&(i.span, i.location)), false));
-                    if picture.is_none() {
-                        skipped(cx, block);
-                    }
-                    picture
-                }
-            };
-            if let Some(picture) = cut_picture {
-                let name = format!("{name} cut");
-                anchors.push(anchored_at(
-                    Floated::Picture(picture),
-                    size,
-                    at_place,
-                    &name,
-                    id,
-                ));
-            }
-            framed |= !anchors.is_empty();
-            // A slice placed from the page's top stands where it is.
-            if !anchors.is_empty() && !in_cell && inside.is_none() && outside.is_none() {
-                let top = pages.pages[page].master.body.origin.y;
-                cx.raised.push(Raised {
-                    draft,
-                    first: k == 0,
-                    drawn: drawn_frame,
-                    strut: k == 0 && drawn_frame && drafts[draft].items.is_empty(),
-                    provenance: id,
-                    frame: match k {
-                        0 if !starts_framed(cx.props, block) => {
-                            frame_of(cx.props, block).0.and_then(|b| b.top)
-                        }
-                        _ => None,
-                    },
-                    page_top: match k {
-                        0 => page > 0 && (at.y - top).to_pt() < 0.01,
-                        _ => below <= Abs::zero(),
-                    },
-                });
-            }
-            // In drawing order: the group, then the cut parts above it.
-            let index = match inside {
-                Some((_, line)) if line > 0 => {
-                    let of = pages
-                        .pages
-                        .iter()
-                        .flat_map(|p| p.lines.iter())
-                        .filter(|l| Some(&l.paragraph) == paragraphs.get(&draft))
-                        .map(|l| l.line + 1)
-                        .max();
-                    at_line(&mut drafts[draft].items, line, of.unwrap_or(line + 1))
-                }
-                _ => 0,
-            };
-            for anchored in anchors.into_iter().rev() {
-                drafts[draft]
-                    .items
-                    .insert(index, Item::Inline(Inline::Anchored(Box::new(anchored))));
-            }
-        }
-        if framed {
-            cx.from_pages.push((block.element.name.to_string(), id));
+        Self {
+            name: format!("{} backdrop", block.element.name),
+            block,
+            range,
+            written,
+            laid,
+            heights,
+            stacked,
+            joined,
+            sliced,
+            boxed,
+            grid,
+            drawn,
+            rounded,
+            drawn_frame,
+            in_cell,
+            cell_top,
+            rooms,
+            away,
+            celled,
+            ruled,
+            id,
         }
     }
+
+    /// The `k`th slice, `above` down the slices stacked.
+    fn slice(&self, k: usize, above: Abs) -> Slice<'p> {
+        let (page, at, fragment) = self.laid[k];
+        let body = self.written.pages.pages[page].master.body;
+        Slice {
+            k,
+            ends: (k == 0, k + 1 == self.laid.len()),
+            page,
+            at,
+            fragment,
+            size: match self.joined {
+                true => self.stacked,
+                false => Size::new(fragment.size.width, self.heights[k]),
+            },
+            offset: above,
+            at_top: k > 0
+                && !self.rooms
+                && (at.y - body.origin.y).to_pt().abs() < 0.01
+                && self.laid.iter().filter(|(p, ..)| *p == page).count() == 1,
+            lines: self.ruled.get(k).cloned().unwrap_or(0..0),
+        }
+    }
+
+    /// Whether a slice can be anchored at a draft: a paragraph of text, not a
+    /// table's mark nor a space `hidden` or `space` keeps, unless the
+    /// block holds nothing else.
+    fn holds(&self, draft: &Draft) -> bool {
+        !draft
+            .items
+            .iter()
+            .any(|i| matches!(i, Item::Table(_)) || !self.rooms && matches!(i, Item::Space { .. }))
+    }
+
+    /// Whether a slice can be anchored at the element's draft `d`.
+    fn anchorable(&self, drafts: &[Draft], d: usize) -> bool {
+        !self.away.contains(&d) && self.holds(&drafts[d])
+    }
+
+    /// Whether a draft keeps room: a space of no height is no paragraph
+    /// in Word, and what is anchored at it is not there either.
+    fn tall(&self, draft: &Draft) -> bool {
+        draft.items.iter().any(|i| match i {
+            Item::Space { location, part } => (self.written.pages.spaces.iter())
+                .any(|s| s.location == *location && s.part == *part && s.height > Abs::zero()),
+            _ => false,
+        })
+    }
+
+    /// Whether the paragraph of the draft `d` starts on `page`.
+    fn starts_on(&self, page: usize, d: usize) -> bool {
+        let paragraph = self.written.floats.paragraphs.get(&d);
+        (self.written.pages.pages[page].lines.iter())
+            .any(|l| l.line == 0 && paragraph == Some(&l.paragraph))
+    }
+
+    /// Where the drawings of `slice` are anchored, after the draft `after`;
+    /// `None` where no paragraph can hold them.
+    fn spot(&self, cx: &Cx<'_>, drafts: &[Draft], slice: &Slice<'_>, after: usize) -> Option<Spot> {
+        let mut held = self.held(drafts, slice, after);
+        // Whether it holds a paragraph of text that starts there, which
+        // holds the drawings.
+        let texts = !slice.lines.is_empty()
+            || match slice.at_top {
+                true => !held.is_empty(),
+                false => (after + 1..self.range.end)
+                    .any(|d| self.anchorable(drafts, d) && self.starts_on(slice.page, d)),
+            };
+        if slice.k > 0
+            && !self.rooms
+            && !texts
+            && let Some(alone) = (self.formula(cx, drafts, slice, after))
+                .or_else(|| self.formula_row(cx, slice, after))
+        {
+            if let Some(draft) = self.beside(cx, drafts, slice) {
+                return Some(Spot {
+                    draft,
+                    stands: Stands::Beside,
+                    after: alone,
+                });
+            }
+            let own = match self.away.contains(&alone) {
+                true => self.foot(drafts, slice, after),
+                false => Some(alone),
+            };
+            if let Some(d) = own.filter(|_| slice.at_top) {
+                held = vec![(d, 0)];
+            }
+        }
+        if let Some((draft, line)) = middle(&held) {
+            return Some(Spot {
+                draft,
+                stands: Stands::Line(line),
+                after: draft,
+            });
+        }
+        let draft = self.first_in(cx, drafts, slice, after)?;
+        Some(Spot {
+            draft,
+            stands: Stands::Starts,
+            after: draft,
+        })
+    }
+
+    /// The lines of the element's paragraphs that a slice placed from the
+    /// body's top holds, those of a table's cells in it aside, from which
+    /// Word measures: each its draft and its place in the paragraph.
+    fn held(&self, drafts: &[Draft], slice: &Slice<'_>, after: usize) -> Vec<(usize, usize)> {
+        if !slice.at_top {
+            return Vec::new();
+        }
+        let paragraphs = &self.written.floats.paragraphs;
+        (self.written.pages.pages[slice.page].lines.iter())
+            .filter_map(|l| {
+                let draft = (after..self.range.end).find(|d| {
+                    paragraphs.get(d) == Some(&l.paragraph)
+                        && self.anchorable(drafts, *d)
+                        && !self.celled.iter().any(|c| c.contains(d))
+                })?;
+                Some((draft, l.line))
+            })
+            .chain(slice.lines.clone().map(|d| (d, 0)))
+            .collect()
+    }
+
+    /// Where the slice holds no text, only display formulas, the paragraph of
+    /// text that starts next on the page after the element: Word
+    /// keeps a formula on a line of its own only alone in its
+    /// paragraph, so one of them holds the slice only where none does
+    /// (measured, #1767).
+    fn beside(&self, cx: &Cx<'_>, drafts: &[Draft], slice: &Slice<'_>) -> Option<usize> {
+        (self.range.end..drafts.len())
+            .take_while(|d| table_at(drafts, *d).is_none())
+            .find(|d| {
+                self.starts_on(slice.page, *d)
+                    && self.holds(&drafts[*d])
+                    && !cx.displays.contains_key(d)
+                    && !cx.notes.holds(*d)
+                    && !(self.written.floats.list.iter()).any(|f| f.drafts.contains(d))
+            })
+    }
+
+    /// The first display formula in the slice whose paragraph can hold it.
+    fn formula(
+        &self,
+        cx: &Cx<'_>,
+        drafts: &[Draft],
+        slice: &Slice<'_>,
+        after: usize,
+    ) -> Option<usize> {
+        (after + 1..self.range.end)
+            .find(|d| shows_display(cx, slice, *d) && self.anchorable(drafts, *d))
+    }
+
+    /// The first row in the slice of an item that is a formula, which holds
+    /// no drawings at all.
+    fn formula_row(&self, cx: &Cx<'_>, slice: &Slice<'_>, after: usize) -> Option<usize> {
+        (after + 1..self.range.end)
+            .find(|d| shows_display(cx, slice, *d) && super::tables::in_item(cx, *d))
+    }
+
+    /// The empty paragraph below the last row, which holds the last slice
+    /// where nothing beside it does ([`super::framing::foot`]).
+    fn foot(&self, drafts: &[Draft], slice: &Slice<'_>, after: usize) -> Option<usize> {
+        (after + 1..self.range.end)
+            .rev()
+            .find(|&d| self.anchorable(drafts, d))
+            .filter(|&d| slice.ends.1 && drafts[d].items.is_empty())
+    }
+
+    /// The first draft that starts in the slice, from which it is placed.
+    fn first_in(
+        &self,
+        cx: &Cx<'_>,
+        drafts: &[Draft],
+        slice: &Slice<'_>,
+        after: usize,
+    ) -> Option<usize> {
+        let k = slice.k;
+        let mut all = self.range.clone();
+        let mut later = after + 1..self.range.end;
+        match (k, self.rooms) {
+            (0, true) => all.find(|&d| self.tall(&drafts[d])),
+            (0, false) => all.find(|&d| self.anchorable(drafts, d)),
+            // The first space the slice before does not hold too.
+            (_, true) => later.find(|&d| {
+                self.tall(&drafts[d])
+                    && space(&drafts[d]).is_some_and(|l| {
+                        top_of(slice.fragment, l).is_some()
+                            && top_of(self.laid[k - 1].2, l).is_none()
+                    })
+            }),
+            (_, false) => later
+                .find(|&d| self.anchorable(drafts, d) && self.starts_on(slice.page, d))
+                .or_else(|| self.formula(cx, drafts, slice, after))
+                .or_else(|| slice.lines.clone().next()),
+        }
+    }
+
+    /// Says that `slice` has nothing to be anchored at, where it draws
+    /// anything.
+    fn unanchored(&self, cx: &mut Cx<'_>, slice: &Slice<'_>) {
+        // Nothing to draw behind.
+        if slice.size.height <= Abs::zero() {
+            return;
+        }
+        let message = match slice.k {
+            0 => {
+                "this element has no paragraph in the Word file to anchor its backdrop at, \
+                 so the backdrop is left out of it, with the background drawn with it"
+            }
+            _ => {
+                "no paragraph of this element starts on a page Folio breaks it onto, so \
+                 the backdrop of that page's part has nothing to anchor at and is left \
+                 out of the Word file, with the background drawn with it"
+            }
+        };
+        cx.warn_once("backdrop-unanchored", self.block.span, message);
+    }
+
+    /// Makes the last slice reach further down by its cell's margin, which
+    /// stands above its text too, a backdrop of its own aside.
+    fn reach_down(&self, slice: &mut Slice<'_>, spot: &Spot) {
+        let from_top = match spot.stands {
+            Stands::Starts => false,
+            Stands::Line(_) => true,
+            Stands::Beside => slice.at_top,
+        };
+        if slice.ends.1 && from_top && self.drawn.items.is_empty() && self.grid.is_none() {
+            let body = self.written.pages.pages[slice.page].master.body;
+            slice.size.height = (slice.size.height + self.cell_top).min(body.size.height);
+        }
+    }
+
+    /// Anchors what the element draws in `slice` at `spot`, and returns
+    /// whether it draws anything there.
+    fn anchor(
+        &self,
+        cx: &mut Cx<'_>,
+        drafts: &mut [Draft],
+        slice: &Slice<'_>,
+        spot: &Spot,
+    ) -> bool {
+        let Some(drawing) = self.drawing(cx, slice) else {
+            // A backdrop that draws nothing, over a background then
+            // drawn by none.
+            if self.boxed.background.is_some() {
+                skipped(cx, self.block);
+            }
+            return false;
+        };
+        let shapes = self.shapes(cx, slice, &drawing);
+        let below = self.below(cx, drafts, slice, spot);
+        let at_place = self.place(cx, slice, spot, below);
+        let mut anchors = Vec::new();
+        if !shapes.items.is_empty() {
+            let Some(group) = self.group(cx, slice, &drawing, shapes) else {
+                skipped(cx, self.block);
+                return false;
+            };
+            anchors.push(anchored_at(
+                group, slice.size, at_place, &self.name, self.id,
+            ));
+        }
+        if !drawing.cut.is_empty() {
+            let cut = |i: &BackdropItem| drawing.cut.contains(&(i.span, i.location));
+            match self.picture(cx, slice, &self.part(slice, &drawing, &cut, false)) {
+                Some(picture) => anchors.push(anchored_at(
+                    Floated::Picture(picture),
+                    slice.size,
+                    at_place,
+                    &format!("{} cut", self.name),
+                    self.id,
+                )),
+                None => skipped(cx, self.block),
+            }
+        }
+        if anchors.is_empty() {
+            return false;
+        }
+        // A slice placed from the page's top stands where it is.
+        if !self.in_cell && spot.stands == Stands::Starts {
+            let raised = self.raised(cx, drafts, slice, spot.draft, below);
+            cx.raised.push(raised);
+        }
+        let index = match spot.stands {
+            Stands::Line(line) if line > 0 => {
+                let paragraph = self.written.floats.paragraphs.get(&spot.draft);
+                let of = (self.written.pages.pages.iter())
+                    .flat_map(|p| p.lines.iter())
+                    .filter(|l| Some(&l.paragraph) == paragraph)
+                    .map(|l| l.line + 1)
+                    .max();
+                at_line(&mut drafts[spot.draft].items, line, of.unwrap_or(line + 1))
+            }
+            _ => 0,
+        };
+        // In drawing order: the group, then the cut parts above it.
+        for anchored in anchors.into_iter().rev() {
+            drafts[spot.draft]
+                .items
+                .insert(index, Item::Inline(Inline::Anchored(Box::new(anchored))));
+        }
+        true
+    }
+
+    /// How far below the slice's top its anchor paragraph starts: a
+    /// later slice's, below what goes on from the page before, such
+    /// as the lines of a paragraph broken across the pages, which
+    /// the group must reach up over (#1241).
+    fn below(&self, cx: &Cx<'_>, drafts: &[Draft], slice: &Slice<'_>, spot: &Spot) -> Abs {
+        let draft = spot.draft;
+        if slice.k == 0 || spot.stands != Stands::Starts {
+            return Abs::zero();
+        }
+        if slice.lines.contains(&draft) {
+            return line_top(&self.boxed, slice.fragment, &self.ruled, slice.k);
+        }
+        let paragraph = || {
+            let index = *self.written.floats.paragraphs.get(&draft)?;
+            Some(cx.collected.paragraphs.get(index)?.location)
+        };
+        space(&drafts[draft])
+            .or_else(paragraph)
+            .or_else(|| cx.displays.get(&draft).copied())
+            .and_then(|l| top_of(slice.fragment, l))
+            .unwrap_or(Abs::zero())
+    }
+
+    /// What the element draws in `slice`; `None` for nothing.
+    fn drawing(&self, cx: &Cx<'_>, slice: &Slice<'_>) -> Option<Drawing> {
+        // The backdrop resolved for the slice: fitted to the slice with
+        // `clone`; with `slice`, fitted to the slices stacked, moved up
+        // by the slices above, the primitives the slice holds whole
+        // kept as shapes and those a break cuts drawn as a picture of
+        // their parts, which Word cannot cut.
+        let fitted = match self.sliced {
+            true => self.stacked,
+            false => slice.size,
+        };
+        let (starts, ends) = slice.ends;
+        let decorations = match self.rounded {
+            true => super::rounded::decorations(
+                cx,
+                self.block,
+                slice.fragment,
+                slice.size,
+                starts,
+                ends,
+            ),
+            false => Vec::new(),
+        };
+        let resolved = match self.drawn.items.is_empty() {
+            true => None,
+            false => folio_core::layout::resolve_backdrop(&self.drawn, fitted),
+        };
+        let radii = self.radii(slice, fitted);
+        let lines = self.grid.as_ref().map_or_else(Vec::new, |grid| {
+            let slice = self.sliced.then_some((slice.offset, slice.size.height));
+            crate::office_shapes::background_grid(grid, fitted, radii, slice, self.id)
+        });
+        if resolved.is_none() && !self.rounded && lines.is_empty() {
+            return None;
+        }
+        let (resolved, mut origin) =
+            resolved.unwrap_or_else(|| (ResolvedDrawing::empty(), Point::zero()));
+        if self.sliced {
+            origin.y -= slice.offset;
+        }
+        let mut drawing = Drawing {
+            resolved,
+            origin,
+            cut: Vec::new(),
+            decorations,
+            lines,
+            radii,
+        };
+        if self.sliced {
+            self.cut_at_breaks(slice, &mut drawing);
+        }
+        Some(drawing)
+    }
+
+    /// The radii of the corners the element is drawn with in `slice`, its
+    /// backdrop `fitted` to that size.
+    fn radii(&self, slice: &Slice<'_>, fitted: Size) -> folio_draw::Radii {
+        let boxed = &self.boxed;
+        if !self.rounded && super::rounded::rounds(boxed) {
+            return [0.0; 4];
+        }
+        match (self.sliced, self.laid) {
+            // As its first and last slices are rounded.
+            (true, [first, .., last]) => {
+                let first = boxed.radii(first.2.size, true, false);
+                let last = boxed.radii(last.2.size, false, true);
+                std::array::from_fn(|i| first[i].max(last[i]))
+            }
+            _ => boxed.radii(fitted, slice.ends.0, slice.ends.1),
+        }
+    }
+
+    /// Keeps of `drawing`'s primitives those `slice` holds whole, and notes
+    /// those its breaks cut.
+    fn cut_at_breaks(&self, slice: &Slice<'_>, drawing: &mut Drawing) {
+        let (first, last) = slice.ends;
+        let top = (!first).then_some(Abs::zero());
+        let bottom = (!last).then_some(slice.size.height);
+        let origin = drawing.origin;
+        let cut = &mut drawing.cut;
+        let mut kept = EcoVec::new();
+        // Whether a primitive the slice keeps comes after one a
+        // break cuts, which a picture above the group would cover.
+        let mut covered = false;
+        for item in drawing.resolved.items.iter() {
+            match extent(item).map(|(y0, y1)| (y0 + origin.y, y1 + origin.y)) {
+                // Wholly above or below the slice: drawn elsewhere.
+                Some((_, y1)) if top.is_some_and(|t| y1 <= t) => {}
+                Some((y0, _)) if bottom.is_some_and(|b| y0 >= b) => {}
+                Some((y0, y1)) if top.is_none_or(|t| y0 >= t) && bottom.is_none_or(|b| y1 <= b) => {
+                    covered |= !cut.is_empty();
+                    kept.push(item.clone())
+                }
+                Some(_) => cut.push((item.provenance.span, item.provenance.location)),
+                None => {}
+            }
+        }
+        drawing.resolved.items = kept;
+        // Out of drawing order, the slice is one picture of its part.
+        if covered {
+            drawing.resolved.items = EcoVec::new();
+            drawing.cut = (self.drawn.items.iter())
+                .map(|i| (i.span, i.location))
+                .collect();
+        }
+    }
+
+    /// The shapes of `drawing`, but for the primitives a break cuts, over the
+    /// element's background and its grid.
+    fn shapes(&self, cx: &mut Cx<'_>, slice: &Slice<'_>, drawing: &Drawing) -> shapes::Drawing {
+        let (size, id) = (slice.size, self.id);
+        let ids: HashMap<(Span, Location), _> = self
+            .drawn
+            .items
+            .iter()
+            .map(|item| ((item.span, item.location), cx.id(item.span, item.location)))
+            .collect();
+        let mut provenance = |span, location| ids.get(&(span, location)).copied().unwrap_or(id);
+        let mut shapes = crate::office_shapes::drawing(
+            &drawing.resolved,
+            size,
+            drawing.origin,
+            &self.name,
+            id,
+            &mut crate::office_shapes::Names {
+                id: &mut provenance,
+                label: &mut |_| None,
+            },
+        );
+        let lines = drawing.lines.iter().cloned();
+        // The element's background, at the back of the group, as
+        // Word draws a group behind the text below the text's shading
+        // (SPEC §11.2): the slice's box filled.
+        // A rounded block's, as Folio draws it. The block's grid lies
+        // over it and below the borders.
+        let element = &self.block.element.name;
+        let mut back = Vec::new();
+        if self.rounded {
+            back.extend(drawing.decorations.iter().filter_map(|(offset, shape)| {
+                let at = |p: Point| -> shapes::Pt { (emu(p.x + offset.x), emu(p.y + offset.y)) };
+                let name = format!("{element} border");
+                crate::office_shapes::mark_shape(shape, name, id, &at).map(shapes::Item::Shape)
+            }));
+        } else if let Some(Paint::Solid(color)) = &self.boxed.background {
+            back.push(shapes::Item::Shape(shapes::Shape {
+                name: format!("{element} background"),
+                geometry: shapes::Geometry::Preset {
+                    kind: shapes::Preset::Rect,
+                    at: (0, 0),
+                    width: emu(size.width),
+                    height: emu(size.height),
+                },
+                fill: Some(shapes::Rgba::opaque(folio_ooxml::theme::Rgb(
+                    color.r, color.g, color.b,
+                ))),
+                line: None,
+                text: None,
+                provenance: id,
+            }));
+        }
+        shapes.items.splice(0..0, back);
+        let filled = usize::from(self.boxed.background.is_some());
+        let over = filled.min(shapes.items.len());
+        shapes.items.splice(over..over, lines);
+        shapes
+    }
+
+    /// The `shapes` of `drawing` as Word holds them: a group with its
+    /// picture, the fallback of applications that do not read Word's
+    /// groups, or that picture where it cannot be shapes. `None` where it
+    /// cannot be drawn.
+    fn group(
+        &self,
+        cx: &mut Cx<'_>,
+        slice: &Slice<'_>,
+        drawing: &Drawing,
+        shapes: shapes::Drawing,
+    ) -> Option<Floated> {
+        // Of the primitives it holds, not the cut ones above it.
+        let uncut = |i: &BackdropItem| !drawing.cut.contains(&(i.span, i.location));
+        let picture = self.picture(cx, slice, &self.part(slice, drawing, &uncut, true))?;
+        Some(match shapes::coverage(&shapes) {
+            Ok(()) => Floated::Drawing(Box::new(InlineDrawing {
+                drawing: shapes,
+                fallback: picture,
+                position: None,
+            })),
+            Err(uncovered) => {
+                cx.pictures.push(shapes::Fallback {
+                    element: self.block.element.name.to_string(),
+                    uncovered,
+                });
+                Floated::Picture(picture)
+            }
+        })
+    }
+
+    /// What the backdrop draws in the slice, of the primitives
+    /// `keep` keeps, over the background and the grid where `filled`.
+    fn part(
+        &self,
+        slice: &Slice<'_>,
+        drawing: &Drawing,
+        keep: &dyn Fn(&BackdropItem) -> bool,
+        filled: bool,
+    ) -> Fragment {
+        let backdrop = TextBackdrop {
+            items: self
+                .drawn
+                .items
+                .iter()
+                .filter(|i| keep(i))
+                .cloned()
+                .collect(),
+            slice: self.drawn.slice,
+        };
+        let mut fragment = Fragment::new(slice.size);
+        if filled {
+            self.fill(slice, drawing, &mut fragment);
+        }
+        let (starts, ends) = slice.ends;
+        fragment.items.extend(match self.sliced {
+            true => folio_core::layout::backdrop_slice_items(
+                &backdrop,
+                self.stacked,
+                slice.offset,
+                slice.size.height,
+                starts,
+                ends,
+            ),
+            false => folio_core::layout::backdrop_items(&backdrop, slice.size),
+        });
+        fragment
+    }
+
+    /// Draws in `fragment` the element's background, its grid and, of a
+    /// rounded block, its borders.
+    fn fill(&self, slice: &Slice<'_>, drawing: &Drawing, fragment: &mut Fragment) {
+        let (size, radii) = (slice.size, drawing.radii);
+        let source = || folio_core::span_map::source_ref(self.block.span);
+        let grid = match (&self.grid, self.sliced) {
+            (Some(grid), true) => folio_core::layout::grid_slice(
+                grid,
+                self.stacked,
+                slice.offset,
+                size.height,
+                slice.ends,
+                radii,
+            ),
+            (Some(grid), false) => folio_core::layout::background_grid(grid, size, radii),
+            (None, _) => Vec::new(),
+        };
+        if self.rounded {
+            let fills = usize::from(self.boxed.background.is_some());
+            let (back, over) = (drawing.decorations).split_at(fills.min(drawing.decorations.len()));
+            for (offset, shape) in back {
+                fragment.push(*offset, FragmentItem::shape(shape.clone(), source()));
+            }
+            fragment.items.extend(grid);
+            for (offset, shape) in over {
+                fragment.push(*offset, FragmentItem::shape(shape.clone(), source()));
+            }
+            return;
+        }
+        if let Some(paint) = &self.boxed.background {
+            let path = folio_component::Path::rect(size.width, size.height);
+            let shape = folio_component::Shape::filled(path, paint.clone());
+            fragment.push(Point::zero(), FragmentItem::shape(shape, source()));
+        }
+        fragment.items.extend(grid);
+    }
+
+    /// `fragment` as a picture of `slice`'s size.
+    fn picture(&self, cx: &mut Cx<'_>, slice: &Slice<'_>, fragment: &Fragment) -> Option<Picture> {
+        let image = cx.render.exporter.svg_of(fragment, Some(""))?;
+        Some(Picture {
+            image,
+            width: emu(slice.size.width),
+            height: emu(slice.size.height),
+            alt: String::new(),
+            provenance: self.id,
+            clip: None,
+        })
+    }
+
+    /// Where Word places the drawings of `slice`, anchored at `spot`, whose
+    /// paragraph starts `below` its top.
+    fn place(
+        &self,
+        cx: &Cx<'_>,
+        slice: &Slice<'_>,
+        spot: &Spot,
+        below: Abs,
+    ) -> (Position, Position) {
+        // Beside the element, where layout sets the slice on its page.
+        if spot.stands == Stands::Beside {
+            let body = self.written.pages.pages[slice.page].master.body;
+            return (
+                Position::Offset(Relative::Page, emu(slice.at.x)),
+                Position::Offset(Relative::Margin, emu(slice.at.y - body.origin.y)),
+            );
+        }
+        let boxed = &self.boxed;
+        let thickness =
+            |s: &Option<folio_component::Stroke>| s.as_ref().map_or(Abs::zero(), |s| s.thickness);
+        let inset_top = thickness(&boxed.border.top) + boxed.padding.top;
+        let inset_left = thickness(&boxed.border.left) + boxed.padding.left;
+        // A cell without a header aligns its content, which then stands
+        // below the room `align-content` leaves above it.
+        let room = match self.in_cell && super::templates::template_header(self.block).is_none() {
+            true => cx
+                .aligned_box(self.block)
+                .map_or(Abs::zero(), |(_, room)| room.above),
+            false => Abs::zero(),
+        };
+        let (k, at) = (slice.k, slice.at);
+        let mut at_place = place(self.in_cell, inset_left, inset_top + room, below, at, k);
+        if let Stands::Line(_) = spot.stands {
+            at_place.1 = Position::Offset(Relative::Margin, -emu(self.cell_top));
+        }
+        // The cell's top margin is not its padding, by what Word sets the
+        // text further down or up in its lines (D-1780-1), and the
+        // paragraph may stand in a cell of a table the element holds.
+        if k == 0 {
+            let (right, down) = super::tables::inset(cx, &self.range, self.in_cell, spot.draft);
+            if let Position::Offset(Relative::Column, offset) = &mut at_place.0 {
+                *offset -= emu(right);
+            }
+            if let Position::Offset(Relative::Paragraph, offset) = &mut at_place.1 {
+                *offset -= emu(down);
+            }
+        }
+        at_place
+    }
+
+    /// What [`settle`] places the drawings of `slice` by, anchored at
+    /// `draft`, which starts `below` its top.
+    fn raised(
+        &self,
+        cx: &Cx<'_>,
+        drafts: &[Draft],
+        slice: &Slice<'_>,
+        draft: usize,
+        below: Abs,
+    ) -> Raised {
+        let first = slice.k == 0;
+        let top = self.written.pages.pages[slice.page].master.body.origin.y;
+        Raised {
+            draft,
+            first,
+            drawn: self.drawn_frame,
+            strut: first && self.drawn_frame && drafts[draft].items.is_empty(),
+            provenance: self.id,
+            frame: match first && !starts_framed(cx.props, self.block) {
+                true => frame_of(cx.props, self.block).0.and_then(|b| b.top),
+                false => None,
+            },
+            page_top: match first {
+                true => slice.page > 0 && (slice.at.y - top).to_pt() < 0.01,
+                false => below <= Abs::zero(),
+            },
+        }
+    }
+}
+
+/// Whether the draft `d` is a display formula that `slice` shows.
+fn shows_display(cx: &Cx<'_>, slice: &Slice<'_>, d: usize) -> bool {
+    let display = cx.displays.get(&d);
+    display.is_some_and(|l| top_of(slice.fragment, *l).is_some())
+}
+
+/// Of the lines `held` by a slice, the first of the paragraph that starts
+/// nearest the slice's middle, which is on the page in Word too where its
+/// breaks are a few lines off; else the middle line of the one paragraph on
+/// the page.
+fn middle(held: &[(usize, usize)]) -> Option<(usize, usize)> {
+    let middle = held.len() / 2;
+    held.iter()
+        .enumerate()
+        .filter(|(_, (_, line))| *line == 0)
+        .min_by_key(|(i, _)| i.abs_diff(middle))
+        .map(|(_, held)| *held)
+        .or_else(|| held.get(middle).copied())
 }
 
 /// Where the `k`th slice of an element's box stands, `at` on its page:
@@ -1109,7 +1460,7 @@ fn place(
 /// `boxed`, the last thing it holds, each of its slices `laid` holds: as many
 /// as layout draws in it, or, of blank lines, as it has room for.
 fn ruled_slices(
-    boxed: &folio_core::layout::BlockBox,
+    boxed: &BlockBox,
     laid: &[(usize, Point, &Fragment)],
     lined: &Range<usize>,
 ) -> Vec<Range<usize>> {
@@ -1144,12 +1495,7 @@ fn ruled_slices(
 /// How far below the top of `slice`, the one at `k`, the first of the ruled
 /// lines it holds starts, of the block whose box is `boxed`, whose slices
 /// hold `ruled`.
-fn line_top(
-    boxed: &folio_core::layout::BlockBox,
-    slice: &Fragment,
-    ruled: &[Range<usize>],
-    k: usize,
-) -> Abs {
+fn line_top(boxed: &BlockBox, slice: &Fragment, ruled: &[Range<usize>], k: usize) -> Abs {
     let Some(rules) = &boxed.rules else {
         return Abs::zero();
     };
