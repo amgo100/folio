@@ -1019,6 +1019,33 @@ fn a_first_page_numbered_apart_is_named_by_text() {
     assert_eq!(sides, ["page"]);
 }
 
+/// The blank pages Folio pads with are neither counted nor taken for the
+/// start of a section.
+#[test]
+fn blank_pages_leave_the_numbers_of_sections() {
+    let world = world(
+        &format!(
+            "{FOOTER}page {{ page-count-multiple: 4; }}\n\
+             page:first {{ page-numbering: none; }}\n\
+             page.data {{ page-numbering: \"A-1\"; }}\n\
+             section.data {{ break-before: page(data); }}\n\
+             heading {{ break-before: odd-page; }}\n"
+        ),
+        "Cover.\n\n= One\n\n= Two\n\n\
+         #section(class: \"data\")[\nText.\n]\n\nMore.\n",
+    );
+    let (parts, _) = compile(&world);
+    let found = sections(part(&parts, "word/document.xml"));
+    let starts: Vec<&str> = found
+        .iter()
+        .map(|s| s.split("w:start=\"").nth(1).map_or("", |s| &s[..1]))
+        .collect();
+    // One is page 1, blank page 2, Two page 3, and the text after the data 4.
+    assert_eq!(starts, ["0", "", "", "1", "4"], "{found:?}");
+    let footer = printed(referenced(&parts, found[4], "footerReference", "default"));
+    assert_eq!(footer, "Page {PAGE}1 of 4");
+}
+
 /// Letters past *aa* are others in Word.
 #[test]
 fn letters_past_aa_are_in_the_report() {

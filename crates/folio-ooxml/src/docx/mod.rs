@@ -506,6 +506,12 @@ impl Docx {
                         start: if first { last.start } else { section.start },
                         ..section.clone()
                     };
+                    // Its pages start at the number the empty one's did.
+                    if taken.numbering.start.is_none()
+                        && taken.numbering.format == last.numbering.format
+                    {
+                        taken.numbering.start = last.numbering.start;
+                    }
                     // The document's first page keeps its own header and
                     // footer.
                     if first && last.title_page {

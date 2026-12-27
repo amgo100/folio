@@ -230,17 +230,14 @@ pub(super) fn body_width(styled: &Styled) -> Abs {
 /// §13.2), by the Office column mappings of the layout containers in use
 /// (`OfficeColumns`, #1558): `None` for one column. A gap that is not a
 /// length is the style's font size.
-pub(crate) fn columns_of(
-    props: &folio_core::style::Properties,
-    style: &ComputedStyle,
-) -> Option<Columns> {
+pub(crate) fn columns_of(props: &Properties, style: &ComputedStyle) -> Option<Columns> {
     column_set(props, style).map(|(columns, _)| columns)
 }
 
 /// The columns a style sets its content in, with the mapping that sets
 /// them.
 pub(super) fn column_set<'p>(
-    props: &'p folio_core::style::Properties,
+    props: &'p Properties,
     style: &ComputedStyle,
 ) -> Option<(Columns, &'p ColumnProps)> {
     props.office_columns().iter().find_map(|mapping| {
@@ -273,7 +270,7 @@ pub(super) fn column_set<'p>(
 
 /// Whether a block of `style` spans the columns it stands in: its
 /// mapping's spanning property is `all` (SPEC §13.2, #1558).
-pub(crate) fn spans_columns(props: &folio_core::style::Properties, style: &ComputedStyle) -> bool {
+pub(crate) fn spans_columns(props: &Properties, style: &ComputedStyle) -> bool {
     props.office_columns().iter().any(|mapping| {
         matches!(
             mapping.span.and_then(|span| style.value(props, span)),
@@ -284,7 +281,7 @@ pub(crate) fn spans_columns(props: &folio_core::style::Properties, style: &Compu
 
 /// Whether a column set of `style` fills its columns in order, each to its
 /// foot, rather than evenly (SPEC §13.2).
-pub(crate) fn fills_in_order(props: &folio_core::style::Properties, style: &ComputedStyle) -> bool {
+pub(crate) fn fills_in_order(props: &Properties, style: &ComputedStyle) -> bool {
     column_set(props, style)
         .and_then(|(_, mapping)| mapping.in_order.as_ref())
         .is_some_and(|(property, keyword)| is_keyword(props, style, *property, keyword))
@@ -292,7 +289,7 @@ pub(crate) fn fills_in_order(props: &folio_core::style::Properties, style: &Comp
 
 /// Whether a property of `style` has the value `keyword` names.
 fn is_keyword(
-    props: &folio_core::style::Properties,
+    props: &Properties,
     style: &ComputedStyle,
     property: folio_core::style::PropId,
     keyword: &folio_component::Name,
@@ -307,7 +304,7 @@ fn is_keyword(
 /// The properties of a column set's style that its mapping says the Office
 /// writers cannot express, by their names (#1558).
 fn unexpressed<'p>(
-    props: &'p folio_core::style::Properties,
+    props: &'p Properties,
     mapping: &ColumnProps,
     style: &ComputedStyle,
 ) -> Vec<&'p str> {
@@ -906,7 +903,8 @@ pub(super) fn make(
         }
         // A left-hand page is the right-hand one mirrored where the
         // document is two-sided, and the same where it is not.
-        if !checked.contains(&plan.master) {
+        let fresh = !checked.contains(&plan.master);
+        if fresh {
             checked.push(plan.master.clone());
             if PageMaster::of(&left.page, props) != master {
                 omit_page(cx, &left.page, &right.page, props, &label(":left"));
@@ -1041,8 +1039,13 @@ pub(super) fn make(
                 .into_iter()
                 .any(|at| drafts[at..at + 3].iter().all(Option::is_none) && template.lends(at == 0))
         });
-        if index == 0 && numberings.first != numberings.sections[0].pattern && lent {
-            omit(cx, "page-numbering", &label(":first"));
+        if lent {
+            if index == 0 && numberings.first != numberings.sections[0].pattern {
+                omit(cx, "page-numbering", &label(":first"));
+            }
+            if fresh && numberings.sections[index].pattern.is_none() {
+                omit(cx, "page-numbering", &label(""));
+            }
         }
         furnished.push(drafts);
         // A backdrop is placed on Folio's page and written in a header of the
@@ -1357,7 +1360,7 @@ fn omit_page(
     cx: &mut Cx<'_>,
     page: &ComputedStyle,
     base: &ComputedStyle,
-    props: &folio_core::style::Properties,
+    props: &Properties,
     element: &str,
 ) {
     for property in [
@@ -1394,7 +1397,7 @@ impl Reach {
         style: &ComputedStyle,
         master: &PageMaster,
         written: &PageMaster,
-        props: &folio_core::style::Properties,
+        props: &Properties,
     ) -> Option<Self> {
         let wide = master.furniture_region(Region::Header, Extend::of(style, props));
         if wide.size.width <= master.region(Region::Body).size.width {
@@ -1588,16 +1591,22 @@ fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan]) -> Numberings {
             Some(PageNumberFormat::LowerLetter | PageNumberFormat::UpperLetter)
         )
     };
-    // The numbers of Folio's pages, needed only where they differ from
-    // their places, and for letters past z.
-    let pages: Vec<PageNumber> = match one && !lettered(&first) {
+    // The numbers of Folio's pages with their places from 0, but for the
+    // blank pages that pad the document, which Word puts in itself and
+    // counts in no section: needed only where they differ from their
+    // places, and for letters past z.
+    let pages: Vec<(usize, PageNumber)> = match one && !lettered(&first) {
         true => Vec::new(),
         false => settled_pages(cx).map_or_else(Vec::new, |pages| {
-            pages.pages.iter().map(|page| page.number.clone()).collect()
+            (pages.pages.iter().enumerate())
+                .filter(|(_, page)| page.master_name.as_deref() != Some("blank"))
+                .map(|(at, page)| (at, page.number.clone()))
+                .collect()
         }),
     };
     let last = |pattern: &Option<EcoString>| {
-        (pages.iter().filter(|n| n.numbering == *pattern))
+        (pages.iter().map(|(_, n)| n))
+            .filter(|n| n.numbering == *pattern)
             .map(|n| n.count as u64)
             .max()
             .unwrap_or(1)
@@ -1612,22 +1621,18 @@ fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan]) -> Numberings {
             _ => Count::Fixed(last(pattern)),
         }
     };
-    // The first page of each run of pages with one numbering, with its
-    // place from 0, after the pages of the first section. A first page of
-    // its own numbering is a run, whatever follows it.
+    // The first page of each run of pages with one numbering, after the
+    // pages of the first section. A first page of its own numbering is a
+    // run, whatever follows it.
     let apart = usize::from(patterns.first().is_some_and(|p| *p != first)).min(pages.len());
-    let mut place = apart;
-    let mut runs = pages[apart..]
-        .chunk_by(|a, b| a.numbering == b.numbering)
-        .filter_map(|run| {
-            let at = place;
-            place += run.len();
-            Some((at, run.first()?))
-        })
-        .peekable();
-    if let Some(own) = patterns.first() {
-        runs.next_if(|(_, page)| page.numbering == *own);
-    }
+    let runs: Vec<&(usize, PageNumber)> = pages[apart..]
+        .chunk_by(|(_, a), (_, b)| a.numbering == b.numbering)
+        .filter_map(|run| run.first())
+        .collect();
+    let mut next = match (patterns.first(), runs.first()) {
+        (Some(own), Some((_, page))) if page.numbering == *own => 1,
+        _ => 0,
+    };
     let sections = (patterns.iter().enumerate())
         .map(|(at, pattern)| {
             let changes = at > 0 && patterns[at - 1] != *pattern;
@@ -1636,8 +1641,14 @@ fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan]) -> Numberings {
                 0 => (*pattern != first && pattern.is_some()).then_some((0, 1)),
                 _ if !changes => None,
                 _ => {
-                    let run = runs.next_if(|(_, page)| page.numbering == *pattern);
-                    let start = run.map_or((1, 1), |(at, page)| {
+                    // Past runs of no section, such as left-hand pages of a
+                    // numbering of their own.
+                    let run = (runs.iter().enumerate().skip(next))
+                        .find(|(_, (_, page))| page.numbering == *pattern);
+                    if let Some((found, _)) = run {
+                        next = found + 1;
+                    }
+                    let start = run.map_or((1, 1), |(_, (at, page))| {
                         (u32::try_from(page.count).unwrap_or(1), at + 1)
                     });
                     pattern.is_some().then_some(start)
