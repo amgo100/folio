@@ -371,7 +371,7 @@ pub(super) fn warning(property: &Property, computed: &Value) -> Option<EcoString
     }
 }
 
-/// The border styles layout draws (`layout::master::stroke`).
+/// The border styles layout draws (`Stroke::from_border`).
 const BORDER_STYLES: [&str; 5] = ["solid", "dashed", "dotted", "none", "hidden"];
 
 /// The sign of a length wherever it applies: its absolute and relative
@@ -1411,27 +1411,10 @@ pub(super) fn closest<'a>(
     names: impl Iterator<Item = &'a EcoString>,
 ) -> Option<&'a EcoString> {
     names
-        .map(|n| (distance(name, n), n))
+        .map(|n| (folio_component::edit_distance(name, n), n))
         .filter(|(d, _)| *d <= 2)
         .min()
         .map(|(_, n)| n)
-}
-
-/// The edit distance between two names.
-fn distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut prev = row[0];
-        row[0] = i + 1;
-        for (j, cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != *cb);
-            let next = (prev + cost).min(row[j] + 1).min(row[j + 1] + 1);
-            prev = row[j + 1];
-            row[j + 1] = next;
-        }
-    }
-    row[b.len()]
 }
 
 /// Evaluates the values of one stylesheet.
@@ -1857,7 +1840,7 @@ impl<'a> Values<'a> {
                 .collect();
             let candidates: Vec<&str> = names.iter().map(String::as_str).collect();
             // A name close to a component's is that component, misspelt.
-            let Some(close) = crate::project::suggest(namespace, &candidates) else {
+            let Some(close) = folio_component::suggest(namespace, &candidates) else {
                 return Ok(None);
             };
             return Err(EvalError::new(
@@ -1885,7 +1868,7 @@ impl<'a> Values<'a> {
                     component.name()
                 ),
             );
-            error = match crate::project::suggest(function, &declared) {
+            error = match folio_component::suggest(function, &declared) {
                 Some(close) => {
                     error.with_hint(eco_format!("did you mean `{namespace}.{close}()`?"))
                 }
@@ -2329,13 +2312,6 @@ fn collect(items: EcoVec<Declared>) -> Declared {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn edit_distance() {
-        assert_eq!(distance("accent", "acent"), 1);
-        assert_eq!(distance("a", "b"), 1);
-        assert_eq!(distance("", "abc"), 3);
-    }
 
     #[test]
     fn coercion_and_checks() {

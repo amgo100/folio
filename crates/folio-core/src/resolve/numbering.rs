@@ -15,6 +15,7 @@
 //! shown as it is.
 
 use ecow::{EcoString, eco_format};
+use folio_component::roman;
 
 /// A parsed numbering pattern.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -85,36 +86,6 @@ fn latin(mut n: u64, a: u8) -> EcoString {
         n /= 26;
     }
     letters.iter().rev().copied().collect()
-}
-
-/// `n` in roman numerals, up to 3999; larger numbers in arabic numerals.
-fn roman(mut n: u64) -> EcoString {
-    if n >= 4000 {
-        return eco_format!("{n}");
-    }
-    const TABLE: [(u64, &str); 13] = [
-        (1000, "M"),
-        (900, "CM"),
-        (500, "D"),
-        (400, "CD"),
-        (100, "C"),
-        (90, "XC"),
-        (50, "L"),
-        (40, "XL"),
-        (10, "X"),
-        (9, "IX"),
-        (5, "V"),
-        (4, "IV"),
-        (1, "I"),
-    ];
-    let mut out = EcoString::new();
-    for (value, letters) in TABLE {
-        while n >= value {
-            out.push_str(letters);
-            n -= value;
-        }
-    }
-    out
 }
 
 impl Pattern {
