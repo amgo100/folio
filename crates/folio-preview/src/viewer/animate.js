@@ -219,15 +219,28 @@ function animationTick(now) {
   // What an effect holds at its end is drawn over the animation, and the
   // next slide's transition starts from this frame.
   if (typeof followPage === "function") followPage();
-  if (typeof window.folioAnimated === "function") {
-    window.folioAnimated({
-      slide: at.slide,
-      step: at.step,
-      part: at.part,
-      at: now,
-      ms: performance.now() - t0,
-      exact,
-      frames: (animationTables.get(at.slide) || { animations: [] }).animations.map(frameOf),
-    });
-  }
+  reportAnimated(now, performance.now() - t0, exact);
+}
+
+// The frame last told to a test (`reportAnimated`).
+let lastAnimated = null;
+
+// Tells a test that drives the view (`folioAnimated`) of an animation's
+// frame that a display frame drew.
+function reportAnimated(now, ms, exact) {
+  if (typeof window.folioAnimated !== "function") return;
+  const { slide, step, part } = at;
+  const frames = (animationTables.get(slide) || { animations: [] }).animations.map(frameOf);
+  lastAnimated = { slide, step, part, frames };
+  window.folioAnimated({ slide, step, part, at: now, ms, exact, frames });
+}
+
+// Tells the test too where `show()` (`present.js`), which a message of the
+// server calls, drew a later frame than the display frames before it: it may
+// be the last one, which no display frame then draws.
+function animationShown(now, ms, exact) {
+  if (!lastAnimated || !samePlace(lastAnimated, at)) return;
+  const table = animationTables.get(at.slide);
+  const before = lastAnimated.frames;
+  if (table && table.animations.some((a, i) => frameOf(a) > before[i])) reportAnimated(now, ms, exact);
 }
