@@ -7,6 +7,7 @@
 #[path = "../../../folio/tests/it/clock.rs"]
 mod clock;
 mod controls;
+#[path = "../../../folio-component/tests/support/component_dependencies.rs"]
 mod dependency_direction;
 mod golden;
 mod live;

@@ -56,6 +56,12 @@ test files share (#2148): worlds from a manifest and sources
 Office file (`parts`, `read_part`), and readers of a build's pages,
 diagnostics and styles (`pages`, `runs`, `diagnostics`, …). Look there
 before writing a helper, and move one there when a second file needs it.
+The check that a component depends on no workspace crate but the interface
+is `crates/folio-component/tests/support/component_dependencies.rs`, which
+each component's `tests/it/main.rs` includes as its module
+`dependency_direction`. The TypeScript packages' tests that draw in Chromium
+take the browser, the server of a page and its modules, React and the import
+map from `packages/test/browser.mjs`.
 
 **Adding a test file.** Put it in `tests/it/<name>.rs` and add `mod
 <name>;` to `tests/it/main.rs`, in alphabetical order. A file left at

@@ -3,5 +3,6 @@
 //! `cargo test -p folio-component-physics --test it <module>::`.
 
 mod constants;
+#[path = "../../../folio-component/tests/support/component_dependencies.rs"]
 mod dependency_direction;
 mod suite;
