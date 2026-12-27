@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 
 /// The pages of a step as [`places`] reads them: for each, what it shows of
 /// the slide, or `None` for a page that shows nothing of it.
-pub(super) type StepPages<T> = Vec<Option<T>>;
+pub(crate) type StepPages<T> = Vec<Option<T>>;
 
 /// The places of a slide, in order, each a step counted from 1 and a page
 /// of the step counted from 0; `started` holds the places where something
@@ -31,7 +31,7 @@ pub(super) type StepPages<T> = Vec<Option<T>>;
 /// seen; one that changes none stays on the page on screen. So every step
 /// has a place, the places' steps never go down, and every page is shown in
 /// every state it takes.
-pub(super) fn places<T: PartialEq>(
+pub(crate) fn places<T: PartialEq>(
     steps: &[StepPages<T>],
     started: &BTreeSet<(u32, usize)>,
 ) -> Vec<(u32, usize)> {

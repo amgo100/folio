@@ -114,8 +114,9 @@ pub(crate) struct Made {
     /// Each [`ProvenanceId`]'s source node and element instance.
     pub provenance: Vec<(Span, Location)>,
     /// The deck's slides that each slide of the build made, by the
-    /// slide's index, with its number of steps: a slide per step of each
-    /// part a slide too long for its body is split into, part by part.
+    /// slide's index, with its number of steps: for a slide too long for its
+    /// body, the slides of each part it is split into, part by part, in a
+    /// sample's deck one per step.
     pub groups: Vec<(usize, std::ops::Range<usize>, usize)>,
     /// What the step planner made of each slide's steps, by the slide's
     /// index, for the animation coverage ([`coverage`], #127).
@@ -2066,7 +2067,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     // What the step planner made of each slide's steps, for the animation
     // coverage (#127).
     let mut plannings = Vec::new();
-    // The steps each slide the planner joined shows, by its index.
+    // The steps each slide the planner joined shows, and each slide of a
+    // split one, by its index.
     let mut shown: HashMap<usize, std::ops::RangeInclusive<u32>> = HashMap::new();
     // How much shorter PowerPoint sets each block's lines than Folio does:
     // its single spacing is about 1.2 times the font's size, where Folio's
@@ -3051,12 +3053,29 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             .filter(|(play, _)| plays_here.contains(play))
             .map(|(_, target)| *target)
             .collect();
+        // Each part of a split slide has a slide for the steps that show
+        // something new on it (D-2128-1); a sample's deck keeps them all, by
+        // whose place its slides are found.
+        let mut apart: Vec<u32> = step_numbers.iter().skip(1).copied().collect();
+        if overflowed && owners_of.len() > 1 && build.sample(db).is_none() {
+            let starts = parts::starts(folio_core::motion::animations(db, build));
+            let made = fitted.split_off(start);
+            let seen = parts::seen(made, &step_numbers, &starts, &cx.provenance);
+            apart = seen.iter().skip(1).map(|(_, step)| *step).collect();
+            for (slide, step) in seen {
+                shown.insert(fitted.len(), step..=step);
+                fitted.push(slide);
+            }
+        } else if overflowed {
+            let steps = step_numbers.iter().cycle().map(|step| (*step).max(1));
+            apart = steps.take(fitted.len() - start).skip(1).collect();
+        }
         // What the coverage says of the slide where the planner does not
         // join its steps (#127).
         let mut planning = match () {
-            _ if overflowed => coverage::Planning::Apart(SplitReason::Overflow),
+            _ if overflowed => coverage::Planning::Apart(SplitReason::Overflow, apart),
             _ if owners_of.len() < 2 => coverage::Planning::One,
-            _ if sampled() => coverage::Planning::Apart(SplitReason::Samples),
+            _ if sampled() => coverage::Planning::Apart(SplitReason::Samples, apart),
             _ => coverage::Planning::Planned,
         };
         if let Some(source) = source
@@ -3152,7 +3171,6 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         plannings.push(coverage::Recorded {
             group,
             planning,
-            fitted: (fitted.len() - start) as u32,
             samples: 0,
         });
     }
@@ -14619,9 +14637,10 @@ fn with_paragraphs_of(
 }
 
 /// The steps of its source slide that each of `count` slides shows: as
-/// the planner joined them (`joined`), else from `groups`, where a source
-/// slide's slides are one per step, or one per step for each part
-/// `slide-overflow` splits it into.
+/// the planner joined them or the parts of a split slide have them
+/// (`joined`), else from `groups`, where a source slide's slides are one per
+/// step, or in a sample's deck one per step for each part `slide-overflow`
+/// splits it into.
 fn shown_steps(
     groups: &[(usize, std::ops::Range<usize>, usize)],
     count: usize,
@@ -15523,6 +15542,7 @@ mod furniture;
 mod grid;
 mod motion;
 mod native;
+mod parts;
 mod plain;
 mod refit;
 mod ruled;
@@ -15612,6 +15632,11 @@ mod samples {
                     let Some(slide) = made.deck.slides.get(index) else {
                         continue;
                     };
+                    // One that shows nothing at the step has nothing of the
+                    // sample.
+                    if part > 0 && super::parts::blank(slide) {
+                        continue;
+                    }
                     let mut slide = slide.clone();
                     offset_slide(&mut slide, offset);
                     // A sample follows its slide's steps, so it plays no

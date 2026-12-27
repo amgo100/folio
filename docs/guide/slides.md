@@ -475,6 +475,10 @@ the deck:
 - `split` splits the slide between blocks into slides that each fit;
 - `error` reports an error at the slide.
 
+On a slide with steps, each of the slides it is split into comes with the
+first step that shows something on it, and again only for a step that changes
+it.
+
 Folio estimates PowerPoint's line breaking, so `slide-fit-margin` (5% by
 default) keeps a share of the body free.
 

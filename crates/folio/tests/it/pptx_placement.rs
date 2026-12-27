@@ -2254,7 +2254,7 @@ fn aligned_text_of_a_split_slide_stays_in_its_area() {
         styles,
         &format!("  = Title\n\n{lines}  #pause\n\n{lines}"),
     ));
-    assert!(slides.len() > 2, "{}", slides.len());
+    assert!(slides.len() > 1, "{}", slides.len());
     for slide in &slides {
         let body = shape(slide, "A line");
         if !body.contains("<p:spPr/>") {

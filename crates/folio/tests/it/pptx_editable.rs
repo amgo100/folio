@@ -440,3 +440,57 @@ fn a_formulas_number_follows_the_master() {
         "{number}"
     );
 }
+
+/// A slide of 40 items that starts with `first` and has a pause before each
+/// of `pauses`.
+fn long(first: &str, pauses: &[usize]) -> Vec<String> {
+    let mut text = format!("#slide[\n= Many\n\n{first}\n\n");
+    for n in 1..=40 {
+        if pauses.contains(&n) {
+            text.push_str("#pause\n");
+        }
+        text.push_str(&format!("- Item {n} of it.\n"));
+    }
+    text.push_str("]\n");
+    slides("", &text)
+}
+
+/// How many clicks a slide has.
+fn clicks(slide: &str) -> usize {
+    slide.matches("nodeType=\"clickEffect\"").count()
+}
+
+/// The items of a slide, in order.
+fn items(slide: &str) -> Vec<usize> {
+    let after = slide.split(">Item ").skip(1);
+    after
+        .filter_map(|rest| rest.split(' ').next()?.parse().ok())
+        .collect()
+}
+
+/// The parts of a split slide have clicks only for what comes in on them:
+/// what a step before brought in is there when they come (#2128).
+#[test]
+fn the_parts_of_a_split_slide_start_with_what_has_come() {
+    let own = long("", &[3, 39]);
+    assert!(own.len() > 2, "{}", own.len());
+    let counts: Vec<usize> = own.iter().map(|slide| clicks(slide)).collect();
+    let mut expected = vec![0; own.len()];
+    expected[0] = 1;
+    // The last part, where the last pause leaves some of it to come.
+    let last = own.last().map(|slide| items(slide)).unwrap_or_default();
+    expected[own.len() - 1] = usize::from(last[0] < 39);
+    assert_eq!(counts, expected);
+    let all: Vec<usize> = own.iter().flat_map(|slide| items(slide)).collect();
+    assert_eq!(all, (1..=40).collect::<Vec<_>>());
+}
+
+/// Where a step puts other text on one part, that part alone comes again.
+#[test]
+fn a_step_that_changes_one_part_repeats_no_other() {
+    let own = long("#only(\"1\")[Before.]\n\n#only(\"2-\")[Afterwards.]", &[]);
+    assert!(own[0].contains("Before.") && own[1].contains("Afterwards."));
+    assert_eq!(items(&own[0]), items(&own[1]));
+    let all: Vec<usize> = own[1..].iter().flat_map(|slide| items(slide)).collect();
+    assert_eq!(all, (1..=40).collect::<Vec<_>>());
+}

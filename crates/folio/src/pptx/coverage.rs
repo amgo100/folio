@@ -44,9 +44,10 @@ pub(crate) enum Planning {
     /// A slide whose steps the planner is to plan: [`Self::Joined`] once
     /// it has.
     Planned,
-    /// A slide whose steps are each a slide of their own, for this reason
-    /// ([`SplitReason::Overflow`] or [`SplitReason::Samples`]).
-    Apart(SplitReason),
+    /// A slide whose steps are slides of their own, for this reason
+    /// ([`SplitReason::Overflow`] or [`SplitReason::Samples`]), with the step
+    /// each slide after the first shows.
+    Apart(SplitReason, Vec<u32>),
     /// A slide whose steps the planner joined where it could.
     Joined(Planned),
 }
@@ -59,9 +60,6 @@ pub(crate) struct Recorded {
     pub group: usize,
     /// What the step planner made of its steps.
     pub planning: Planning,
-    /// The PowerPoint slides its steps and their parts made, before motion
-    /// paths, flipbooks and samples.
-    pub fitted: u32,
     /// The sample slides of its live regions.
     pub samples: u32,
 }
@@ -235,14 +233,9 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
                     })
                     .collect();
             }
-            Some(Planning::Apart(reason)) => {
-                // Each slide after the first, by the step it shows: a
-                // slide `slide-overflow` splits is written part by part,
-                // each part a slide per step.
-                let fitted = recorded.map_or(steps, |r| r.fitted).max(1);
-                coverage.splits = (1..fitted)
-                    .map(|slide| Split::new(slide % steps.max(1) + 1, *reason, None))
-                    .collect();
+            Some(Planning::Apart(reason, steps)) => {
+                let splits = steps.iter().map(|step| Split::new(*step, *reason, None));
+                coverage.splits = splits.collect();
             }
             _ => {}
         }

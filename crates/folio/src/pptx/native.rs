@@ -634,7 +634,7 @@ fn emphasises(from: Option<&Emph>, to: Option<&Emph>) -> bool {
 
 /// A step's slide with the provenance of what it writes left out, so that
 /// steps that show the same compare alike.
-fn plain(slide: &DeckSlide) -> DeckSlide {
+pub(super) fn plain(slide: &DeckSlide) -> DeckSlide {
     let mut slide = slide.clone();
     slide.provenances_mut(&mut |p| *p = ProvenanceId(0));
     slide.notes = None;
@@ -643,7 +643,7 @@ fn plain(slide: &DeckSlide) -> DeckSlide {
 
 /// Whether a paragraph is in view, and whether only part of it is: the
 /// writer hides what a step hides as text that shows nothing.
-fn shown(paragraph: &Paragraph) -> (bool, bool) {
+pub(super) fn shown(paragraph: &Paragraph) -> (bool, bool) {
     let hidden = paragraph.runs.iter().filter(|r| r.style.hidden).count();
     if paragraph.runs.is_empty() {
         (!paragraph.hidden, false)

@@ -287,7 +287,10 @@ struct Steps<'a> {
 
 /// The drawing's location, where the shape is a drawing's picture or
 /// shapes, by its provenance.
-fn location_of(shape: &Shape, log: &[(folio_syntax::Span, Location)]) -> Option<Location> {
+pub(super) fn location_of(
+    shape: &Shape,
+    log: &[(folio_syntax::Span, Location)],
+) -> Option<Location> {
     let id = match shape {
         Shape::Picture { picture, .. } => picture.provenance,
         Shape::Drawing { drawing, .. } => drawing.provenance,
