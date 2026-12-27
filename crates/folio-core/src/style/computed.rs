@@ -235,6 +235,16 @@ impl ComputedStyle {
         Self::new(self.0.groups.clone(), self.0.root, scope)
     }
 
+    /// This style with `value` for the property `id`.
+    pub(crate) fn with_value(&self, props: &Properties, id: PropId, value: Computed) -> Self {
+        let prop = props.get(id);
+        let mut groups = self.0.groups.clone();
+        let mut values = groups[prop.group.index()].values.clone();
+        values.make_mut()[prop.slot as usize] = value;
+        groups[prop.group.index()] = Arc::new(PropertyGroup::new(props, prop.group, values));
+        Self::new(groups, self.0.root, self.0.scope.clone())
+    }
+
     /// The tokens the rules around the node set for its subtree, by name,
     /// with their values (SPEC §5.1, D-1636-1); `None` where none does.
     pub fn tokens(&self) -> Option<&Arc<TokenScope>> {

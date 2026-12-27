@@ -847,11 +847,14 @@ fn out_of_range(
                 Value::Call(_, args) if crate::component::furniture_namespace(args).is_some() => {
                     None
                 }
-                // A document field and a styled piece (D-1331-1), and a
-                // graphic primitive (D-2058-1).
+                // A document field and a styled piece (D-1331-1), a word
+                // (D-2127-1) and a graphic primitive (D-2058-1).
                 Value::Call(name, _) if matches!(
                     name.as_str(),
-                    "field" | "piece" | folio_component::DRAWING_FURNITURE
+                    "field"
+                        | "piece"
+                        | folio_component::WORD_FURNITURE
+                        | folio_component::DRAWING_FURNITURE
                 ) =>
                 {
                     None
@@ -1956,7 +1959,8 @@ impl<'a> Values<'a> {
         let wrong = |span| {
             bail(
                 span,
-                "`piece(..)` takes text in quotes, fields and graphic primitives, and its class: \
+                "`piece(..)` takes text in quotes, fields, words, components' furniture \
+                 functions and graphic primitives, and its class: \
                  `piece(\"TEACHER COPY\", class: \"stamp\")`",
             )
         };
@@ -1994,27 +1998,164 @@ impl<'a> Values<'a> {
     }
 
     /// What a piece shows: text, a field (D-1638-1), as in
-    /// `piece(field(slide.mode), class: "chip")`, or a graphic primitive
+    /// `piece(field(slide.mode), class: "chip")`, a word or the text of a
+    /// component's furniture function (D-2127-1), or a graphic primitive
     /// (D-2058-1).
     fn piece_item(
         &self,
         expr: ast::Expr<'_>,
         wrong: &dyn Fn(Span) -> VResult<Declared>,
     ) -> VResult<Declared> {
-        if let ast::Expr::FuncCall(call) = expr
-            && let ast::Expr::Ident(callee) = call.callee()
-        {
-            if callee.get() == "field" {
-                return self.doc_field(call);
+        let shown = self.expr(expr)?;
+        let Declared::Call(name, args) = &shown else {
+            return match shown {
+                Declared::Value(eval::Value::Str(_)) => Ok(shown),
+                _ => wrong(expr.span()),
+            };
+        };
+        match name.as_str() {
+            "field" | folio_component::WORD_FURNITURE | folio_component::DRAWING_FURNITURE => {
+                Ok(shown)
             }
-            if let Some(drawing) = self.drawing(callee.get()) {
-                return Ok(drawing);
+            // `check` sees the calls of the `content` itself, not those
+            // inside a piece.
+            function if self.declares_furniture(function) => {
+                // The one argument of a call qualified with its component
+                // is the compiler's own.
+                let qualified = matches!(args.as_slice(), [Declared::Call(marker, _)]
+                    if marker.as_str() == crate::component::FURNITURE_NAMESPACE);
+                if !args.is_empty() && !qualified {
+                    return bail(expr.span(), eco_format!("`{name}()` takes no arguments"));
+                }
+                Ok(shown)
             }
-        }
-        match self.operand(expr)? {
-            eval::Value::Str(text) => Ok(Declared::Value(eval::Value::Str(text))),
             _ => wrong(expr.span()),
         }
+    }
+
+    /// Whether a component in use declares the page-furniture function
+    /// `name` (SPEC §3.2).
+    fn declares_furniture(&self, name: &str) -> bool {
+        crate::db::component_host(self.db, self.project)
+            .iter()
+            .flat_map(|host| host.components())
+            .any(|c| {
+                c.declarations
+                    .furniture
+                    .iter()
+                    .any(|f| f.name.as_str() == name)
+            })
+    }
+
+    /// `word(key)` in the `content` of page furniture (D-2127-1): the call
+    /// with its key and, for a component's word, the component's namespace.
+    /// `word(theme.key)` names the component. Else a component's stylesheet
+    /// takes its own word; then come the words of the project's elements,
+    /// the core's, and those of the first component in use that gives one.
+    /// Styling a page sets the word in the language of its text.
+    fn furniture_word(&self, call: ast::FuncCall<'_>) -> VResult<Declared> {
+        let mut args = call.args().items();
+        let (Some(ast::Arg::Pos(written)), None) = (args.next(), args.next()) else {
+            return bail(
+                call.args().span(),
+                "`word` takes one key, such as `word(page)`",
+            );
+        };
+        let host = crate::db::component_host(self.db, self.project);
+        let components: Vec<&folio_component::Registered> =
+            host.iter().flat_map(|h| h.components()).collect();
+        let gives = |c: &folio_component::Registered, key: &Name| {
+            c.declarations.locale_strings.iter().any(|s| s.key == *key)
+        };
+        let word = |key: Name, component: Option<Name>| {
+            let args = std::iter::once(key).chain(component);
+            Ok(Declared::Call(
+                Name::new(folio_component::WORD_FURNITURE).expect("a name"),
+                args.map(Declared::Keyword).collect(),
+            ))
+        };
+        let (key, at, among) = match written {
+            ast::Expr::Ident(key) => {
+                let name = keyword(key.get(), key.span())?;
+                let own = self.tokens.component_of(self, &self.file);
+                let of = |namespace: &str| {
+                    (components.iter().copied())
+                        .find(|c| c.manifest.namespace().as_str() == namespace)
+                        .filter(|c| gives(c, &name))
+                };
+                let first = own.as_ref().map_or(eval::PROJECT, Name::as_str);
+                if let Some(component) = of(first) {
+                    return word(name, Some(component.manifest.namespace()));
+                }
+                if crate::locale::word(&folio_text::Lang::english(), name.as_str()).is_some() {
+                    return word(name, None);
+                }
+                match own {
+                    // A component's sheet names another's word by its
+                    // component, as it does its elements.
+                    Some(own) => {
+                        let own = components.iter().filter(|c| c.manifest.namespace() == own);
+                        (name, key.span(), own.copied().collect())
+                    }
+                    None => {
+                        if let Some(component) = components.iter().find(|c| gives(c, &name)) {
+                            return word(name, Some(component.manifest.namespace()));
+                        }
+                        (name, key.span(), components)
+                    }
+                }
+            }
+            ast::Expr::FieldAccess(access) if let ast::Expr::Ident(target) = access.target() => {
+                let namespace = target.get().as_str();
+                let Some(component) = (components.iter().copied())
+                    .find(|c| c.manifest.namespace().as_str() == namespace)
+                else {
+                    // A first-party component the project does not declare
+                    // (D-1557-1).
+                    if let Some(undeclared) = host
+                        .as_ref()
+                        .and_then(|h| h.undeclared_namespace(namespace))
+                    {
+                        let at = crate::db::component_insertion(self.db, self.project);
+                        let undeclared = undeclared.at(at.as_ref());
+                        let message = undeclared.message(None, namespace);
+                        return Err(
+                            EvalError::undeclared(target.span(), &undeclared, message).into()
+                        );
+                    }
+                    return bail(
+                        target.span(),
+                        eco_format!("no component in use has the namespace `{namespace}`"),
+                    );
+                };
+                let key = keyword(access.field().get(), access.field().span())?;
+                if gives(component, &key) {
+                    return word(key, Some(component.manifest.namespace()));
+                }
+                (key, access.field().span(), vec![component])
+            }
+            other => {
+                return bail(
+                    other.span(),
+                    "`word` takes the key of a word, such as `word(page)` or \
+                     `word(theme.listen)`",
+                );
+            }
+        };
+        let known: Vec<&str> = among
+            .iter()
+            .flat_map(|c| &c.declarations.locale_strings)
+            .map(|s| s.key.as_str())
+            .collect();
+        let error = EvalError::new(at, eco_format!("no word `{key}`"));
+        Err(match crate::project::suggest(key.as_str(), &known) {
+            Some(close) => error.with_hint(eco_format!("did you mean `{close}`?")),
+            None => error.with_hint(
+                "a package gives its words in `[words.<key>]` of its manifest, and an \
+                 `#element` in its `words` (SPEC §4.5)",
+            ),
+        }
+        .into())
     }
 
     /// The call that stands for the graphic primitive `name` in the
@@ -2044,6 +2185,7 @@ impl<'a> Values<'a> {
             match ident.get().as_str() {
                 "field" => return self.doc_field(call),
                 "piece" => return self.piece(call),
+                folio_component::WORD_FURNITURE => return self.furniture_word(call),
                 name => {
                     if let Some(drawing) = self.drawing(name) {
                         return Ok(drawing);

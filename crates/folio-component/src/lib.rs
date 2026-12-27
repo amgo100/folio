@@ -127,7 +127,8 @@ pub use self::export::{ExportBlock, ExportInline};
 pub use self::fragment::{Fragment, FragmentItem, ImageBox, ObjectBox, PictureLine};
 pub use self::furniture::{
     DRAWING_FURNITURE, FIELD_FURNITURE, FurnitureDecl, GRAPHIC_FURNITURE, Mark,
-    PAGE_COUNT_FURNITURE, PageView, RESERVED_FURNITURE, SECTION_FURNITURE, is_reserved_furniture,
+    PAGE_COUNT_FURNITURE, PageView, RESERVED_FURNITURE, SECTION_FURNITURE, WORD_FURNITURE,
+    is_reserved_furniture,
 };
 pub use self::geom::{Abs, Em, Point, Ratio, Rect, Scalar, Size};
 pub use self::graphic::{
