@@ -1684,6 +1684,23 @@ pub(super) enum Leaf {
     Container(Arc<ContainerLeaf>),
 }
 
+impl Leaf {
+    /// Whether it starts with a line of text or a formula, not a picture or
+    /// a drawing: a band, whether one of its cells does.
+    pub(super) fn starts_with_text(&self) -> bool {
+        match self {
+            Self::Paragraph(info) => {
+                (info.layout.lines.first()).is_some_and(|line| !info.has_picture(&line.range))
+            }
+            Self::Box(object) => object.display.is_some(),
+            Self::Band(band) => (band.cells.iter())
+                .filter_map(|cell| cell.flow.items.first())
+                .any(|item| item.leaf.starts_with_text()),
+            Self::Empty | Self::Container(_) => false,
+        }
+    }
+}
+
 /// A band of a grid (SPEC §7.4): one row, or the rows that cells spanning
 /// rows join, with its cells side by side, each a flow of its own. It is
 /// one leaf of the flow; the page builder breaks inside it only where its
@@ -2023,6 +2040,9 @@ pub(super) enum Constraint {
     /// It falls inside a row of a grid without `row-breakable: true`
     /// (SPEC §7.4).
     UnbreakableRow(Span),
+    /// It falls inside a row of a grid and moves a cell on whole that starts
+    /// beside what stays, such as a number (SPEC §7.4, D-1206-2).
+    FirstLines(Span),
     /// It falls inside a grid's header rows or directly after them.
     HeaderRows(Span),
     /// It separates the line that closes a template from the last line of
@@ -2619,6 +2639,7 @@ impl Flow {
             around: EcoVec::new(),
             metrics: FaceMetrics::new(fonts),
             stack: EcoVec::new(),
+            header: None,
             pending: Vec::new(),
             prev: None,
             row_above: None,
@@ -4192,6 +4213,9 @@ struct Builder<'a> {
     stack: EcoVec<(Arc<BlockBox>, Location)>,
     /// The blocks that closed and opened since the last leaf.
     pending: Vec<Event>,
+    /// The last header of a render template that ended: its element, and how
+    /// many leaves and how many of `pending` stood before its end.
+    header: Option<(Location, usize, usize)>,
     /// The last leaf.
     prev: Option<Leaf>,
     /// What the last leaf, where it is a display with at most empty
@@ -4962,6 +4986,7 @@ impl Builder<'_> {
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
+            header: None,
             prev: None,
             row_above: None,
             items: Vec::new(),
@@ -5194,6 +5219,7 @@ impl Builder<'_> {
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
+            header: None,
             prev: None,
             row_above: None,
             items: Vec::new(),
@@ -5652,14 +5678,40 @@ impl Builder<'_> {
         self.frame = outer_frame;
         self.sized -= usize::from(sized);
         self.clears.pop();
-        // A term without a description is kept with nothing (D-1219-1).
-        if block.is_lone_term()
-            && let Some(Event::Close(term)) = self.pending.last_mut()
-            && term.keep_with_next
-        {
-            Arc::make_mut(term).keep_with_next = false;
-        }
+        let boxed = self.keep_lead(block, boxed);
         self.pending.push(Event::Close(boxed));
+    }
+
+    /// `boxed`, the box of `block`, which ends now: that of the header of a
+    /// render template keeps with what follows it (SPEC §5.3, D-2027-3). A
+    /// term without a description (D-1219-1), and a header that nothing
+    /// follows in its element, is kept with nothing where `block` is the
+    /// item or element it ends.
+    fn keep_lead(&mut self, block: &TextBlock, mut boxed: Arc<BlockBox>) -> Arc<BlockBox> {
+        if block.template_header {
+            Arc::make_mut(&mut boxed).keep_with_next = true;
+            self.header = Some((block.location, self.items.len(), self.pending.len()));
+            return boxed;
+        }
+        let at = match self.header {
+            // No leaf stands after it: a float or a margin note leaves the
+            // flow.
+            Some((location, leaves, at))
+                if location == block.location
+                    && block.part.is_none()
+                    && leaves == self.items.len() =>
+            {
+                Some(at)
+            }
+            _ if block.is_lone_term() => self.pending.len().checked_sub(1),
+            _ => None,
+        };
+        if let Some(Event::Close(lead)) = at.and_then(|at| self.pending.get_mut(at))
+            && lead.keep_with_next
+        {
+            Arc::make_mut(lead).keep_with_next = false;
+        }
+        boxed
     }
 
     /// `boxed`, the box of `block`, with the backdrop its template drew
@@ -6253,6 +6305,7 @@ impl Builder<'_> {
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
+            header: None,
             prev: None,
             row_above: None,
             items: Vec::new(),
@@ -6541,6 +6594,7 @@ impl Builder<'_> {
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
+            header: None,
             prev: None,
             row_above: None,
             items: Vec::new(),
@@ -7261,6 +7315,7 @@ impl Builder<'_> {
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
+            header: None,
             prev: None,
             row_above: None,
             items: Vec::new(),

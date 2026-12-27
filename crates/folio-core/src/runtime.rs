@@ -34,6 +34,7 @@ mod animate;
 mod scenes;
 mod sites;
 mod timed;
+mod track;
 
 pub use self::animate::{Animation, Frame, animations, frame, frame_area, paint_frames};
 pub use self::scenes::{
@@ -42,6 +43,7 @@ pub use self::scenes::{
 pub use self::sites::{BindSite, Site, StartSite, area, paint, sites};
 pub(crate) use self::timed::moments;
 pub use self::timed::{follows, left_still, playable, restyled_by};
+pub use self::track::live_area;
 
 /// The code of the checks' diagnostics.
 pub const CODE: &str = "dynamic-element";

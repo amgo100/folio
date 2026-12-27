@@ -37,7 +37,12 @@ own audience and presenter windows and owns the keyboard and the clock.
   over it. When the deck moves to the next place it plays the step's
   effects or the slide's transition, as `folio present` does (SPEC §11.4):
   the controller sends a slide's `effects` once, and `forward` with such a
-  move. A window that joins, a jump and a step back show the place at once.
+  move. A window that joins, a jump and a step back show the place at once,
+  with what `grow` holds enlarged on that step.
+  A host that goes on by `goTo` and may pass over places, such as one that
+  moves by the pages of the deck's PDF, sends `forward: true` with it: the
+  move then plays like one to the next place. It is ignored on a move back,
+  and by a controller from before it.
   A `folio-effect` event (`EFFECT_EVENT`) reports each play's start, frames
   and end. With `interactive` its pointer input goes to the slide's
   elements, with `laser` it moves the pointer. It reports its paint times

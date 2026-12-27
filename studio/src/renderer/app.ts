@@ -86,6 +86,8 @@ interface Bridge {
   onFlush(listener: (core: boolean) => Promise<string[]>): void;
   /** Presents a variant's slides (#154), from a slide and step where given (#1571). */
   present(variant: string | null, start?: { slide: number; step: number; part?: number } | null): void;
+  /** The presentation this window started has ended, however it was ended. */
+  onPresentationEnded(listener: () => void): void;
   /** Asks for an image or a data file to bring into the project (#160). */
   chooseFile(kind: "image" | "data"): Promise<{ name: string; bytes: Uint8Array; taken: string[] } | { error: string } | null>;
 }
@@ -99,6 +101,8 @@ declare global {
 
 /** CSS pixels per point at 100%. */
 const PX_PER_PT = 96 / 72;
+/** What the status bar says while a presentation runs. */
+const PRESENTING = "Presenting: Escape in a presentation window ends it.";
 const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
 
 /**
@@ -1247,7 +1251,12 @@ export class StudioWindow {
   private present(): void {
     if (!this.session) return;
     window.studio.present(this.client.build.variant, this.presentFrom());
-    this.status("Presenting: Escape in a presentation window ends it.");
+    this.status(PRESENTING);
+  }
+
+  /** The presentation has ended: the status bar no longer says that one runs, and keeps any newer message. */
+  presentationEnded(): void {
+    if (element("status").textContent === PRESENTING) this.status("");
   }
 
   /** The slide, step and page of the step in view (the caret's, where it is in view), in a deck build; null elsewhere, which starts at the first. */
@@ -2116,6 +2125,7 @@ async function main(): Promise<void> {
     else if (command === "new-project") void newProject?.open();
   });
   window.studio.onProblem(show);
+  window.studio.onPresentationEnded(() => running?.presentationEnded());
   const { problem } = await window.studio.status();
   if (problem) show(problem);
   const studio = new StudioWindow(new StudioClient(await corePort()), corePort);
