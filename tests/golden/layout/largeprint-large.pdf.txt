@@ -33,10 +33,10 @@ page 1 419.53 × 595.28, 12 line(s)
   box (0.00, 0.00) 419.53 × 595.28 artifact
     box (42.00, 559.60) 335.53 × 15.36
       text (164.96, 11.60) SourceSerif4-Regular 11.20 w 5.60 1 glyph(s) "1"
-page 2 419.53 × 595.28, 14 line(s)
-  box (42.00, 56.00) 335.53 × 483.28 main.fol:1:2 baselines 14.50..443.43
-    box (0.00, 0.00) 335.53 × 447.42 main.fol:1:2 baselines 14.50..443.43
-      box (0.00, 0.00) 335.53 × 447.42 main.fol:8:1 baselines 14.50..443.43
+page 2 419.53 × 595.28, 13 line(s)
+  box (42.00, 56.00) 335.53 × 483.28 main.fol:1:2 baselines 14.50..397.71
+    box (0.00, 0.00) 335.53 × 402.40 main.fol:1:2 baselines 14.50..397.71
+      box (0.00, 0.00) 335.53 × 402.40 main.fol:8:1 baselines 14.50..397.71
         box (0.00, 0.00) 335.53 × 210.31 main.fol:16:1 baselines 14.50..201.07
           box (0.00, 0.00) 335.53 × 210.31 main.fol:18:1 baselines 14.50..201.07
             box (21.00, 0.00) 314.53 × 52.04 main.fol:19:1 baselines 14.50..42.80
@@ -59,10 +59,10 @@ page 2 419.53 × 595.28, 14 line(s)
               box (21.00, 0.00) 293.53 × 28.29 main.fol:22:3 baselines 19.05..19.05
                 text (-21.00, 19.05) SourceSerif4-Regular 14.00 w 7.53 2 glyph(s) "•\u{a0}"
                 text (0.00, 19.05) SourceSerif4-Regular 14.00 w 220.89 36 glyph(s) "Chemical: fuels, food and batteries."
-        box (0.00, 227.11) 335.53 × 220.31 main.fol:24:1 baselines 21.35..216.33
+        box (0.00, 227.11) 335.53 × 175.30 main.fol:24:1 baselines 21.35..170.61
           box (0.00, 0.00) 335.53 × 31.38 main.fol:24:1 baselines 21.35..21.35 keep penalty 10000
             text (0.00, 21.35) SourceSans3-Bold 16.80 w 72.27 9 glyph(s) "Efficiency"
-          box (0.00, 38.38) 335.53 × 141.47 main.fol:26:1 baselines 19.05..132.23
+          box (0.00, 38.38) 335.53 × 136.92 main.fol:26:1 baselines 19.05..132.23
             text (0.00, 19.05) SourceSerif4-Regular 14.00 w 335.53 54 glyph(s) "The efficiency of a device is the fraction of the energy"
             text (0.00, 47.35) SourceSerif4-Regular 14.00 w 331.16 59 glyph(s) "put in that ends up in useful stores. No device is fully ef"
             text (331.16, 47.35) SourceSerif4-Regular 14.00 w 4.37 1 glyph(s) "-"
@@ -70,27 +70,24 @@ page 2 419.53 × 595.28, 14 line(s)
             text (0.00, 103.94) SourceSerif4-Regular 14.00 w 331.16 52 glyph(s) "where it is not useful, most often by heating the sur"
             text (331.16, 103.94) SourceSerif4-Regular 14.00 w 4.37 1 glyph(s) "-"
             text (0.00, 132.23) SourceSerif4-Regular 14.00 w 67.82 10 glyph(s) "roundings."
-          box (0.00, 191.05) 335.53 × 29.26 main.fol:28:2 baselines 25.28..25.28
-            shape (0.00, 0.00) M(0.00, 0.00) L(335.53, 0.00) L(335.53, 29.26) L(0.00, 29.26) Z fill #e8eef7ff NonZero main.fol:28:2
-            shape (0.00, 89.54) M(0.00, -89.54) L(5.60, -89.54) L(5.60, -60.28) L(0.00, -60.28) L(0.00, -89.54) Z fill #1f5fa8ff EvenOdd styles/handout.fsty:22:13
-            box (16.80, 8.40) 307.53 × 20.86 main.fol:28:2 baselines 16.88..16.88
-              text (0.00, 16.88) SourceSerif4-Bold 11.90 w 60.99 8 glyph(s) fill #1f5fa8ff "Remember"
   box (0.00, 0.00) 419.53 × 595.28 artifact
     box (42.00, 559.60) 335.53 × 15.36
       text (164.96, 11.60) SourceSerif4-Regular 11.20 w 5.60 1 glyph(s) "2"
-page 3 419.53 × 595.28, 9 line(s)
-  box (42.00, 56.00) 335.53 × 483.28 main.fol:1:2 baselines 12.33..275.98
-    box (0.00, 0.00) 335.53 × 280.67 main.fol:1:2 baselines 12.33..275.98
-      box (0.00, 0.00) 335.53 × 280.67 main.fol:8:1 baselines 12.33..275.98
-        box (0.00, 0.00) 335.53 × 60.28 main.fol:24:1 baselines 12.33..37.74
-          box (0.00, 0.00) 335.53 × 60.28 main.fol:28:2 baselines 12.33..37.74
-            shape (0.00, 0.00) M(0.00, 0.00) L(335.53, 0.00) L(335.53, 60.28) L(0.00, 60.28) Z fill #e8eef7ff NonZero main.fol:28:2
-            shape (0.00, 60.28) M(5.60, -60.28) L(5.60, 0.00) L(0.00, 0.00) L(0.00, -60.28) Z fill #1f5fa8ff EvenOdd styles/handout.fsty:22:13
-            box (16.80, 0.00) 307.53 × 46.28 main.fol:29:3 baselines 12.33..37.74
-              text (0.00, 12.33) SourceSerif4-Regular 11.90 w 303.81 59 glyph(s) "Efficiency has no unit. Write it as a decimal or as a percent"
-              text (303.81, 12.33) SourceSerif4-Regular 11.90 w 3.71 1 glyph(s) "-"
-              text (0.00, 37.74) SourceSerif4-Regular 11.90 w 159.85 29 glyph(s) "age, never above one or 100%."
-        box (0.00, 77.08) 335.53 × 203.59 main.fol:32:1 baselines 21.35..198.90
+page 3 419.53 × 595.28, 10 line(s)
+  box (42.00, 56.00) 335.53 × 483.28 main.fol:1:2 baselines 20.73..315.75
+    box (0.00, 0.00) 335.53 × 320.44 main.fol:1:2 baselines 20.73..315.75
+      box (0.00, 0.00) 335.53 × 320.44 main.fol:8:1 baselines 20.73..315.75
+        box (0.00, 0.00) 335.53 × 100.04 main.fol:24:1 baselines 20.73..77.51
+          box (0.00, 0.00) 335.53 × 100.04 main.fol:28:2 baselines 20.73..77.51
+            shape (0.00, 0.00) M(0.00, 0.00) L(335.53, 0.00) L(335.53, 100.04) L(0.00, 100.04) Z fill #e8eef7ff NonZero main.fol:28:2
+            shape (0.00, 100.04) M(0.00, -100.04) L(5.60, -100.04) L(5.60, 0.00) L(0.00, 0.00) Z fill #1f5fa8ff EvenOdd styles/handout.fsty:22:13
+            box (16.80, 8.40) 307.53 × 20.86 main.fol:28:2 baselines 12.33..12.33
+              text (0.00, 12.33) SourceSerif4-Bold 11.90 w 60.99 8 glyph(s) fill #1f5fa8ff "Remember"
+            box (16.80, 35.21) 307.53 × 50.83 main.fol:29:3 baselines 16.88..42.29
+              text (0.00, 16.88) SourceSerif4-Regular 11.90 w 303.81 59 glyph(s) "Efficiency has no unit. Write it as a decimal or as a percent"
+              text (303.81, 16.88) SourceSerif4-Regular 11.90 w 3.71 1 glyph(s) "-"
+              text (0.00, 42.29) SourceSerif4-Regular 11.90 w 159.85 29 glyph(s) "age, never above one or 100%."
+        box (0.00, 116.84) 335.53 × 203.59 main.fol:32:1 baselines 21.35..198.90
           box (0.00, 0.00) 335.53 × 31.38 main.fol:32:1 baselines 21.35..21.35 keep penalty 10000
             text (0.00, 21.35) SourceSans3-Bold 16.80 w 116.09 14 glyph(s) "Reducing waste"
           box (0.00, 38.38) 335.53 × 165.21 main.fol:34:1 baselines 19.05..160.52

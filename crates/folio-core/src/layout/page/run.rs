@@ -685,13 +685,18 @@ pub(in crate::layout) struct Piece {
     pub(super) reported: Reports,
 }
 
-/// What a break inside a band does to its lines, which the line that closes
-/// the grid's template keeps with (SPEC §5.3, D-1939-1).
+/// What a break inside a band does to its lines: the line that closes the
+/// grid's template keeps with them (SPEC §5.3, D-1939-1), and the first lines
+/// of its cells with each other (§7.4, D-1206-2).
 #[derive(Debug, Copy, Clone, Default, Eq, PartialEq)]
 struct Tear {
     /// Whether it parts the first lines of two cells, such as a number and
     /// the line it numbers.
     parts: bool,
+    /// Whether a cell of the band itself goes below it whole, though it
+    /// starts beside what stays: `parts` but for grids nested in the cells,
+    /// or a cell that starts with a line of text beside several lines.
+    apart: bool,
     /// Whether it leaves no line of the band below it.
     empty: bool,
 }
@@ -702,27 +707,40 @@ impl Tear {
     /// `heights`; `fresh` where the read starts at the band's top. First
     /// lines are parted where a cell whose first leaf starts above the break
     /// goes below it whole, and no other cell has more than its own first
-    /// leaf above.
-    fn of(runs: &[Run<'_>], heights: &[Vec<Abs>], kept: &[usize], cut: Abs, fresh: bool) -> Self {
-        let first = fresh && kept.iter().all(|&m| m <= 1);
+    /// leaf above. `held` says which cells stop for a break they ask for,
+    /// or wait for one that does.
+    fn of(
+        runs: &[Run<'_>],
+        heights: &[Vec<Abs>],
+        kept: &[usize],
+        cut: Abs,
+        fresh: bool,
+        held: impl Fn(usize) -> bool,
+    ) -> Self {
+        let first = kept.iter().all(|&m| m <= 1);
         let mut tear = Self {
             parts: false,
+            apart: false,
             empty: true,
         };
-        for ((run, heights), &m) in runs.iter().zip(heights).zip(kept) {
+        for (c, ((run, heights), &m)) in runs.iter().zip(heights).zip(kept).enumerate() {
             let (Some(leaf), Some(&foot)) = (run.leaves.get(m), heights.get(m)) else {
                 continue;
             };
             let inner = leaf.piece.as_ref().map(|p| p.tear).unwrap_or_default();
             tear.parts |= inner.parts;
-            if first && m == 0 {
+            if fresh && m == 0 && !held(c) {
                 let how = if heights.len() == 1 {
                     Walk::End
                 } else {
                     Walk::Bottom
                 };
                 let top = foot - run.boundary(1).walk(how, |_, _| {}) - leaf.height();
-                tear.parts |= (cut - top).to_pt() > EPSILON;
+                let beside = (cut - top).to_pt() > EPSILON;
+                tear.parts |= first && beside;
+                // A tall picture may go on alone, as the text beside it
+                // would leave as much of the page empty.
+                tear.apart |= beside && (first || leaf.is_text());
             }
             // The rest of a nested band may be only the foot of its row.
             let rest = m + usize::from(inner.empty);
@@ -759,6 +777,13 @@ impl Placed {
     /// page's foot.
     fn page_notes(&self) -> bool {
         self.container.as_ref().is_some_and(|laid| laid.page_notes)
+    }
+
+    /// Whether it is a line of text, without a picture or drawing.
+    fn is_text(&self) -> bool {
+        self.line.as_ref().is_some_and(|(paragraph, line)| {
+            !paragraph.has_picture(&paragraph.layout.lines[*line].range)
+        })
     }
 
     /// How tall it is: a line from its ascent to its descent.
@@ -1533,10 +1558,15 @@ impl<'a> Run<'a> {
             }
             // The line that closes the grid's template keeps with a whole
             // line of the band (D-1939-1).
-            tear = Tear::of(&runs, &heights, &kept, cut, fresh);
+            let held = |c: usize| forced[c] == Some(kept[c]) && stop.is_some_and(|s| index <= s);
+            tear = Tear::of(&runs, &heights, &kept, cut, fresh, held);
             if item.closed && (tear.parts || tear.empty) {
                 next.penalty += CLOSING;
                 next.constraints.push(Constraint::ClosingLine(band.span));
+            } else if tear.apart {
+                // A number keeps with the text beside it (D-1206-2).
+                next.penalty += KEEP;
+                next.constraints.push(Constraint::FirstLines(band.span));
             }
             next.penalty += item.inside.penalty;
             next.spreads += item.inside.spreads;
@@ -1564,8 +1594,7 @@ impl<'a> Run<'a> {
                         // A cell that waits at its own page break costs
                         // nothing there: the break is made wherever the
                         // band breaks.
-                        let held = forced[c] == Some(m) && stop.is_some_and(|s| index <= s);
-                        if !held {
+                        if !held(c) {
                             next.penalty += b.penalty;
                             next.spreads += b.spreads;
                             next.soft += b.soft;

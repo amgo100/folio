@@ -764,7 +764,7 @@ pub(super) struct ParagraphInfo {
 
 impl ParagraphInfo {
     /// Whether it holds a picture or drawing in `range` of its text.
-    fn has_picture(&self, range: &Range<usize>) -> bool {
+    pub(super) fn has_picture(&self, range: &Range<usize>) -> bool {
         self.picture(range).is_some()
     }
 
@@ -2022,6 +2022,9 @@ pub(super) enum Constraint {
     /// It falls inside a row of a grid without `row-breakable: true`
     /// (SPEC §7.4).
     UnbreakableRow(Span),
+    /// It falls inside a row of a grid and moves a cell on whole that starts
+    /// beside what stays, such as a number (SPEC §7.4, D-1206-2).
+    FirstLines(Span),
     /// It falls inside a grid's header rows or directly after them.
     HeaderRows(Span),
     /// It separates the line that closes a template from the last line of
@@ -5597,14 +5600,31 @@ impl Builder<'_> {
         self.frame = outer_frame;
         self.sized -= usize::from(sized);
         self.clears.pop();
-        // A term without a description is kept with nothing (D-1219-1).
-        if block.is_lone_term()
-            && let Some(Event::Close(term)) = self.pending.last_mut()
-            && term.keep_with_next
-        {
-            Arc::make_mut(term).keep_with_next = false;
-        }
+        let boxed = self.keep_lead(block, boxed);
         self.pending.push(Event::Close(boxed));
+    }
+
+    /// `boxed`, the box of `block`, which ends now: that of the header of a
+    /// render template keeps with what follows it (SPEC §5.3, D-2027-3). A
+    /// term without a description (D-1219-1), and a header that nothing
+    /// follows in its element, is kept with nothing where `block` is the
+    /// item or element it ends.
+    fn keep_lead(&mut self, block: &TextBlock, mut boxed: Arc<BlockBox>) -> Arc<BlockBox> {
+        if (block.part.as_ref()).is_some_and(|p| p.as_str() == crate::style::HEADER_PART) {
+            Arc::make_mut(&mut boxed).keep_with_next = true;
+            return boxed;
+        }
+        let depth = match block.is_lone_term() {
+            true => Some(1),
+            false => block.lone_header(),
+        };
+        if let Some(at) = depth.and_then(|depth| self.pending.len().checked_sub(depth))
+            && let Some(Event::Close(lead)) = self.pending.get_mut(at)
+            && lead.keep_with_next
+        {
+            Arc::make_mut(lead).keep_with_next = false;
+        }
+        boxed
     }
 
     /// `boxed`, the box of `block`, with the backdrop its template drew

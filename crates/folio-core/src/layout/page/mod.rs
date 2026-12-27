@@ -5343,6 +5343,14 @@ fn report(db: &dyn Db, out: &PageOut, overfull: &mut HashSet<(Span, Abs)>) {
                 "a page break falls inside a row of this grid, which does not fit on one page",
                 "let its rows break with `row-breakable: true`, or shorten the row",
             ),
+            Constraint::FirstLines(span) => (
+                span,
+                codes::BROKEN_KEEP_WITH_NEXT,
+                "a page break falls inside a row of this grid and moves the first line of a cell \
+                 to the next page, though the cell beside it starts on this one",
+                "no better break was found; shorten the row, or make the cell's first line less \
+                 tall",
+            ),
             Constraint::HeaderRows(span) => (
                 span,
                 codes::BROKEN_KEEP_WITH_NEXT,

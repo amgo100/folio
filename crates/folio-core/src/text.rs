@@ -4941,6 +4941,29 @@ impl TextBlock {
                 if b.location == self.location && b.is_term())
     }
 
+    /// Whether the last thing this element shows is the header of its render
+    /// template, which layout then keeps with nothing (SPEC §5.3,
+    /// D-2027-3): how many blocks deep it is.
+    pub fn lone_header(&self) -> Option<usize> {
+        if self.part.is_some() {
+            return None;
+        }
+        let mut depth = 0;
+        let mut block = self;
+        while let Some(TextFlow::Block(last)) = block.children.last() {
+            depth += 1;
+            let part = last
+                .part
+                .as_ref()
+                .filter(|_| last.location == self.location)?;
+            if part.as_str() == crate::style::HEADER_PART {
+                return Some(depth);
+            }
+            block = last;
+        }
+        None
+    }
+
     /// Whether this is the term of an item of a list of terms.
     pub fn is_term(&self) -> bool {
         is_builtin(&self.element, "terms-item")
