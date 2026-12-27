@@ -653,6 +653,9 @@ pub(in crate::layout) struct Piece {
     pub(super) starts: EcoVec<CellAt>,
     /// Whether the read starts at the band's top.
     pub(super) fresh: bool,
+    /// Whether it is the first part of such a read. A part after it may
+    /// start at the top too, where the first has no height.
+    first: bool,
     /// Whether the part is the read's last, which ends the band.
     pub(super) ends: bool,
     /// Which read of the run it is part of: the index of its first part.
@@ -743,7 +746,7 @@ impl Piece {
 
     /// Whether it starts its band, or sets a header band again.
     fn starts(&self) -> bool {
-        self.fresh && self.from == Abs::zero()
+        self.first
     }
 }
 
@@ -1316,11 +1319,8 @@ impl<'a> Run<'a> {
         // (SPEC §7.4): a part that ended among or right after them would
         // leave the cell where it started, and every page would repeat
         // them (#833). A cell's run always holds the band after its
-        // headers. A page break a cell asks for (below) is raised to it
-        // rather than left out, so that the part still ends that cell at
-        // its break, unless that would make it the band's last part, which
-        // keeps every leaf: then it stays where the cell breaks, and that
-        // part moves the cell on past its break.
+        // headers. The part that ends at a page break a cell asks for
+        // (below) is as tall as that too.
         let least = runs
             .iter()
             .zip(&heights)
@@ -1328,10 +1328,9 @@ impl<'a> Run<'a> {
             .filter_map(|(run, h)| h.get(run.fixed).copied())
             .fold(Abs::zero(), Abs::max);
         cuts.retain(|&c| c.to_pt() >= least.to_pt() - EPSILON);
-        // Where each cell asks for a page break inside it (#593): the read
-        // keeps nothing of the cell past it in a part, and a cut stands at
-        // it, so that the break is the part's end even after a leaf that
-        // adds no height.
+        // Where each cell asks for a page break inside it (#593): the parts
+        // through the one that ends the page keep nothing of the cell past
+        // it, even after a leaf that adds no height.
         // And a column break, in a layout container's region (#1185).
         let columns = self.page.column_breaks;
         let forced: Vec<Option<usize>> = if band.breakable && !repeat {
@@ -1347,19 +1346,32 @@ impl<'a> Run<'a> {
         } else {
             vec![None; runs.len()]
         };
-        for (m, h) in forced.iter().zip(&heights) {
-            if let Some(m) = *m {
-                let raised = h[m - 1].max(least);
-                cuts.push(if raised.to_pt() < full.to_pt() - EPSILON {
-                    raised
-                } else {
-                    h[m - 1]
-                });
-            }
-        }
+        // The other cells go on beside such a break as far as the page has
+        // room, to their ends or their own breaks (D-1206-1): the part that
+        // ends the page there is as tall as the tallest cell is by then.
+        let end = forced.iter().any(Option::is_some).then(|| {
+            forced
+                .iter()
+                .zip(&heights)
+                .filter_map(|(m, h)| match *m {
+                    Some(m) => h.get(m - 1).copied(),
+                    None => h.last().copied(),
+                })
+                .fold(least, Abs::max)
+        });
+        cuts.extend(end);
         cuts.push(full);
         cuts.sort_by(|a, b| a.to_pt().total_cmp(&b.to_pt()));
         cuts.dedup_by(|a, b| (a.to_pt() - b.to_pt()).abs() <= EPSILON);
+        let stop = end.and_then(|end| {
+            cuts.iter()
+                .position(|&c| c.to_pt() >= end.to_pt() - EPSILON)
+        });
+        // The band's last part keeps every leaf, so the part that ends the
+        // page is never the last, even where it is as tall as the band.
+        if stop.is_some_and(|stop| stop + 1 == cuts.len()) {
+            cuts.push(full);
+        }
 
         let item = &self.flow.items[k];
         let read = self.leaves.len();
@@ -1381,7 +1393,7 @@ impl<'a> Run<'a> {
                         h.partition_point(|&y| y.to_pt() <= cut.to_pt() + EPSILON)
                     };
                     match forced[c] {
-                        Some(m) if !last && kept_before[c] < m && all > m => m,
+                        Some(m) if stop.is_some_and(|stop| index <= stop) => all.min(m),
                         _ => all,
                     }
                 })
@@ -1441,6 +1453,7 @@ impl<'a> Run<'a> {
                     band: band.clone(),
                     starts: starts.clone(),
                     fresh,
+                    first: fresh && index == 0,
                     ends: last,
                     read,
                     from,
@@ -1492,13 +1505,15 @@ impl<'a> Run<'a> {
                         next.soft += b.soft;
                         next.constraints.extend(b.constraints.iter().copied());
                         // A page break a block inside a cell asks for
-                        // breaks the row there, where it may break
-                        // (#593); `layout_page` reports one it may not.
-                        if b.forced && band.breakable {
+                        // breaks the row, where it may break (#593), once
+                        // the other cells have ended too (D-1206-1);
+                        // `layout_page` reports one it may not.
+                        let ends = stop == Some(index);
+                        if b.forced && ends {
                             next.forced = true;
                             next.parity = next.parity.or(b.parity);
                         }
-                        if b.column && columns && band.breakable {
+                        if b.column && columns && ends {
                             next.column = true;
                         }
                     }
@@ -1712,17 +1727,14 @@ impl<'a> Run<'a> {
                 ..
             }) => State {
                 item: *item,
-                band: if piece.fresh && piece.from == Abs::zero() {
+                band: if piece.starts() {
                     EcoVec::new()
                 } else {
                     piece.at.clone()
                 },
                 // The width of the band, which goes on at it.
                 width: match &self.flow.items[*item].leaf {
-                    Leaf::Band(band)
-                        if !band.others.is_empty()
-                            && !(piece.fresh && piece.from == Abs::zero()) =>
-                    {
+                    Leaf::Band(band) if !band.others.is_empty() && !piece.starts() => {
                         piece.band.width
                     }
                     _ => Abs::zero(),

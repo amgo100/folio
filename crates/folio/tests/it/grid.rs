@@ -1408,8 +1408,7 @@ fn page_of(pages: &Pages, text: &str) -> Option<usize> {
 }
 
 /// `break-before: page` on a block at the start of a cell breaks before
-/// its row; inside a cell, it breaks the row there where rows may break,
-/// and is reported where they may not (#593).
+/// its row; inside a cell, it breaks the row where rows may break, and is reported where they may not (#593).
 #[test]
 fn a_page_break_in_a_cell_breaks_its_row_or_is_reported() {
     let style = ".pb { break-before: page; }\n";
@@ -1428,6 +1427,7 @@ fn a_page_break_in_a_cell_breaks_its_row_or_is_reported() {
     let breaking = world(&format!("{style}grid {{ row-breakable: true; }}\n"), text);
     let pages_b = pages(&breaking);
     assert_eq!(page_of(&pages_b, "First"), Some(0));
+    assert_eq!(page_of(&pages_b, "Beside"), Some(0));
     assert_eq!(page_of(&pages_b, "Moved."), Some(1));
     assert!(!codes(&breaking).contains(&"page-overflow".to_owned()));
 
@@ -1440,6 +1440,75 @@ fn a_page_break_in_a_cell_breaks_its_row_or_is_reported() {
         .map(|d| d.message.to_string())
         .collect();
     assert_eq!(warned.len(), 1, "{warned:?}");
+}
+
+/// The cells beside one that asks for a page break inside it go on as far
+/// as the page has room, and on the next pages, whichever of them is the
+/// tallest; and where two cells ask for one, each stops at its own (#1206).
+#[test]
+fn cells_beside_a_page_break_go_on() {
+    let style = ".pb { break-before: page; }\ngrid { row-breakable: true; }\n";
+    let broken = "First.\n\n#figure(class: \"pb\")[Moved.]\n\nAfter.";
+    let make = |cells: &[&str]| {
+        let cells: String = cells.iter().map(|c| format!("#cell[{c}]\n")).collect();
+        let text = format!("#grid(column-tracks: (1fr, 1fr))[\n{cells}]\n\nBelow.\n");
+        pages(&world(style, &text))
+    };
+    let lines = |n: usize| -> String { (0..n).map(|i| format!("Line{i}.\n\n")).collect() };
+    let places = |pages: &Pages, texts: &[&str]| -> Vec<Option<usize>> {
+        texts.iter().map(|t| page_of(pages, t)).collect()
+    };
+    // A cell taller than all of the other, which ends on the first page.
+    let tall = lines(8);
+    for cells in [[broken, tall.as_str()], [tall.as_str(), broken]] {
+        let laid = make(&cells);
+        assert_eq!(
+            places(
+                &laid,
+                &["First.", "Line0.", "Line7.", "Moved.", "After.", "Below."]
+            ),
+            [Some(0), Some(0), Some(0), Some(1), Some(1), Some(1)]
+        );
+        assert_eq!(laid.pages.len(), 2);
+    }
+    // One that goes on past the page: the rest of both share the next.
+    let long = lines(150);
+    let laid = make(&[broken, &long]);
+    let first = (0..150)
+        .take_while(|i| page_of(&laid, &format!("Line{i}.")) == Some(0))
+        .count();
+    let alone = make(&["First.", &long]);
+    let plain = (0..150)
+        .take_while(|i| page_of(&alone, &format!("Line{i}.")) == Some(0))
+        .count();
+    assert!(first > 10, "{first}");
+    assert_eq!(first, plain);
+    assert_eq!(places(&laid, &["Moved.", "After."]), [Some(1), Some(1)]);
+    assert_eq!(laid.pages.len(), alone.pages.len());
+    // Two breaks at different heights end the same page.
+    let later = format!("{}#figure(class: \"pb\")[Later.]", lines(5));
+    let laid = make(&[broken, &later]);
+    assert_eq!(
+        places(&laid, &["First.", "Line4.", "Moved.", "Later."]),
+        [Some(0), Some(0), Some(1), Some(1)]
+    );
+    assert_eq!(laid.pages.len(), 2);
+    // After a block that adds no height, at the top of cells without padding.
+    let bare = "cell { padding: 0pt; }\n.e { space-before: 0pt; space-after: 0pt; }\n";
+    let empty = world(
+        &format!("{style}{bare}"),
+        "#grid(column-tracks: (1fr, 1fr))[\n\
+         #cell[#figure(class: \"e\")[]\n\n#figure(class: \"pb e\")[Moved.]] #cell[]\n]\n",
+    );
+    assert_eq!(page_of(&pages(&empty), "Moved."), Some(1));
+    // Inside a grid nested in a cell of another.
+    let inner = format!("#grid(column-tracks: (1fr, 1fr))[#cell[{broken}] #cell[Inner.]]");
+    let laid = make(&[&inner, &tall]);
+    assert_eq!(
+        places(&laid, &["First.", "Inner.", "Line7.", "Moved.", "Below."]),
+        [Some(0), Some(0), Some(0), Some(1), Some(1)]
+    );
+    assert_eq!(laid.pages.len(), 2);
 }
 
 /// A page break asked for at the start of a grid nested at a cell's start

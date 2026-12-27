@@ -1793,6 +1793,14 @@ fn a_column_break_inside_a_cell_ends_the_column() {
     );
     let (_, before) = find(&pages, "Before the break.");
     assert!(before.x < Abs::mm(74.0), "{before:?}");
+    // The cell beside it stays in the row's first part, level with what
+    // comes before the break (#1206).
+    let (on, beside) = find(&pages, "Beside.");
+    assert_eq!(on, 0);
+    assert!(
+        (beside.y - before.y).to_pt().abs() < 0.01,
+        "{beside:?} {before:?}"
+    );
     // At the start of a later row's cell.
     let world = make(
         "#cell[The first row.]\n#cell[Its other cell.]\n\
