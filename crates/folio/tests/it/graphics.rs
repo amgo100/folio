@@ -2686,3 +2686,32 @@ fn a_cell_s_grid_lies_over_its_box_in_powerpoint() {
         "{messages:?}"
     );
 }
+
+/// `fill: palette` fills a closed primitive with its entry of the palette,
+/// whatever colour its line has, and nothing where it takes none (SPEC
+/// §9.2, #1231).
+#[test]
+fn a_fill_in_the_palette_colour() {
+    const RED: &str = "r: 192, g: 57, b: 43,";
+    const BLUE: &str = "r: 46, g: 134, b: 193,";
+    let text = "#draw(class: \"plot\")[\n#shape(rect((0, 0), (1, 1)))\n#shape(rect((2, 0), (3, 1)))\n\
+                #shape(rect((4, 0), (5, 1)))\n#path((0, 2), (1, 3), (2, 2))\n]\n";
+    let fills = |rules: &str| -> Vec<String> {
+        let w = world(&format!("draw.plot {{ {rules} }}\n"), text);
+        assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+        // A fill and its outline are shapes of their own.
+        let fills = drawn(&w).0.into_iter().map(|s| s.fill);
+        fills.filter(|f| f != "None").collect()
+    };
+    for line in ["", "stroke-color: #000000;", "stroke: none;"] {
+        let found = fills(&format!("palette: #c0392b, #2e86c1; fill: palette; {line}"));
+        // The third shape takes the first entry again; an open line, the
+        // fourth primitive, is not filled.
+        assert_eq!(found.len(), 3, "{line}: {found:?}");
+        for (fill, colour) in found.iter().zip([RED, BLUE, RED]) {
+            assert!(fill.contains(colour), "{line}: {found:?}");
+        }
+    }
+    // Without a palette there is no entry to fill with.
+    assert!(fills("fill: palette;").is_empty());
+}

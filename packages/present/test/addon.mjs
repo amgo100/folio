@@ -72,6 +72,29 @@ assert.ok(right > left, `the presenter drag moved it on: ${left} -> ${right}`);
 assert.equal(value(presenter), right);
 assert.equal(audience.state.seq, presenter.state.seq);
 
+// Let go past the slider's end, where a browser sends the click of a
+// captured drag: the slider keeps the focus and takes the arrow keys (#2120).
+const focused = (w) => w.state.state.elements.find((e) => e.id === slider.id).focused;
+audience.send({ type: "blur" });
+await settle();
+assert.equal(focused(audience), false);
+const past = at(big, (sx + sw + 5) / width, mid);
+audience.pointer("down", ...at(big, (sx + sw / 2) / width, mid), big);
+audience.pointer("move", ...past, big);
+audience.pointer("up", ...past, big);
+audience.pointer("click", ...past, big);
+await settle();
+assert.equal(focused(audience), true, "the slider dragged has the focus");
+assert.equal(value(audience), right);
+audience.send({ type: "key", key: "ArrowLeft" });
+await settle();
+assert.ok(value(audience) < right, "the arrow key moves the slider");
+// A click beside every element takes the focus away.
+const beside = at(big, 1 / width, 1 / height);
+for (const kind of ["down", "up", "click"]) audience.pointer(kind, ...beside, big);
+await settle();
+assert.equal(focused(audience), false);
+
 // The audience heard nothing only the presenter sees: no speaker notes.
 const notes = outline.slides.flatMap((s) => s.notes).filter((n) => n.length > 12);
 assert.ok(notes.length > 0);

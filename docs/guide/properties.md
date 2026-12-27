@@ -216,7 +216,7 @@ Applies to drawings (`#draw`) and their graphic primitives (`shape`, `path`, `ar
 | `dash` | `auto` (the style of `stroke`), `none`, `solid`, `dashed`, `dotted`, or dash and gap lengths such as `4pt 2pt` | `auto` | yes | yes |
 | `line-cap` | `butt`, `round`, `square` | `butt` | yes | yes |
 | `line-join` | `miter`, `round`, `bevel` | `miter` | yes | yes |
-| `fill` | `none`, `auto` (none), or a colour: the inside of a closed shape or path | `auto` | yes | yes |
+| `fill` | `none`, `auto` (none), a colour, or `palette`: the inside of a closed shape or path; `palette` takes the shape's entry of the `palette`, whatever colour its line has, so `series { fill: palette; }` fills each series' bars in its own colour | `auto` | yes | yes |
 | `opacity` | A ratio or a number from 0 to 1, which fades lines and fills | `100%` | yes | yes |
 | `hatch` | `none`, or an angle and a distance: lines across a closed shape, `45deg 3pt` | `none` | yes | yes |
 | `symbol` | `auto` (none), `none`, `circle`, `square`, `diamond`, `triangle`, `cross`, `plus`, optionally with its size (`cross 3pt`): a mark at each point of a path or arrow | `auto` | yes | yes |

@@ -4274,6 +4274,24 @@ enum Bare {
     Keeps,
 }
 
+/// The running marks set in `flow`, a cell's, in document order, with those
+/// of the child flows of the layout containers in it: a row sets them all
+/// where it starts (SPEC §7.8, #1207).
+fn marks_in(flow: &Flow) -> Vec<Mark> {
+    let mut marks = Vec::new();
+    let mut own = flow.marks.iter().peekable();
+    for (i, item) in flow.items.iter().enumerate() {
+        while let Some((_, mark)) = own.next_if(|(at, _)| *at <= i) {
+            marks.push(mark.clone());
+        }
+        if let Leaf::Container(leaf) = &item.leaf {
+            marks.extend(marks_in(&leaf.flow));
+        }
+    }
+    marks.extend(own.map(|(_, mark)| mark.clone()));
+    marks
+}
+
 /// The spaces of a text by element instance and part.
 type SpaceIndex = HashMap<(Location, Option<Name>), usize>;
 
@@ -5963,10 +5981,9 @@ impl Builder<'_> {
         let mut cell_marks: Vec<Vec<Mark>> = cells
             .iter_mut()
             .map(|(_, flow)| {
-                std::mem::take(&mut flow.marks)
-                    .into_iter()
-                    .map(|(_, m)| m)
-                    .collect()
+                let marks = marks_in(flow);
+                flow.marks.clear();
+                marks
             })
             .collect();
         if over.is_none() {
@@ -6346,7 +6363,8 @@ impl Builder<'_> {
                 origins: std::mem::take(&mut flow.origins),
                 cells: nested,
             });
-            marks.extend(std::mem::take(&mut flow.marks).into_iter().map(|(_, m)| m));
+            marks.extend(marks_in(&flow));
+            flow.marks.clear();
             dropped(&flow, false, &mut dropped_breaks);
             let top = area.rect.origin.y;
             cells.push(BandCell {

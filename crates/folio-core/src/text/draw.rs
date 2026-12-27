@@ -1856,8 +1856,10 @@ pub(crate) fn look(
             .collect(),
         _ => Vec::new(),
     };
+    // The primitive's entry, by its place (SPEC §9.2).
+    let entry = nth.and_then(|n| palette.get(n % palette.len().max(1)).copied());
     let color = color
-        .or_else(|| nth.and_then(|n| palette.get(n % palette.len().max(1)).copied()))
+        .or(entry)
         .or_else(|| match value("color") {
             Some(Value::Color(c)) => Some(*c),
             _ => None,
@@ -1898,6 +1900,10 @@ pub(crate) fn look(
     };
     let fill = match value("fill") {
         Some(Value::Color(c)) => Some(fade(*c)),
+        // The palette's entry, whatever colour the line has; a primitive
+        // that takes none, such as a legend's frame, is not filled, so
+        // that no ink covers what it holds.
+        Some(Value::Keyword(k)) if k.as_str() == "palette" => entry.map(fade),
         _ => None,
     };
     let hatch = match value("hatch").cloned() {

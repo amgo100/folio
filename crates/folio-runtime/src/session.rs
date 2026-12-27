@@ -257,13 +257,19 @@ pub struct Delivery {
 ///   element that the `Down` was over, which has captured the pointer, in
 ///   the element's box coordinates. An `Up` after such a release goes to
 ///   the element under the pointer, which may not have seen the `Down`.
-/// - A click focuses the element under the pointer, or no element where
-///   there is none; Tab moves the focus through the current slide's
-///   elements in the order they were added. Keys go only to the focused
-///   element. When the focus moves, the element that loses it gets
-///   `Focus(false)` and then the one that gains it `Focus(true)`, before
-///   the click; leaving a slide takes the focus away the same way, before
-///   `StepLeave`.
+/// - A `Down` focuses the element it is over, which keeps the focus
+///   wherever the pointer is let go; Tab moves the focus through the
+///   current slide's elements in the order they were added. Keys go only
+///   to the focused element. When the focus moves, the element that loses
+///   it gets `Focus(false)` and then the one that gains it `Focus(true)`,
+///   before the pointer input; leaving a slide takes the focus away the
+///   same way, before `StepLeave`.
+/// - A click belongs to the press that began it: it reaches the element
+///   under the pointer only where the last `Down` was over that element
+///   too, as a browser also sends a click where a captured drag ends. One
+///   whose `Down` was beside every element takes the focus away. A click
+///   without a `Down` since the last one focuses the element under it, or
+///   none, and reaches it.
 /// - An element gets the size of its reserved box as `Resize` when it is
 ///   added, before any other event.
 /// - The session clock moves only forward; each time it moves, every
@@ -316,6 +322,9 @@ pub struct Session {
     part: usize,
     focus: Option<ElementId>,
     capture: Option<ElementId>,
+    /// What the last `Down` was over, an element or none, until the click
+    /// that ends the press; `None` where no press waits for its click.
+    pressed: Option<Option<ElementId>>,
     ticks: BTreeMap<ElementId, (SessionTime, Duration)>,
     published: BTreeMap<ElementId, EcoVec<(Name, Value)>>,
     seen: BTreeMap<ElementId, EcoVec<(Name, Value)>>,
@@ -342,6 +351,7 @@ impl Session {
             part: 0,
             focus: None,
             capture: None,
+            pressed: None,
             ticks: BTreeMap::new(),
             published: BTreeMap::new(),
             seen: BTreeMap::new(),
@@ -880,16 +890,27 @@ impl Session {
         self.log.inputs.push(HostInput::Pointer { kind, pos });
         let hit = self.hit(pos);
         let mut events = VecDeque::new();
+        // Whether a click is one of what is under it: a drag that ends
+        // elsewhere than it began clicks nothing.
+        let mut clicks = kind == PointerKind::Click;
         let target = match kind {
             PointerKind::Down => {
                 self.capture = hit;
+                self.pressed = Some(hit);
+                if hit.is_some() {
+                    self.move_focus(hit, &mut events);
+                }
                 hit
             }
             PointerKind::Move => self.capture.or(hit),
             PointerKind::Up => self.capture.take().or(hit),
             PointerKind::Click => {
-                self.move_focus(hit, &mut events);
-                hit
+                let pressed = self.pressed.take().unwrap_or(hit);
+                clicks = pressed == hit;
+                if clicks || pressed.is_none() {
+                    self.move_focus(pressed, &mut events);
+                }
+                hit.filter(|_| clicks)
             }
             _ => hit,
         };
@@ -901,7 +922,7 @@ impl Session {
             let local = Point::new(pos.x - origin.x, pos.y - origin.y);
             events.push_back((id, Event::Pointer { kind, pos: local }));
         }
-        if kind == PointerKind::Click {
+        if clicks {
             self.click_triggers(hit, pos, &mut events);
         }
         self.cascade(events);
