@@ -2362,13 +2362,7 @@ pub use folio_core::lint::{PRESENTATIONAL_CLASS, STRICT_MODE};
 /// `folio build --strict` does. It is the one source of truth for what
 /// strict builds do, such as checking content for local overrides and
 /// leaks. `--strict=report` leaves it as it is and only lists the
-/// violations ([`strict_report`]).
+/// violations (`formatting.report` of [`World::manifest`]).
 pub fn strict_mode(world: &World) -> FormattingMode {
     world.manifest().formatting.mode.v
-}
-
-/// Whether strict mode's violations are listed as warnings, whatever the
-/// mode: `folio build --strict=report` (SPEC §5.5).
-pub fn strict_report(world: &World) -> bool {
-    world.manifest().formatting.report
 }

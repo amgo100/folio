@@ -68,6 +68,6 @@ pub use self::raster::{
     FontBytes, Fonts, GlyphBitmap, Image, MAX_SIDE, Options, Outlines, RenderError,
     rasterize_glyph, render, render_overlay,
 };
-pub use self::svg::{svg, svg_with_overlay};
+pub use self::svg::svg;
 /// The font database of [`Fonts::svg_fonts`], as `usvg` reads it.
 pub use usvg::fontdb;

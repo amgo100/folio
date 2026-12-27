@@ -1051,14 +1051,6 @@ impl std::error::Error for TemplateError {}
 /// `namespace(exam)`, which no stylesheet writes itself.
 pub const FURNITURE_NAMESPACE: &str = "namespace";
 
-/// The argument that records the component of a qualified furniture call.
-pub fn furniture_namespace_arg(namespace: Name) -> folio_component::Value {
-    folio_component::Value::Call(
-        Name::new(FURNITURE_NAMESPACE).expect("an identifier"),
-        EcoVec::from([folio_component::Value::Keyword(namespace)]),
-    )
-}
-
 /// The namespace a furniture call's arguments name, when it is qualified
 /// (`exam.turn-over()`), or `None` for an unqualified call.
 pub fn furniture_namespace(args: &[folio_component::Value]) -> Option<&Name> {
