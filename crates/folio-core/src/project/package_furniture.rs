@@ -26,55 +26,25 @@ pub struct PackageFurniture {
 
 /// Reads `[furniture]`: a function per table.
 pub(super) fn read_furniture(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageFurniture> {
-    let mut out = Vec::new();
-    for (key, value) in table.entries() {
-        let name = match parse_name(key.name) {
-            Ok(name) => cx.spanned(name, key.span.clone()),
-            Err(invalid) => {
-                cx.invalid(key.span.clone(), invalid);
-                continue;
-            }
-        };
-        let Some(entry) = value.table(cx, eco_format!("furniture function `{}`", name.v)) else {
-            continue;
-        };
+    let what = |name: &Name| eco_format!("furniture function `{name}`");
+    table.named(cx, what, |cx, name, entry| {
         entry.check_keys(cx, &["function"]);
-        let Some(function) = entry
-            .require(cx, "function")
-            .and_then(|v| v.parse(cx, parse_name))
-        else {
-            continue;
-        };
-        out.push(PackageFurniture { name, function });
-    }
-    out
+        let function = entry.parse(cx, "function", parse_name)?;
+        Some(PackageFurniture { name, function })
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use folio_syntax::FileId;
-
-    use super::super::{PackageManifest, ProjectError};
-
-    const MINIMAL: &str = "[package]\nname = \"@school/house\"\nversion = \"1.2.0\"\n\
-                           folio-component = \"1\"\nedition = \"2027\"\n\n";
-
-    fn parse(extra: &str) -> Result<PackageManifest, Vec<ProjectError>> {
-        PackageManifest::parse(&format!("{MINIMAL}{extra}"), FileId::DETACHED)
-    }
+    use super::super::package::testing::{errors, parse};
 
     #[test]
     fn furniture_is_read_and_checked() {
         let manifest = parse("[furniture.turn-over]\nfunction = \"turn-over\"\n").unwrap();
         assert_eq!(manifest.furniture[0].name.v.as_str(), "turn-over");
         assert_eq!(manifest.furniture[0].function.v.as_str(), "turn-over");
-        let errors: Vec<String> = parse("[furniture.turn-over]\nfn = \"x\"\n")
-            .unwrap_err()
-            .into_iter()
-            .map(|e| e.message.to_string())
-            .collect();
         assert_eq!(
-            errors,
+            errors("[furniture.turn-over]\nfn = \"x\"\n"),
             [
                 "missing key `function` in furniture function `turn-over`",
                 "unknown key `fn` in furniture function `turn-over`"

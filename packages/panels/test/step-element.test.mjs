@@ -8,19 +8,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
-import { existsSync, readFileSync } from "node:fs";
-import { createRequire, stripTypeScriptTypes } from "node:module";
-import { join, normalize } from "node:path";
+import { join } from "node:path";
 
-const require = createRequire(import.meta.url);
-let chromium = null;
-try {
-  const playwright = require("playwright");
-  if (existsSync(playwright.chromium.executablePath())) chromium = playwright.chromium;
-} catch {
-  // No Playwright: skipped.
-}
+import { chromium, serve, sourceImports } from "../../test/browser.mjs";
 
 const here = import.meta.dirname;
 const roots = {
@@ -31,24 +21,10 @@ const roots = {
   nm: join(here, "../../../node_modules"),
 };
 
-const cm = (name, file = "dist/index.js") => [name, `/nm/${name}/${file}`];
-const imports = Object.fromEntries([
-  ["@folio/editor", "/editor/src/index.ts"],
-  ["@folio/client", "/client/index.js"],
-  ["@folio/viewer", "/viewer/index.js"],
-  ["@folio/viewer/element", "/viewer/element.js"],
-  ...["state", "view", "language", "autocomplete", "lint", "streamparser"].map((p) => cm(`@codemirror/${p}`)),
-  ...["common", "highlight", "lr"].map((p) => cm(`@lezer/${p}`)),
-  cm("style-mod", "src/style-mod.js"),
-  cm("w3c-keyname", "index.js"),
-  cm("crelt", "index.js"),
-  cm("@marijn/find-cluster-break", "src/index.js"),
-]);
-
 const MAIN = '#slide[\n= Motion\n#uncover(on: "2-")[Later.]\n#live[angle]\n]\n';
 
 const page = `<!doctype html>
-<script type="importmap">${JSON.stringify({ imports })}</script>
+<script type="importmap">${JSON.stringify({ imports: sourceImports })}</script>
 <folio-step-editor id="steps"></folio-step-editor>
 <script type="module">
   import { EditorSession } from "@folio/editor";
@@ -98,32 +74,8 @@ const page = `<!doctype html>
   })();
 </script>`;
 
-function serveFiles() {
-  return createServer((req, res) => {
-    const url = new URL(req.url, "http://localhost");
-    if (url.pathname === "/") {
-      res.writeHead(200, { "content-type": "text/html" });
-      res.end(page);
-      return;
-    }
-    const [, root, ...rest] = url.pathname.split("/");
-    const base = roots[root];
-    const path = base && normalize(join(base, ...rest));
-    if (!path || !path.startsWith(base) || !existsSync(path)) {
-      res.writeHead(404);
-      res.end();
-      return;
-    }
-    let text = readFileSync(path, "utf8");
-    if (path.endsWith(".ts")) text = stripTypeScriptTypes(text);
-    res.writeHead(200, { "content-type": "text/javascript" });
-    res.end(text);
-  });
-}
-
 test("the step editor moves badges, writes effects and edits samples", { skip: !chromium }, async () => {
-  const server = serveFiles();
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const server = await serve(page, roots);
   const browser = await chromium.launch();
   try {
     const tab = await browser.newPage();

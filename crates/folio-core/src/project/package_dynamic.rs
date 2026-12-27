@@ -45,63 +45,36 @@ pub struct PackageDynamic {
 
 /// Reads `[dynamic]`: a table per element.
 pub(super) fn read_dynamic(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageDynamic> {
-    let mut out = Vec::new();
-    for (key, value) in table.entries() {
-        let element = match parse_name(key.name) {
-            Ok(name) => cx.spanned(name, key.span.clone()),
-            Err(invalid) => {
-                cx.invalid(key.span.clone(), invalid);
-                continue;
-            }
-        };
-        let Some(entry) = value.table(cx, eco_format!("dynamic element `{}`", element.v)) else {
-            continue;
-        };
+    let what = |name: &Name| eco_format!("dynamic element `{name}`");
+    table.named(cx, what, |cx, element, entry| {
         entry.check_keys(cx, &["states", "init", "on", "draw", "alt", "text"]);
         let states = entry
             .require(cx, "states")
             .map(|v| v.parse_list(cx, parse_name));
-        let init = entry
-            .require(cx, "init")
-            .and_then(|v| v.parse(cx, parse_name));
-        let on = entry
-            .require(cx, "on")
-            .and_then(|v| v.parse(cx, parse_name));
+        let init = entry.parse(cx, "init", parse_name);
+        let on = entry.parse(cx, "on", parse_name);
         let draw = entry.get("draw").map(|v| v.parse(cx, parse_name));
         let alt = entry.get("alt").map(|v| v.parse(cx, parse_name));
         // One that is not a name is reported where it is read.
         let text = entry.get("text").map(|v| v.parse(cx, parse_name));
         if draw == Some(None) || alt == Some(None) || text == Some(None) {
-            continue;
+            return None;
         }
-        let (Some(states), Some(init), Some(on)) = (states, init, on) else {
-            continue;
-        };
-        out.push(PackageDynamic {
+        Some(PackageDynamic {
             element,
-            states,
-            init,
-            on,
+            states: states?,
+            init: init?,
+            on: on?,
             draw: draw.flatten(),
             alt: alt.flatten(),
             text: text.flatten(),
-        });
-    }
-    out
+        })
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use folio_syntax::FileId;
-
-    use super::super::{PackageManifest, ProjectError};
-
-    const MINIMAL: &str = "[package]\nname = \"@school/house\"\nversion = \"1.2.0\"\n\
-                           folio-component = \"1\"\nedition = \"2027\"\n\n";
-
-    fn parse(extra: &str) -> Result<PackageManifest, Vec<ProjectError>> {
-        PackageManifest::parse(&format!("{MINIMAL}{extra}"), FileId::DETACHED)
-    }
+    use super::super::package::testing::{errors, parse};
 
     #[test]
     fn dynamic_elements_are_read_and_checked() {
@@ -117,13 +90,8 @@ mod tests {
         assert_eq!(score.on.v.as_str(), "on");
         assert_eq!(score.draw.as_ref().unwrap().v.as_str(), "draw");
         assert_eq!(score.alt, None);
-        let errors: Vec<String> = parse("[dynamic.score]\nstates = [\"counting\"]\ntick = \"x\"\n")
-            .unwrap_err()
-            .into_iter()
-            .map(|e| e.message.to_string())
-            .collect();
         assert_eq!(
-            errors,
+            errors("[dynamic.score]\nstates = [\"counting\"]\ntick = \"x\"\n"),
             [
                 "missing key `init` in dynamic element `score`",
                 "missing key `on` in dynamic element `score`",

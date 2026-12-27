@@ -66,21 +66,21 @@ page 1 419.53 × 595.28, 15 line(s)
           box (0.00, 82.38) 328.82 × 16.11 main.fol:35:2 baselines 12.93..12.93
             text (131.83, 12.93) SourceSerif4-Regular 9.50 w 65.16 13 glyph(s) "The pendulum."
 page 2 419.53 × 595.28, 6 line(s)
-  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 11.81..226.71
-    box (0.00, 0.00) 328.82 × 229.90 main.fol:1:2 baselines 11.81..226.71
-      box (0.00, 0.00) 328.82 × 147.56 main.fol:15:1 baselines 11.81..135.79
-        box (0.00, 0.00) 328.82 × 147.56 main.fol:43:1 baselines 11.81..135.79
+  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 11.81..231.46
+    box (0.00, 0.00) 328.82 × 234.65 main.fol:1:2 baselines 11.81..231.46
+      box (0.00, 0.00) 328.82 × 152.31 main.fol:15:1 baselines 11.81..135.79
+        box (0.00, 0.00) 328.82 × 152.31 main.fol:43:1 baselines 11.81..135.79
           box (0.00, 0.00) 328.82 × 18.72 main.fol:43:1 baselines 11.81..11.81 keep penalty 10000
             text (0.00, 11.81) SourceSerif4-Bold 11.40 w 62.30 12 glyph(s) "1.1\u{a0}Analysis"
           box (0.00, 24.42) 328.82 × 38.40 main.fol:45:1 baselines 12.93..32.13
             text (0.00, 12.93) SourceSerif4-Regular 9.50 w 328.82 78 glyph(s) "Plot the square of the period against the length, and draw the line of best fit"
             text (0.00, 32.13) SourceSerif4-Regular 9.50 w 274.21 69 glyph(s) "through the points. Its gradient gives the acceleration of free fall."
-          box (0.00, 67.57) 328.82 × 80.00 main.fol:48:2 baselines 23.18..68.23
-            shape (0.00, 0.00) M(0.00, 0.00) L(328.82, 0.00) L(328.82, 80.00) L(0.00, 80.00) Z fill #f3f5f8ff NonZero main.fol:48:2
+          box (0.00, 67.57) 328.82 × 84.75 main.fol:48:2 baselines 23.18..68.23
+            shape (0.00, 0.00) M(0.00, 0.00) L(328.82, 0.00) L(328.82, 84.75) L(0.00, 84.75) Z fill #f3f5f8ff NonZero main.fol:48:2
             shape (0.00, 0.00) M(0.00, 0.25) L(328.82, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:48:2
-            shape (0.00, 0.00) M(0.00, 79.75) L(328.82, 79.75) stroke #000000ff 0.50 Butt Miter main.fol:48:2
-            shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 80.00) stroke #000000ff 0.50 Butt Miter main.fol:48:2
-            shape (0.00, 0.00) M(328.57, 0.00) L(328.57, 80.00) stroke #000000ff 0.50 Butt Miter main.fol:48:2
+            shape (0.00, 0.00) M(0.00, 84.50) L(328.82, 84.50) stroke #000000ff 0.50 Butt Miter main.fol:48:2
+            shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 84.75) stroke #000000ff 0.50 Butt Miter main.fol:48:2
+            shape (0.00, 0.00) M(328.57, 0.00) L(328.57, 84.75) stroke #000000ff 0.50 Butt Miter main.fol:48:2
             box (5.50, 10.25) 317.82 × 19.20 main.fol:49:3 baselines 12.93..12.93
               text (0.00, 12.93) SourceSerif4-Regular 9.50 w 51.75 13 glyph(s) "For the plot:"
             box (5.50, 34.20) 317.82 × 40.30 main.fol:50:3 baselines 12.93..34.03
@@ -92,7 +92,7 @@ page 2 419.53 × 595.28, 6 line(s)
                 box (14.25, 0.00) 289.32 × 19.20 main.fol:51:5 baselines 12.93..12.93
                   text (-14.25, 12.93) SourceSerif4-Regular 9.50 w 5.11 2 glyph(s) "•\u{a0}"
                   text (0.00, 12.93) SourceSerif4-Regular 9.50 w 108.44 26 glyph(s) "a sharp pencil and a ruler"
-      box (0.00, 163.52) 328.82 × 66.37 main.fol:54:1 baselines 16.87..63.19
+      box (0.00, 168.27) 328.82 × 66.37 main.fol:54:1 baselines 16.87..63.19
         box (0.00, 0.00) 328.82 × 24.41 main.fol:54:1 baselines 16.87..16.87 keep penalty 10000
           text (0.00, 16.87) SourceSerif4-Bold 13.30 w 185.61 27 glyph(s) "2\u{a0}Improving the measurement"
         box (0.00, 31.06) 328.82 × 35.31 main.fol:56:1 baselines 12.93..32.13

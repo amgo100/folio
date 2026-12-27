@@ -41,28 +41,15 @@ pub struct PackageMapping {
 
 /// Reads `[mappings]`: a table per element.
 pub(super) fn read_mappings(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageMapping> {
-    let mut out = Vec::new();
-    for (key, value) in table.entries() {
-        let element = match parse_name(key.name) {
-            Ok(name) => cx.spanned(name, key.span.clone()),
-            Err(invalid) => {
-                cx.invalid(key.span.clone(), invalid);
-                continue;
-            }
-        };
-        let Some(entry) = value.table(cx, eco_format!("the mapping of `{}`", element.v)) else {
-            continue;
-        };
+    let what = |name: &Name| eco_format!("the mapping of `{name}`");
+    table.named(cx, what, |cx, element, entry| {
         entry.check_keys(cx, &["targets", "fallback", "function"]);
         let targets = entry
             .get("targets")
             .map(|v| v.parse_list(cx, target))
             .unwrap_or_default();
         let fallback = match entry.get("fallback") {
-            Some(v) => match v.parse(cx, fallback) {
-                Some(f) => f,
-                None => continue,
-            },
+            Some(v) => v.parse(cx, fallback)?,
             None => Spanned::detached(Fallback::Export),
         };
         let function = match entry.get("function") {
@@ -70,21 +57,20 @@ pub(super) fn read_mappings(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageMappin
                 Some(_) if targets.is_empty() => {
                     cx.error(v.span.clone(), "a mapping's function needs a target");
                     cx.hint("name the targets it writes, as `targets = [\"pptx\"]`");
-                    continue;
+                    return None;
                 }
                 Some(f) => Some(f),
-                None => continue,
+                None => return None,
             },
             None => None,
         };
-        out.push(PackageMapping {
+        Some(PackageMapping {
             element,
             targets,
             fallback,
             function,
-        });
-    }
-    out
+        })
+    })
 }
 
 /// An Office target, as `targets` writes it.
@@ -125,25 +111,8 @@ fn fallback(text: &str) -> Result<Fallback, Invalid> {
 
 #[cfg(test)]
 mod tests {
-    use folio_syntax::FileId;
-
-    use super::super::{PackageManifest, ProjectError};
+    use super::super::package::testing::{errors, parse};
     use super::*;
-
-    const MINIMAL: &str = "[package]\nname = \"@school/house\"\nversion = \"1.2.0\"\n\
-                           folio-component = \"1\"\nedition = \"2027\"\n\n";
-
-    fn parse(extra: &str) -> Result<PackageManifest, Vec<ProjectError>> {
-        PackageManifest::parse(&format!("{MINIMAL}{extra}"), FileId::DETACHED)
-    }
-
-    fn errors(extra: &str) -> Vec<String> {
-        parse(extra)
-            .unwrap_err()
-            .into_iter()
-            .map(|e| e.message.to_string())
-            .collect()
-    }
 
     #[test]
     fn mappings_are_read() {

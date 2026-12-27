@@ -199,10 +199,10 @@ page 2 419.53 × 595.28, 57 line(s)
                       text (0.00, 27.82) SourceSerif4-Regular 10.00 w 119.06 24 glyph(s) "gives the range once the"
             shape (0.00, 0.00) M(127.56, 0.00) L(127.56, 496.07) stroke #7a7a7aff 0.40 Butt Miter main.fol:17:2
 page 3 419.53 × 595.28, 24 line(s)
-  box (45.35, 45.35) 255.12 × 504.57 main.fol:1:2 baselines 10.36..287.00
-    box (0.00, 0.00) 255.12 × 290.35 main.fol:1:2 baselines 10.36..287.00
-      box (0.00, 0.00) 255.12 × 290.35 main.fol:13:1 baselines 10.36..287.00
-        box (0.00, 0.00) 255.12 × 142.92 main.fol:17:2 baselines 10.36..123.83
+  box (45.35, 45.35) 255.12 × 504.57 main.fol:1:2 baselines 10.36..288.25
+    box (0.00, 0.00) 255.12 × 291.60 main.fol:1:2 baselines 10.36..288.25
+      box (0.00, 0.00) 255.12 × 291.60 main.fol:13:1 baselines 10.36..288.25
+        box (0.00, 0.00) 255.12 × 144.17 main.fol:17:2 baselines 10.36..123.83
           box (0.00, 0.00) 255.12 × 142.92 main.fol:17:2 baselines 10.36..123.83
             box (0.00, 0.00) 119.06 × 142.92 baselines 10.36..139.57
               box (0.00, 0.00) 119.06 × 142.92 baselines 10.36..139.57
@@ -237,11 +237,11 @@ page 3 419.53 × 595.28, 24 line(s)
                       text (0.00, 107.62) SourceSerif4-Regular 10.00 w 119.06 28 glyph(s) "second, so it lands about 35"
                       text (0.00, 123.83) SourceSerif4-Regular 10.00 w 57.83 12 glyph(s) "metres away."
             shape (0.00, 0.00) M(127.56, 0.00) L(127.56, 142.92) stroke #7a7a7aff 0.40 Butt Miter main.fol:17:2
-        box (0.00, 148.92) 255.12 × 32.42 main.fol:53:1 baselines 11.61..27.82
+        box (0.00, 150.17) 255.12 × 32.42 main.fol:53:1 baselines 11.61..27.82
           text (0.00, 11.61) SourceSerif4-Regular 10.00 w 252.00 56 glyph(s) "The questions below are set in one column again: the col"
           text (252.00, 11.61) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
           text (0.00, 27.82) SourceSerif4-Regular 10.00 w 142.74 31 glyph(s) "umn set ended with its element."
-        box (0.00, 186.34) 255.12 × 104.01 main.fol:55:1 baselines 11.61..100.66
+        box (0.00, 187.59) 255.12 × 104.01 main.fol:55:1 baselines 11.61..100.66
           box (15.00, 0.00) 240.12 × 32.42 main.fol:55:1 baselines 11.61..27.82
             box (15.00, 0.00) 225.12 × 32.42 main.fol:55:3 baselines 11.61..27.82
               text (-15.00, 11.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "1.\u{a0}"

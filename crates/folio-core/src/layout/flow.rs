@@ -1994,10 +1994,11 @@ impl Leaf {
 /// One step of what lies between two leaves.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub(super) enum Part {
-    /// Leading: kept between leaves, dropped at a page break.
+    /// Leading: kept between leaves, dropped at a page break unless padding
+    /// or a border holds it inside a box.
     Lead(Abs),
     /// A block's space: it collapses with the spaces it meets and is
-    /// dropped at a page break.
+    /// dropped at a page break, as leading is.
     Space(Abs),
     /// Padding and borders: always kept.
     Solid(Abs),
@@ -2127,10 +2128,10 @@ pub(super) enum Walk {
     /// Between two leaves on one page: everything.
     Through,
     /// At the bottom of a page: the padding and borders of the blocks
-    /// that end.
+    /// that end, with the spaces and leading they hold inside a box.
     Bottom,
     /// At the top of the next page: the padding and borders of the blocks
-    /// that start.
+    /// that start, with the spaces and leading they hold inside a box.
     Top,
     /// At the top of a cell of a grid: everything but spaces.
     Start,
@@ -2142,7 +2143,9 @@ impl Boundary {
     /// Walks the parts as they lie on a page, calling `f` with each block
     /// that ends (`Close`, at the bottom of its box) or starts (`Open`, at
     /// the top of its box), and returns the height they take. Collapsed
-    /// spaces lie outside the boxes they meet.
+    /// spaces lie outside the boxes they meet. At a page break, those that
+    /// padding or a border parts from the break stay, so that a box is as
+    /// tall there as elsewhere (SPEC §7.1, D-1166-1).
     pub(super) fn walk(&self, how: Walk, mut f: impl FnMut(&Part, Abs)) -> Abs {
         let mut y = Abs::zero();
         let mut pending = Abs::zero();
@@ -2159,6 +2162,13 @@ impl Boundary {
             Walk::Bottom => &self.parts[..first_open],
             Walk::Top => &self.parts[first_open..],
         };
+        let solid = |p: &Part| matches!(p, Part::Solid(h) if *h != Abs::zero());
+        // The parts whose spaces and leading a page break does not drop.
+        let held = match how {
+            Walk::Top => parts.iter().position(solid).unwrap_or(parts.len())..parts.len(),
+            Walk::Bottom => 0..parts.iter().rposition(solid).unwrap_or(0),
+            Walk::Through | Walk::Start | Walk::End => 0..parts.len(),
+        };
         let settle = |y: &mut Abs,
                       pending: &mut Abs,
                       opening: &mut Vec<&Part>,
@@ -2169,16 +2179,15 @@ impl Boundary {
                 f(part, *y);
             }
         };
-        for part in parts {
+        for (i, part) in parts.iter().enumerate() {
             match part {
                 Part::Space(s) => {
-                    if how == Walk::Through {
+                    if held.contains(&i) && !matches!(how, Walk::Start | Walk::End) {
                         pending = pending.max(*s);
                     }
                 }
                 Part::Lead(h) => {
-                    let kept = matches!(how, Walk::Through | Walk::Start | Walk::End);
-                    if kept && *h != Abs::zero() {
+                    if held.contains(&i) && *h != Abs::zero() {
                         settle(&mut y, &mut pending, &mut opening, &mut f);
                         y += *h;
                     }
@@ -2627,6 +2636,7 @@ impl Flow {
             body: width,
             height,
             outer: Abs::zero(),
+            around: EcoVec::new(),
             metrics: FaceMetrics::new(fonts),
             stack: EcoVec::new(),
             header: None,
@@ -2637,6 +2647,7 @@ impl Flow {
             origins: Vec::new(),
             in_note: false,
             in_cell: false,
+            edged: false,
             fills: Vec::new(),
             grids: Grids {
                 here: &grids,
@@ -3456,6 +3467,39 @@ pub(super) fn flow_height(flow: &Flow) -> Abs {
     height + flow.end.walk(Walk::End, |_, _| {})
 }
 
+/// The spaces above and below blocks nested in each other, outermost first,
+/// that the padding or border of a block around them holds: those a page
+/// that the innermost fills has besides their padding and borders (SPEC
+/// §7.1).
+fn held_spaces<'b>(boxes: impl Iterator<Item = &'b BlockBox> + Clone) -> Abs {
+    let held = |space: fn(&BlockBox) -> Abs, inset: fn(&BlockBox) -> Abs| {
+        let mut inside = false;
+        let (mut total, mut pending) = (Abs::zero(), Abs::zero());
+        for b in boxes.clone() {
+            if inside {
+                pending = pending.max(space(b));
+            }
+            if inset(b) != Abs::zero() {
+                total += std::mem::take(&mut pending);
+                inside = true;
+            }
+        }
+        total + pending
+    };
+    held(|b| b.space_before, |b| b.inset().top) + held(|b| b.space_after, |b| b.inset().bottom)
+}
+
+/// How tall the child flow of a layout container is, unbroken, in a region
+/// of its own (SPEC §3.3): with the spaces that padding or a border holds
+/// inside its first and last blocks, which [`flow_height`] leaves out (#1167).
+fn region_height(flow: &Flow) -> Abs {
+    let start = |how| flow.boundary(0).walk(how, |_, _| {});
+    let end = |how| flow.end.walk(how, |_, _| {});
+    flow_height(flow) - start(Walk::Start) - end(Walk::End)
+        + start(Walk::Through)
+        + end(Walk::Bottom).max(end(Walk::End))
+}
+
 /// How tall a flow is, unbroken, as one block of a page holds it: the
 /// spaces that collapse through its top, the height from there to where
 /// the spaces that collapse through its bottom start, and those. The
@@ -4161,6 +4205,9 @@ struct Builder<'a> {
     /// sized block inside it fits within with its own; zero for the
     /// build's flow and a note's.
     outer: Abs,
+    /// The blocks around that root, outermost first, whose spaces count in
+    /// the room of a page-high box ([`Builder::held`]).
+    around: EcoVec<Arc<BlockBox>>,
     metrics: FaceMetrics<'a>,
     /// The blocks open, outermost first, with their locations.
     stack: EcoVec<(Arc<BlockBox>, Location)>,
@@ -4184,6 +4231,10 @@ struct Builder<'a> {
     /// Whether it builds a cell of a grid, whose paragraphs' images are
     /// sized in the cell's width.
     in_cell: bool,
+    /// Whether its flow stands between the edges of such a cell, which drop
+    /// the spaces of its first and last blocks (SPEC §7.4). A slide's areas
+    /// and a container's regions keep those inside padding, as pages do.
+    edged: bool,
     /// The grids laid out, by location (SPEC §7.4).
     grids: Grids<'a>,
     /// Where the leaves of each band's cells come from ([`Flow::cells`]).
@@ -4931,6 +4982,7 @@ impl Builder<'_> {
             body: self.body,
             height: self.height,
             outer: Abs::zero(),
+            around: EcoVec::new(),
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
@@ -4941,6 +4993,7 @@ impl Builder<'_> {
             origins: Vec::new(),
             in_note: true,
             in_cell: false,
+            edged: false,
             fills: Vec::new(),
             grids: self.grids,
             cells: Vec::new(),
@@ -5162,6 +5215,7 @@ impl Builder<'_> {
             body: self.body,
             height: self.height,
             outer: Abs::zero(),
+            around: EcoVec::new(),
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
@@ -5172,6 +5226,7 @@ impl Builder<'_> {
             origins: Vec::new(),
             in_note: false,
             in_cell: false,
+            edged: false,
             fills: Vec::new(),
             grids: self.grids,
             cells: Vec::new(),
@@ -6246,6 +6301,7 @@ impl Builder<'_> {
             body: self.body,
             height: self.height,
             outer: self.open_insets(),
+            around: self.held_around(),
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
@@ -6256,6 +6312,7 @@ impl Builder<'_> {
             origins: Vec::new(),
             in_note: self.in_note,
             in_cell: true,
+            edged: true,
             fills: Vec::new(),
             grids: self.grids,
             cells: Vec::new(),
@@ -6383,6 +6440,7 @@ impl Builder<'_> {
         for (index, (area, blocks)) in areas.areas.iter().zip(&held).enumerate() {
             let mut builder = self.cell_builder();
             builder.areas = Some(areas.clone());
+            builder.edged = false;
             let boxed = Arc::new(area_box(block.span, area));
             builder.stack.push((boxed.clone(), Location::DETACHED));
             builder
@@ -6532,6 +6590,7 @@ impl Builder<'_> {
             body: self.body,
             height: self.height,
             outer: self.open_insets(),
+            around: self.held_around(),
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
@@ -6542,6 +6601,7 @@ impl Builder<'_> {
             origins: Vec::new(),
             in_note: self.in_note,
             in_cell: self.in_cell,
+            edged: false,
             fills: Vec::new(),
             grids: self.grids,
             cells: Vec::new(),
@@ -6699,7 +6759,12 @@ impl Builder<'_> {
             // It starts on the next line of the space it lies over.
             lead.retain(|part| !matches!(part, Part::Space(_) | Part::Lead(_)));
         }
-        let height = flow_height(&flow);
+        // Over a space, its foot stays in it (SPEC §6.3).
+        let trail = match self.over {
+            Some(_) => Vec::new(),
+            None => take_trailing(&mut flow),
+        };
+        let height = region_height(&flow);
         let mut leaf = ContainerLeaf::new(
             index,
             trigger,
@@ -6764,6 +6829,11 @@ impl Builder<'_> {
         let at = self.items.len();
         self.cells.push((at, vec![CellSource { origins, cells }]));
         self.leaf(Leaf::Container(Arc::new(leaf)), Origin::Empty);
+        // Those after its last leaf stand after the container's, where they
+        // collapse with the spaces there (#1166).
+        if !trail.is_empty() {
+            self.pending.push(Event::Parts(trail));
+        }
     }
 
     /// The content of the block of a display, as wide as the block's
@@ -7001,8 +7071,30 @@ impl Builder<'_> {
     /// around it and of `own`, the block itself where it is not yet open,
     /// so that the block's foot fits on a page with theirs.
     fn room(&self, own: Option<&BlockBox>) -> Abs {
-        let own = own.map_or(Abs::zero(), |b| b.inset().top + b.inset().bottom);
-        (self.height - self.open_insets() - own).max(Abs::zero())
+        let inset = own.map_or(Abs::zero(), |b| b.inset().top + b.inset().bottom);
+        (self.height - self.open_insets() - inset - self.held(own)).max(Abs::zero())
+    }
+
+    /// The spaces that the padding and borders of the blocks open here hold,
+    /// with those of `own`, a block not yet open ([`held_spaces`]).
+    fn held(&self, own: Option<&BlockBox>) -> Abs {
+        let around = self.around.iter().map(|b| &**b);
+        // The edges of a cell drop those inside it (SPEC §7.4).
+        if self.edged {
+            return held_spaces(around);
+        }
+        let open = self.stack.iter().map(|(b, _)| &**b).chain(own);
+        held_spaces(around.chain(open))
+    }
+
+    /// The blocks open here whose spaces [`Self::held`] counts, for a builder
+    /// of what stands inside them.
+    fn held_around(&self) -> EcoVec<Arc<BlockBox>> {
+        let mut around = self.around.clone();
+        if !self.edged {
+            around.extend(self.stack.iter().map(|(b, _)| b.clone()));
+        }
+        around
     }
 
     /// The padding and borders, top and bottom, of the blocks open here,
@@ -7195,6 +7287,11 @@ impl Builder<'_> {
             true => self.beyond(),
             false => boxed.beyond(self.beyond()),
         };
+        let mut around = self.held_around();
+        if open && !self.edged {
+            // It is the root of the builder.
+            around.pop();
+        }
         let discarded = RefCell::new(Vec::new());
         let unextended = self.over_space();
         let mut builder = Builder {
@@ -7214,6 +7311,7 @@ impl Builder<'_> {
             body: self.body,
             height: self.height,
             outer: self.open_insets(),
+            around,
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
@@ -7224,6 +7322,7 @@ impl Builder<'_> {
             origins: Vec::new(),
             in_note: self.in_note,
             in_cell: self.in_cell,
+            edged: self.edged,
             fills: Vec::new(),
             grids: self.grids,
             cells: Vec::new(),
@@ -7485,7 +7584,7 @@ impl Builder<'_> {
             [
                 boxed.width,
                 self.height,
-                self.open_insets(),
+                self.open_insets() + self.held(None),
                 boxed.beyond(self.beyond()),
             ],
         );
@@ -7507,6 +7606,17 @@ impl Builder<'_> {
             return;
         }
         for event in self.pending.iter_mut().rev() {
+            // Those after a layout container or a hidden block that ends the
+            // content, but for what padding or a border there holds.
+            if let Event::Parts(parts) = event {
+                for part in parts.iter_mut().rev() {
+                    match part {
+                        Part::Solid(h) if *h != Abs::zero() => break,
+                        Part::Space(h) => *h = Abs::zero(),
+                        _ => {}
+                    }
+                }
+            }
             let Event::Close(block) = event else { break };
             let bottom = block.inset().bottom;
             *block = Arc::new(BlockBox {
@@ -8331,6 +8441,29 @@ fn take_leading(flow: &mut Flow) -> Vec<Part> {
         }
     }
     *parts = kept;
+    taken
+}
+
+/// Takes from `flow` the spaces and leading after its last leaf that no
+/// padding or border holds inside a box, which the foot of a container's
+/// last region drops, as a page's does.
+fn take_trailing(flow: &mut Flow) -> Vec<Part> {
+    let parts = &flow.end.parts;
+    let start = parts
+        .iter()
+        .rposition(|p| {
+            matches!(p, Part::Solid(h) if *h != Abs::zero()) || matches!(p, Part::Float(..))
+        })
+        .map_or(0, |i| i + 1);
+    let mut taken = Vec::new();
+    let mut kept = EcoVec::new();
+    for (i, part) in parts.iter().enumerate() {
+        match part {
+            Part::Space(_) | Part::Lead(_) if i >= start => taken.push(part.clone()),
+            _ => kept.push(part.clone()),
+        }
+    }
+    flow.end.parts = kept;
     taken
 }
 

@@ -12,14 +12,11 @@
 // drawing's box. The protocol is documented in `folio-preview`'s
 // `present` module.
 //
-// It reads what `present.js` declares (`shownPage`, `at`, `socket`) and what
-// `render.js` declares (`decode`, `draw`), and, where they are loaded,
+// It reads what `present.js` declares (`shownPage`, `at`), `nav.js`
+// (`socket`) and `render.js` (`decode`, `draw`), and, where they are loaded,
 // `runtimeListAt` (`runtime.js`), and `effectPlayer` and `followPage`
 // (`effects.js`).
 "use strict";
-
-// The layout index of a frame's binary message.
-const ANIMATION = 0xfffffffe;
 
 // The tables, by slide: { animations: [{ id, from, to, duration, start,
 // frames, steps, lists }] }, times in milliseconds; `steps` gives, for
@@ -71,7 +68,7 @@ function animationTable(message) {
   animationKick();
 }
 
-// A frame: the slide, ANIMATION, the animation's index in its slide's
+// A frame: the slide, `FRAME`, the animation's index in its slide's
 // table, the drawing's and the frame's, each four bytes, then the list.
 function animationFrame(data) {
   if (data.byteLength < 20) return;

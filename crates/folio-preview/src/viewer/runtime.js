@@ -9,9 +9,6 @@
 // documented in `folio-preview`'s `present` module.
 "use strict";
 
-// The layout index of a painted page's binary message.
-const PAINTED = 0xffffffff;
-
 // The views of the place shown: { slide, step, part, seq, page, elements, mirror,
 // list } or null; `list` is the painted page once it arrives.
 let runtime = null;

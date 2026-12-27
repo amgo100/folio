@@ -195,6 +195,12 @@ export class EditorSession {
   /** Whether an edit put the caret at the end of what it changed, wherever that is. */
   private jumped = false;
   private lists: DisplayList[] = [];
+  /** The pages a view said it drew last (`drew`): those of `lists`, or older ones until its next frame. */
+  private drawnLists: readonly DisplayList[] | null = null;
+  /** The caret map of `drawnLists`, and its `mapSeq`, while newer pages wait to be drawn. */
+  private undrawn: { map: CaretMap; seq: number } | null = null;
+  /** The page the fast path set last, until the next layout, and the caret map with its stops once they are here. */
+  private typed: { index: number; seq: number; map: CaretMap | null } | null = null;
   /** Whether the text changed since the last layout. */
   private stale = true;
   /** Whether the last layout of the text as it stands failed: it is not tried again by itself. */
@@ -523,7 +529,8 @@ export class EditorSession {
       await this.reach().catch(() => undefined);
       throw error;
     }
-    this.lists = lists;
+    this.setLists(lists);
+    this.typed = null;
     this.map = map;
     this.mapSeq = seq;
     this.layoutSeq = seq;
@@ -805,7 +812,50 @@ export class EditorSession {
     };
     this.map = new CaretMap(moveCaret(this.map, (path, at, bias) => this.through(path, at, seq, Infinity, bias))).with(page);
     this.mapSeq = this.edits.length + this.editsDropped;
+    if (this.typed) this.typed.map = this.map;
     this.hint = null;
+  }
+
+  /** Shows `lists` from the view's next frame on: until then, a point is on the pages it drew. */
+  private setLists(lists: DisplayList[]): void {
+    if (this.drawnLists === this.lists) this.undrawn = { map: this.map, seq: this.mapSeq };
+    this.lists = lists;
+  }
+
+  /**
+   * Told by a view that it drew the pages of `view()`, or with `false`
+   * that it draws none from now on. What a pointer is over is what was
+   * drawn last, which new pages come a frame after.
+   */
+  drew(drawn = true): void {
+    this.drawnLists = drawn ? this.lists : null;
+    this.undrawn = null;
+  }
+
+  /**
+   * The caret map to hit a point of page `page` in, as drawn now, with its
+   * `mapSeq`; called when the point's turn comes.
+   */
+  private drawnMap(page: number): () => Promise<{ map: CaretMap; seq: number }> {
+    const { map, seq } = this.undrawn ?? { map: this.map, seq: this.mapSeq };
+    const drawn = this.undrawn === null;
+    const lists = this.lists;
+    // The fast path's page is drawn before its caret stops are here.
+    const typed = drawn && this.typed?.index === page && !this.typed.map ? this.typed : null;
+    return async () => {
+      if (typed) {
+        if (!typed.map) await this.typedCaret();
+        if (typed.map) return { map: typed.map, seq: typed.seq };
+      }
+      if (!map.has(page)) {
+        // The page was just laid out, its caret map on its way, or laid out
+        // again before the point's turn: it is hit on the page as it is now.
+        if (!this.map.has(page)) await this.fetch({ pages: [page] });
+        return { map: this.map, seq: this.mapSeq };
+      }
+      // Of the same pages, more caret maps may have come since.
+      return drawn && seq === this.mapSeq && lists === this.lists ? { map: this.map, seq } : { map, seq };
+    };
   }
 
   /** What a view draws now. */
@@ -1002,21 +1052,14 @@ export class EditorSession {
   }
 
   /**
-   * The source of the glyph at a point of the pages shown now, or beside
+   * The source of the glyph at a point of the pages drawn now, or beside
    * it by at most 4pt, a formula's among them: where it stands when the
    * answer is called, through the edits made since. Null where none is.
    */
   glyphAt(page: number, x: number, y: number): () => Promise<Position | null> {
-    let map = this.map;
-    let seq = this.mapSeq;
+    const drawn = this.drawnMap(page);
     return async () => await this.run(async () => {
-      if (!map.has(page)) {
-        // The page was just laid out, its caret map on its way: the point
-        // is hit on the page as it is now, as a click's is.
-        if (!this.map.has(page)) await this.fetch({ pages: [page] });
-        map = this.map;
-        seq = this.mapSeq;
-      }
+      const { map, seq } = await drawn();
       const best = map.glyphAt(page, x, y);
       const path = best && map.paths[best.file]!;
       return best && path !== null ? { path, offset: this.through(path, best.start, seq) } : null;
@@ -1025,23 +1068,13 @@ export class EditorSession {
 
   /** A click made now, on the pages shown now, whose caret is placed when the answer is called. */
   pressed(page: number, x: number, y: number, extend = false): () => Promise<void> {
-    // The point is on the pages shown now: it is hit there, and the stop's
+    // The point is on the pages drawn now: it is hit there, and the stop's
     // offset moved through the edits made after, not hit on pages laid out
     // since, where the lines may have moved.
-    let map = this.map;
-    let since = this.mapSeq;
-    const token = this.layoutToken;
+    const drawn = this.drawnMap(page);
     return () => this.run(async () => {
+      const { map, seq: since } = await drawn();
       await this.endComposition();
-      // The same pages, of which more caret maps may have come since.
-      const same = () => since === this.mapSeq && token === this.layoutToken;
-      if (!map.has(page)) {
-        // Where the pages were laid out again before the click's turn, the
-        // point is hit on the page as it is now.
-        if (!this.map.has(page)) await this.fetch({ pages: [page] });
-        map = this.map;
-        since = this.mapSeq;
-      } else if (same()) map = this.map;
       const stop = map.hit(page, x, y);
       const path = stop === null ? null : map.path(stop);
       if (stop === null && !extend && map.inSpace(page, x, y)) {
@@ -1062,8 +1095,9 @@ export class EditorSession {
         return;
       }
       await this.fresh();
-      const now = this.stale ? null : this.map.at(path, offset) ?? this.map.near(path, offset);
-      if (now !== null && this.map.stops[now]!.offset === offset) await this.place(now, extend);
+      // Of text the pages show twice, as a table's header, the copy clicked.
+      const now = this.stale ? null : this.map.copyAt(path, offset, page, y);
+      if (now !== null) await this.place(now, extend);
       else {
         this.focus = { path, offset };
         if (!extend || !this.anchor) this.anchor = { ...this.focus };
@@ -1083,19 +1117,14 @@ export class EditorSession {
    * point, both whole.
    */
   clickWord(page: number, x: number, y: number, extend = false): Promise<void> {
-    // As a click's, the point is on the pages shown now.
-    let map = this.map;
-    let seq = this.mapSeq;
+    // As a click's, the point is on the pages drawn now.
+    const drawn = this.drawnMap(page);
     const call = ++this.wordCalls;
     return this.run(async () => {
       if (!extend) this.wordFrom = null;
       else if (call !== this.wordCalls) return;
+      const { map, seq } = await drawn();
       await this.endComposition();
-      if (!map.has(page)) {
-        if (!this.map.has(page)) await this.fetch({ pages: [page] });
-        map = this.map;
-        seq = this.mapSeq;
-      }
       const hit = map.hit(page, x, y);
       const path = hit === null ? null : map.path(hit);
       if (hit === null || path === null) return;
@@ -1371,11 +1400,13 @@ export class EditorSession {
     if (event.page && event.page.index < this.lists.length) {
       const message = decode(event.page.list);
       if (message.kind === "list") {
-        this.lists = this.lists.slice();
-        this.lists[event.page.index] = message.list;
+        const lists = this.lists.slice();
+        lists[event.page.index] = message.list;
+        this.setLists(lists);
         this.quietUntil = performance.now() + this.reflowPause;
         // Its caret stops are asked for once the page is drawn.
         this.caretWanted = { index: event.page.index, seq: this.edits.length + this.editsDropped };
+        this.typed = { ...this.caretWanted, map: null };
         fast = true;
       }
     }

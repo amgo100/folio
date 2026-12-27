@@ -793,7 +793,7 @@ pub(super) fn shape(object: &Object, frame: Frame) -> Shape {
                         // One side alone is no outline.
                         look.borders.iter().all(|own| *own == Some(*b))
                     }),
-                    radii: look.radii(frame).map(|r| (r * EMU_PER_PT).round() as i64),
+                    radii: look.radii(frame).map(emu_pt),
                     insets: look.padding,
                     body: math_tabs(body.clone(), frame),
                     master_text: false,

@@ -63,10 +63,12 @@ use folio_syntax::Span;
 
 use crate::dynamic::{self, Drawn, Dynamic};
 use crate::formulas::Formulas;
+use crate::office_pictures::Exporter;
+use crate::office_shapes::{emu, emu_pt};
 use boxed::{BlockId, BoxedText, InnerBox, Laid, Mark, RowCell, Step, block_id, divided};
 
 /// EMU per point.
-const EMU_PER_PT: f64 = 12_700.0;
+const EMU_PER_PT: f64 = folio_ooxml::content::EMU_PER_PT as f64;
 
 /// PowerPoint's sections of a deck (SPEC §11.3, D-1014-3): one for each
 /// deck section of the highest level the deck has, named by its title in
@@ -185,10 +187,6 @@ pub(crate) struct Piece {
     pub exact: bool,
     /// The text.
     pub text: EcoString,
-}
-
-fn emu(abs: Abs) -> i64 {
-    (abs.to_pt() * EMU_PER_PT).round() as i64
 }
 
 /// Makes the deck of a build of the PPTX target, or `None` when the
@@ -462,9 +460,9 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     // style, the left-out body placeholder's included (D-903-2).
     let body_master = match &template {
         Some(_) => fonts.refer(&base),
-        None => fonts.refer(&merge(&body_style, &base)),
+        None => fonts.refer(&body_style.over(&base)),
     };
-    let title_master = fonts.refer(&merge(&title_style, &body_master_plain(&base)));
+    let title_master = fonts.refer(&title_style.over(&body_master_plain(&base)));
     // The colour of body text that sets none on a slide master: the
     // master's, or on Folio's own masters without one the theme's text
     // colour. A template's placeholders set their own, unknown to Folio.
@@ -547,7 +545,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             }
             // Its slides' text inherits its `body` placeholder, which
             // styles them as a rule on the `#slide`, titles included.
-            let slide_base = merge(&body, &merge(&body_style, &base));
+            let slide_base = body.over(&body_style.over(&base));
             let align = |name| placeholder_align(props, other, name, root_size);
             title_aligns.push(align("title").or(align("body")).unwrap_or(text_align));
             others.push((
@@ -555,7 +553,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 Master {
                     name: other.name.to_string(),
                     background: background(other),
-                    title: fonts.refer(&merge(&title, &body_master_plain(&slide_base))),
+                    title: fonts.refer(&title.over(&body_master_plain(&slide_base))),
                     title_align: None,
                     layout_titles: Vec::new(),
                     body: fonts.refer(&slide_base),
@@ -1513,6 +1511,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     let mut marks = Marks {
         markers: &cx.markers,
         led: HashSet::new(),
+        footed: HashSet::new(),
         columned: HashSet::new(),
     };
     marks.add(&collected.root, props);
@@ -1766,7 +1765,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         (&cx.in_text, &cx.opened),
         (before, in_lines, |text, opens| {
             let block = cx.blocks.get(&text);
-            let leading = block.map_or(0, |b| leading_of(cx.render.fonts, props, b));
+            let leading = block.map_or(0, |b| leading_of(cx.render.exporter.fonts, props, b));
             let half = if opens { 0 } else { leading / 2 };
             half + line_sets.get(&text).map_or(0, LineSet::lower)
         }),
@@ -1896,7 +1895,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 _ => None,
             };
             let size = length("font-size")?;
-            let line = folio_core::layout::text_line_box(cx.render.fonts, &block.style, props);
+            let line =
+                folio_core::layout::text_line_box(cx.render.exporter.fonts, &block.style, props);
             let single = 1.2 * size;
             let pitch = match line.set {
                 Some(_) => line.height().to_pt(),
@@ -1923,7 +1923,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         .iter()
         .flat_map(|made| made.blocks().copied().chain(made.grouped_owners()))
         .filter_map(|owner| {
-            let leading = leading_of(cx.render.fonts, props, cx.blocks.get(&owner)?) as f64;
+            let leading =
+                leading_of(cx.render.exporter.fonts, props, cx.blocks.get(&owner)?) as f64;
             let share = shrunk_blocks.get(&owner).copied().unwrap_or(1.0);
             Some((owner, (leading * share).round() as i64))
         })
@@ -1935,7 +1936,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         .flat_map(|owner| std::iter::once(owner).chain(cx.boxed_in.get(&owner).copied()))
         .filter_map(|at| {
             let block = cx.blocks.get(&at)?;
-            let pitch = pitch_of(cx.render.fonts, props, block);
+            let pitch = pitch_of(cx.render.exporter.fonts, props, block);
             let inside = Inside::of(props, block, cx.around.contains(&at), pitch);
             Some((at, inside))
         })
@@ -2085,8 +2086,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     if !on_template {
         let above = title_spaces(&deck_slides, &extents, &line_sets, &title_sizes, |owner| {
             let block = cx.blocks.get(&owner)?;
-            let leading = leading_of(cx.render.fonts, props, block);
-            let pitch = pitch_of(cx.render.fonts, props, block);
+            let leading = leading_of(cx.render.exporter.fonts, props, block);
+            let pitch = pitch_of(cx.render.exporter.fonts, props, block);
             Some((Inside::of(props, block, false, pitch), leading))
         });
         for (made, spaces) in deck_slides.iter_mut().zip(above) {
@@ -3052,7 +3053,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         &mut groups,
         &mut samples::Joined {
             provenance: &mut cx.provenance,
-            exported: &mut cx.render.exported,
+            exported: &mut cx.render.exporter.exported,
             pieces: &mut cx.pieces,
             stepped: &mut cx.stepped,
         },
@@ -3370,7 +3371,7 @@ fn finish(mut cx: Cx<'_>, rest: Rest<'_>) -> Made {
         groups,
         plannings,
         dynamics,
-        exported: cx.render.exported,
+        exported: cx.render.exporter.exported,
         pieces: cx.pieces,
         stepped: cx.stepped,
         unplayed,
@@ -3974,7 +3975,7 @@ fn line_sets_of(
         let mut lines = Cow::Borrowed(&laid.paragraphs.get(*index)?.lines[..]);
         let size = length("font-size");
         let paragraph = text.paragraphs.get(*index)?;
-        let mut input = folio_core::layout::input(paragraph, props, cx.render.fonts);
+        let mut input = folio_core::layout::input(paragraph, props, cx.render.exporter.fonts);
         input.objects = laid.maths.metrics(&paragraph.objects);
         // The marker that PowerPoint sets as a bullet or a number is
         // not on its line, but in the room beside the line.
@@ -3983,7 +3984,8 @@ fn line_sets_of(
         let led = |range: &std::ops::Range<usize>| range.end <= marker;
         let more = without_marker(&mut lines, &paragraph.shaped, &input, led);
         let lines = &*lines;
-        let of_style = folio_core::layout::text_line_box(cx.render.fonts, &paragraph.style, props);
+        let of_style =
+            folio_core::layout::text_line_box(cx.render.exporter.fonts, &paragraph.style, props);
         // Its text on the line, not raised, and no objects, which
         // have no face.
         let ranges = paragraph.shaped.paragraph.segments.iter();
@@ -3993,7 +3995,7 @@ fn line_sets_of(
             .filter(|(_, (_, m))| m.shift == Abs::zero())
             .filter_map(|(t, (s, m))| {
                 let drop = *drops.borrow_mut().entry(s.face?).or_insert_with(|| {
-                    let font = cx.render.fonts.faces().get(s.face?)?.font()?;
+                    let font = cx.render.exporter.fonts.faces().get(s.face?)?.font()?;
                     let spacing = font.office_spacing();
                     (spacing > 0.0).then(|| 1.0 - font.office_descent() / spacing)
                 });
@@ -4080,7 +4082,7 @@ fn line_sets_of(
             && texts().next().is_none()
             && alone.peek().is_some()
             && let Some(font) =
-                crate::office_shapes::text_font(props, &block.style, cx.render.fonts)
+                crate::office_shapes::text_font(props, &block.style, cx.render.exporter.fonts)
             && font.office_spacing() > 0.0
         {
             let drop = 1.0 - font.office_descent() / font.office_spacing();
@@ -4354,7 +4356,12 @@ fn natural_spaces(
     // What leaves the text has no line of PowerPoint's in it.
     let under = |l: &Location| {
         let set = line_sets.get(l).filter(|_| owners.contains(l));
-        half(l) - set.map_or(0, LineSet::deeper)
+        // The leading below a set's last line is below its box already.
+        let half = match extents.unled_below.contains(l) {
+            true => 0,
+            false => half(l),
+        };
+        half - set.map_or(0, LineSet::deeper)
     };
     let boxes = |l: &Location| extents.get(l).map_or(&[][..], |e| e.as_slice());
     let first = |l: &Location| boxes(l).first().copied();
@@ -4445,6 +4452,9 @@ fn title_spaces(
             }
             if extents.unled.contains(owner) {
                 own.unled.insert(*owner);
+            }
+            if extents.unled_below.contains(owner) {
+                own.unled_below.insert(*owner);
             }
             if let Some((inside, leading)) = inside(*owner) {
                 insides.insert(*owner, inside);
@@ -5115,7 +5125,7 @@ impl LineSet {
     /// paragraph down to its last baseline there, where they are as wide as
     /// layout first broke them, else as many as its runs seem to be on.
     fn count(&self, first: &FirstLine) -> usize {
-        let reach = first.reach as f64 / folio_ooxml::content::EMU_PER_PT as f64;
+        let reach = first.reach as f64 / EMU_PER_PT;
         let last = self.baselines.iter().position(|b| (b - reach).abs() < 0.1);
         last.map_or(first.lines, |last| last + 1)
     }
@@ -5300,7 +5310,7 @@ impl Measured<'_> {
     fn lines_of(&self, owner: Location) -> Option<(f64, &FirstLine, &LineSet)> {
         let set = self.line_sets.get(&owner)?;
         let first = self.extents.first_lines.get(&owner)?;
-        let reach = first.reach as f64 / folio_ooxml::content::EMU_PER_PT as f64;
+        let reach = first.reach as f64 / EMU_PER_PT;
         Some((set.pitch(reach, set.count(first)), first, set))
     }
 
@@ -6414,11 +6424,18 @@ fn block_spaces(owners: &[Location], measured: Measured<'_>) -> Vec<Option<(i64,
             let above = on_lines(before).filter(|(p, ..)| *p == page);
             let foot = match above {
                 Some((.., foot)) => foot,
-                None => boxed(before)?
-                    .iter()
-                    .filter(|(p, _)| *p == page)
-                    .map(|(_, f)| f.y + f.height - half(before) + deeper(before))
-                    .max()?,
+                None => {
+                    // Below the box already, at the foot of a set.
+                    let below = match measured.extents.unled_below.contains(&owners[before]) {
+                        true => 0,
+                        false => half(before),
+                    };
+                    boxed(before)?
+                        .iter()
+                        .filter(|(p, _)| *p == page)
+                        .map(|(_, f)| f.y + f.height - below + deeper(before))
+                        .max()?
+                }
             };
             Some(((top - foot).max(0), own.is_some() && above.is_some()))
         })
@@ -7502,22 +7519,6 @@ fn family(style: &TextStyle) -> Option<String> {
     }
 }
 
-/// `over` where it says something, else `base`.
-fn merge(over: &TextStyle, base: &TextStyle) -> TextStyle {
-    TextStyle {
-        font: over.font.clone().or_else(|| base.font.clone()),
-        size: over.size.or(base.size),
-        color: over.color.or(base.color),
-        bold: over.bold.or(base.bold),
-        italic: over.italic.or(base.italic),
-        hidden: over.hidden || base.hidden,
-        spacing: over.spacing.or(base.spacing),
-        baseline: over.baseline.or(base.baseline),
-        highlight: over.highlight.or(base.highlight),
-        caps: over.caps.or(base.caps),
-    }
-}
-
 /// The quantity a formula is, when it is one quantity alone and nothing
 /// else: what `qty` and `num` make in text, and what a control's fallback
 /// shows (D-969-1).
@@ -7965,6 +7966,10 @@ struct Marks<'a> {
     /// first line inside it wherever it stands: one that shows, or with
     /// room at its top.
     led: HashSet<Location>,
+    /// The elements whose box, or a part's, keeps the leading below its last
+    /// line inside it at the foot of a column set: one with padding or a
+    /// border there.
+    footed: HashSet<Location>,
     /// The elements that ask for columns.
     columned: HashSet<Location>,
 }
@@ -7976,6 +7981,9 @@ impl Marks<'_> {
         let boxed = folio_core::layout::BlockBox::of(&block.style, props, block.span, zero, zero);
         if boxed.shows() || boxed.padding.top > zero {
             self.led.insert(block.location);
+        }
+        if boxed.padding.bottom > zero || boxed.border.bottom.is_some() {
+            self.footed.insert(block.location);
         }
         if crate::docx::columns_of(props, &block.style).is_some() {
             self.columned.insert(block.location);
@@ -8908,10 +8916,7 @@ fn inline_parts(
         let size =
             folio_component::Size::new(Abs::pt(x1 - x0) * scale.0, Abs::pt(y1 - y0) * scale.1);
         let emu = |x: f64, y: f64| -> folio_ooxml::shapes::Pt {
-            (
-                ((x - x0) * scale.0 * EMU_PER_PT).round() as i64,
-                ((y - y0) * scale.1 * EMU_PER_PT).round() as i64,
-            )
+            (emu_pt((x - x0) * scale.0), emu_pt((y - y0) * scale.1))
         };
         let paths = part
             .shapes
@@ -9340,14 +9345,14 @@ fn title_looks(
                 text.map(move |run| (run, align))
             });
             let look =
-                |(run, align): (&DeckRun, _)| (all_said(&merge(&run.style, &declared.0)), align);
+                |(run, align): (&DeckRun, _)| (all_said(&run.style.over(&declared.0)), align);
             (slide.layout, runs.map(look).collect())
         })
         .collect();
     let all: Vec<&[TitleLook]> = counted.iter().map(|(_, title)| &**title).collect();
     let common = common_look(&all, &declared);
     // Only what the master's style does not say already.
-    master.title = merge(&diff(&common.0, &declared.0), &master.title);
+    master.title = diff(&common.0, &declared.0).over(&master.title);
     master.title_align = (common.1 != Align::Start).then_some(common.1);
     let looks: Vec<TitleLook> = (0..layouts.len().max(1))
         .map(|layout| {
@@ -9373,7 +9378,7 @@ fn title_looks(
         let (style, align) = look.unwrap_or(&common);
         for paragraph in slide.title.iter_mut().flat_map(|t| &mut t.paragraphs) {
             for run in &mut paragraph.runs {
-                run.style = diff(&all_said(&merge(&run.style, &declared.0)), style);
+                run.style = diff(&all_said(&run.style.over(&declared.0)), style);
             }
             for math in &mut paragraph.math {
                 // A formula in bold text or in capitals stays as it is.
@@ -9617,7 +9622,7 @@ impl Backdrop {
         for (_, lines) in ruled::shapes(&self.ruled, laid) {
             mark(&mut fragment, lines);
         }
-        let image = render.export(&fragment, "")?;
+        let image = render.exporter.export(&fragment, "")?;
         Some(Shape::Picture {
             frame,
             picture: DeckPicture {
@@ -9885,12 +9890,7 @@ impl Look {
         if whole.is_none() && rounded {
             use folio_ooxml::shapes::Segment;
             let pt = |v: i64| v as f64 / EMU_PER_PT;
-            let to_emu = |p: folio_draw::Point| {
-                (
-                    frame.x + (p.x * EMU_PER_PT).round() as i64,
-                    frame.y + (p.y * EMU_PER_PT).round() as i64,
-                )
-            };
+            let to_emu = |p: folio_draw::Point| (frame.x + emu_pt(p.x), frame.y + emu_pt(p.y));
             let sides = self.borders.map(|o| o.map(|o| (pt(o.width), o)));
             let sides = [0, 1, 2, 3].map(|i| sides[i].as_ref().map(|(w, o)| (*w, o)));
             for (path, i) in
@@ -9966,7 +9966,7 @@ impl Look {
         let inset = |v: i64| (v - half).max(0);
         // The shape's outline runs along the middle of the border, so its
         // corners are rounded by the radius less half the border.
-        let radii = radii.map(|r| ((r * EMU_PER_PT).round() as i64 - half).max(0));
+        let radii = radii.map(|r| (emu_pt(r) - half).max(0));
         let mut left = inset(l);
         // Its text starts before it where a marker hangs out of it: its
         // shape does where it draws nothing, and the marker stays inside
@@ -10198,7 +10198,7 @@ impl<'a> Cx<'a> {
         match &self.title_font {
             Some(family) => family.clone(),
             None if self.on_template && diff(style, base).font.is_none() => None,
-            None => fonts.family(merge(style, base).font.as_ref()),
+            None => fonts.family(style.over(base).font.as_ref()),
         }
     }
 
@@ -10240,7 +10240,7 @@ impl<'a> Cx<'a> {
         }
         let own = run_style(self.props, self.step_style(item.location, &item.style));
         let own = fonts.refer(&own);
-        let text = text.map_or_else(|| own.clone(), |text| merge(text, &own));
+        let text = text.map_or_else(|| own.clone(), |text| text.over(&own));
         let marker = fonts.refer(&self.step_text(item.location, style));
         let set = |on: Option<bool>| on == Some(true);
         if set(marker.bold) != set(text.bold)
@@ -10282,14 +10282,14 @@ impl<'a> Cx<'a> {
         at: Span,
         fonts: &ThemeFonts,
     ) {
-        let bold = merge(style, base).bold == Some(true);
-        let italic = merge(style, base).italic == Some(true);
+        let bold = style.over(base).bold == Some(true);
+        let italic = style.over(base).italic == Some(true);
         // A title part's run is written in the master's title font,
         // whatever font a step gives it.
         let font = self.title_font.is_none() && style.font != plain.font;
         if !font
-            && bold == (merge(plain, base).bold == Some(true))
-            && italic == (merge(plain, base).italic == Some(true))
+            && bold == (plain.over(base).bold == Some(true))
+            && italic == (plain.over(base).italic == Some(true))
         {
             return;
         }
@@ -11146,7 +11146,7 @@ impl<'a> Cx<'a> {
                         (Some(item), Some(segment), Some(marker))
                             if paragraph.paragraph.text.starts_with(marker.as_str()) =>
                         {
-                            let first = runs.first().map(|run| merge(&run.style, base));
+                            let first = runs.first().map(|run| run.style.over(base));
                             self.marker_look(item, &segment.style, first.as_ref(), fonts)
                         }
                         _ => MarkerLook::default(),
@@ -11416,8 +11416,8 @@ impl<'a> Cx<'a> {
             .unwrap_or_default();
         self.step = step;
         let text = folio_core::layout::BoxText::new(
-            self.render.db,
-            self.render.build,
+            self.render.exporter.db,
+            self.render.exporter.build,
             self.props,
             placeholder.paragraph,
         );
@@ -12925,8 +12925,8 @@ impl<'a> Cx<'a> {
         let stored = match loaded.image.format() {
             ImageFormat::Png => Image::Png(bytes),
             ImageFormat::Jpeg if upright => Image::Jpeg(bytes),
-            other => match self.render.image(&loaded.image, loaded.size) {
-                Some(image) => vector(image, &loaded.image),
+            other => match self.render.exporter.image(&loaded.image, loaded.size) {
+                Some(image) => image,
                 None => {
                     self.warn_once(
                         "image-format",
@@ -13228,7 +13228,7 @@ impl<'a> Cx<'a> {
                                 if self.math_bold(math) {
                                     style.bold = Some(true);
                                 }
-                                let set = merge(&style, base);
+                                let set = style.over(base);
                                 let family = self.written_family(&style, base, fonts);
                                 let pieces = self.quantity_pieces(
                                     quantity,
@@ -13271,7 +13271,7 @@ impl<'a> Cx<'a> {
                             if folio_ooxml::omml::fits(&math.formula) {
                                 // As Office Math, in the text's size and
                                 // colour (SPEC §8.3).
-                                let set = merge(&style, base);
+                                let set = style.over(base);
                                 let bold = self.math_bold(math);
                                 self.inline_math.push(InlineMath {
                                     at: runs.len(),
@@ -14089,6 +14089,9 @@ struct Extents {
     /// The blocks whose first line starts a column set of one column, which
     /// layout keeps the leading above it outside of (SPEC §3.3).
     unled: HashSet<Location>,
+    /// The blocks whose last line ends a column set, which layout keeps the
+    /// leading below it outside of too (SPEC §3.3).
+    unled_below: HashSet<Location>,
     /// The left and right edges of the column set of one column each block
     /// in one stands in, in EMU.
     single: HashMap<Location, (i64, i64)>,
@@ -14420,6 +14423,7 @@ fn boxes(
     let Marks {
         markers,
         led,
+        footed,
         columned,
     } = marks;
     type On = Vec<(
@@ -14438,6 +14442,7 @@ fn boxes(
         first_lines: HashMap<Location, FirstLine>,
         lone: HashMap<Location, i64>,
         led: &'w HashSet<Location>,
+        footed: &'w HashSet<Location>,
         columned: &'w HashSet<Location>,
         /// The innermost column set, where it is one of one column: its
         /// element, its corner and its width.
@@ -14446,13 +14451,25 @@ fn boxes(
         columns: Option<Location>,
         /// Whether a box there keeps the leading at the set's top.
         kept: bool,
+        /// The foot of the innermost column set, of one column or more.
+        foot: Option<Abs>,
+        /// Whether a box in it keeps the leading at its foot.
+        kept_below: bool,
         unled: HashSet<Location>,
+        unled_below: HashSet<Location>,
         single: HashMap<Location, (i64, i64)>,
     }
     impl Walk<'_> {
         fn walk(&mut self, fragment: &Fragment, origin: folio_component::Point, page: usize) {
             let location = fragment.location();
             let outer = (self.set, self.columns, self.kept);
+            let below = (self.foot, self.kept_below);
+            if fragment.one_column || self.columned.contains(&location) {
+                self.foot = Some(origin.y + fragment.size.height);
+                self.kept_below = false;
+            } else {
+                self.kept_below |= self.footed.contains(&location);
+            }
             if fragment.one_column {
                 self.set = Some((location, origin, fragment.size.width));
                 self.columns = self.columns.filter(|of| *of != location);
@@ -14496,6 +14513,14 @@ fn boxes(
                 {
                     self.unled.insert(location);
                 }
+                let foot = origin.y + fragment.size.height;
+                let ends = |set: Abs| (set - foot).to_pt().abs() < 0.01;
+                // By the last of its boxes, as one of them may end a column
+                // that it goes on from.
+                match self.foot.is_some_and(ends) && !self.kept_below {
+                    true => self.unled_below.insert(location),
+                    false => self.unled_below.remove(&location),
+                };
                 self.first_lines.entry(location).or_insert_with(|| {
                     let marker = self.markers.get(&location);
                     let marker =
@@ -14535,6 +14560,7 @@ fn boxes(
                 }
             }
             (self.set, self.columns, self.kept) = outer;
+            (self.foot, self.kept_below) = below;
         }
     }
     let mut walk = Walk {
@@ -14547,11 +14573,15 @@ fn boxes(
         first_lines: HashMap::new(),
         lone: HashMap::new(),
         led,
+        footed,
         columned,
         set: None,
         columns: None,
         kept: false,
+        foot: None,
+        kept_below: false,
         unled: HashSet::new(),
+        unled_below: HashSet::new(),
         single: HashMap::new(),
     };
     for (i, page) in pages.pages.iter().enumerate() {
@@ -14563,6 +14593,7 @@ fn boxes(
         first_lines,
         lone,
         unled,
+        unled_below,
         single,
         ..
     } = walk;
@@ -14583,6 +14614,7 @@ fn boxes(
         first_lines,
         lone,
         unled,
+        unled_below,
         single,
         ..Extents::default()
     };
@@ -14919,7 +14951,7 @@ fn place(
                 let shapes = match &native.missing {
                     Some(missing) => own.map(|(_, size)| {
                         missing
-                            .drawing(size, render.db.layout_cache())
+                            .drawing(size, render.exporter.db.layout_cache())
                             .map(Box::new)
                     }),
                     None => plain
@@ -15171,7 +15203,10 @@ fn place(
                 math,
             } => {
                 let (frame, shape) = match laid.and_then(|(frame, _, fragment)| {
-                    render.export(fragment, &alt).map(|image| (frame, image))
+                    render
+                        .exporter
+                        .export(fragment, &alt)
+                        .map(|image| (frame, image))
                 }) {
                     Some((frame, image)) => (
                         frame,
@@ -15292,18 +15327,11 @@ fn inner_box(
     })
 }
 
-/// Exports laid-out boxes and images as pictures (SPEC §9.4), in the
-/// build's fonts: each face read the first time a glyph run names it, and
-/// the fonts of text in SVG images only when one is drawn.
+/// What exports boxes and images as pictures, and what the slides' shapes
+/// leave for the export report.
 struct Render<'a> {
-    db: &'a dyn Db,
-    build: Build<'a>,
-    fonts: &'a folio_core::fonts::Fonts,
-    faces: Vec<OnceCell<Option<folio_fonts::Font>>>,
-    svg: OnceCell<Option<std::sync::Arc<folio_render::fontdb::Database>>>,
-    outlines: folio_render::Outlines,
-    /// The boxes exported as pictures ([`Made::exported`]).
-    exported: Vec<Fragment>,
+    /// Its boxes exported are [`Made::exported`].
+    exporter: Exporter<'a>,
     /// The backdrops written as pictures where they could not be shapes,
     /// for the export report.
     pictures: Vec<folio_ooxml::shapes::Fallback>,
@@ -15322,25 +15350,10 @@ struct Render<'a> {
     reported_boxes: HashSet<(Span, Location)>,
 }
 
-#[cfg(test)]
-thread_local! {
-    /// How many boxes [`export_box`] has exported on this thread, for the
-    /// tests.
-    pub(crate) static EXPORTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 impl<'a> Render<'a> {
     fn new(db: &'a dyn Db, build: Build<'a>) -> Self {
-        let fonts = folio_core::fonts::fonts(db, build.project(db));
-        db.layout_cache().exporting();
         Self {
-            db,
-            build,
-            fonts,
-            faces: (0..fonts.faces().len()).map(|_| OnceCell::new()).collect(),
-            svg: OnceCell::new(),
-            outlines: folio_render::Outlines::default(),
-            exported: Vec::new(),
+            exporter: Exporter::new(db, build),
             pictures: Vec::new(),
             placed: Vec::new(),
             over_text: Vec::new(),
@@ -15348,207 +15361,6 @@ impl<'a> Render<'a> {
             ruled: HashSet::new(),
             reported_boxes: HashSet::new(),
         }
-    }
-
-    /// Exports a box, with its description.
-    fn export(&mut self, fragment: &Fragment, alt: &str) -> Option<Image> {
-        let image = self.svg_of(fragment, Some(alt))?;
-        self.exported.push(fragment.clone());
-        Some(image)
-    }
-
-    /// A box as an SVG drawing with a PNG fallback, and its description,
-    /// through the world's export cache ([`export_box`]).
-    fn svg_of(&mut self, fragment: &Fragment, alt: Option<&str>) -> Option<Image> {
-        // The outlines cache leaves `self` while the fonts are borrowed.
-        let mut outlines = std::mem::take(&mut self.outlines);
-        let this = &*self;
-        let image = export_box(
-            this.db,
-            fragment,
-            alt,
-            &RenderFonts(this),
-            &|id| this.face(id).cloned(),
-            &mut outlines,
-        );
-        self.outlines = outlines;
-        image
-    }
-
-    /// The face of a font id, read the first time it is asked for: the
-    /// face exports draw and are keyed by.
-    fn face(&self, id: folio_component::FontId) -> Option<&folio_fonts::Font> {
-        let index = usize::try_from(id.0).ok()?;
-        self.faces
-            .get(index)?
-            .get_or_init(|| self.fonts.faces().get(index)?.font())
-            .as_ref()
-    }
-
-    /// An image PowerPoint does not read as it is (WebP, GIF, SVG, PDF, or
-    /// a JPEG to turn), drawn as an SVG drawing with a PNG fallback at its
-    /// natural size, its SVG text in the project's fonts as in PDF.
-    fn image(
-        &mut self,
-        image: &folio_component::Image,
-        size: folio_component::Size,
-    ) -> Option<Image> {
-        use folio_component::{ImageBox, Point};
-        let mut fragment = Fragment::new(size);
-        fragment.items.push((
-            Point::zero(),
-            FragmentItem::Image(ImageBox::new(size, image.clone(), Location::DETACHED)),
-        ));
-        self.svg_of(&fragment, None)
-    }
-}
-
-/// An image's picture for an Office file with the SVG drawing itself,
-/// recoloured and written again, in place of the SVG of Folio's
-/// rendering, where it has no text, keeping the rendering's PNG fallback
-/// (SPEC §11.2, §11.3, #1642), so that Word and PowerPoint draw it as
-/// vectors.
-pub(crate) fn vector(exported: Image, image: &folio_component::Image) -> Image {
-    match (exported, folio_core::image::office_svg(image)) {
-        (Image::Svg { fallback, .. }, Some(svg)) => Image::Svg { svg, fallback },
-        (exported, _) => exported,
-    }
-}
-
-/// A box exported as a picture for an Office file (SPEC §9.4): an SVG
-/// drawing with a PNG fallback, through the world's export cache, by the
-/// box, its description, the export's options, the faces its glyph runs
-/// name (`face`, which `fonts` draws) and, for a box with an SVG image,
-/// the fonts of text in SVG images, which the export is given only then.
-/// Both Office writers export through it.
-pub(crate) fn export_box(
-    db: &dyn Db,
-    fragment: &Fragment,
-    alt: Option<&str>,
-    fonts: &dyn folio_render::Fonts,
-    face: &dyn Fn(folio_component::FontId) -> Option<folio_fonts::Font>,
-    outlines: &mut folio_render::Outlines,
-) -> Option<Image> {
-    use folio_core::layout::ExportKey;
-    use std::sync::Arc;
-    let options = folio_render::ExportOptions::default();
-    // Every option is part of the key.
-    let folio_render::ExportOptions { dpi, require_alt } = options;
-    let svg = ExportKey::reads_svg_fonts(fragment).then(|| fonts.svg_fonts());
-    let read = svg
-        .clone()
-        .map(|svg| svg.map(|fonts| fonts as Arc<dyn std::any::Any + Send + Sync>));
-    let key = ExportKey {
-        fragment: fragment.clone(),
-        alt: alt.map(Into::into),
-        options: (dpi.to_bits(), require_alt),
-        faces: ExportKey::faces_named(fragment)
-            .into_iter()
-            .map(|id| (id, face(id)))
-            .collect(),
-    };
-    let faces = key.faces.clone();
-    let exported = db.layout_cache().export(key, read, || {
-        #[cfg(test)]
-        EXPORTS.with(|n| n.set(n.get() + 1));
-        // The export reads the fonts of text in SVG images it is keyed by
-        // and no others, so that a hit and a miss read the same queries.
-        let fonts = Keyed {
-            faces,
-            svg: svg.flatten(),
-        };
-        let (svg, fallback) =
-            folio_render::export_svg(fragment, alt, &fonts, outlines, &options).ok()?;
-        let ahead = rayon::current_num_threads() > 1
-            && fallback.pixels() <= MAX_AHEAD
-            && !fallback.shows_image();
-        let png: folio_core::layout::LaterBytes = if ahead {
-            make_ahead(move || {
-                fallback
-                    .png(&fonts, &mut folio_render::Outlines::default())
-                    .expect("a fallback of a size checked is written")
-            })
-        } else {
-            let png = fallback.png(&fonts, outlines).ok()?;
-            Arc::new(std::sync::LazyLock::new(Box::new(move || Ok(png))))
-        };
-        Some(Arc::new((svg, png)))
-    });
-    exported.map(|exported| Image::Svg {
-        svg: exported.0.clone(),
-        fallback: exported.1.clone().into(),
-    })
-}
-
-/// The most pixels of a fallback made ahead, a little more than an A4 page
-/// has at 300 dpi: larger ones are made at once by the writer itself, so
-/// that their pixels are never in memory together. So is one that shows an
-/// image, which may be decoded to far more pixels than its own: the writer
-/// keeps the images it decoded, so one shown twice is decoded once. With one
-/// thread every fallback is, which also keeps the work on the thread that
-/// the instruction-count benchmarks measure.
-const MAX_AHEAD: u64 = 10_000_000;
-
-/// Bytes made on another thread of the caller's `rayon` pool while the
-/// caller goes on (D-1907-2). `make` must be pure and wait for nothing, so
-/// that whoever reads the bytes waits for work that goes on; a panic of its
-/// is for them, with its message.
-fn make_ahead(make: impl FnOnce() -> Vec<u8> + Send + 'static) -> folio_core::layout::LaterBytes {
-    use std::panic::{AssertUnwindSafe, catch_unwind};
-    use std::sync::{Arc, LazyLock};
-    let later: folio_core::layout::LaterBytes = Arc::new(LazyLock::new(Box::new(move || {
-        catch_unwind(AssertUnwindSafe(make))
-            .map_err(|payload| crate::panic_message(&*payload).into())
-    })));
-    let ahead = later.clone();
-    rayon::spawn(move || {
-        LazyLock::force(&ahead);
-    });
-    later
-}
-
-/// The faces and the fonts of text in SVG images that an export is keyed
-/// by ([`export_box`]).
-struct Keyed {
-    faces: Vec<(folio_component::FontId, Option<folio_fonts::Font>)>,
-    svg: Option<std::sync::Arc<folio_render::fontdb::Database>>,
-}
-
-impl folio_render::Fonts for Keyed {
-    fn font(&self, id: folio_component::FontId) -> Option<folio_render::FontBytes<'_>> {
-        let at = self.faces.binary_search_by_key(&id, |(id, _)| *id).ok()?;
-        let font = self.faces[at].1.as_ref()?;
-        Some(folio_render::FontBytes {
-            data: font.data(),
-            index: font.index(),
-        })
-    }
-
-    fn svg_fonts(&self) -> Option<std::sync::Arc<folio_render::fontdb::Database>> {
-        self.svg.clone()
-    }
-}
-
-/// The fonts of a [`Render`], as `folio-render` reads them.
-struct RenderFonts<'r, 'a>(&'r Render<'a>);
-
-impl folio_render::Fonts for RenderFonts<'_, '_> {
-    fn font(&self, id: folio_component::FontId) -> Option<folio_render::FontBytes<'_>> {
-        let font = self.0.face(id)?;
-        Some(folio_render::FontBytes {
-            data: font.data(),
-            index: font.index(),
-        })
-    }
-
-    fn svg_fonts(&self) -> Option<std::sync::Arc<folio_render::fontdb::Database>> {
-        self.0
-            .svg
-            .get_or_init(|| {
-                let fonts = crate::pipeline::build_svg_fonts(self.0.db, self.0.build);
-                (!fonts.is_empty()).then(|| fonts.database())
-            })
-            .clone()
     }
 }
 
@@ -15721,6 +15533,7 @@ fn tab_after_marker(runs: &mut [DeckRun], end: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::office_pictures::EXPORTS;
     use crate::{Target, World};
 
     /// A stylesheet that sets the document in `font`, but for the title,

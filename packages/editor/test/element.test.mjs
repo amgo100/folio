@@ -12,19 +12,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
-import { existsSync, readFileSync } from "node:fs";
-import { createRequire, stripTypeScriptTypes } from "node:module";
-import { join, normalize } from "node:path";
+import { join } from "node:path";
 
-const require = createRequire(import.meta.url);
-let chromium = null;
-try {
-  const playwright = require("playwright");
-  if (existsSync(playwright.chromium.executablePath())) chromium = playwright.chromium;
-} catch {
-  // No Playwright: skipped.
-}
+import { chromium, serve } from "../../test/browser.mjs";
 
 const here = import.meta.dirname;
 const roots = {
@@ -77,33 +67,8 @@ const page = `<!doctype html>
   window.ready = el.edit(new EditorCoreClient(channel.port1), "main.fol").then(() => el.usesEditContext);
 </script>`;
 
-function serveFiles() {
-  return createServer((req, res) => {
-    const url = new URL(req.url, "http://localhost");
-    if (url.pathname === "/") {
-      res.writeHead(200, { "content-type": "text/html" });
-      res.end(page);
-      return;
-    }
-    const [, root, ...rest] = url.pathname.split("/");
-    const base = roots[root];
-    const path = base && normalize(join(base, ...rest));
-    if (!path || !path.startsWith(base) || !existsSync(path)) {
-      res.writeHead(404);
-      res.end();
-      return;
-    }
-    let text = readFileSync(path, "utf8");
-    if (path.endsWith(".ts")) text = stripTypeScriptTypes(text);
-    for (const [from, to] of bare) text = text.replaceAll(`from ${from}`, `from ${to}`);
-    res.writeHead(200, { "content-type": "text/javascript" });
-    res.end(text);
-  });
-}
-
 test("typing English, Polish and pinyin through EditContext reaches the core", { skip: !chromium }, async () => {
-  const server = serveFiles();
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const server = await serve(page, roots, { bare });
   const browser = await chromium.launch();
   try {
     const tab = await browser.newPage();
@@ -241,8 +206,7 @@ test("typing English, Polish and pinyin through EditContext reaches the core", {
 });
 
 test("a double click selects the word, and the browser selects nothing (#2118)", { skip: !chromium }, async () => {
-  const server = serveFiles();
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const server = await serve(page, roots, { bare });
   const browser = await chromium.launch();
   try {
     const tab = await browser.newPage();
@@ -295,8 +259,7 @@ test("a double click selects the word, and the browser selects nothing (#2118)",
 });
 
 test("a layout leaves the caret's line where it stands in a window that scrolls as a whole (#2103)", { skip: !chromium }, async () => {
-  const server = serveFiles();
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const server = await serve(page, roots, { bare });
   const browser = await chromium.launch();
   try {
     const tab = await browser.newPage({ viewport: { width: 700, height: 200 } });

@@ -1143,7 +1143,7 @@ impl Server<'_> {
                 "range": range,
                 "text": text,
                 "selector": selector,
-                "origin": origin_name(decl.origin),
+                "origin": decl.origin.name(),
                 "specificity": decl.specificity.map(|s| [s.0, s.1, s.2]),
                 "override": decl.is_override(),
                 "fits": decl.fits,
@@ -2083,22 +2083,6 @@ fn completion_item(item: folio::complete::Item, range: lsp::Range) -> lsp::Compl
             item.insert.to_string(),
         ))),
         ..lsp::CompletionItem::default()
-    }
-}
-
-/// The name of a cascade origin in `folio/styles` (SPEC §5.1).
-fn origin_name(origin: folio::style::Origin) -> &'static str {
-    use folio::style::Origin as O;
-    match origin {
-        O::Default => "default",
-        O::Base => "base",
-        O::ComponentDefault => "component",
-        O::Theme => "theme",
-        O::Project => "project",
-        O::Variant => "variant",
-        O::Target => "target",
-        O::Overrides => "overrides",
-        O::Local => "local",
     }
 }
 

@@ -9,7 +9,7 @@ import { EditorSession } from "@folio/editor";
 import type { FolioEditorElement } from "@folio/editor/element";
 
 import type { BufferChange } from "../shared/messages.ts";
-import type { StudioClient } from "./app.ts";
+import type { StudioClient } from "./client.ts";
 
 /** A second page editor laid out for another variant of the project. */
 export class ComparePane {

@@ -198,6 +198,7 @@ export class FolioEditorElement extends HTMLElement {
     // A choice still pending is of the pages taken away.
     this.pointerSeq++;
     this.unsubscribe?.();
+    if (this.unsubscribe) this.current?.drew(false);
     this.input?.detach();
     this.unsubscribe = null;
     this.input = null;
@@ -497,6 +498,7 @@ export class FolioEditorElement extends HTMLElement {
       }
       p.overlay.replaceChildren();
     });
+    session.drew();
     const pct = (v: number, of: number) => `${(v / of) * 100}%`;
     const box = (page: number, cls: string, x: number, y: number, w: number, h: number) => {
       const p = this.pages[page];

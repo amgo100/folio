@@ -411,6 +411,7 @@ fn measure<'a>(
     let mut marks = Marks {
         markers: &cx.markers,
         led: HashSet::new(),
+        footed: HashSet::new(),
         columned: HashSet::new(),
     };
     // What only the text in grids' cells needs.
@@ -422,7 +423,7 @@ fn measure<'a>(
             .iter()
             .filter_map(|at| {
                 let block = cx.blocks.get(at)?;
-                Some((*at, leading_of(cx.render.fonts, cx.props, block)))
+                Some((*at, leading_of(cx.render.exporter.fonts, cx.props, block)))
             })
             .collect();
     }

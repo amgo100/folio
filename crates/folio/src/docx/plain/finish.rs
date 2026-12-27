@@ -18,10 +18,10 @@ use super::super::body::{
     Boxes, Draft, Item, Within, in_effect, is_mark, merge_paragraph, push_text,
 };
 use super::super::drawing::{FloatKind, Side};
-use super::super::rounded::emu;
 use super::super::tables::{Look, table_styles};
 use super::super::{Cx, notes};
 use super::{Container, Kind, lines_in, state};
+use crate::office_shapes::emu;
 
 /// The body, the pictures' boxes, the paragraph and character styles and
 /// the table styles.
@@ -146,7 +146,7 @@ pub(in crate::docx) fn finish(
     });
     (
         body,
-        std::mem::take(&mut cx.render.exported),
+        std::mem::take(&mut cx.render.exporter.exported),
         plain.made.styles,
         table_styles,
     )

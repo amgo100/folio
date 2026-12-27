@@ -238,14 +238,7 @@ impl Docx {
         let mut pkg = Package::new();
         let document = pkg.add_part(DOCUMENT, content_type::DOCX_DOCUMENT, Vec::new())?;
         pkg.relate_package(rel_type::OFFICE_DOCUMENT, document);
-        if self.metadata.title.is_some() || self.metadata.subject.is_some() {
-            let core = pkg.add_part(
-                "/docProps/core.xml",
-                content_type::CORE_PROPERTIES,
-                self.core_xml(),
-            )?;
-            pkg.relate_package(rel_type::CORE_PROPERTIES, core);
-        }
+        self.metadata.write(&mut pkg)?;
         let mut used: Vec<String> = Vec::new();
         // The styles of paragraphs that name a list themselves, or that Enter
         // repeats.
@@ -528,29 +521,6 @@ impl Docx {
             kept.push(Section::new(self.page));
         }
         kept
-    }
-
-    /// The core properties: the title and subject, and no date.
-    fn core_xml(&self) -> Vec<u8> {
-        let mut w = XmlWriter::new();
-        w.start(
-            "cp:coreProperties",
-            &[
-                (
-                    "xmlns:cp",
-                    "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
-                ),
-                ("xmlns:dc", "http://purl.org/dc/elements/1.1/"),
-            ],
-        );
-        if let Some(title) = &self.metadata.title {
-            w.text_element("dc:title", &[], title);
-        }
-        if let Some(subject) = &self.metadata.subject {
-            w.text_element("dc:subject", &[], subject);
-        }
-        w.end("cp:coreProperties");
-        w.finish()
     }
 }
 

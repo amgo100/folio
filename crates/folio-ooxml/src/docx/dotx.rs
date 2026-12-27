@@ -2425,7 +2425,7 @@ fn add_part(
         }
         None => {
             copied.counts[2] += 1;
-            let ext = media_ext(name, &part.bytes);
+            let ext = crate::media::media_ext(name, &part.bytes);
             let kind = media_type(&ext);
             (
                 format!("/word/media/template{}.{ext}", copied.counts[2]),
@@ -2496,30 +2496,6 @@ fn renumber_drawings(bytes: &[u8], mut next: u64) -> Vec<u8> {
         });
         true
     })
-}
-
-/// The extension of a template's media part, from its file name, or for
-/// an image stored without one, from its first bytes.
-fn media_ext(name: &str, bytes: &[u8]) -> String {
-    let file = name.rsplit('/').next().unwrap_or(name);
-    if let Some((_, ext)) = file.rsplit_once('.')
-        && !ext.is_empty()
-        && ext.bytes().all(|b| b.is_ascii_alphanumeric())
-    {
-        return ext.to_ascii_lowercase();
-    }
-    let sniffed = if bytes.starts_with(b"\x89PNG") {
-        "png"
-    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        "jpeg"
-    } else if bytes.starts_with(b"GIF8") {
-        "gif"
-    } else if bytes.starts_with(b"BM") {
-        "bmp"
-    } else {
-        "bin"
-    };
-    sniffed.to_owned()
 }
 
 fn media_type(ext: &str) -> &'static str {

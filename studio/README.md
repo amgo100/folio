@@ -144,7 +144,9 @@ Three processes:
   edit without the page (#147).
 - **Renderer** (`src/renderer/`): an `EditorSession` on the core, drawn and
   typed into by `<folio-editor>`, and `Panels` on the same session with
-  their web components. Save (Ctrl+S) saves every modified buffer, as the core
+  their web components. `app.ts` starts the page, and `StudioWindow`
+  (`window.ts`) follows the project and puts the window's parts together,
+  each in a module of its own that its header lists. Save (Ctrl+S) saves every modified buffer, as the core
   does by itself a second after the last edit; undo and
   redo in the Edit menu are the session's. It runs sandboxed, without Node.
   After each full layout it asks the core for the build's misspelled
