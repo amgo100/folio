@@ -9,6 +9,8 @@ use folio::{
 };
 use folio_component::Value;
 
+use super::support::{self, runs};
+
 /// A5 with margins of 15mm, but 25mm inside: a body of 108mm by 180mm.
 // Figures stay where they are written, as blocks of the flow (SPEC §7.5).
 const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
@@ -22,18 +24,17 @@ fn world(style: &str, text: &str) -> World {
                     [variants.exam]\ntargets = [\"pdf\"]\n\n\
                     [variants.markscheme]\ntargets = [\"pdf\"]\n\
                     styles = [\"styles/markscheme.fsty\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world
-        .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
-        .unwrap();
-    world
-        .set_source(
-            "styles/markscheme.fsty",
-            "figure.answer { display: block; }\n",
-        )
-        .unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(
+        manifest,
+        &[
+            ("styles/main.fsty", &format!("{PAGE}{style}")),
+            (
+                "styles/markscheme.fsty",
+                "figure.answer { display: block; }\n",
+            ),
+            ("main.fol", text),
+        ],
+    )
 }
 
 fn exam() -> Option<Name> {
@@ -100,18 +101,6 @@ fn body(page: &Page) -> (Point, &Fragment) {
             _ => None,
         })
         .expect("a page holds its body")
-}
-
-/// Every glyph run of a fragment, with its origin.
-fn runs(fragment: &Fragment, at: Point, out: &mut Vec<(Point, String)>) {
-    for (pos, item) in &fragment.items {
-        let here = Point::new(at.x + pos.x, at.y + pos.y);
-        match item {
-            FragmentItem::Group(group) => runs(group, here, out),
-            FragmentItem::Text(run) => out.push((here, run.text.to_string())),
-            _ => {}
-        }
-    }
 }
 
 /// Where a word is first drawn: its page and its origin on the page.

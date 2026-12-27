@@ -7,14 +7,15 @@ use std::io::{Cursor, Read};
 use folio::{BuildKey, DirectReason, Fragment, FragmentItem, ReportItem, Target, World};
 use folio_component::{Color, Paint};
 
+use super::support::manifest;
+
 fn world(style: &str) -> World {
     world_with(style, "")
 }
 
 /// [`world`] with arguments in the panel's call.
 fn world_with(style: &str, args: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(

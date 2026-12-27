@@ -6,6 +6,8 @@
 use folio::leaks::{LEAK, LEAK_TEXT};
 use folio::{Name, Target, World};
 
+use super::support::{self, manifest};
+
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\n\
                         styles = [\"paper.fsty\"]\n\n\
@@ -18,9 +20,7 @@ const STYLE: &str = "figure.answer { display: none; }\n\
 const ADDRESS: &str = "https://example.org/physics/past-papers/2019/paper-2-mark-scheme";
 
 fn leaks(main: &str) -> Vec<String> {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("paper.fsty", STYLE).unwrap();
-    world.set_source("main.fol", main).unwrap();
+    let world = support::world(MANIFEST, &[("paper.fsty", STYLE), ("main.fol", main)]);
     let exam = Name::new("exam").unwrap();
     folio::check_leaks(&world, Target::Pdf, Some(&exam), None)
         .unwrap()
@@ -69,7 +69,7 @@ fn a_shown_links_text_is_shown_text() {
 /// scheme, or an address without one, is an error at the address.
 #[test]
 fn a_link_opens_web_and_email_addresses_only() {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let manifest = manifest!("");
     let errors = |address: &str| -> Vec<(String, String)> {
         let mut world = World::new(manifest).unwrap();
         let main = format!("See #link(\"{address}\")[the page].\n");

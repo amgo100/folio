@@ -4,26 +4,18 @@
 //! warning once per element.
 
 use ecow::EcoVec;
-use folio::{Name, Registry, Severity, Target, World};
+use folio::{Registry, Severity, Target, World};
 use folio_component::{
     Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
     ElementSchema, Fallback, FieldDecl, FieldType, MappingDecl, TemplateDecl,
 };
 
-const MANIFEST: &str = "\
-[project]
-entry = \"main.fol\"
-edition = \"2027\"
-compiler = \"0.0.0\"
+use super::support::{self, manifest, name};
 
-[variants.slides]
-targets = [\"pdf\", \"docx\", \"pptx\"]
-
-[components]
-exam = {}
-plot = {}
-widgets = { version = \"0.0.0\" }
-";
+const MANIFEST: &str = manifest!(
+    "\n[variants.slides]\ntargets = [\"pdf\", \"docx\", \"pptx\"]\n\n\
+     [components]\nexam = {}\nplot = {}\nwidgets = { version = \"0.0.0\" }\n"
+);
 
 const MAIN: &str = "\
 #widgets.card[A ball is thrown upwards.]
@@ -42,10 +34,6 @@ const MAIN: &str = "\
 
 A stamp: #widgets.stamp(code: \"A1\"), and a #widgets.tag[tagged] word.
 ";
-
-fn name(text: &str) -> Name {
-    Name::new(text).unwrap()
-}
 
 /// A component that maps only `native` to PPTX, and its other elements
 /// to DOCX at most.
@@ -211,13 +199,7 @@ fn generated_drawings_map_as_drawings() {
     // The deck shows the plot as a picture with its description.
     let compiled = folio::compile(&world, Target::Pptx, Some(&name("slides"))).unwrap();
     let bytes = compiled.output.expect("a PPTX build writes a file");
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
-    let mut slide = String::new();
-    std::io::Read::read_to_string(
-        &mut archive.by_name("ppt/slides/slide1.xml").unwrap(),
-        &mut slide,
-    )
-    .unwrap();
+    let slide = support::read_part(&bytes, "ppt/slides/slide1.xml");
     assert!(slide.contains("<p:pic>"), "{slide}");
     assert!(slide.contains("descr=\"A parabola.\""), "{slide}");
 

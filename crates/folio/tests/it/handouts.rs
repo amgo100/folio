@@ -3,7 +3,9 @@
 //! step, laid out by the deck of the handout, followed by its handout
 //! notes.
 
-use folio::{Fragment, FragmentItem, Name, Pages, Target, World};
+use folio::{Fragment, FragmentItem, Pages, Target, World};
+
+use super::support::{variant, variant_messages as messages};
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                         lang = \"en\"\nstyles = [\"styles/deck.fsty\"]\n\n\
@@ -41,23 +43,10 @@ fn world(handout: &str) -> World {
     world
 }
 
-fn variant(name: &str) -> Option<Name> {
-    Some(Name::new(name).unwrap())
-}
-
 fn pages(world: &World, name: &str) -> Pages {
     folio::pages(world, Target::Pdf, variant(name).as_ref())
         .unwrap()
         .unwrap()
-}
-
-fn messages(world: &World, name: &str) -> Vec<String> {
-    folio::compile(world, Target::Pdf, variant(name).as_ref())
-        .unwrap()
-        .diagnostics
-        .iter()
-        .map(|d| d.message.to_string())
-        .collect()
 }
 
 /// The text a fragment shows, its runs joined by spaces.

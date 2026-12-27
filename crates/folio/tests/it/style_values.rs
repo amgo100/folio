@@ -7,7 +7,9 @@
 //! style and a colour. A length is judged wherever it applies: its em part
 //! and its absolute part apart.
 
-use folio::{Severity, Target, World};
+use folio::{Severity, Target};
+
+use super::support;
 
 const MANIFEST: &str = r#"
 [project]
@@ -24,9 +26,7 @@ fn errors(style: &str) -> Vec<String> {
 
 /// The errors a build of this content with this stylesheet reports.
 fn errors_of(style: &str, text: &str) -> Vec<String> {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("styles/main.fsty", style).unwrap();
-    world.set_source("main.fol", text).unwrap();
+    let world = support::world(MANIFEST, &[("styles/main.fsty", style), ("main.fol", text)]);
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
     compiled
         .diagnostics

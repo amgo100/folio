@@ -6,17 +6,12 @@ use folio::diag::{self, Files, Position, TextFiles};
 use folio::{Diagnostic, Fix, Name, Target, World};
 use folio_syntax::{DiagSpan, Span, SubRange, SyntaxNode};
 
-const MANIFEST: &str = "\
-[project]
-entry = \"main.fol\"
-edition = \"2027\"
-compiler = \"0.0.0\"
-";
+use super::support::{self, manifest};
+
+const MANIFEST: &str = manifest!("");
 
 fn world(main: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fol", main)])
 }
 
 /// The span of the first node in a file whose text is `text`.
@@ -252,11 +247,7 @@ fn manifest_errors_render_from_text() {
 
 #[test]
 fn the_world_resolves_the_manifest() {
-    let mut world = World::new(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-         [variants.exam]\ntargets = [\"pdf\"]\n",
-    )
-    .unwrap();
+    let mut world = World::new(manifest!("[variants.exam]\ntargets = [\"pdf\"]\n")).unwrap();
     let exam = Name::new("exam").unwrap();
     let compiled = folio::compile(&world, Target::Pdf, Some(&exam)).unwrap();
     let text = diag::render(&world, &compiled.diagnostics, false);
@@ -265,10 +256,10 @@ fn the_world_resolves_the_manifest() {
 
     // A new manifest moves the entry; the world resolves against its text.
     world
-        .set_manifest(
-            "# Physics\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-             compiler = \"0.0.0\"\n[variants.exam]\ntargets = [\"pdf\"]\n",
-        )
+        .set_manifest(manifest!(
+            "# Physics\n",
+            "[variants.exam]\ntargets = [\"pdf\"]\n"
+        ))
         .unwrap();
     let compiled = folio::compile(&world, Target::Pdf, Some(&exam)).unwrap();
     let text = diag::render(&world, &compiled.diagnostics, false);

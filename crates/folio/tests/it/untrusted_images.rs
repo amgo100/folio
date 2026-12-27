@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 use folio::{Diagnostic, Severity, Target, World};
 
+use super::support::manifest;
+
 const FORM_CYCLE: &[u8] = include_bytes!("../../../folio-core/tests/untrusted/form-cycle.pdf");
 const FORM_CYCLE_ONCE: &[u8] =
     include_bytes!("../../../folio-core/tests/untrusted/form-cycle-once.pdf");
@@ -38,8 +40,7 @@ const INLINE_IMAGES_NESTED: &[u8] =
 const BOUND: Duration = Duration::from_secs(60);
 
 fn world(bytes: Vec<u8>, name: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en-GB\"\n";
+    let manifest = manifest!("lang = \"en-GB\"\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(
@@ -420,8 +421,7 @@ fn a_large_image_drawn_over_and_over() {
 fn a_figure_whose_table_is_repaired_is_embedded() {
     // The fuzz input: a flag byte, then the file.
     let input = include_bytes!("../../../../fuzz/regressions/image/calgray-broken-dictionary");
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en-GB\"\n";
+    let manifest = manifest!("lang = \"en-GB\"\n");
     let mut world = World::new(manifest).unwrap();
     // Without a title, so that the figure is embedded, not converted.
     world
