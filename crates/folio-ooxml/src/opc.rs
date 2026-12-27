@@ -23,9 +23,6 @@ pub mod content_type {
     pub const THEME: &str = "application/vnd.openxmlformats-officedocument.theme+xml";
     /// Core properties (`docProps/core.xml`).
     pub const CORE_PROPERTIES: &str = "application/vnd.openxmlformats-package.core-properties+xml";
-    /// Extended properties (`docProps/app.xml`).
-    pub const EXTENDED_PROPERTIES: &str =
-        "application/vnd.openxmlformats-officedocument.extended-properties+xml";
     /// A PNG image.
     pub const PNG: &str = "image/png";
     /// A JPEG image.
@@ -73,9 +70,6 @@ pub mod rel_type {
     /// Core properties.
     pub const CORE_PROPERTIES: &str =
         "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties";
-    /// Extended properties.
-    pub const EXTENDED_PROPERTIES: &str =
-        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties";
     /// A theme.
     pub const THEME: &str =
         "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";

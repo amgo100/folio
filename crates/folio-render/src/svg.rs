@@ -23,21 +23,6 @@ pub fn svg(list: &DisplayList, fonts: &dyn Fonts, outlines: &mut Outlines) -> St
     write(list, fonts, outlines, &Style::default())
 }
 
-/// A display list with an editor's overlay drawn over it, as one SVG
-/// document: the page as [`svg`] writes it, then the overlay's marks as
-/// [`overlay_svg`](crate::overlay_svg) writes them.
-pub fn svg_with_overlay(
-    list: &DisplayList,
-    overlay: &crate::Overlay,
-    fonts: &dyn Fonts,
-    outlines: &mut Outlines,
-) -> String {
-    let mut out = svg(list, fonts, outlines);
-    let end = out.len() - "</svg>\n".len();
-    out.insert_str(end, &crate::overlay::svg_marks(overlay));
-    out
-}
-
 /// How [`write`] writes a list.
 #[derive(Debug, Default)]
 pub(crate) struct Style<'a> {

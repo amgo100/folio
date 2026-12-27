@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
-    Event, Instance, Key, Name, Point, PointerKind, Rect, SessionTime, Value, View, published_value,
+    Abs, Event, Instance, Key, Name, Point, PointerKind, Rect, SessionTime, Value, View,
+    published_value,
 };
 
 use crate::runtime::{Behaviour, ElementId, Runtime};
@@ -109,6 +110,10 @@ pub struct Placement {
     pub slide: usize,
     /// Its reserved box, in the slide's coordinates (SPEC §10.5).
     pub rect: Rect,
+    /// How much of the box's foot is a track drawn below what the element
+    /// shows, as a slider's is: a press there is on this element, although
+    /// the box of the next line reaches up into it (D-2027-1).
+    pub track: Abs,
     /// The values it binds with `bind:`.
     pub bindings: EcoVec<Binding>,
     /// Its start condition, which the session evaluates (SPEC §10.3);
@@ -139,6 +144,7 @@ impl Placement {
         Self {
             slide,
             rect,
+            track: Abs::zero(),
             bindings: EcoVec::new(),
             start: None,
             retrigger: Retrigger::Restart,
@@ -155,6 +161,12 @@ impl Placement {
                 self.hidden.push(step);
             }
         }
+        self
+    }
+
+    /// The same, with a track of a height at the foot of its box.
+    pub fn track(mut self, height: Abs) -> Self {
+        self.track = height;
         self
     }
 
@@ -637,7 +649,9 @@ impl Session {
                 .unwrap_or_else(|| self.defaults(id));
             self.publish(id, &before, &mut queue);
         }
-        self.cascade(queue);
+        // The pauses settle once the timelines stand at their new places
+        // ([`Session::set_timelines`]).
+        self.deliver_all(queue);
     }
 
     /// The values an element publishes before anything happens, which the
@@ -1066,17 +1080,25 @@ impl Session {
     /// whose box holds it.
     fn hit(&self, pos: Point) -> Option<ElementId> {
         let (slide, step) = self.current?;
-        self.order.iter().rev().copied().find(|id| {
-            let placement = &self.placements[id];
-            let Some(rect) = placement.on_page(step, self.part) else {
-                return false;
-            };
-            placement.slide == slide
+        // The elements there, the last drawn first, each with whether the
+        // point is on its track.
+        let mut there = self.order.iter().rev().filter_map(|&id| {
+            let placement = &self.placements[&id];
+            let rect = placement.on_page(step, self.part)?;
+            let foot = rect.origin.y + rect.size.height;
+            let inside = placement.slide == slide
                 && pos.x >= rect.origin.x
                 && pos.y >= rect.origin.y
                 && pos.x < rect.origin.x + rect.size.width
-                && pos.y < rect.origin.y + rect.size.height
-        })
+                && pos.y < foot;
+            inside.then(|| (id, pos.y >= foot - placement.track))
+        });
+        let (first, on_track) = there.next()?;
+        if on_track {
+            return Some(first);
+        }
+        let track = there.find(|&(_, on_track)| on_track);
+        Some(track.map_or(first, |(id, _)| id))
     }
 
     /// The values an element publishes now.
@@ -1186,10 +1208,17 @@ impl Session {
         published_value(&seen, value).cloned()
     }
 
+    /// Delivers events and what follows from them ([`Session::deliver_all`]),
+    /// and lets go of the pauses that have nothing left to hold.
+    fn cascade(&mut self, queue: VecDeque<(ElementId, Event)>) {
+        self.deliver_all(queue);
+        self.settle_pauses();
+    }
+
     /// Delivers events in order and, for each value an element publishes
     /// anew, `Input` to the elements that bind it, after them, up to
     /// [`MAX_CASCADE`] events in all.
-    fn cascade(&mut self, mut queue: VecDeque<(ElementId, Event)>) {
+    fn deliver_all(&mut self, mut queue: VecDeque<(ElementId, Event)>) {
         let mut sent = 0;
         while let Some((id, event)) = queue.pop_front() {
             if sent == MAX_CASCADE {
@@ -1203,6 +1232,7 @@ impl Session {
                 continue;
             }
             let changed = self.runtime.deliver(id, &event);
+            self.note_running(id);
             self.deliveries.push(Delivery { element: id, event });
             if changed != Some(true) {
                 continue;

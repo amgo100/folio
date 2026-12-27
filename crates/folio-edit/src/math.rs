@@ -535,16 +535,6 @@ impl Formula {
             })
     }
 
-    /// The deepest slot whose content holds `at`.
-    pub fn slot_at(&self, at: usize) -> Option<usize> {
-        self.slots
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| s.range.start <= at && at <= s.range.end)
-            .max_by_key(|(_, s)| s.depth)
-            .map(|(i, _)| i)
-    }
-
     /// The caret at the start of the formula's content.
     pub fn start(&self) -> Option<MathCaret> {
         self.stops.first().cloned()
@@ -607,13 +597,6 @@ impl Formula {
         let slot = &self.slots[self.slot_of(caret)?];
         let parent = &self.slots[slot.parent?];
         Some(MathCaret::new(parent.range.clone(), slot.structure.end))
-    }
-
-    /// The caret just before the structure a caret's slot belongs to.
-    pub fn exit_before(&self, caret: &MathCaret) -> Option<MathCaret> {
-        let slot = &self.slots[self.slot_of(caret)?];
-        let parent = &self.slots[slot.parent?];
-        Some(MathCaret::new(parent.range.clone(), slot.structure.start))
     }
 
     /// Where the caret goes up from a caret: from a denominator to the end

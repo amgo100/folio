@@ -29,8 +29,8 @@ from another release.
   v0.15.1. Its files directly in `src/`, other than `file.rs`, derive from
   typst-syntax's files of the same name; `utils.rs` takes a few helpers from
   `typst-utils` v0.15.1. The stylesheet modules `src/parser/style.rs` and
-  `src/ast/style.rs` are Folio's own. Typst's `package.rs` and `path.rs` were
-  not imported.
+  `src/ast/style.rs` are Folio's own. Typst's `package.rs`, `path.rs` and
+  `highlight.rs` are not part of it.
 * `crates/folio-math`: its layout module, `src/layout/`, is adapted from
   Typst's math layout, imported from v0.15.1: the files of
   `crates/typst-layout/src/math/` (fragments and glyph stretching, scripts,

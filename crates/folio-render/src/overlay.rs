@@ -8,8 +8,7 @@
 //! and changes without it: moving the caret sends a new overlay, never the
 //! page again. [`render_overlay`](crate::render_overlay) draws a page with
 //! its overlay on top; [`overlay_svg`] writes an overlay as an SVG document
-//! to stack over the page's, and [`svg_with_overlay`](crate::svg_with_overlay)
-//! writes both as one.
+//! to stack over the page's.
 //!
 //! [`wire::encode_overlay`]: crate::wire::encode_overlay
 
@@ -294,7 +293,7 @@ pub fn overlay_svg(overlay: &Overlay, width: f32, height: f32) -> String {
 }
 
 /// The marks of an overlay as SVG elements, in painting order.
-pub(crate) fn svg_marks(overlay: &Overlay) -> String {
+fn svg_marks(overlay: &Overlay) -> String {
     use std::fmt::Write as _;
 
     use crate::svg::{escape, hex, num};
