@@ -58,3 +58,20 @@ fn stops_are_drawn_in_order_and_found_by_clicks() {
     // Nothing of another formula or of the text.
     assert_eq!(map.math_caret("other.fol", range.clone(), x), None);
 }
+
+/// A formula made twice, as by a loop, has the caret of an empty slot in
+/// its first copy, as it has every other caret.
+#[test]
+fn an_empty_slot_of_a_repeated_formula_is_drawn_in_its_first_copy() {
+    let text = "#for n in (1, 2) [\n  Copy: $a/()$ ends.\n\n]\n";
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    let fragments: Vec<_> = pages.pages.iter().map(|p| &p.fragment).collect();
+    let map = CaretMap::new(&world, &fragments);
+    let slash = text.find('/').unwrap();
+    let formula = Formula::find(world.source("main.fol").unwrap().root(), slash).unwrap();
+    let caret = |at| map.math_caret("main.fol", formula.range.clone(), at);
+    let numerator = caret(slash).unwrap();
+    assert_eq!(caret(slash + 2), Some(numerator));
+}

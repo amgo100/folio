@@ -1,7 +1,8 @@
 // Moving the caret through a formula's structure, from the slots and stops
 // the core reads (`folio_edit::math::Formula`, which these functions follow
 // move for move, so an editor moves the caret at each key without asking
-// the core).
+// the core; `crates/folio-node/tests/it/editor_rules.rs` checks that they
+// agree).
 
 import type { MathCaret, MathFormula, MathSlot } from "./types.ts";
 
@@ -70,14 +71,6 @@ export function exit(formula: MathFormula, caret: MathCaret): MathCaret | null {
   if (!slot || slot.parent === null) return null;
   const parent = formula.slots[slot.parent]!;
   return { slot: parent.range, at: slot.structure.end };
-}
-
-/** The caret just before the structure of a caret's slot. */
-export function exitBefore(formula: MathFormula, caret: MathCaret): MathCaret | null {
-  const slot = formula.slots[slotOf(formula, caret)];
-  if (!slot || slot.parent === null) return null;
-  const parent = formula.slots[slot.parent]!;
-  return { slot: parent.range, at: slot.structure.start };
 }
 
 /** Up from a denominator to the end of its numerator, from a subscript to its superscript, from a cell to the one above; else as the structure around goes. */
