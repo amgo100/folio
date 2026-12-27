@@ -95,8 +95,8 @@ pub(crate) use self::page_backdrop::{PageBackdropKey, text_page_backdrop};
 pub use self::page_backdrop::{TextPageBackdrop, TextPageBackdropItem, TextPageBackdropLabel};
 
 pub use self::draw::{
-    BackdropItem, DrawItem, DrawKind, DrawLabel, DrawLegend, DrawPoint, HeadSpec, LabelAt,
-    LegendCorner, LegendSlot, LineFraction, Look, TextBackdrop, TextDrawing,
+    BackdropItem, DrawGridLevel, DrawItem, DrawKind, DrawLabel, DrawLegend, DrawPoint, HeadSpec,
+    LabelAt, LegendCorner, LegendSlot, LineFraction, Look, TextBackdrop, TextDrawing,
 };
 
 /// The shaped paragraphs of a build, in document order: an element's body
