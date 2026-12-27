@@ -1079,10 +1079,6 @@ pub(super) fn make(
             backdrop(even_and_odd, left, mirrored),
         ]);
         section.from = plan.from;
-        // Word takes page 0 for a left-hand page.
-        if mirrored && numberings.sections[index].cover {
-            std::mem::swap(&mut section.page.left, &mut section.page.right);
-        }
         sections.push(section);
     }
 
@@ -1502,8 +1498,6 @@ struct SectionNumbers {
     /// Whether it starts at an odd number on an even page, or the other
     /// way round: Word takes the sides of pages from their numbers.
     turned: bool,
-    /// Whether it is page 0 alone: a cover on a page of its own.
-    cover: bool,
     /// Whether its letters go on past *aa*, where Word has *bb* and Folio
     /// *ab*.
     doubled: bool,
@@ -1606,7 +1600,7 @@ fn opening_pages(cx: &Cx<'_>, plans: &[Plan]) -> Vec<Option<usize>> {
 /// numbering is another than the one before it: at the number Folio's
 /// layout gives the page, which is 1 unless the numbering goes on after
 /// pages of another. A first page of its own numbering counts as page 0 of
-/// its section, so that the page after it is 1.
+/// its section where other pages follow it there, so that the next is 1.
 fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan]) -> Numberings {
     let props = &*styled.properties;
     let of = |style: &MasterStyle| page_numbering(props, style);
@@ -1663,12 +1657,25 @@ fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan]) -> Numberings {
         true => Vec::new(),
         false => opening_pages(cx, plans),
     };
+    // A first page of its own numbering that is alone in its section needs
+    // no number of Word's: the next section on a new page says where it
+    // starts. So it stays the right-hand page 1, with its margins.
+    let next = (plans.iter().enumerate().skip(1))
+        .find(|(_, plan)| plan.start != SectionStart::Continuous)
+        .map(|(at, _)| at);
+    let end = next.and_then(|at| opens.get(at).copied().flatten());
+    let alone = patterns.first().is_some_and(|p| *p != first)
+        && end.is_some_and(|end| pages.iter().filter(|(at, _)| *at < end).count() == 1);
+    let after_cover = next.filter(|_| alone);
     let sections = (patterns.iter().enumerate())
         .map(|(at, pattern)| {
-            let changes = at > 0 && patterns[at - 1] != *pattern;
+            let changes = at > 0 && (patterns[at - 1] != *pattern || after_cover == Some(at));
             // Its first number, and the place of the page.
             let start = match at {
-                0 => (*pattern != first && pattern.is_some()).then_some((0, 1)),
+                0 => {
+                    let apart = *pattern != first && pattern.is_some();
+                    (apart && !alone).then_some((0, 1))
+                }
                 _ if !changes => None,
                 _ => {
                     // Its first page but for left-hand ones of a numbering
@@ -1688,14 +1695,6 @@ fn numbers(cx: &Cx<'_>, styled: &Styled, plans: &[Plan]) -> Numberings {
                     format: format(pattern).unwrap_or_default(),
                     start: start.map(|(number, _)| number),
                 },
-                cover: start.is_some_and(|(number, _)| number == 0)
-                    && match plans.get(1) {
-                        Some(next) => {
-                            next.start != SectionStart::Continuous
-                                && opens.get(1).copied().flatten() == Some(1)
-                        }
-                        None => pages.len() == 1,
-                    },
                 turned: start.is_some_and(|(number, place)| number as usize % 2 != place % 2),
                 doubled: lettered(pattern) && last(pattern) > 27,
                 count: count(pattern),

@@ -968,13 +968,13 @@ fn a_first_page_numbered_apart_is_named_by_text() {
     );
     assert!(!printed(document).contains("{TOC"), "{document}");
     assert!(!printed(document).contains("{PAGEREF one"), "{document}");
-    // The cover is page 0, a left-hand page in Word.
+    // Every page is on its side.
     let sides: Vec<String> = report(&world)
         .into_iter()
         .filter(|(_, property, _)| property == "sides")
         .map(|(_, _, element)| element)
         .collect();
-    assert_eq!(sides, ["page"]);
+    assert_eq!(sides, Vec::<String>::new());
 }
 
 /// The blank pages Folio pads with are neither counted nor taken for the
@@ -999,7 +999,7 @@ fn blank_pages_leave_the_numbers_of_sections() {
         .map(|s| s.split("w:start=\"").nth(1).map_or("", |s| &s[..1]))
         .collect();
     // One is page 1, blank page 2, Two page 3, and the text after the data 4.
-    assert_eq!(starts, ["0", "", "", "1", "4"], "{found:?}");
+    assert_eq!(starts, ["", "1", "", "1", "4"], "{found:?}");
     let footer = printed(referenced(&parts, found[4], "footerReference", "default"));
     assert_eq!(footer, "Page {PAGE}1 of 4");
 }
@@ -1065,31 +1065,31 @@ fn a_lowercase_footer_has_small_numbers() {
     assert_eq!(footer, r"page {PAGE \* roman}i/{NUMPAGES \* roman}i");
 }
 
-/// Word mirrors the margins of page 0, so a cover alone in its section has
-/// them the other way round; one that shares its section cannot.
+/// A cover alone in its section stays Word's page 1, a right-hand page,
+/// and the next section says where it starts; one that shares its section
+/// is page 0.
 #[test]
-fn a_two_sided_cover_keeps_its_margins() {
+fn a_cover_alone_in_its_section_is_a_right_hand_page() {
     let styles = "page { sides: two; }\npage:first { page-numbering: none; }\n\
+                  page.wide { margin-inner: 30mm; }\n\
                   page.front { page-numbering: \"i\"; }\n\
-                  section.front { break-before: page(front); }\n";
-    let front = "#section(class: \"front\")[\n= Front\n\nText.\n]\n";
-    for (text, left) in [
-        (format!("Cover.\n\n{front}"), "850"),
-        (
-            format!("Cover.\n\n#section(class: \"next\")[\n= Next\n]\n\n{front}"),
-            "1417",
-        ),
+                  section.front { break-before: page(front); }\n\
+                  section.wide { break-before: page(wide); }\n\
+                  section.next { break-before: page; }\n\
+                  section.odd { break-before: odd-page; }\n";
+    for (class, starts) in [
+        ("front", vec!["", "1"]),
+        ("wide", vec!["", "1"]),
+        ("odd", vec!["", "1"]),
+        ("next", vec!["0"]),
     ] {
-        let styles = format!("{styles}section.next {{ break-before: page; }}\n");
-        let (parts, _) = compile(&world(&styles, &text));
-        let found = sections(part(&parts, "word/document.xml"));
-        assert_eq!(found.len(), 2, "{found:?}");
-        assert!(
-            found[0].contains(&format!(r#"w:left="{left}""#)),
-            "{}",
-            found[0]
-        );
-        assert!(found[1].contains(r#"w:left="1417""#), "{}", found[1]);
+        let text = format!("Cover.\n\n#section(class: \"{class}\")[\n= Next\n\nText.\n]\n");
+        let (parts, _) = compile(&world(styles, &text));
+        let found: Vec<&str> = sections(part(&parts, "word/document.xml"))
+            .iter()
+            .map(|s| s.split("w:start=\"").nth(1).map_or("", |s| &s[..1]))
+            .collect();
+        assert_eq!(found, starts, "{class}");
     }
 }
 
