@@ -79,7 +79,7 @@ async function main(): Promise<void> {
   const { problem } = await window.studio.status();
   if (problem) show(problem);
   const studio = new StudioWindow(new StudioClient(await corePort()), corePort,
-    { newProject: () => void newProject.open(), about: showAbout });
+    { newProject: () => newProject.open(), about: showAbout });
   running = studio;
   document.addEventListener("keydown", (e) => {
     if (e.key !== "F10" || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;

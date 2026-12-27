@@ -30,7 +30,7 @@ export class Commands {
     const w = this.window;
     const session = w.session;
     const inEditor = document.activeElement === w.editor;
-    if (command === "new-project") w.shell.newProject();
+    if (command === "new-project") void w.shell.newProject();
     else if (command === "about") void w.shell.about();
     else if (command === "settings") void w.openSettings();
     else if (command === "insert-image") void w.inserting.insertImage().catch(w.failed);

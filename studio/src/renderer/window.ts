@@ -59,7 +59,7 @@ const PRESENTING = "Presenting: Escape in a presentation window ends it.";
 /** What works without a project or a core, which the window's commands reach too. */
 export interface Shell {
   /** Opens the New Project dialog. */
-  newProject(): void;
+  newProject(): Promise<void>;
   /** Shows Studio's version, commit and system (#2029). */
   about(): Promise<void>;
 }
