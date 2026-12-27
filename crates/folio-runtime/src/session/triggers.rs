@@ -208,9 +208,7 @@ impl Session {
     /// each [`Session::recompile`].
     pub fn set_timelines(&mut self, timelines: impl IntoIterator<Item = (ElementId, Timeline)>) {
         let timelines: Vec<(ElementId, Timeline)> = timelines.into_iter().collect();
-        self.log
-            .inputs
-            .push(HostInput::Timelines(timelines.clone()));
+        self.record(|| HostInput::Timelines(timelines.clone()));
         let mut old = std::mem::take(&mut self.triggers.timelines);
         self.triggers.timeline_order.clear();
         for (id, mut timeline) in timelines {
@@ -265,7 +263,7 @@ impl Session {
     /// elements first, resuming the slide first if it is paused; when none
     /// is waiting, it acts as the pause key.
     pub fn start_key(&mut self) {
-        self.log.inputs.push(HostInput::StartKey);
+        self.record(|| HostInput::StartKey);
         let waiting = self.waiting();
         if waiting.is_empty() {
             self.toggle_pause();
@@ -289,7 +287,7 @@ impl Session {
     /// dynamic element of the slide whose signature accepts `Control`, in
     /// document order, and holds or resumes the slide's running timelines.
     pub fn pause_key(&mut self) {
-        self.log.inputs.push(HostInput::PauseKey);
+        self.record(|| HostInput::PauseKey);
         self.toggle_pause();
     }
 

@@ -19,7 +19,7 @@
 //!   only what the audience sees (no source labels, no speaker notes, no
 //!   values of elements the step hides), and [`PresenterState`], which adds
 //!   the next step, the elements waiting for the start key, whether the
-//!   slide is held and the missed frames;
+//!   slide is held, the missed frames and the cascades cut short;
 //! - the leak check of the live build (SPEC §6.4, #138) through
 //!   [`folio::check_leaks`], which a host runs before it opens an audience
 //!   window: what the audience state and the step lists carry is what that
@@ -193,6 +193,10 @@ pub struct PresenterState {
     pub missed_count: u64,
     /// The latest of them.
     pub missed: Vec<MissedFrame>,
+    /// How many times elements that bind each other's values set each other
+    /// off without an end and were stopped, which a presenter window warns
+    /// of ([`folio_runtime::Session::cut_cascades`]).
+    pub cut_cascades: u64,
 }
 
 /// A presentation session that a host drives (the module's documentation).
@@ -379,6 +383,7 @@ impl Present {
                     took: m.took.map(duration_micros),
                 })
                 .collect(),
+            cut_cascades: session.cut_cascades(),
         })
     }
 
@@ -400,4 +405,37 @@ impl Present {
 
 fn duration_micros(d: Duration) -> u64 {
     u64::try_from(d.as_micros()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::Host;
+
+    #[test]
+    fn a_long_session_keeps_no_record_of_its_ticks() {
+        let manifest = format!(
+            "[components]\ninputs = {{}}\n\n[project]\nentry = \"main.fol\"\n\
+             edition = \"2027\"\ncompiler = \"{}\"\nlang = \"en-GB\"\n",
+            folio::VERSION
+        );
+        let mut host = Host::new(&manifest, None).expect("the manifest reads");
+        let source = "#slide[#slider(\"n\", label: [N], min: 1, max: 9, step: 1, value: 5)]\n";
+        host.set_source("main.fol", source).expect("a source path");
+        let mut present = Present::new(host.deck(None).expect("lays out").expect("a deck"));
+        let size = present.deck_mut().slide_size(0).expect("a size");
+        let slide = Viewport::new(0.0, 0.0, size.0.into(), size.1.into()).expect("a viewport");
+        let [x, y, w, h] = present.presenter().expect("started").elements[0].rect;
+        // Ten minutes at 20 ticks a second, with the pointer moving.
+        for tick in 0..12_000_u32 {
+            present.tick(u64::from(tick) * 50_000);
+            let along = x + w * f64::from(tick % 100) / 100.0;
+            let moved = present.pointer("move", along, y + h / 2.0, slide);
+            moved.expect("a move");
+        }
+        let session = present.deck().session();
+        assert_eq!(session.runtime().now().as_micros(), 11_999 * 50_000);
+        assert!(session.deliveries().is_empty());
+        assert!(session.log().inputs.is_empty());
+    }
 }

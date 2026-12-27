@@ -307,9 +307,20 @@ impl Dynamics {
     }
 
     /// A session of the deck's slides with every element added, in
-    /// document order, not yet started.
+    /// document order, not yet started. It records nothing, so that its
+    /// memory does not grow however long the presentation runs.
     pub fn session(&self) -> Session {
-        let mut session = Session::new(self.slides());
+        self.fill(Session::unrecorded(self.slides()))
+    }
+
+    /// The same session, recorded from the start, so that its log replays
+    /// it ([`Session::log`], SPEC §10.5).
+    pub fn recorded_session(&self) -> Session {
+        self.fill(Session::new(self.slides()))
+    }
+
+    /// Adds every element to a session of the deck's slides.
+    fn fill(&self, mut session: Session) -> Session {
         for dynamic in &self.elements {
             session.add(
                 dynamic.id,

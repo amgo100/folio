@@ -110,7 +110,7 @@
 //!   "views", "slide": s, "step": k, "part": p, "seq": n, "page": b,
 //!   "painted": d,
 //!   "elements": [..], "regions": [..], "mirror": [..], "waiting": w,
-//!   "paused": b, "pausable": b, "ack": a}` whenever they change on the place shown, and
+//!   "paused": b, "pausable": b, "missed": m, "cut": c, "ack": a}` whenever they change on the place shown, and
 //!   once after the first state: the views' own number, counted up by the
 //!   server; each element of the slide as `{"id": i, "rect": [x, y, w, h],
 //!   "hidden": b, "focused": b, "states": [..]}`, its number as a string,
@@ -129,7 +129,11 @@
 //!   the presenter paused it, or nothing on it moves and something on it
 //!   is paused, such as one a click paused (`Session::is_held`); whether
 //!   the pause key does anything, as it does not once everything on the
-//!   slide has ended (`Session::is_pausable`);
+//!   slide has ended (`Session::is_pausable`); how many updates of a slide
+//!   shown have taken longer than a frame, or gave no rendering, since the
+//!   presentation started, and how many times elements that set each other
+//!   off were stopped (`Session::cut_cascades`), which the presenter view
+//!   warns of as they go up (SPEC §10.5);
 //!   and the number of the window's own last message the dynamic elements'
 //!   session had taken when it made the views. Where `page` is true, the
 //!   window shows, in place of the layout's page until the next `views`,

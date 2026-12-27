@@ -36,6 +36,12 @@
 //! thread wakes when a change it held back is due. A rendering taller than
 //! the region's reserved box is clipped to it, and the `views` message
 //! tells the presenter view, which warns of it.
+//!
+//! An update of what the slide shown holds has one frame, from the moment
+//! the thread takes the input or the tick to the page painted
+//! ([`Runner::publish`], SPEC §10.5). The `views` message counts the
+//! updates that missed it, which the presenter view warns of. A late page
+//! is shown all the same, as no other may follow it (D-2166-1).
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -49,17 +55,13 @@ use folio::{Name, World};
 use folio_component::{Abs, Fragment, Key, Point, PointerKind, SessionTime, Value, View};
 use folio_render::DisplayList;
 use folio_runtime::{
-    ElementId, LiveRegionSet, MirrorItem, RegionId, RenderKey, Session, TimelineRun,
+    ElementId, FRAME, Frames, LiveRegionSet, MirrorItem, RegionId, RenderKey, Session, TimelineRun,
 };
 use serde::Serialize;
 use tokio::sync::broadcast;
 
 use super::Note;
 use super::animate::{self, Table, Tables};
-
-/// How often the session clock moves on while an element wants ticks: a
-/// frame at 60 Hz.
-const FRAME: Duration = Duration::from_micros(16_667);
 
 /// How long after an animation's end the windows are told what it leaves to
 /// pause.
@@ -215,25 +217,8 @@ impl Runtime {
             thread::Builder::new()
                 .name("folio-present-runtime".into())
                 .spawn(move || {
-                    let mut session = dynamics.session();
-                    session.set_timelines(animations.timelines());
-                    let mut runner = Runner {
-                        world,
-                        variant,
-                        session,
-                        dynamics,
-                        animations,
-                        regions,
-                        region_due: None,
-                        clipped: Vec::new(),
-                        started: Instant::now(),
-                        slides: BTreeMap::new(),
-                        last: None,
-                        seq: 0,
-                        painted: 0,
-                        acks: BTreeMap::new(),
-                        shown_slide,
-                    };
+                    let mut runner =
+                        Runner::new(world, variant, dynamics, animations, regions, shown_slide);
                     runner.run(&rx, &shown, &notes);
                 })
                 .ok()?
@@ -301,6 +286,10 @@ impl Drop for Runtime {
     }
 }
 
+/// The binary message of a step's painted page, where the page differs from
+/// its layout, and the page the step shows.
+type Painted = (Option<Arc<[u8]>>, Fragment);
+
 /// What the runtime's thread keeps.
 struct Runner {
     /// The slide shown, which the sampling thread reads.
@@ -327,6 +316,9 @@ struct Runner {
     painted: u64,
     /// The number of each window's last message taken, by window.
     acks: BTreeMap<u64, u64>,
+    /// The updates held to the one-frame budget; what they show is in
+    /// `last`.
+    frames: Frames<()>,
 }
 
 /// What the windows were last told of.
@@ -348,6 +340,8 @@ struct Seen {
     paused: bool,
     /// Whether the pause key does anything.
     pausable: bool,
+    /// How many reports the session cut short ([`Session::cut_cascades`]).
+    cut: u64,
     page: Option<Arc<[u8]>>,
     /// The page the step shows, painted or laid out, where the windows
     /// find the animations' drawings.
@@ -358,6 +352,36 @@ struct Seen {
 }
 
 impl Runner {
+    fn new(
+        world: World,
+        variant: Option<Name>,
+        dynamics: Dynamics,
+        animations: Animations,
+        regions: Option<(Regions, LiveRegionSet<RegionRenderer>)>,
+        shown_slide: Arc<AtomicUsize>,
+    ) -> Self {
+        let mut session = dynamics.session();
+        session.set_timelines(animations.timelines());
+        Self {
+            world,
+            variant,
+            session,
+            dynamics,
+            animations,
+            regions,
+            region_due: None,
+            clipped: Vec::new(),
+            started: Instant::now(),
+            slides: BTreeMap::new(),
+            last: None,
+            seq: 0,
+            painted: 0,
+            acks: BTreeMap::new(),
+            shown_slide,
+            frames: Frames::new(FRAME),
+        }
+    }
+
     fn run(
         &mut self,
         commands: &mpsc::Receiver<Option<Sent>>,
@@ -369,7 +393,7 @@ impl Runner {
         if let Some(first) = self.laid(0).map(|laid| laid.first()) {
             self.session.go_to_part(first.slide, first.step, first.part);
         }
-        self.publish(shown, notes);
+        self.publish(Instant::now(), shown, notes);
         // The regions' world laid out once, before the first input.
         if let Some((_, set)) = &mut self.regions {
             set.pipeline_mut().warm();
@@ -400,7 +424,9 @@ impl Runner {
             if let Some(at) = shown_slide.and_then(|slide| self.session.next_end(slide)) {
                 wait = wait.min(at.after(AFTER_END).since(self.now()));
             }
-            match commands.recv_timeout(wait) {
+            let received = commands.recv_timeout(wait);
+            let began = Instant::now();
+            match received {
                 Ok(Some(command)) => {
                     self.tick();
                     self.apply(command);
@@ -420,7 +446,7 @@ impl Runner {
                     self.tick();
                 }
             }
-            self.publish(shown, notes);
+            self.publish(began, shown, notes);
         }
     }
 
@@ -471,8 +497,16 @@ impl Runner {
     }
 
     /// Tells the windows of the views of the slide shown, where they
-    /// changed.
-    fn publish(&mut self, shown: &Mutex<Option<Arc<Shown>>>, notes: &broadcast::Sender<Note>) {
+    /// changed, for the input or the tick taken at `began`. An update of
+    /// the place already shown is held to the one-frame budget from there;
+    /// a move is not, as the windows show the new place at once and may
+    /// wait for its layout.
+    fn publish(
+        &mut self,
+        began: Instant,
+        shown: &Mutex<Option<Arc<Shown>>>,
+        notes: &broadcast::Sender<Note>,
+    ) {
         let Some((slide, step)) = self.session.current() else {
             return;
         };
@@ -505,6 +539,7 @@ impl Runner {
         let waiting = self.session.waiting().len();
         let paused = self.session.is_held(slide);
         let pausable = self.session.is_pausable(slide);
+        let cut = self.session.cut_cascades();
         if let Some(last) = &mut self.last
             && last.place == place
             && last.views == views
@@ -515,6 +550,7 @@ impl Runner {
             && last.waiting == waiting
             && last.paused == paused
             && last.pausable == pausable
+            && last.cut == cut
         {
             if last.acks == self.acks {
                 return;
@@ -557,12 +593,33 @@ impl Runner {
                     .filter(|(_, r)| r.warns())
                     .filter_map(|(id, r)| Some((*id, r.overflow?.to_pt())))
                     .collect();
-                let (page, fragment) = match self.paint(place, &views, &renderings) {
-                    Some((page, fragment)) => (page, Some(fragment)),
-                    None => (None, None),
-                };
-                self.painted += u64::from(page.is_some());
-                (page, fragment)
+                let here = self.last.as_ref().filter(|last| last.place == place);
+                // Whether a region's rendering failed that had not already.
+                let failed = here.is_some_and(|last| {
+                    let mut regions = regions.iter();
+                    regions.any(|region| !region.2 && !last.regions.contains(region))
+                });
+                let before = here.map(|last| (last.page.clone(), last.shown.clone()));
+                let painted = self.paint(place, &views, &renderings);
+                if before.is_some() {
+                    let rendering = (painted.is_ok() && !failed).then_some(());
+                    let at = self.session.runtime().now();
+                    self.frames.offer(at, began.elapsed(), rendering);
+                }
+                match painted {
+                    Ok(Some((page, fragment))) => {
+                        self.painted += u64::from(page.is_some());
+                        (page, Some(fragment))
+                    }
+                    Ok(None) => (None, None),
+                    // The last good rendering stays (SPEC §10.5), or on a
+                    // new place its layout.
+                    Err(_) => before.unwrap_or_else(|| {
+                        let laid = self.laid(slide);
+                        let page = laid.as_ref().and_then(|l| l.at(step).pages.get(part));
+                        (None, page.map(|page| page.fragment.clone()))
+                    }),
+                }
             }
         };
         self.seq += 1;
@@ -578,6 +635,7 @@ impl Runner {
         );
         let now = self.session.runtime().now();
         message.clock = now.as_micros();
+        message.missed = self.frames.missed_count();
         message.animations = animate::run_messages(&self.animations, &runs, fragment.as_ref(), now);
         *shown.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Shown {
             json: serde_json::to_string(&message).unwrap_or_default(),
@@ -596,6 +654,7 @@ impl Runner {
             waiting,
             paused,
             pausable,
+            cut,
             page,
             shown: fragment,
             acks: self.acks.clone(),
@@ -617,25 +676,26 @@ impl Runner {
     /// The binary message of a place's page painted for views, with the
     /// boxes of its live regions replaced by their renderings, where they
     /// change anything on it, and the page the step shows, painted or as
-    /// laid out; `None` where the step has no page.
+    /// laid out; `None` where the step has no page. Fails where the views
+    /// could not be painted.
     fn paint(
         &mut self,
         Position { slide, step, part }: Position,
         views: &[(ElementId, View)],
         renderings: &[(RegionId, Arc<live::Rendering>)],
-    ) -> Option<(Option<Arc<[u8]>>, Fragment)> {
-        let laid = self.laid(slide)?;
-        let page = laid.at(step).pages.get(part)?;
-        let viewed = self
-            .dynamics
-            .paint(&self.world, page, slide, step, |id| {
-                views
-                    .iter()
-                    .find(|(v, _)| *v == id)
-                    .map(|(_, view)| view.clone())
-            })
-            .ok()
-            .flatten();
+    ) -> Result<Option<Painted>, folio::Failed> {
+        let Some(laid) = self.laid(slide) else {
+            return Ok(None);
+        };
+        let Some(page) = laid.at(step).pages.get(part) else {
+            return Ok(None);
+        };
+        let viewed = self.dynamics.paint(&self.world, page, slide, step, |id| {
+            views
+                .iter()
+                .find(|(v, _)| *v == id)
+                .map(|(_, view)| view.clone())
+        })?;
         let composed = self.regions.as_ref().and_then(|(regions, _)| {
             let placed: Vec<_> = renderings
                 .iter()
@@ -644,7 +704,7 @@ impl Runner {
             live::compose(viewed.as_ref().unwrap_or(page), part, &placed)
         });
         let Some(painted) = composed.or(viewed) else {
-            return Some((None, page.fragment.clone()));
+            return Ok(Some((None, page.fragment.clone())));
         };
         let list = DisplayList::from_fragment(&painted.fragment);
         let mut message = Vec::new();
@@ -652,7 +712,7 @@ impl Runner {
             message.extend_from_slice(&n.to_le_bytes());
         }
         message.extend_from_slice(&folio_render::wire::encode(&list));
-        Some((Some(Arc::from(message)), painted.fragment))
+        Ok(Some((Some(Arc::from(message)), painted.fragment)))
     }
 }
 
@@ -730,6 +790,12 @@ struct ViewsMessage {
     waiting: usize,
     paused: bool,
     pausable: bool,
+    /// How many updates have missed the one-frame budget, or gave no
+    /// rendering, since the presentation started (SPEC §10.5).
+    missed: u64,
+    /// How many reports the session cut short, as elements that bind each
+    /// other's values set each other off without an end.
+    cut: u64,
     /// The session's time when the message was made, in microseconds,
     /// from which `elapsed` counts.
     clock: u64,
@@ -856,6 +922,8 @@ fn views_message(
         waiting: session.waiting().len(),
         paused: session.is_held(slide),
         pausable: session.is_pausable(slide),
+        missed: 0,
+        cut: session.cut_cascades(),
         clock: 0,
         animations: Vec::new(),
     }
@@ -875,6 +943,82 @@ fn format_number(value: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A runner of a deck with a slider and a live region that reads it,
+    /// then an empty slide, which shows the first slide.
+    fn runner() -> Runner {
+        let mut world = World::new(&format!(
+            "[components]\ninputs = {{}}\n\n[project]\nentry = \"main.fol\"\n\
+             edition = \"2027\"\ncompiler = \"{}\"\nlang = \"en-GB\"\n",
+            folio::VERSION
+        ))
+        .unwrap();
+        world
+            .set_source(
+                "main.fol",
+                "#slide[\n  #slider(\"n\", label: [N], min: 1, max: 9, step: 1, value: 5)\n\n  \
+                 #live((n) => [Now #n.])\n]\n\n#slide[Next.]\n",
+            )
+            .unwrap();
+        let slide = |i| Ok(live::slide(&world, None, i)?.map(Arc::new));
+        let dynamics = Dynamics::new(&world, None, slide).unwrap();
+        assert_eq!(dynamics.elements().len(), 1);
+        let animations = Animations::new(&world, None, &dynamics, slide).unwrap();
+        let regions = Regions::new(&world, None, &dynamics, slide).unwrap();
+        assert_eq!(regions.regions().len(), 1);
+        let set = regions.set(&world);
+        let mut runner = Runner::new(
+            world,
+            None,
+            dynamics,
+            animations,
+            Some((regions, set)),
+            Arc::default(),
+        );
+        runner.session.start();
+        runner
+    }
+
+    /// Publishes what a runner shows now, for input taken at `began`; the
+    /// `views` message.
+    fn publish(runner: &mut Runner, began: Instant) -> serde_json::Value {
+        let shown = Mutex::new(None);
+        runner.publish(began, &shown, &broadcast::channel(8).0);
+        let shown = shown.into_inner().unwrap().expect("a change to show");
+        serde_json::from_str(&shown.json(0)).unwrap()
+    }
+
+    #[test]
+    fn late_updates_are_shown_and_counted() {
+        let mut runner = runner();
+        // However long this machine takes, only what the test says is late
+        // is late.
+        runner.frames = Frames::new(Duration::from_secs(3600));
+        let late = || Instant::now().checked_sub(Duration::from_secs(7200));
+        let Some(began) = late() else {
+            eprintln!("skipped: this machine started too recently");
+            return;
+        };
+        // The first view of a slide is no update of it.
+        let first = publish(&mut runner, began);
+        assert_eq!((&first["missed"], &first["cut"]), (&0.into(), &0.into()));
+        runner.session.tab(false);
+        runner.session.key(Key::Right);
+        let in_time = publish(&mut runner, Instant::now());
+        assert_eq!(in_time["missed"], 0);
+        runner.session.key(Key::Right);
+        let missed = publish(&mut runner, late().unwrap());
+        assert_eq!(missed["missed"], 1);
+        // It is shown all the same.
+        assert_eq!(missed["mirror"][0]["now"], 7.0);
+        assert_eq!(missed["painted"], in_time["painted"].as_u64().unwrap() + 1);
+        // A move is no update.
+        runner.session.go_to(1, 1);
+        assert_eq!(publish(&mut runner, late().unwrap())["missed"], 1);
+        // Nothing of it all is kept.
+        assert!(runner.session.deliveries().is_empty());
+        assert!(runner.session.log().inputs.is_empty());
+    }
 
     #[test]
     fn mirror_numbers_drop_needless_places() {
