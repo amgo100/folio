@@ -36,6 +36,7 @@ use folio_ooxml::docx::drawing::BoxLook;
 
 use super::Cx;
 use super::styles::twips;
+use crate::office_shapes::{emu, emu_pt};
 
 /// How Word draws a block with rounded corners.
 #[derive(Debug, Clone, PartialEq)]
@@ -135,11 +136,6 @@ const LAP: Abs = Abs::pt(1.0);
 /// The thickest border Word draws.
 const THICKEST: Abs = Abs::pt(12.0);
 
-/// EMU of a length in points.
-pub(super) fn emu(length: Abs) -> i64 {
-    (length.to_pt() * EMU_PER_PT as f64).round() as i64
-}
-
 /// Whether a block's box rounds a corner it draws: it has a radius and a
 /// background or a border.
 pub(super) fn rounds(boxed: &BlockBox) -> bool {
@@ -175,9 +171,7 @@ pub(super) fn look_of(boxed: &BlockBox, size: Size, line: Option<&Stroke>) -> Bo
     BoxLook {
         fill: boxed.background.as_ref().map(crate::office_shapes::rgba),
         line: line.map(crate::office_shapes::stroke_line),
-        radii: boxed
-            .radii(size, true, true)
-            .map(|r| (r * EMU_PER_PT as f64).round() as i64),
+        radii: boxed.radii(size, true, true).map(emu_pt),
         insets: [
             emu(inset.left),
             emu(inset.top),
@@ -574,7 +568,7 @@ pub(super) fn cap(
         );
     }
     let (width, height) = (emu(cap.size.width), emu(cap.size.height));
-    let image = cx.render.svg_of(&fragment, Some(""))?;
+    let image = cx.render.exporter.svg_of(&fragment, Some(""))?;
     let drawing = folio_ooxml::shapes::Drawing {
         width,
         height,

@@ -52,6 +52,7 @@ use folio_ooxml::provenance::ProvenanceId;
 
 use super::Cx;
 use super::body::{Draft, Item, frame_of, in_effect};
+use crate::office_shapes::emu;
 
 /// How a slice's group is placed down the page.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -356,11 +357,6 @@ fn page_leading(
         (false, false) => leading,
         (false, true) => 0,
     })
-}
-
-/// EMU of a length in points.
-fn emu(length: Abs) -> i64 {
-    (length.to_pt() * EMU_PER_PT as f64).round() as i64
 }
 
 /// Anchors each noted element's backdrop at its drafts, as the module
@@ -942,14 +938,17 @@ pub(super) fn anchor(
                 fragment
             };
             let picture_of = |cx: &mut Cx<'_>, fragment: &Fragment| {
-                cx.render.svg_of(fragment, Some("")).map(|image| Picture {
-                    image,
-                    width: emu(size.width),
-                    height: emu(size.height),
-                    alt: String::new(),
-                    provenance: id,
-                    clip: None,
-                })
+                cx.render
+                    .exporter
+                    .svg_of(fragment, Some(""))
+                    .map(|image| Picture {
+                        image,
+                        width: emu(size.width),
+                        height: emu(size.height),
+                        alt: String::new(),
+                        provenance: id,
+                        clip: None,
+                    })
             };
             // A cell without a header aligns its content, which then stands
             // below the room `align-content` leaves above it.

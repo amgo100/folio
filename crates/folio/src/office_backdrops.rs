@@ -10,11 +10,12 @@ use folio_core::db::{Build, Db};
 use folio_core::layout::{PageBackdropPiece, PageMaster};
 use folio_core::style::{PageBackdrop, Properties, Turn};
 use folio_core::text::TextParagraph;
-use folio_ooxml::content::EMU_PER_PT;
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::shapes::{self, Drawing, Item, Look};
 use folio_ooxml::theme::Rgb;
 use folio_syntax::Span;
+
+use crate::office_shapes::emu;
 
 /// What a backdrop is called in Office's selection pane.
 pub(crate) const NAME: &str = "Folio: backdrop";
@@ -271,9 +272,4 @@ fn extent(fragment: &Fragment) -> Option<(Point, Size)> {
     walk(&mut out, fragment, Point::zero());
     let (a, b) = out?;
     Some((a, Size::new(b.x - a.x, b.y - a.y)))
-}
-
-/// EMU of a length, rounded.
-fn emu(length: Abs) -> i64 {
-    (length.to_pt() * EMU_PER_PT as f64).round() as i64
 }

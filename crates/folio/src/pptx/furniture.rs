@@ -143,7 +143,8 @@ pub(super) fn apply(
                     return None;
                 }
                 let (own, style) = styles.into_iter().max_by_key(|(own, _)| own.size)?;
-                let font = crate::office_shapes::text_font(cx.props, style, cx.render.fonts)?;
+                let font =
+                    crate::office_shapes::text_font(cx.props, style, cx.render.exporter.fonts)?;
                 let spacing = Some(font.office_spacing()).filter(|s| *s > 0.0)?;
                 let drop = 1.0 - font.office_descent() / spacing;
                 let size = Abs::pt(f64::from(own.size?) / 100.0);
@@ -230,7 +231,7 @@ fn shapes(
     scale: (f64, f64),
     text: &mut Vec<Extra>,
 ) -> Result<Option<BackdropShape>, ProvenanceId> {
-    let (db, build) = (cx.db, cx.render.build);
+    let (db, build) = (cx.db, cx.render.exporter.build);
     let Some(drawn) = folio_core::layout::drawn_furniture(db, build, drawing) else {
         return Ok(None);
     };

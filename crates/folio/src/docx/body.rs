@@ -21,6 +21,7 @@ use folio_ooxml::theme::Rgb;
 use folio_syntax::Span;
 
 use crate::dynamic::{self, Dynamic};
+use crate::office_shapes::emu;
 
 use super::styles::{self, Mask, Signature, StyleSource, twips};
 use super::{Cx, drawing};
@@ -1980,8 +1981,8 @@ impl<'a> Cx<'a> {
         let id = self.id(object.span, object.location);
         let pieces = self.label_pieces(placeholder.paragraph).unwrap_or_default();
         let text = folio_core::layout::BoxText::new(
-            self.render.db,
-            self.render.build,
+            self.render.exporter.db,
+            self.render.exporter.build,
             self.props,
             placeholder.paragraph,
         );
@@ -3955,7 +3956,7 @@ pub(super) fn finish(
     }
     (
         body,
-        std::mem::take(&mut cx.render.exported),
+        std::mem::take(&mut cx.render.exporter.exported),
         made.styles,
         table_styles,
     )
@@ -4488,7 +4489,6 @@ fn anchor_floats(
     if floats.list.is_empty() {
         return;
     }
-    let emu = |abs: Abs| (abs.to_pt() * folio_ooxml::content::EMU_PER_PT as f64).round() as i64;
     let block_of = &cx.sections.block_of;
     // The body's own drafts: a float is never anchored in furniture.
     let count = floats.body.unwrap_or(block_of.len()).min(block_of.len());

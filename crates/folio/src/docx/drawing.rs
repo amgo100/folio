@@ -8,32 +8,20 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use folio_component::{
-    Abs, Fragment, FragmentItem, ImageBox, ImageFormat, Location, Orientation, Point, Size,
+    Abs, Fragment, FragmentItem, ImageFormat, Location, Orientation, Point, Size,
 };
 use folio_core::db::{Build, Db};
 use folio_core::text::TextImage;
 
-use crate::pptx::vector;
+use crate::office_pictures::Exporter;
+use crate::office_shapes::emu;
 use folio_ooxml::content::{EMU_PER_PT, Picture};
 use folio_ooxml::media::Image;
 use folio_ooxml::provenance::ProvenanceId;
 
-/// EMU of a length in points.
-fn emu(pt: f64) -> i64 {
-    (pt * EMU_PER_PT as f64).round() as i64
-}
-
 /// What exports boxes and images as pictures, in the build's fonts.
 pub(super) struct Render<'a> {
-    pub(super) db: &'a dyn Db,
-    pub(super) build: Build<'a>,
-    fonts: &'a folio_core::fonts::Fonts,
-    faces: Vec<OnceCell<Option<folio_fonts::Font>>>,
-    svg: OnceCell<Option<std::sync::Arc<folio_render::fontdb::Database>>>,
-    outlines: folio_render::Outlines,
-    /// The boxes exported as pictures, in order, for the leak check
-    /// (SPEC §6.4).
-    pub(super) exported: Vec<Fragment>,
+    pub(super) exporter: Exporter<'a>,
     /// The floats of the body.
     pub(super) floats: Floats,
     /// Whether layout sets each float of the build out of the flow, `None`
@@ -57,16 +45,8 @@ pub(super) struct Render<'a> {
 
 impl<'a> Render<'a> {
     pub(super) fn new(db: &'a dyn Db, build: Build<'a>) -> Self {
-        let fonts = folio_core::fonts::fonts(db, build.project(db));
-        db.layout_cache().exporting();
         Self {
-            db,
-            build,
-            fonts,
-            faces: (0..fonts.faces().len()).map(|_| OnceCell::new()).collect(),
-            svg: OnceCell::new(),
-            outlines: folio_render::Outlines::default(),
-            exported: Vec::new(),
+            exporter: Exporter::new(db, build),
             floats: Floats::default(),
             placed_out: Default::default(),
             beside: OnceCell::new(),
@@ -80,9 +60,10 @@ impl<'a> Render<'a> {
     /// `location` level with (SPEC §7.7), where it stands beside one.
     pub(super) fn beside(&self, location: Location) -> Option<&folio_core::layout::BesideLine> {
         let lines = self.beside.get_or_init(|| {
-            let settled = folio_core::pipeline::settle(self.db, self.build).clone();
-            let pass = self.build.pass_of(self.db, settled);
-            let pages = folio_core::layout::pages(self.db, pass).as_ref();
+            let (db, build) = (self.exporter.db, self.exporter.build);
+            let settled = folio_core::pipeline::settle(db, build).clone();
+            let pass = build.pass_of(db, settled);
+            let pages = folio_core::layout::pages(db, pass).as_ref();
             pages
                 .iter()
                 .flat_map(|pages| pages.pages.iter())
@@ -93,34 +74,6 @@ impl<'a> Render<'a> {
         lines.get(&location)
     }
 
-    /// A box as an SVG drawing with a PNG fallback, and its description,
-    /// through the world's export cache ([`crate::pptx::export_box`]).
-    pub(super) fn svg_of(&mut self, fragment: &Fragment, alt: Option<&str>) -> Option<Image> {
-        // The outlines cache leaves `self` while the fonts are borrowed.
-        let mut outlines = std::mem::take(&mut self.outlines);
-        let this = &*self;
-        let image = crate::pptx::export_box(
-            this.db,
-            fragment,
-            alt,
-            &RenderFonts(this),
-            &|id| this.face(id).cloned(),
-            &mut outlines,
-        );
-        self.outlines = outlines;
-        image
-    }
-
-    /// The face of a font id, read the first time it is asked for: the
-    /// face exports draw and are keyed by.
-    fn face(&self, id: folio_component::FontId) -> Option<&folio_fonts::Font> {
-        let index = usize::try_from(id.0).ok()?;
-        self.faces
-            .get(index)?
-            .get_or_init(|| self.fonts.faces().get(index)?.font())
-            .as_ref()
-    }
-
     /// A box of Folio's layout as a picture of its size, with its
     /// description.
     pub(super) fn export(
@@ -129,14 +82,13 @@ impl<'a> Render<'a> {
         alt: &str,
         provenance: ProvenanceId,
     ) -> Option<Picture> {
-        let image = self.svg_of(fragment, Some(alt))?;
-        self.exported.push(fragment.clone());
+        let image = self.exporter.export(fragment, alt)?;
         // The drawing scales to the picture's size.
         let size = capped(fragment.size);
         Some(Picture {
             image,
-            width: emu(size.width.to_pt()),
-            height: emu(size.height.to_pt()),
+            width: emu(size.width),
+            height: emu(size.height),
             alt: alt.to_owned(),
             provenance,
             clip: None,
@@ -170,24 +122,12 @@ impl<'a> Render<'a> {
         let stored = match loaded.image.format() {
             ImageFormat::Png => Image::Png(bytes),
             ImageFormat::Jpeg if upright => Image::Jpeg(bytes),
-            _ => {
-                let mut fragment = Fragment::new(whole);
-                fragment.items.push((
-                    Point::zero(),
-                    FragmentItem::Image(ImageBox::new(
-                        whole,
-                        loaded.image.clone(),
-                        Location::DETACHED,
-                    )),
-                ));
-                let exported = self.svg_of(&fragment, None)?;
-                vector(exported, &loaded.image)
-            }
+            _ => self.exporter.image(&loaded.image, whole)?,
         };
         Some(Picture {
             image: stored,
-            width: emu(size.width.to_pt()),
-            height: emu(size.height.to_pt()),
+            width: emu(size.width),
+            height: emu(size.height),
             alt: image.alt.as_deref().unwrap_or("").to_owned(),
             provenance,
             clip,
@@ -217,29 +157,6 @@ fn capped(size: Size) -> Size {
 fn image_size(image: &TextImage, line: Abs, indent: Abs) -> Size {
     let line = line.max(Abs::zero());
     capped(folio_core::layout::image_size(image, line, indent))
-}
-
-/// The fonts of a [`Render`], as `folio-render` reads them.
-struct RenderFonts<'r, 'a>(&'r Render<'a>);
-
-impl folio_render::Fonts for RenderFonts<'_, '_> {
-    fn font(&self, id: folio_component::FontId) -> Option<folio_render::FontBytes<'_>> {
-        let font = self.0.face(id)?;
-        Some(folio_render::FontBytes {
-            data: font.data(),
-            index: font.index(),
-        })
-    }
-
-    fn svg_fonts(&self) -> Option<std::sync::Arc<folio_render::fontdb::Database>> {
-        self.0
-            .svg
-            .get_or_init(|| {
-                let fonts = crate::pipeline::build_svg_fonts(self.0.db, self.0.build);
-                (!fonts.is_empty()).then(|| fonts.database())
-            })
-            .clone()
-    }
 }
 
 /// The box of each wanted location in a build's pages, as a fragment of
@@ -521,9 +438,10 @@ pub(super) fn out_of_flow(
         collect(&cx.collected.root, &mut floats);
         // The last layout pass of the page-number fixpoint, which lays the
         // build out for measurement (SPEC §2.3).
-        let settled = folio_core::pipeline::settle(render.db, render.build).clone();
-        let pass = render.build.pass_of(render.db, settled);
-        let found = folio_core::layout::pages(render.db, pass)
+        let settled =
+            folio_core::pipeline::settle(render.exporter.db, render.exporter.build).clone();
+        let pass = render.exporter.build.pass_of(render.exporter.db, settled);
+        let found = folio_core::layout::pages(render.exporter.db, pass)
             .as_ref()
             .map(|pages| places(pages, &floats))
             .unwrap_or_default();
@@ -1189,7 +1107,7 @@ pub(super) fn starts(pages: &folio_core::layout::Pages) -> HashMap<usize, usize>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pptx::EXPORTS;
+    use crate::office_pictures::EXPORTS;
     use crate::{Target, World};
 
     /// How many boxes the writer exported to make the document of the

@@ -28,7 +28,7 @@ pub(super) fn backdrops(
     on_template: bool,
     ids: &mut Ids,
 ) -> Vec<MasterBackdrops> {
-    let styles = folio_core::style::slide_masters(cx.db, cx.render.build);
+    let styles = folio_core::style::slide_masters(cx.db, cx.render.exporter.build);
     if styles.iter().all(|style| style.backdrop.is_none()) {
         return Vec::new();
     }
@@ -114,7 +114,7 @@ fn backdrop_shapes(
     scale: (f64, f64),
     ids: &mut Ids,
 ) -> Vec<BackdropShape> {
-    let (db, build) = (cx.db, cx.render.build);
+    let (db, build) = (cx.db, cx.render.exporter.build);
     let pieces =
         crate::office_backdrops::pieces(db, build, backdrop, master, &mut |span, location| {
             *ids.entry((span, location))

@@ -334,7 +334,7 @@ fn state_picture(
     if !replace(&mut fragment, location, &drawing_items(state)) {
         return None;
     }
-    let image = cx.render.export(&fragment, alt)?;
+    let image = cx.render.exporter.export(&fragment, alt)?;
     let id = ProvenanceId(u32::try_from(cx.provenance.len()).ok()?);
     cx.provenance.push(at);
     Some(Shape::Picture {
@@ -405,7 +405,13 @@ fn plan<'a>(
         return None;
     }
     let (_, _, boxed) = boxes.get(&location)?;
-    if cx.render.svg_of(boxed, Some(&picture.alt)).as_ref() != Some(&picture.image) {
+    if cx
+        .render
+        .exporter
+        .svg_of(boxed, Some(&picture.alt))
+        .as_ref()
+        != Some(&picture.image)
+    {
         return None;
     }
     let at = *cx.provenance.get(picture.provenance.0 as usize)?;
