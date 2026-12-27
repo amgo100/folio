@@ -4,10 +4,10 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use folio_component::{Abs, Location, SourceRef};
-use folio_core::text::{Collected, CollectedParagraph};
+use folio_component::{Abs, Fragment, Location, Point, Size, SourceRef};
+use folio_core::text::{Collected, CollectedParagraph, TextImage};
 use folio_ooxml::deck::{
-    DeckPicture, DeckRun, DeckSlide, Frame, Paragraph, Shape, Table, TextBody, TextStyle,
+    Color, DeckPicture, DeckRun, DeckSlide, Frame, Paragraph, Shape, Table, TextBody, TextStyle,
 };
 use folio_ooxml::provenance::ProvenanceId;
 use folio_syntax::Span;
@@ -36,7 +36,7 @@ pub(super) enum FreeKind {
     Table(Table, grid::TableCells),
     /// A picture of an image, with the image where its box crops or
     /// rounds it, which is fitted again to the box layout gives it (#1633).
-    Picture(DeckPicture, Option<Box<folio_core::text::TextImage>>),
+    Picture(DeckPicture, Option<Box<TextImage>>),
     /// A display formula or a drawing, exported as a picture of its
     /// laid-out box (SPEC §9.4), with its reading or `alt` as its
     /// description; where layout has no box, its description as text.
@@ -273,20 +273,32 @@ fn last_box<'b>(own: &'b BoxOf, last: Option<&'b BoxOf>) -> &'b BoxOf {
     .unwrap_or(own)
 }
 
+/// Where a slide's free content is placed from: Folio's layout of it.
+pub(super) struct LaidOut<'l> {
+    /// The boxes of the build's own layout, and those on the step's pages
+    /// (SPEC §10.4).
+    pub boxes: &'l Boxes,
+    pub stepped: Option<&'l Boxes>,
+    pub drawings: &'l Drawings,
+    /// The step the slide shows; 0 where it shows all.
+    pub step: u32,
+    /// The parts of the inline boxes, and the slide's page among theirs:
+    /// `None` on a step's own pages, which are all the slide's.
+    pub inline: &'l InlineParts,
+    pub page: Option<usize>,
+    pub scale: (f64, f64),
+}
+
 /// Places a slide's free content where Folio's layout of the slide puts it
 /// (D-92-2); what layout has no box for goes in the slide's body area: in
 /// the right half of it beside body text, else all of it, each item a
 /// share of the height. A picture on a step's slide is of its box on the
-/// step's page, where `stepped` has it (SPEC §10.4).
-#[allow(clippy::too_many_arguments)]
+/// step's page, where `from` has it (SPEC §10.4).
 pub(super) fn place(
     slide: &mut DeckSlide,
     free: Vec<Free>,
     body: Frame,
-    (boxes, stepped): (&Boxes, Option<&Boxes>),
-    (drawings, step): (&Drawings, u32),
-    (inline, page): (&InlineParts, Option<usize>),
-    scale: (f64, f64),
+    from: &LaidOut<'_>,
     render: &mut Render<'_>,
 ) -> native::Placed {
     // The element each shape it adds shows, for the step planner.
@@ -294,503 +306,570 @@ pub(super) fn place(
     placed.shapes.resize(slide.shapes.len(), None);
     placed.behind.resize(slide.behind.len(), None);
     // A step's own boxes over the build's.
-    let plain_boxes = boxes;
-    let overlaid;
-    let boxes = match stepped {
-        Some(stepped) => {
-            overlaid = boxes
-                .iter()
-                .chain(stepped.iter())
-                .map(|(l, b)| (*l, b.clone()))
-                .collect::<Boxes>();
-            &overlaid
-        }
-        None => boxes,
-    };
+    let overlaid = from.stepped.map(|stepped| {
+        let boxes = from.boxes.iter().chain(stepped);
+        boxes.map(|(l, b)| (*l, b.clone())).collect::<Boxes>()
+    });
     // Backdrops stand behind their elements' boxes, sharing them with
     // nothing, only where layout set the element on the slide.
-    let (backdrops, free): (Vec<Free>, Vec<Free>) = free
-        .into_iter()
-        .partition(|f| matches!(f.kind, FreeKind::Backdrop(_) | FreeKind::Inline(_)));
-    let mut drawn_inline: HashSet<SourceRef> = HashSet::new();
-    for item in backdrops {
-        if let FreeKind::Backdrop(backdrop) = &item.kind
-            && let Some((origin, size, fragment)) = boxes.get(&item.location).map(|own| {
-                // Its own where a `:step` rule changes the lines in it.
-                let last = last_box(own, plain_boxes.get(&item.location));
-                if backdrop.relined { own } else { last }
-            })
-            && let Some(shape) = backdrop.placed(fragment, frame_of(*origin, *size), render)
-        {
-            slide.behind.push(shape);
-        }
-        // An inline box's parts on the slide's page, where its lines set
-        // them (all of them on a step's own pages, `None`; none where the
-        // slide's page is not known); once for content written twice,
-        // whose parts share a node.
-        if let FreeKind::Inline(boxed) = &item.kind
-            && drawn_inline.insert(boxed.source)
-        {
-            slide.behind.extend(boxed.shapes(inline, page));
-        }
-        placed
-            .behind
-            .resize(slide.behind.len(), Some(item.location));
-    }
-    if free.is_empty() {
-        return placed;
-    }
-    let area = if slide.body.is_some() {
-        Frame {
+    let (backdrops, free): (Vec<Free>, Vec<Free>) =
+        free.into_iter().partition(|item| item.under_text());
+    let area = match slide.body.is_some() {
+        true => Frame {
             x: body.x + body.width / 2,
             width: body.width / 2,
             ..body
-        }
-    } else {
-        body
+        },
+        false => body,
     };
-    // What stands in its element's whole box shares it with nothing.
-    let n = free.iter().filter(|f| !f.whole()).count().max(1) as i64;
-    let share = area.height / n;
-    // Items that share one box, such as the tables and images a
-    // component's output gives for one instance, split it into rows.
+    // Items that share one box, such as the tables and images a component's
+    // output gives for one instance, split it into rows. What stands in its
+    // element's whole box shares it with nothing.
     let mut sharing: HashMap<Location, (usize, usize)> = HashMap::new();
     for item in free.iter().filter(|f| !f.whole()) {
         sharing.entry(item.location).or_insert((0, 0)).0 += 1;
     }
-    let mut next = 0;
+    let rows = free.iter().filter(|f| !f.whole()).count().max(1) as i64;
+    let mut placer = Placer {
+        slide,
+        render,
+        from,
+        boxes: overlaid.as_ref().unwrap_or(from.boxes),
+        placed,
+        drawn_inline: HashSet::new(),
+        sharing,
+    };
+    for item in backdrops {
+        placer.behind(item);
+    }
+    if free.is_empty() {
+        return placer.placed;
+    }
+    let mut row = 0;
     for item in free {
-        let i = next;
-        next += usize::from(!item.whole());
-        let location = item.location;
-        placed.note(slide, Some(location));
-        // What the build lays out but the step's pages do not, the step
-        // hides or leaves out: not drawn.
-        // A cell's text goes by its cell, which the step shows, not by the
-        // block whose effects it takes, which it may hide.
-        if !matches!(item.kind, FreeKind::Cells(_))
-            && stepped.is_some_and(|stepped| !stepped.contains_key(&location))
-            && plain_boxes.contains_key(&location)
-        {
-            continue;
+        let cell = Frame {
+            y: area.y + area.height / rows * row,
+            height: area.height / rows,
+            ..area
+        };
+        row += i64::from(!item.whole());
+        placer.placed.note(placer.slide, Some(item.location));
+        if !placer.left_out(&item) {
+            placer.item(item, area, cell);
         }
-        match item.kind {
-            FreeKind::Cells(cells) => {
-                slide.shapes.extend(cells.placed(boxes, area));
-                continue;
-            }
-            FreeKind::Over(mut backdrop) => {
-                if let Some(corners) = backdrop.corners.take() {
-                    corners.follow(boxes, &mut backdrop.boxed.radius);
-                }
-                if let Some((origin, size, fragment)) = boxes.get(&location) {
+    }
+    placer.placed.note(placer.slide, None);
+    placer.placed
+}
+
+/// Where layout has an item, whether alone there, and its box.
+type Own<'l> = (Frame, bool, &'l Fragment);
+
+/// Places free content on a slide ([`place`]).
+struct Placer<'s, 'l, 'r, 'a> {
+    slide: &'s mut DeckSlide,
+    render: &'r mut Render<'a>,
+    from: &'l LaidOut<'l>,
+    /// The boxes of the slide's step, or the build's.
+    boxes: &'l Boxes,
+    placed: native::Placed,
+    /// The inline boxes drawn: once for content written twice, whose parts
+    /// share a node.
+    drawn_inline: HashSet<SourceRef>,
+    /// How many items share each box, and how many of them are placed.
+    sharing: HashMap<Location, (usize, usize)>,
+}
+
+impl<'l> Placer<'_, 'l, '_, '_> {
+    /// Places what stands behind the text.
+    fn behind(&mut self, item: Free) {
+        match &item.kind {
+            FreeKind::Backdrop(backdrop) => {
+                if let Some(own) = self.boxes.get(&item.location) {
+                    // Its own where a `:step` rule changes the lines in it.
+                    let last = last_box(own, self.from.boxes.get(&item.location));
+                    let (origin, size, fragment) = if backdrop.relined { own } else { last };
                     let frame = frame_of(*origin, *size);
-                    let shape = backdrop.placed(fragment, frame, render);
-                    slide.shapes.extend(shape);
+                    let shape = backdrop.placed(fragment, frame, self.render);
+                    self.slide.behind.extend(shape);
                 }
-                continue;
             }
-            FreeKind::OverInline(boxed) => {
-                if drawn_inline.insert(boxed.source) {
-                    slide.shapes.extend(boxed.shapes(inline, page));
-                }
-                continue;
+            FreeKind::Inline(boxed) => {
+                let shapes = self.inline(boxed);
+                self.slide.behind.extend(shapes);
             }
             _ => {}
         }
-        let cell = Frame {
-            y: area.y + share * i as i64,
-            height: share,
-            ..area
+        let behind = &mut self.placed.behind;
+        behind.resize(self.slide.behind.len(), Some(item.location));
+    }
+
+    /// An inline box's parts on the slide's page, where its lines set them;
+    /// none where the slide's page is not known.
+    fn inline(&mut self, boxed: &InlineShape) -> Vec<Shape> {
+        match self.drawn_inline.insert(boxed.source) {
+            true => boxed.shapes(self.from.inline, self.from.page).collect(),
+            false => Vec::new(),
+        }
+    }
+
+    /// Whether the build lays an item out but the step's pages do not: the
+    /// step hides it or leaves it out.
+    fn left_out(&self, item: &Free) -> bool {
+        // A cell's text goes by its cell, which the step shows, not by the
+        // block whose effects it takes, which it may hide.
+        !matches!(item.kind, FreeKind::Cells(_))
+            && (self.from.stepped).is_some_and(|stepped| !stepped.contains_key(&item.location))
+            && self.from.boxes.contains_key(&item.location)
+    }
+
+    /// Places an item over the text; `cell` is its place in the slide's body
+    /// `area` where layout has none for it.
+    fn item(&mut self, item: Free, area: Frame, cell: Frame) {
+        let location = item.location;
+        let own = match item.whole() {
+            true => None,
+            false => self.own_box(location),
         };
-        let laid = boxes.get(&item.location).map(|(origin, size, fragment)| {
-            let frame = frame_of(*origin, *size);
-            let (count, seen) = sharing.get_mut(&item.location).expect("counted above");
-            let part = frame.height / *count as i64;
-            let frame = Frame {
-                y: frame.y + part * *seen as i64,
-                height: part,
-                ..frame
-            };
-            *seen += 1;
-            (frame, *count == 1, fragment)
-        });
-        // A native drawing as its shapes where layout resolved it and they
-        // express it; else, reported, as its picture.
-        let kind = match item.kind {
+        match item.kind {
+            // Placed behind the text.
+            FreeKind::Backdrop(_) | FreeKind::Inline(_) => {}
+            FreeKind::Cells(cells) => self.slide.shapes.extend(cells.placed(self.boxes, area)),
+            FreeKind::Over(mut backdrop) => {
+                if let Some(corners) = backdrop.corners.take() {
+                    corners.follow(self.boxes, &mut backdrop.boxed.radius);
+                }
+                if let Some((origin, size, fragment)) = self.boxes.get(&location) {
+                    let frame = frame_of(*origin, *size);
+                    let shape = backdrop.placed(fragment, frame, self.render);
+                    self.slide.shapes.extend(shape);
+                }
+            }
+            FreeKind::OverInline(boxed) => {
+                let shapes = self.inline(&boxed);
+                self.slide.shapes.extend(shapes);
+            }
             FreeKind::Dynamic(dynamic) => {
-                let drawn: Drawn = dynamic
-                    .drawings
-                    .iter()
-                    .filter_map(|at| {
-                        let drawing = drawings
-                            .get(&(*at, step))
-                            .or_else(|| drawings.get(&(*at, 0)))?;
-                        Some((*at, drawing.clone()))
-                    })
-                    .collect();
-                let made = boxes.get(&location).map(|(origin, size, fragment)| {
-                    (frame_of(*origin, *size), dynamic.drawing(fragment, &drawn))
-                });
-                match made {
-                    Some((frame, Ok(drawing))) => {
-                        // Trimmed to what it draws: its own box is as wide
-                        // as its column.
-                        if let Some(((x, y), drawing)) = drawing.trimmed() {
-                            let scaled = |v: i64, by: f64| (v as f64 * by).round() as i64;
-                            slide.shapes.push(Shape::Drawing {
-                                frame: Frame {
-                                    x: frame.x + scaled(x, scale.0),
-                                    y: frame.y + scaled(y, scale.1),
-                                    width: scaled(drawing.width, scale.0).max(1),
-                                    height: scaled(drawing.height, scale.1).max(1),
-                                },
-                                drawing: Box::new(drawing),
-                            });
-                        }
-                        continue;
-                    }
-                    outcome => {
-                        if let Some((_, Err(fallback))) = outcome {
-                            render.pictures.push(fallback);
-                        }
-                        FreeKind::Laid {
-                            alt: dynamic.alt.clone(),
-                            provenance: dynamic.id,
-                            math: None,
-                        }
-                    }
+                if let Some(picture) = self.dynamic(location, &dynamic) {
+                    self.laid(picture, own, cell);
                 }
             }
             FreeKind::Native(native) => {
-                // The drawing's own box: the innermost of its location, as
-                // its block may share it, measured in the whole box, scaled
-                // as the block's is.
-                // The box of a missing image on a slide too full for its
-                // pictures keeps a share of that.
-                let share = native.share;
-                let own = boxes.get(&location).map(|(origin, size, fragment)| {
-                    let frame = frame_of(*origin, *size);
-                    let (at, size) = innermost(fragment, location, folio_component::Point::zero())
-                        .unwrap_or((folio_component::Point::zero(), fragment.size));
-                    let size = folio_component::Size::new(size.width * share, size.height * share);
-                    let frame = Frame {
-                        x: frame.x + emu(at.x * share * scale.0),
-                        y: frame.y + emu(at.y * share * scale.1),
-                        width: emu(size.width * scale.0),
-                        height: emu(size.height * scale.1),
-                    };
-                    (frame, size)
-                });
-                let plain = drawings.get(&(location, 0));
-                let resolved = drawings.get(&(location, step)).or(plain);
-                let shapes = match &native.missing {
-                    Some(missing) => own.map(|(_, size)| {
-                        missing
-                            .drawing(size, render.exporter.db.layout_cache())
-                            .map(Box::new)
-                    }),
-                    None => plain
-                        .zip(resolved)
-                        .map(|(plain, resolved)| native.shapes(plain, resolved)),
-                };
-                match (own, shapes) {
-                    (Some((frame, _)), Some(Ok(drawing))) => {
-                        slide.shapes.push(Shape::Drawing { frame, drawing });
-                        continue;
-                    }
-                    // No box of its own and nothing to say for it: nothing.
-                    (None, _) if native.alt.is_empty() => continue,
-                    (_, outcome) => {
-                        if let Some(Err(fallback)) = outcome {
-                            render.pictures.push(fallback);
-                        }
-                        FreeKind::Laid {
-                            alt: native.alt,
-                            provenance: native.id,
-                            math: None,
-                        }
-                    }
+                if let Some(picture) = self.native(location, *native) {
+                    self.laid(picture, own, cell);
                 }
-            }
-            kind => kind,
-        };
-        match kind {
-            // Placed above.
-            FreeKind::Backdrop(_)
-            | FreeKind::Over(_)
-            | FreeKind::OverInline(_)
-            | FreeKind::Cells(_)
-            | FreeKind::Inline(_) => {}
-            // Made a picture above where not shapes.
-            FreeKind::Native(_) | FreeKind::Dynamic(_) => {}
-            FreeKind::Picture(mut picture, image) => {
-                // Fitted to the box layout gives it, where `contain` makes it
-                // smaller, at the place `object-position` gives it there.
-                let mut placed_at = None;
-                if let (Some(image), Some((frame, true, _))) = (&image, &laid) {
-                    let size = folio_component::Size::new(
-                        Abs::pt(frame.width as f64 / EMU_PER_PT),
-                        Abs::pt(frame.height as f64 / EMU_PER_PT),
-                    );
-                    let fitted = crate::office_shapes::picture_clip(image, size);
-                    picture.width = emu(fitted.size.width);
-                    picture.height = emu(fitted.size.height);
-                    picture.clip = fitted.clip;
-                    placed_at = fitted.offset.map(|at| Frame {
-                        x: frame.x + emu(at.x),
-                        y: frame.y + emu(at.y),
-                        width: picture.width,
-                        height: picture.height,
-                    });
-                }
-                let frame = match laid {
-                    _ if placed_at.is_some() => placed_at.expect("a place"),
-                    // A picture of another shape than its laid-out box, an
-                    // image `contain` fits whole (#1633), centred in it.
-                    Some((frame, true, _)) if !same_shape(&picture, frame) => {
-                        folio_ooxml::deck::fit(&picture, frame)
-                    }
-                    Some((frame, true, _)) => frame,
-                    Some((frame, false, _)) => folio_ooxml::deck::fit(&picture, frame),
-                    None => folio_ooxml::deck::fit(&picture, cell),
-                };
-                slide.shapes.push(Shape::Picture { frame, picture });
-            }
-            FreeKind::Table(mut table, cells) => {
-                let frame = match laid {
-                    Some((frame, _, _)) => {
-                        let width = grid::size_tracks(&mut table, &cells, frame, boxes, scale);
-                        Frame { width, ..frame }
-                    }
-                    None => {
-                        let columns = table.columns.len().max(1) as i64;
-                        for width in &mut table.columns {
-                            *width = cell.width / columns;
-                        }
-                        let rows = table.rows.len().max(1) as i64;
-                        let height = (cell.height / rows).min(370_840);
-                        for row in &mut table.rows {
-                            row.0 = height;
-                        }
-                        Frame {
-                            height: height * rows,
-                            ..cell
-                        }
-                    }
-                };
-                slide.shapes.push(Shape::Table { frame, table });
-            }
-            FreeKind::Group(grouped) => {
-                let Grouped {
-                    name,
-                    header,
-                    text: body,
-                    look: mut body_look,
-                    inner: body_inner,
-                    cells: body_cells,
-                    top,
-                    backdrop,
-                    ruled,
-                    slots,
-                } = *grouped;
-                // Behind its panels; where it cannot be shapes, its
-                // picture behind the placeholders.
-                let own = boxes.get(&location).map(|(_, _, fragment)| fragment);
-                // The backdrop holds the element's fill, under what it
-                // draws, which its panel over it would hide.
-                if let Some(backdrop) = &backdrop
-                    && own.is_some_and(|own| backdrop.shapes(own).is_some())
-                {
-                    body_look.fill = None;
-                }
-                let backdrop = match backdrop.zip(own) {
-                    Some((b, own)) => match b.shapes(own) {
-                        Some(Ok(drawing)) => Some(drawing),
-                        Some(Err(fallback)) => {
-                            render.pictures.push(fallback);
-                            let frame = boxes.get(&location).map(|(o, s, _)| frame_of(*o, *s));
-                            if let Some(picture) =
-                                frame.and_then(|frame| b.picture(own, frame, render))
-                            {
-                                slide.behind.push(picture);
-                            }
-                            None
-                        }
-                        None => None,
-                    },
-                    None => None,
-                };
-                // The element's whole box, which it shares with nothing it
-                // holds. The header's box is the first box of the element's
-                // own that layout sets inside it (the header is set first);
-                // without one, a quarter of the element's inside its border
-                // and padding, and a header without text takes no room.
-                let whole = boxes
-                    .get(&location)
-                    .map(|(origin, size, fragment)| (frame_of(*origin, *size), fragment));
-                let keeps_space = header.as_ref().is_some_and(|h| h.keeps_space);
-                let headed = keeps_space
-                    || header
-                        .as_ref()
-                        .is_some_and(|h| !h.text.body.paragraphs.is_empty() || !h.cells.is_empty());
-                let (frame, header_frame) = match whole {
-                    Some((frame, fragment)) if headed => {
-                        (
-                            frame,
-                            inner_box(fragment, location, folio_component::Point::zero())
-                                // On a slide scaled to PowerPoint's sizes,
-                                // scaled as the element's box is.
-                                .map(|(at, size)| Frame {
-                                    x: frame.x + emu(at.x * scale.0),
-                                    y: frame.y + emu(at.y * scale.1),
-                                    width: emu(size.width * scale.0),
-                                    height: emu(size.height * scale.1),
-                                })
-                                .filter(|h| {
-                                    h.x >= frame.x
-                                        && h.y >= frame.y
-                                        && (h.height < frame.height
-                                            || keeps_space && h.height == frame.height)
-                                        && h.x + h.width <= frame.x + frame.width
-                                        && h.y + h.height <= frame.y + frame.height
-                                }),
-                        )
-                    }
-                    Some((frame, _)) => (frame, None),
-                    None => (cell, None),
-                };
-                let header_frame = header_frame.unwrap_or_else(|| {
-                    let [l, t, r, _] = body_look.padding;
-                    Frame {
-                        x: frame.x + l,
-                        y: frame.y + t,
-                        width: (frame.width - l - r).max(0),
-                        height: match headed {
-                            true => frame.height / 4,
-                            false => 0,
-                        },
-                    }
-                });
-                let mut lines = Vec::new();
-                let above = (header_frame.y + header_frame.height - frame.y).max(0);
-                // Its text starts where its first line stands on layout's
-                // baseline: in a box without much padding above its top, by
-                // the room PowerPoint has above the text (#2007).
-                let on_line = |top: i64, of: Frame| {
-                    let down = top - of.y;
-                    (down < of.height).then_some(down)
-                };
-                let above = top
-                    .and_then(|top| on_line(top, frame))
-                    .or(header.is_some().then_some(above));
-                // The boxes inside the header and the body, between their own
-                // boxes and their text, where layout sets them.
-                let found = |path: &[Step]| {
-                    let (_, _, fragment) = boxes.get(&location)?;
-                    let (at, size) = nested_box(fragment, path)?;
-                    Some(Frame {
-                        x: frame.x + emu(at.x * scale.0),
-                        y: frame.y + emu(at.y * scale.1),
-                        width: emu(size.width * scale.0),
-                        height: emu(size.height * scale.1),
-                    })
-                };
-                let laid = Laid::new(body_inner, found);
-                let mut panels = match laid.is_empty() && body_cells.is_empty() {
-                    true => body_look.text_panels(frame, above, body.body, &mut lines),
-                    false => {
-                        let text = (body, body_cells);
-                        let foot = headed.then_some(header_frame.y + header_frame.height);
-                        laid.panels(&body_look, frame, foot, text, found, &mut lines)
-                    }
-                };
-                if let Some(head) = header {
-                    let laid = Laid::new(head.inner, found);
-                    if laid.is_empty() && head.cells.is_empty() {
-                        let above = head.top.and_then(|top| on_line(top, header_frame));
-                        let text = head.text.body;
-                        let look = &head.look;
-                        panels.extend(look.text_panels(header_frame, above, text, &mut lines));
-                    } else {
-                        let text = (head.text, head.cells);
-                        let at = header_frame;
-                        panels.extend(laid.panels(&head.look, at, None, text, found, &mut lines));
-                    }
-                }
-                let ruled = own
-                    .and_then(|own| {
-                        ruled::note(&ruled, own, render);
-                        ruled::drawing(&ruled, own, &name, &slots)
-                    })
-                    .map(|drawing| (ruled::under_text(&mut panels), drawing));
-                slide.shapes.push(Shape::Group {
-                    frame,
-                    name,
-                    panels,
-                    lines,
-                    backdrop,
-                    ruled,
-                });
             }
             FreeKind::Laid {
                 alt,
                 provenance,
                 math,
             } => {
-                let (frame, shape) = match laid.and_then(|(frame, _, fragment)| {
-                    render
-                        .exporter
-                        .export(fragment, &alt)
-                        .map(|image| (frame, image))
-                }) {
-                    Some((frame, image)) => (
-                        frame,
-                        Shape::Picture {
-                            frame,
-                            picture: DeckPicture {
-                                image,
-                                width: frame.width,
-                                height: frame.height,
-                                alt,
-                                provenance,
-                                clip: None,
-                            },
-                        },
-                    ),
-                    None => (
-                        cell,
-                        Shape::Text {
-                            frame: cell,
-                            body: TextBody {
-                                paragraphs: vec![Paragraph::new(vec![DeckRun {
-                                    text: alt,
-                                    style: TextStyle {
-                                        italic: Some(true),
-                                        ..TextStyle::default()
-                                    },
-                                    provenance,
-                                }])],
-                                ..TextBody::default()
-                            },
-                        },
-                    ),
+                let picture = Exported {
+                    alt,
+                    provenance,
+                    math,
                 };
-                match math {
-                    // A display formula, editable in PowerPoint, its picture
-                    // where `a14:m` is not read (SPEC §8.3).
-                    Some(body) => slide.shapes.push(Shape::Math {
-                        frame,
-                        body: math_tabs(*body, frame),
-                        fallback: Box::new(shape),
-                    }),
-                    None => slide.shapes.push(shape),
+                self.laid(picture, own, cell);
+            }
+            FreeKind::Picture(picture, image) => {
+                self.picture(picture, image.as_deref(), own, cell);
+            }
+            FreeKind::Table(table, cells) => {
+                self.table(table, &cells, own, cell);
+            }
+            FreeKind::Group(grouped) => self.group(location, *grouped, cell),
+        }
+    }
+
+    /// Where layout has the next of the items at `location`.
+    fn own_box(&mut self, location: Location) -> Option<Own<'l>> {
+        let (origin, size, fragment) = self.boxes.get(&location)?;
+        let frame = frame_of(*origin, *size);
+        let (count, seen) = self.sharing.get_mut(&location).expect("counted before");
+        let part = frame.height / *count as i64;
+        let frame = Frame {
+            y: frame.y + part * *seen as i64,
+            height: part,
+            ..frame
+        };
+        *seen += 1;
+        Some((frame, *count == 1, fragment))
+    }
+
+    /// A box at `at` of `size` in one whose frame is `whole`, on a slide
+    /// scaled to PowerPoint's sizes.
+    fn within(&self, whole: Frame, at: Point, size: Size) -> Frame {
+        let (x, y) = self.from.scale;
+        Frame {
+            x: whole.x + emu(at.x * x),
+            y: whole.y + emu(at.y * y),
+            width: emu(size.width * x),
+            height: emu(size.height * y),
+        }
+    }
+
+    /// Places a dynamic element as shapes; its picture where they cannot
+    /// express it.
+    fn dynamic(&mut self, location: Location, dynamic: &Dynamic) -> Option<Exported> {
+        let LaidOut { drawings, step, .. } = self.from;
+        let drawn: Drawn = dynamic
+            .drawings
+            .iter()
+            .filter_map(|at| {
+                let drawing = drawings
+                    .get(&(*at, *step))
+                    .or_else(|| drawings.get(&(*at, 0)))?;
+                Some((*at, drawing.clone()))
+            })
+            .collect();
+        let made = self.boxes.get(&location).map(|(origin, size, fragment)| {
+            (frame_of(*origin, *size), dynamic.drawing(fragment, &drawn))
+        });
+        match made {
+            Some((frame, Ok(drawing))) => {
+                // Trimmed to what it draws: its own box is as wide as its
+                // column.
+                if let Some(((x, y), drawing)) = drawing.trimmed() {
+                    let scale = self.from.scale;
+                    let scaled = |v: i64, by: f64| (v as f64 * by).round() as i64;
+                    self.slide.shapes.push(Shape::Drawing {
+                        frame: Frame {
+                            x: frame.x + scaled(x, scale.0),
+                            y: frame.y + scaled(y, scale.1),
+                            width: scaled(drawing.width, scale.0).max(1),
+                            height: scaled(drawing.height, scale.1).max(1),
+                        },
+                        drawing: Box::new(drawing),
+                    });
                 }
+                return None;
+            }
+            Some((_, Err(fallback))) => self.render.pictures.push(fallback),
+            None => {}
+        }
+        Some(Exported {
+            alt: dynamic.alt.clone(),
+            provenance: dynamic.id,
+            math: None,
+        })
+    }
+
+    /// Places a native drawing as its shapes where layout resolved it and
+    /// they express it; else, reported, its picture.
+    fn native(&mut self, location: Location, native: Native) -> Option<Exported> {
+        // The drawing's own box: the innermost of its location, as its block
+        // may share it, measured in the whole box, scaled as the block's is.
+        // The box of a missing image on a slide too full for its pictures
+        // keeps a share of that.
+        let share = native.share;
+        let own = self.boxes.get(&location).map(|(origin, size, fragment)| {
+            let whole = frame_of(*origin, *size);
+            let (at, size) = innermost(fragment, location, Point::zero())
+                .unwrap_or((Point::zero(), fragment.size));
+            let at = Point::new(at.x * share, at.y * share);
+            let size = Size::new(size.width * share, size.height * share);
+            (self.within(whole, at, size), size)
+        });
+        let drawings = self.from.drawings;
+        let plain = drawings.get(&(location, 0));
+        let resolved = drawings.get(&(location, self.from.step)).or(plain);
+        let shapes = match &native.missing {
+            Some(missing) => own.map(|(_, size)| {
+                let cache = self.render.exporter.db.layout_cache();
+                missing.drawing(size, cache).map(Box::new)
+            }),
+            None => plain
+                .zip(resolved)
+                .map(|(plain, resolved)| native.shapes(plain, resolved)),
+        };
+        match (own, shapes) {
+            (Some((frame, _)), Some(Ok(drawing))) => {
+                self.slide.shapes.push(Shape::Drawing { frame, drawing });
+                return None;
+            }
+            // No box of its own and nothing to say for it: nothing.
+            (None, _) if native.alt.is_empty() => return None,
+            (_, Some(Err(fallback))) => self.render.pictures.push(fallback),
+            _ => {}
+        }
+        Some(Exported {
+            alt: native.alt,
+            provenance: native.id,
+            math: None,
+        })
+    }
+
+    /// Places a picture of an image, fitted to the box layout gives it.
+    fn picture(
+        &mut self,
+        mut picture: DeckPicture,
+        image: Option<&TextImage>,
+        own: Option<Own<'_>>,
+        cell: Frame,
+    ) {
+        // Where `contain` makes it smaller, at the place `object-position`
+        // gives it there.
+        let mut placed_at = None;
+        if let (Some(image), Some((frame, true, _))) = (image, &own) {
+            let size = Size::new(
+                Abs::pt(frame.width as f64 / EMU_PER_PT),
+                Abs::pt(frame.height as f64 / EMU_PER_PT),
+            );
+            let fitted = crate::office_shapes::picture_clip(image, size);
+            picture.width = emu(fitted.size.width);
+            picture.height = emu(fitted.size.height);
+            picture.clip = fitted.clip;
+            placed_at = fitted.offset.map(|at| Frame {
+                x: frame.x + emu(at.x),
+                y: frame.y + emu(at.y),
+                width: picture.width,
+                height: picture.height,
+            });
+        }
+        let frame = placed_at.unwrap_or_else(|| match own {
+            // A picture of another shape than its laid-out box, an image
+            // `contain` fits whole (#1633), is centred in it.
+            Some((frame, true, _)) if same_shape(&picture, frame) => frame,
+            Some((frame, ..)) => folio_ooxml::deck::fit(&picture, frame),
+            None => folio_ooxml::deck::fit(&picture, cell),
+        });
+        self.slide.shapes.push(Shape::Picture { frame, picture });
+    }
+
+    /// Places a table, its tracks as layout sizes them, or without a box of
+    /// its own alike.
+    fn table(
+        &mut self,
+        mut table: Table,
+        cells: &grid::TableCells,
+        own: Option<Own<'_>>,
+        cell: Frame,
+    ) {
+        let frame = match own {
+            Some((frame, ..)) => {
+                let scale = self.from.scale;
+                let width = grid::size_tracks(&mut table, cells, frame, self.boxes, scale);
+                Frame { width, ..frame }
+            }
+            None => {
+                let columns = table.columns.len().max(1) as i64;
+                for width in &mut table.columns {
+                    *width = cell.width / columns;
+                }
+                let rows = table.rows.len().max(1) as i64;
+                let height = (cell.height / rows).min(370_840);
+                for row in &mut table.rows {
+                    row.0 = height;
+                }
+                Frame {
+                    height: height * rows,
+                    ..cell
+                }
+            }
+        };
+        self.slide.shapes.push(Shape::Table { frame, table });
+    }
+
+    /// Places an element shown with a header and a body as grouped shapes.
+    fn group(&mut self, location: Location, grouped: Grouped, cell: Frame) {
+        let Grouped {
+            name,
+            header,
+            text: body,
+            look: mut body_look,
+            inner: body_inner,
+            cells: body_cells,
+            top,
+            backdrop,
+            ruled,
+            slots,
+        } = grouped;
+        // The element's whole box, which it shares with nothing it holds.
+        let whole = self.boxes.get(&location);
+        let whole = whole.map(|(origin, size, fragment)| (frame_of(*origin, *size), fragment));
+        let backdrop = backdrop.zip(whole).and_then(|(backdrop, whole)| {
+            self.group_backdrop(&backdrop, whole, &mut body_look.fill)
+        });
+        let keeps_space = header.as_ref().is_some_and(|h| h.keeps_space);
+        let headed = keeps_space
+            || header
+                .as_ref()
+                .is_some_and(|h| !h.text.body.paragraphs.is_empty() || !h.cells.is_empty());
+        let frame = whole.map_or(cell, |(frame, _)| frame);
+        let header_frame = whole
+            .filter(|_| headed)
+            .and_then(|(frame, fragment)| self.header_box(location, frame, fragment, keeps_space))
+            .unwrap_or_else(|| {
+                let [l, t, r, _] = body_look.padding;
+                Frame {
+                    x: frame.x + l,
+                    y: frame.y + t,
+                    width: (frame.width - l - r).max(0),
+                    height: match headed {
+                        true => frame.height / 4,
+                        false => 0,
+                    },
+                }
+            });
+        let mut lines = Vec::new();
+        let above = (header_frame.y + header_frame.height - frame.y).max(0);
+        // Its text starts where its first line stands on layout's baseline:
+        // in a box without much padding above its top, by the room PowerPoint
+        // has above the text (#2007).
+        let on_line = |top: i64, of: Frame| {
+            let down = top - of.y;
+            (down < of.height).then_some(down)
+        };
+        let above = top
+            .and_then(|top| on_line(top, frame))
+            .or(header.is_some().then_some(above));
+        // The boxes inside the header and the body, between their own boxes
+        // and their text, where layout sets them.
+        let found = |path: &[Step]| {
+            let (at, size) = nested_box(whole?.1, path)?;
+            Some(self.within(frame, at, size))
+        };
+        let laid = Laid::new(body_inner, found);
+        let mut panels = match laid.is_empty() && body_cells.is_empty() {
+            true => body_look.text_panels(frame, above, body.body, &mut lines),
+            false => {
+                let text = (body, body_cells);
+                let foot = headed.then_some(header_frame.y + header_frame.height);
+                laid.panels(&body_look, frame, foot, text, found, &mut lines)
+            }
+        };
+        if let Some(head) = header {
+            let laid = Laid::new(head.inner, found);
+            panels.extend(match laid.is_empty() && head.cells.is_empty() {
+                true => {
+                    let above = head.top.and_then(|top| on_line(top, header_frame));
+                    (head.look).text_panels(header_frame, above, head.text.body, &mut lines)
+                }
+                false => {
+                    let text = (head.text, head.cells);
+                    laid.panels(&head.look, header_frame, None, text, found, &mut lines)
+                }
+            });
+        }
+        let ruled = whole
+            .and_then(|(_, own)| {
+                ruled::note(&ruled, own, self.render);
+                ruled::drawing(&ruled, own, &name, &slots)
+            })
+            .map(|drawing| (ruled::under_text(&mut panels), drawing));
+        self.slide.shapes.push(Shape::Group {
+            frame,
+            name,
+            panels,
+            lines,
+            backdrop,
+            ruled,
+        });
+    }
+
+    /// The backdrop of a group whose box is `whole`, behind its panels; where
+    /// it cannot be shapes, its picture goes behind the placeholders. It
+    /// holds the element's `fill`, under what it draws, which its panel over
+    /// it would hide.
+    fn group_backdrop(
+        &mut self,
+        backdrop: &Backdrop,
+        (frame, own): (Frame, &Fragment),
+        fill: &mut Option<Color>,
+    ) -> Option<Box<folio_ooxml::shapes::Drawing>> {
+        let shapes = backdrop.shapes(own)?;
+        *fill = None;
+        match shapes {
+            Ok(drawing) => Some(drawing),
+            Err(fallback) => {
+                self.render.pictures.push(fallback);
+                let picture = backdrop.picture(own, frame, self.render);
+                self.slide.behind.extend(picture);
+                None
             }
         }
     }
-    placed.note(slide, None);
-    placed
+
+    /// The box of a group's header: the first box of the element's own that
+    /// layout sets inside its box, `whole`, as the header is set first;
+    /// `None` without one inside its border and padding.
+    fn header_box(
+        &self,
+        location: Location,
+        whole: Frame,
+        fragment: &Fragment,
+        keeps_space: bool,
+    ) -> Option<Frame> {
+        let (at, size) = inner_box(fragment, location, Point::zero())?;
+        let header = self.within(whole, at, size);
+        let inside = header.x >= whole.x
+            && header.y >= whole.y
+            && (header.height < whole.height || keeps_space && header.height == whole.height)
+            && header.x + header.width <= whole.x + whole.width
+            && header.y + header.height <= whole.y + whole.height;
+        inside.then_some(header)
+    }
+
+    /// Places a picture of what Folio's layout sets; its description where
+    /// layout has no box for it. A display formula is editable in PowerPoint,
+    /// the picture where `a14:m` is not read (SPEC §8.3).
+    fn laid(&mut self, of: Exported, own: Option<Own<'_>>, cell: Frame) {
+        let Exported {
+            alt,
+            provenance,
+            math,
+        } = of;
+        let exporter = &mut self.render.exporter;
+        let image = own.and_then(|(frame, _, fragment)| {
+            let image = exporter.export(fragment, &alt)?;
+            Some((frame, image))
+        });
+        let frame = image.as_ref().map_or(cell, |(frame, _)| *frame);
+        let shape = match image {
+            Some((_, image)) => Shape::Picture {
+                frame,
+                picture: DeckPicture {
+                    image,
+                    width: frame.width,
+                    height: frame.height,
+                    alt,
+                    provenance,
+                    clip: None,
+                },
+            },
+            None => Shape::Text {
+                frame,
+                body: TextBody {
+                    paragraphs: vec![Paragraph::new(vec![DeckRun {
+                        text: alt,
+                        style: TextStyle {
+                            italic: Some(true),
+                            ..TextStyle::default()
+                        },
+                        provenance,
+                    }])],
+                    ..TextBody::default()
+                },
+            },
+        };
+        self.slide.shapes.push(match math {
+            Some(body) => Shape::Math {
+                frame,
+                body: math_tabs(*body, frame),
+                fallback: Box::new(shape),
+            },
+            None => shape,
+        });
+    }
+}
+
+/// What a picture of its laid-out box stands for ([`FreeKind::Laid`]).
+struct Exported {
+    /// Its description.
+    alt: String,
+    provenance: ProvenanceId,
+    /// A display formula's own text.
+    math: Option<Box<TextBody>>,
 }
 
 /// Whether a picture has its frame's shape, to within a thousandth.

@@ -91,7 +91,7 @@ fn interval(animation: &Animation, frames: usize) -> u32 {
 }
 
 /// The layout pass the deck's drawings are resolved in.
-fn laid_pass<'db>(db: &'db dyn Db, build: Build<'db>) -> Build<'db> {
+pub(super) fn laid_pass<'db>(db: &'db dyn Db, build: Build<'db>) -> Build<'db> {
     let settled = folio_core::pipeline::settle(db, build).clone();
     build.pass_of(db, settled)
 }
