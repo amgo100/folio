@@ -219,15 +219,30 @@ function animationTick(now) {
   // What an effect holds at its end is drawn over the animation, and the
   // next slide's transition starts from this frame.
   if (typeof followPage === "function") followPage();
-  if (typeof window.folioAnimated === "function") {
-    window.folioAnimated({
-      slide: at.slide,
-      step: at.step,
-      part: at.part,
-      at: now,
-      ms: performance.now() - t0,
-      exact,
-      frames: (animationTables.get(at.slide) || { animations: [] }).animations.map(frameOf),
-    });
-  }
+  reportAnimated(now, performance.now() - t0, exact);
+}
+
+// Whether drawing `list`, which `animatedList` made of `base`, shows another
+// frame of the place's animations than the one on screen. The last frame is
+// the final state, which the layout draws: `base` itself.
+function showsFrame(base, list) {
+  if (list === shownPage.list) return false;
+  return list !== base
+    || (composed !== null && composed.from === base && composed.list === shownPage.list);
+}
+
+// Tells a test that drives the view (`folioAnimated`) of an animation's
+// frame that it drew: on a display frame, or in `show()` (`present.js`),
+// which a server message calls and which may draw the last frame.
+function reportAnimated(now, ms, exact) {
+  if (typeof window.folioAnimated !== "function") return;
+  window.folioAnimated({
+    slide: at.slide,
+    step: at.step,
+    part: at.part,
+    at: now,
+    ms,
+    exact,
+    frames: (animationTables.get(at.slide) || { animations: [] }).animations.map(frameOf),
+  });
 }
