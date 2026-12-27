@@ -390,8 +390,9 @@ pub struct GraphicItem {
     pub legend: bool,
     /// Whether it is drawn over the drawing's other primitives, wherever it
     /// stands among them, as the points of a data series are over every
-    /// line of a plot: those on top are drawn last, in their order. Its
-    /// place in the document, by which selectors count (`:nth`), stays.
+    /// line of a plot: those on top are drawn after the others, in their
+    /// order, and only legends ([`Self::legend`]) after them. Its place in
+    /// the document, by which selectors count (`:nth`), stays.
     /// For a group, all it holds is on top. `false` by default.
     pub on_top: bool,
     /// The primitive.
