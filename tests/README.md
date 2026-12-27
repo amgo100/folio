@@ -50,6 +50,13 @@ Chromium and so run beside no other test. Crates with
 one other test file (`folio-lsp`, `folio-preview`, `folio-release`) keep it
 as it is.
 
+**Shared helpers.** `crates/folio/tests/it/support.rs` holds what `folio`'s
+test files share (#2148): worlds from a manifest and sources
+(`support::world`, `match_pdf_world`, `corpus`), the parts of a written
+Office file (`parts`, `read_part`), and readers of a build's pages,
+diagnostics and styles (`pages`, `runs`, `diagnostics`, …). Look there
+before writing a helper, and move one there when a second file needs it.
+
 **Adding a test file.** Put it in `tests/it/<name>.rs` and add `mod
 <name>;` to `tests/it/main.rs`, in alphabetical order. A file left at
 `tests/<name>.rs` still builds and runs, as an executable of its own,
@@ -150,6 +157,14 @@ Run a single test in full with `FOLIO_TEST_FULL=1 cargo test -p folio
 Spell checking's tests load the repository's `dictionaries/`, as a host
 loads them (SPEC §12.4, D-1587-1); Studio's smoke and end-to-end tests
 name the folder in `FOLIO_DICTIONARIES`.
+
+`cargo test -p folio-node --all-features --test it editor_rules::` compares
+the rules that the editor has twice, in Rust and in the TypeScript packages:
+the caret's moves, clicks and selections, the moves in a formula, and the
+grid and hits of a drawing. It asks the core questions about the acceptance
+exam and other documents, and `crates/folio-node/tests/editor-rules.mjs`
+answers them with the packages (#2168). A rule changed on one side is changed
+on the other; one added to both gets a question there.
 
 `cargo test -p folio-testkit --test it roundtrip::` is the editor core's
 exit check (SPEC §12.4, §15; #149), the same per PR and in full: 1,000

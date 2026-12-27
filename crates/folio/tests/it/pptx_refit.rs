@@ -6,6 +6,8 @@ use std::io::{Cursor, Read};
 use folio::{Severity, Target, World};
 use folio_core::project::Name;
 
+use super::support;
+
 /// A slide of 400pt by 300pt, whose body is 75pt to 270pt down it.
 /// The title's space sets the content down to where the body's area starts.
 const STYLES: &str = r#"
@@ -20,15 +22,13 @@ fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.a]\ntargets = [\"pptx\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source("styles/main.fsty", &format!("{STYLES}{styles}"))
-        .unwrap();
-    world
-        .set_source("main.fol", &format!("#slide[\n{text}\n]\n"))
-        .unwrap();
-    world
+    support::match_pdf_world(
+        manifest,
+        &[
+            ("styles/main.fsty", &format!("{STYLES}{styles}")),
+            ("main.fol", &format!("#slide[\n{text}\n]\n")),
+        ],
+    )
 }
 
 /// A picture as a slide shows it.

@@ -2,7 +2,11 @@
 //! shared counters on the group's common tree, the union of what each
 //! shows, so that each instance has one number in all of them.
 
-use folio::{Name, Severity, Target, World};
+use folio::{Severity, Target, World};
+
+use super::support::{
+    self, name, variant_diagnostics as diagnostics, variant_paragraphs as paragraphs,
+};
 
 const STYLE: &str = "heading { numbering: \"1.\"; }\n\
                      figure { numbering: \"1\"; }\n\
@@ -25,26 +29,10 @@ fn manifest(shared: &str, extra: &str) -> String {
 }
 
 fn world(shared: &str, text: &str) -> World {
-    let mut world = World::new(&manifest(shared, "")).unwrap();
-    world.set_source("styles/main.fsty", STYLE).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
-}
-
-fn name(variant: &str) -> Name {
-    Name::new(variant).unwrap()
-}
-
-/// The text of every paragraph a variant sets, with no-break spaces
-/// written `~`.
-fn paragraphs(world: &World, variant: &str) -> Vec<String> {
-    folio::text(world, Target::Pdf, Some(&name(variant)))
-        .unwrap()
-        .unwrap()
-        .paragraphs
-        .iter()
-        .map(|p| p.shaped.text().replace('\u{a0}', "~"))
-        .collect()
+    support::world(
+        &manifest(shared, ""),
+        &[("styles/main.fsty", STYLE), ("main.fol", text)],
+    )
 }
 
 /// Each number a variant's Resolve gives, as `counter: number`.
@@ -58,15 +46,6 @@ fn numbers(world: &World, variant: &str) -> Vec<String> {
             let values: Vec<String> = n.values.iter().map(ToString::to_string).collect();
             format!("{}: {}", n.counter, values.join("."))
         })
-        .collect()
-}
-
-fn diagnostics(world: &World, variant: &str) -> Vec<(Severity, String)> {
-    folio::compile(world, Target::Pdf, Some(&name(variant)))
-        .unwrap()
-        .diagnostics
-        .iter()
-        .map(|d| (d.severity, d.message.to_string()))
         .collect()
 }
 
@@ -300,20 +279,20 @@ fn a_build_reports_only_its_own_problems() {
 /// variant that shows it numbers it: by its labelled lines.
 #[test]
 fn a_placeholder_does_not_change_what_is_counted() {
-    let mut world = World::new(&manifest("\"equation\"", "")).unwrap();
-    world
-        .set_source(
-            "styles/main.fsty",
-            "math { numbering: \"(1)\"; }\n\
+    let world = support::world(
+        &manifest("\"equation\"", ""),
+        &[
+            (
+                "styles/main.fsty",
+                "math { numbering: \"(1)\"; }\n\
              @variant exam { figure math { display: placeholder(\"(working)\"); } }\n",
-        )
-        .unwrap();
-    world
-        .set_source(
-            "main.fol",
-            "#figure[$ a = b <eq:x> \\ c = d <eq:y> $]\n\n$ e = f $\n",
-        )
-        .unwrap();
+            ),
+            (
+                "main.fol",
+                "#figure[$ a = b <eq:x> \\ c = d <eq:y> $]\n\n$ e = f $\n",
+            ),
+        ],
+    );
     assert_eq!(
         numbers(&world, "markscheme"),
         ["figure: 1", "equation: 1", "equation: 2", "equation: 3"]
@@ -396,22 +375,22 @@ fn source_order_holds_in_loops_and_calls() {
 /// file is included.
 #[test]
 fn source_order_holds_across_included_files() {
-    let mut world = World::new(&manifest("\"figure\"", "")).unwrap();
-    world.set_source("styles/main.fsty", STYLE).unwrap();
-    world
-        .set_source(
-            "main.fol",
-            "#figure(class: \"exam-only\", caption: [Space])[]\n\n\
+    let world = support::world(
+        &manifest("\"figure\"", ""),
+        &[
+            ("styles/main.fsty", STYLE),
+            (
+                "main.fol",
+                "#figure(class: \"exam-only\", caption: [Space])[]\n\n\
              #include \"answers.fol\"\n\n\
              #figure(class: \"exam-only\", caption: [Space two])[]\n",
-        )
-        .unwrap();
-    world
-        .set_source(
-            "answers.fol",
-            "#figure(class: \"scheme-only\", caption: [Answer])[A.]\n",
-        )
-        .unwrap();
+            ),
+            (
+                "answers.fol",
+                "#figure(class: \"scheme-only\", caption: [Answer])[A.]\n",
+            ),
+        ],
+    );
     assert_eq!(numbers(&world, "exam"), ["figure: 1", "figure: 3"]);
     assert_eq!(numbers(&world, "markscheme"), ["figure: 2"]);
 }
@@ -509,14 +488,16 @@ fn a_template_in_a_target_overlay_does_not_change_shared_numbers() {
         // The element's default template given in the overlay.
         "@target pptx { render example { body: slot(statement); } }\n",
     ] {
-        let mut world = World::new(manifest).unwrap();
-        world
-            .set_source(
-                "styles/main.fsty",
-                &format!("figure {{ numbering: \"1\"; }}\n{overlay}"),
-            )
-            .unwrap();
-        world.set_source("main.fol", content).unwrap();
+        let world = support::world(
+            manifest,
+            &[
+                (
+                    "styles/main.fsty",
+                    &format!("figure {{ numbering: \"1\"; }}\n{overlay}"),
+                ),
+                ("main.fol", content),
+            ],
+        );
         for variant in ["exam", "markscheme"] {
             assert_eq!(
                 numbers_for(&world, Target::Pdf, variant),

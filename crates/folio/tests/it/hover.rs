@@ -4,8 +4,9 @@
 use folio::World;
 use folio::hover;
 
-const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en-GB\"\n";
+use super::support::manifest;
+
+const MANIFEST: &str = manifest!("[components]\nexam = {}\n\n", "lang = \"en-GB\"\n");
 
 #[test]
 fn a_label_shows_its_number_and_reference() {

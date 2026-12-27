@@ -5,9 +5,9 @@
 //! its element's name; the base stylesheet's light rules are the default
 //! table style, and a cell keeps the images, formulas and tables it holds.
 
-use std::io::{Cursor, Read};
-
 use folio::{Name, Target, World};
+
+use super::support;
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                         lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
@@ -40,13 +40,7 @@ fn compile(world: &World) -> (String, String, Vec<String>) {
         .map(|d| d.message.to_string())
         .collect();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut read = |name: &str| {
-        let mut file = archive.by_name(name).unwrap();
-        let mut text = String::new();
-        file.read_to_string(&mut text).unwrap();
-        text
-    };
+    let read = |name: &str| support::read_part(&bytes, name);
     (read("word/document.xml"), read("word/styles.xml"), messages)
 }
 

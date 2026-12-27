@@ -3,9 +3,9 @@
 //! beyond its text on one side of it, Folio half on each, so the cells'
 //! margins and the spaces around a formula make up for it.
 
-use std::io::{Cursor, Read};
-
 use folio::{BuildKey, Name, ReportItem, Target, World};
+
+use super::support;
 
 /// Text of 10 pt whose lines are 23.7 pt high, 10.2 pt (204 twentieths)
 /// more than Word's at single spacing, of which `HALF` goes to each side.
@@ -18,11 +18,10 @@ fn world(styles: &str, text: &str) -> World {
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.notes]\ntargets = [\"docx\"]\n\n\
                     [components]\nmulticol = {}\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source("styles/main.fsty", &format!("{TEXT}{styles}"))
-        .unwrap();
+    let mut world = support::match_pdf_world(
+        manifest,
+        &[("styles/main.fsty", &format!("{TEXT}{styles}"))],
+    );
     let elements = "#element card(title: str) { kind: block\n body: blocks }\n\
                     #element frame() { kind: block\n body: blocks }\n\n";
     world
@@ -37,14 +36,7 @@ fn compile(styles: &str, text: &str) -> (String, String) {
     let compiled = folio::compile(&world(styles, text), Target::Docx, Some(&variant)).unwrap();
     assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut read = |name: &str| {
-        let mut text = String::new();
-        (archive.by_name(name).unwrap())
-            .read_to_string(&mut text)
-            .unwrap();
-        text
-    };
+    let read = |name: &str| support::read_part(&bytes, name);
     (read("word/document.xml"), read("word/styles.xml"))
 }
 

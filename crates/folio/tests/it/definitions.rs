@@ -5,8 +5,9 @@ use folio::World;
 use folio::definitions::{self, Change, DefinitionError};
 use folio::style_edit::StyleChange;
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en-GB\"\n";
+use super::support::{self, manifest};
+
+const MANIFEST: &str = manifest!("lang = \"en-GB\"\n");
 
 const MAIN: &str = "#let g = 9.81\n\
 #let rad(angle) = angle * calc.pi / 180\n\
@@ -19,9 +20,7 @@ A ball falls at $g$ #g m/s². #height(2, u: 12)\n\
 #for x in (1, 2) [#x]\n";
 
 fn world() -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fol", MAIN).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fol", MAIN)])
 }
 
 fn apply(world: &mut World, change: &StyleChange) -> String {
@@ -230,14 +229,14 @@ fn reads_in_patterns_count_and_imports_come_first() {
 #[test]
 fn a_package_s_files_are_not_listed() {
     let manifest = format!("{MANIFEST}\n[components]\nhouse = {{ path = \"packages/house\" }}\n");
-    let mut world = World::new(&manifest).unwrap();
-    world.set_source("main.fol", "#let k = 1\n").unwrap();
-    world
-        .set_source("packages/house/lib.fol", "#let shared = 2\n")
-        .unwrap();
-    world
-        .set_source("@school/house/lib.fol", "#let outside = 3\n")
-        .unwrap();
+    let world = support::world(
+        &manifest,
+        &[
+            ("main.fol", "#let k = 1\n"),
+            ("packages/house/lib.fol", "#let shared = 2\n"),
+            ("@school/house/lib.fol", "#let outside = 3\n"),
+        ],
+    );
     let names: Vec<_> = definitions::definitions(&world, None, None)
         .unwrap()
         .into_iter()
@@ -343,14 +342,16 @@ fn a_package_s_file_is_not_edited() {
 
 #[test]
 fn a_new_definition_follows_a_later_import_and_takes_no_imported_name() {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("consts.fol", "#let c = 3\n").unwrap();
-    world
-        .set_source(
-            "main.fol",
-            "#let a = 1\n#import \"consts.fol\": c\nText #c.\n",
-        )
-        .unwrap();
+    let mut world = support::world(
+        MANIFEST,
+        &[
+            ("consts.fol", "#let c = 3\n"),
+            (
+                "main.fol",
+                "#let a = 1\n#import \"consts.fol\": c\nText #c.\n",
+            ),
+        ],
+    );
     let add = |name: &str| Change::Add {
         path: "main.fol".into(),
         name: name.into(),
@@ -371,14 +372,14 @@ fn a_new_definition_follows_a_later_import_and_takes_no_imported_name() {
 
 #[test]
 fn a_definition_can_be_added_beside_a_wildcard_import() {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("consts.fol", "#let c = 3\n").unwrap();
-    world
-        .set_source("main.fol", "#import \"consts.fol\": *\nText #c.\n")
-        .unwrap();
-    world
-        .set_source("other.fol", "#image(\"a.png\")\n")
-        .unwrap();
+    let mut world = support::world(
+        MANIFEST,
+        &[
+            ("consts.fol", "#let c = 3\n"),
+            ("main.fol", "#import \"consts.fol\": *\nText #c.\n"),
+            ("other.fol", "#image(\"a.png\")\n"),
+        ],
+    );
     let change = definitions::edit(
         &world,
         &Change::Add {

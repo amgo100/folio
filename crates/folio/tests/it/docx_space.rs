@@ -6,9 +6,9 @@
 //! text; and a master's baseline grid carried by exact line spacing and
 //! padding to whole grid lines.
 
-use std::io::{Cursor, Read};
-
 use folio::{BuildKey, Name, ReportItem, Target, World};
+
+use super::support;
 
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
@@ -46,10 +46,7 @@ fn compile_part(world: &World, name: &str) -> (String, Vec<String>) {
         .map(|d| d.message.to_string())
         .collect();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut file = archive.by_name(name).unwrap();
-    let mut text = String::new();
-    file.read_to_string(&mut text).unwrap();
+    let text = support::read_part(&bytes, name);
     (text, messages)
 }
 

@@ -5,25 +5,9 @@
 //! scheme's table is a Word table; and the page furniture Word cannot
 //! print is in the export report.
 
-use std::io::{Cursor, Read};
-use std::path::{Path, PathBuf};
-
-use folio::loader::Loader;
 use folio::{BuildKey, Name, ReportItem, Target, World};
 
-/// A corpus project, read as `folio build` reads it.
-fn project(name: &str) -> World {
-    let dir: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/corpus")
-        .join(name);
-    let mut loader = Loader::new(&dir).unwrap();
-    let mut world = loader.world(World::builder()).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    let mut warnings = Vec::new();
-    loader.load(&mut world, &mut warnings).unwrap();
-    world.load_fonts(&dir, None).unwrap();
-    world
-}
+use super::support::{self, manifest, match_pdf_corpus as project};
 
 /// A DOCX build's parts by name, and its diagnostics' codes and messages.
 struct Built {
@@ -72,16 +56,7 @@ fn build(world: &World, variant: &str) -> Built {
         .map(|d| (d.code.as_deref().map(str::to_owned), d.message.to_string()))
         .collect();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let parts = (0..archive.len())
-        .map(|i| {
-            let mut file = archive.by_index(i).unwrap();
-            let name = file.name().unwrap().into_owned();
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).unwrap();
-            (name, String::from_utf8_lossy(&data).into_owned())
-        })
-        .collect();
+    let parts = support::parts(&bytes);
     Built { parts, diagnostics }
 }
 
@@ -1129,24 +1104,15 @@ fn a_part_s_answer_box_and_table_start_under_its_text() {
 /// The Word document and styles of a question with one part, `body`, on the
 /// sheet `styles`.
 fn one_part(styles: &str, body: &str) -> (String, String) {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                    compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\
-                    [components]\nexam = {}\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n[components]\nexam = {}\n");
     let mut world = World::builder().build(manifest, None).unwrap();
     world.set_office_mode(folio::OfficeMode::MatchPdf);
     let source = format!("#question[Stem.\n\n  #part[{body}]\n]\n");
     world.set_source("main.fol", &source).unwrap();
     world.set_source("main.fsty", styles).unwrap();
     let output = folio::compile(&world, Target::Docx, None).unwrap();
-    let mut zip = zip::ZipArchive::new(Cursor::new(output.output.unwrap().to_vec())).unwrap();
-    let mut part = |name: &str| {
-        let mut text = String::new();
-        zip.by_name(name)
-            .unwrap()
-            .read_to_string(&mut text)
-            .unwrap();
-        text
-    };
+    let package = output.output.unwrap();
+    let part = |name: &str| support::read_part(&package, name);
     (part("word/document.xml"), part("word/styles.xml"))
 }
 

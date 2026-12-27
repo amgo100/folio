@@ -20,9 +20,9 @@ import {
 } from "@folio/graphic-editor";
 import type { Build, SourceAt } from "@folio/panels";
 import type { Overlay } from "@folio/viewer";
-import type { FolioPageElement } from "@folio/viewer/element";
 
 import type { EditEvent } from "../shared/messages.ts";
+import { capture, type PagePlace, pagesOf, placeAt } from "./on-pages.ts";
 
 /** What the drawing editor calls of the core process (`windowApi` in `studio-core.ts`). */
 export interface DrawingCore {
@@ -160,11 +160,7 @@ export class DrawingEditing {
     this.onError = (e) => {
       if (!(e instanceof Closed)) onError(e);
     };
-    const on = <K extends keyof HTMLElementEventMap>(type: K, f: (e: HTMLElementEventMap[K]) => void) => {
-      editor.addEventListener(type, f, { capture: true });
-      this.stops.push(() => editor.removeEventListener(type, f, { capture: true }));
-    };
-    on("dblclick", (e) => {
+    capture(editor, this.stops, "dblclick", (e) => {
       // A double click ends a path being drawn rather than opening a drawing.
       if (this.graphic?.state.draft?.kind === "path") {
         e.stopImmediatePropagation();
@@ -173,10 +169,10 @@ export class DrawingEditing {
       }
       void this.openAt(e).catch(this.onError);
     });
-    on("pointerdown", (e) => this.down(e));
-    on("pointermove", (e) => this.move(e));
-    on("pointerup", (e) => this.up(e));
-    on("keydown", (e) => this.key(e));
+    capture(editor, this.stops, "pointerdown", (e) => this.down(e));
+    capture(editor, this.stops, "pointermove", (e) => this.move(e));
+    capture(editor, this.stops, "pointerup", (e) => this.up(e));
+    capture(editor, this.stops, "keydown", (e) => this.key(e));
     this.stops.push(keepClipboard(editor, () => this.open));
     this.stops.push(session.subscribe((change) => {
       const graphic = this.graphic;
@@ -307,15 +303,6 @@ export class DrawingEditing {
     this.tools();
   }
 
-  /** The page and point of the pages under a pointer event, or null. */
-  private at(e: MouseEvent): { page: number; x: number; y: number } | null {
-    const pages = [...this.editor.shadowRoot?.querySelectorAll("folio-page") ?? []] as FolioPageElement[];
-    const path = e.composedPath();
-    const page = pages.findIndex((p) => path.includes(p));
-    const at = page < 0 ? null : pages[page]!.pointAt(e.clientX, e.clientY);
-    return at ? { page, x: at.x, y: at.y } : null;
-  }
-
   /**
    * Opens the drawing that starts at `offset` of `path` (the floating
    * toolbar's Edit, #1569); whether it opened.
@@ -342,7 +329,7 @@ export class DrawingEditing {
 
   /** Opens the drawing double-clicked, where there is one. */
   private async openAt(e: MouseEvent): Promise<void> {
-    const at = this.at(e);
+    const at = placeAt(this.editor, e);
     if (!at) return;
     // A drawing's parts are placed on the variant's own pages, which
     // hidden content kept on these moves.
@@ -436,7 +423,7 @@ export class DrawingEditing {
   }
 
   /** Whether a press at `at` is inside the open drawing's frame, a little around it included. */
-  private inside(at: { page: number; x: number; y: number }): boolean {
+  private inside(at: PagePlace): boolean {
     const g = this.graphic?.state.graphic;
     if (!g || g.page !== at.page) return false;
     // Its own centre and baseline may stand outside its box.
@@ -449,7 +436,7 @@ export class DrawingEditing {
   private down(e: PointerEvent): void {
     const graphic = this.graphic;
     if (!graphic || e.button > 0) return;
-    const at = this.at(e);
+    const at = placeAt(this.editor, e);
     const state = graphic.state;
     // With a tool chosen, a press anywhere on the drawing's page draws (a
     // drawing grows to hold its parts); a path being drawn keeps its points.
@@ -482,13 +469,13 @@ export class DrawingEditing {
     const graphic = this.graphic;
     if (graphic && !this.dragging && graphic.state.draft) {
       // A path's next segment follows the pointer.
-      const at = this.at(e);
+      const at = placeAt(this.editor, e);
       if (at && at.page === graphic.state.graphic?.page) graphic.hover({ x: at.x, y: at.y });
       return;
     }
     if (!graphic || !this.dragging) return;
     e.stopImmediatePropagation();
-    const at = this.at(e) ?? this.beside(e);
+    const at = placeAt(this.editor, e) ?? this.beside(e);
     if (at) void graphic.pointerMove({ x: at.x, y: at.y }).catch(this.onError);
   }
 
@@ -497,17 +484,16 @@ export class DrawingEditing {
     if (!graphic || !this.dragging) return;
     e.stopImmediatePropagation();
     this.dragging = false;
-    const at = this.at(e) ?? this.beside(e);
+    const at = placeAt(this.editor, e) ?? this.beside(e);
     this.busy -= 1;
     this.track(graphic.pointerUp(at ? { x: at.x, y: at.y } : undefined));
   }
 
   /** The point of the drawing's page under a pointer that left it while dragging. */
-  private beside(e: MouseEvent): { page: number; x: number; y: number } | null {
+  private beside(e: MouseEvent): PagePlace | null {
     const page = this.graphic?.state.graphic?.page;
     if (page === undefined) return null;
-    const pages = [...this.editor.shadowRoot?.querySelectorAll("folio-page") ?? []] as FolioPageElement[];
-    const el = pages[page];
+    const el = pagesOf(this.editor)[page];
     const box = el?.getBoundingClientRect();
     const list = this.session.view().lists[page];
     if (!box || !list || !(box.width > 0)) return null;

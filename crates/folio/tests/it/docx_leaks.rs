@@ -6,11 +6,12 @@
 //! builds, and every DOCX build of the corpus.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use folio::leaks::{LEAK, LEAK_TEXT, LEAK_UNSEARCHED};
-use folio::loader::Loader;
 use folio::{Diagnostic, Name, Target, World};
+
+use super::support::{self, corpus_dir as corpus, load as project};
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\n\
@@ -26,10 +27,7 @@ const STYLE: &str = "figure { placement: here; }\n\
 const ANSWER: &str = "The speed is nineteen point six metres per second";
 
 fn world(main: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("paper.fsty", STYLE).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world
+    support::world(MANIFEST, &[("paper.fsty", STYLE), ("main.fol", main)])
 }
 
 fn leaks(world: &World, variant: &str) -> Vec<Diagnostic> {
@@ -117,21 +115,6 @@ fn compiling_a_numbering_groups_document_runs_the_check() {
         .collect();
     assert_eq!(found, [LEAK_TEXT], "{:?}", compiled.diagnostics);
     assert!(compiled.has_errors());
-}
-
-/// The corpus directory.
-fn corpus() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus")
-}
-
-/// A world with a corpus project, read as `folio build` reads it.
-fn project(dir: &Path) -> World {
-    let mut loader = Loader::new(dir).unwrap();
-    let mut world = loader.world(World::builder()).unwrap();
-    let mut warnings = Vec::new();
-    loader.load(&mut world, &mut warnings).unwrap();
-    world.load_fonts(dir, None).unwrap();
-    world
 }
 
 /// Every DOCX build of the corpus, the acceptance exam and its mark
