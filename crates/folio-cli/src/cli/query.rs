@@ -11,17 +11,17 @@
 //! the selector is not one.
 
 use std::collections::HashSet;
-use std::fs;
 use std::process::ExitCode;
 
 use clap::Args;
-use folio::diag::{self, Files, Resolved, TextFiles};
+use folio::diag::{self, Files, Resolved};
+use folio::loader::ProjectErrors;
 use folio::query::{self, Match, Query, QueryError};
 use folio::{BuildKey, Diagnostic, Failed, FontCache, World};
 use serde::Serialize;
 
 use super::build::{error, print, select};
-use super::project::{self, LOCKFILE, MANIFEST};
+use super::project;
 use super::{DiagnosticsFormat, FAILURE, ProjectArgs, USAGE, toolchain};
 
 /// The arguments of `folio query`.
@@ -116,52 +116,29 @@ fn run(args: &QueryArgs, document: &mut Document, json: bool, color: bool) -> Ex
     if let Err(e) = Query::check(&args.selector) {
         return usage(&e);
     }
-    let fail = |document: &mut Document, message: String| {
+    let refuse = |document: &mut Document, errors: &ProjectErrors| {
         report(
             &mut document.diagnostics,
-            &TextFiles::new(),
-            &[error(message)],
+            &errors.files,
+            &errors.diagnostics,
             json,
             color,
         );
         ExitCode::from(FAILURE)
     };
-    let root = match project::find_root(project_args.root.as_deref()) {
-        Ok(root) => root,
-        Err(message) => return fail(document, message),
+    let mut project = match project::open(
+        project_args.root.as_deref(),
+        project_args.entry.as_deref(),
+        World::builder(),
+    ) {
+        Ok(project) => project,
+        Err(errors) => return refuse(document, &errors),
     };
-    let manifest = match fs::read_to_string(root.join(MANIFEST)) {
-        Ok(text) => text,
-        Err(e) => return fail(document, format!("cannot read {MANIFEST}: {e}")),
-    };
-    let lockfile = match project::read_lockfile(&root) {
-        Ok(text) => text,
-        Err(e) => return fail(document, format!("cannot read {LOCKFILE}: {e}")),
-    };
-    let entry = match project::entry(&root, project_args.entry.as_deref()) {
-        Ok(entry) => entry,
-        Err(message) => return fail(document, message),
-    };
-    let mut world = match World::builder()
-        .entry(entry)
-        .build(&manifest, lockfile.as_deref())
-    {
-        Ok(world) => world,
-        Err(errors) => {
-            let mut files = TextFiles::new();
-            files.insert(World::MANIFEST, MANIFEST, manifest);
-            if let Some(lockfile) = lockfile {
-                files.insert(World::LOCKFILE, LOCKFILE, lockfile);
-            }
-            let errors: Vec<Diagnostic> = errors.into_iter().map(Diagnostic::from).collect();
-            report(&mut document.diagnostics, &files, &errors, json, color);
-            return ExitCode::from(FAILURE);
-        }
-    };
+    let world = &project.world;
     let builds = match select(world.manifest(), &world.versioned_builds(), project_args) {
         Ok(builds) => once_per_variant(builds),
         Err(error) => {
-            report(&mut document.diagnostics, &world, &[error], json, color);
+            report(&mut document.diagnostics, world, &[error], json, color);
             return ExitCode::from(FAILURE);
         }
     };
@@ -170,14 +147,14 @@ fn run(args: &QueryArgs, document: &mut Document, json: bool, color: bool) -> Ex
         world.manifest(),
         project_args.compiler.is_some(),
     ));
-    if let Err(message) = project::load(&root, &mut world, &mut diagnostics) {
-        return fail(document, message);
-    }
     let cache = FontCache::default_dir().map(FontCache::new);
-    if let Err(e) = world.load_fonts(&root, cache.as_ref()) {
-        return fail(document, format!("cannot read the project's fonts: {e}"));
+    if let Err(errors) = project
+        .load(&mut diagnostics)
+        .and_then(|()| project.load_fonts(cache.as_ref()))
+    {
+        return refuse(document, &errors);
     }
-    world.set_system_fonts(folio::system_fonts());
+    let mut world = project.world;
     if let Some(today) = project_args.today {
         world.set_today(Some(today));
     }

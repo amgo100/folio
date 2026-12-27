@@ -18,7 +18,8 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ecow::EcoVec;
-use folio::diag::{self, Files, Resolved, TextFiles};
+use folio::diag::{self, Files, Resolved};
+use folio::loader::ProjectErrors;
 use folio::{
     BuildKey, BuildMode, Cancelled, Compiled, Diagnostic, FileKind, FileRead, FontCache,
     FormattingMode, LayoutDiagnostics, Manifest, Name, OfficeMode, ProjectPath, World,
@@ -27,7 +28,7 @@ use folio::{
 use folio_syntax::DiagSpan;
 use serde::Serialize;
 
-use super::project::{self, LOCKFILE, MANIFEST};
+use super::project::{self, Opened};
 use super::{Color, DiagnosticsFormat, FAILURE, ProjectArgs, toolchain};
 
 /// What a command does with the builds it chooses.
@@ -168,67 +169,49 @@ fn run(
         comments,
         office,
     } = checks;
-    let mut fail = |message: String| {
-        report.diagnostics(&TextFiles::new(), &[error(message)]);
-        ExitCode::from(FAILURE)
-    };
-
-    let root = match project::find_root(args.root.as_deref()) {
-        Ok(root) => root,
-        Err(message) => return fail(message),
-    };
-    let manifest = match fs::read_to_string(root.join(MANIFEST)) {
-        Ok(text) => text,
-        Err(e) => return fail(format!("cannot read {MANIFEST}: {e}")),
-    };
     // A project that pins another installed version was handed to it
     // before the arguments were parsed (`toolchain::dispatch`).
     let current = args.compiler.is_some();
-    let lockfile = match project::read_lockfile(&root) {
-        Ok(text) => text,
-        Err(e) => return fail(format!("cannot read {LOCKFILE}: {e}")),
-    };
-    let entry = match project::entry(&root, args.entry.as_deref()) {
-        Ok(entry) => entry,
-        Err(message) => return fail(message),
-    };
-    let mut world = match World::builder()
-        .entry(entry)
-        .build(&manifest, lockfile.as_deref())
-    {
-        Ok(world) => world,
+    let opened = project::open(
+        args.root.as_deref(),
+        args.entry.as_deref(),
+        World::builder(),
+    );
+    let mut project = match opened {
+        Ok(project) => project,
         Err(errors) => {
-            let mut files = TextFiles::new();
-            files.insert(World::MANIFEST, MANIFEST, manifest);
-            if let Some(lockfile) = lockfile {
-                files.insert(World::LOCKFILE, LOCKFILE, lockfile);
-            }
-            let errors: Vec<Diagnostic> = errors.into_iter().map(Diagnostic::from).collect();
-            report.diagnostics(&files, &errors);
+            report.refuse(&errors);
             return ExitCode::from(FAILURE);
         }
     };
 
     // Problems found before compiling, which the builds' follow.
     let mut diagnostics = Vec::new();
-    let builds = match select(world.manifest(), &world.versioned_builds(), args) {
+    let builds = match select(
+        project.world.manifest(),
+        &project.world.versioned_builds(),
+        args,
+    ) {
         Ok(builds) => builds,
         Err(error) => {
-            report.diagnostics(&world, &[error]);
+            report.diagnostics(&project.world, &[error]);
             return ExitCode::from(FAILURE);
         }
     };
-    diagnostics.extend(toolchain::check(world.manifest(), current));
+    diagnostics.extend(toolchain::check(project.world.manifest(), current));
 
     // The outputs of every build are not inputs of the next.
-    if let Err(message) = project::load(&root, &mut world, &mut diagnostics) {
-        return fail(message);
-    }
     let cache = FontCache::default_dir().map(FontCache::new);
-    if let Err(e) = world.load_fonts(&root, cache.as_ref()) {
-        return fail(format!("cannot read the project's fonts: {e}"));
+    if let Err(errors) = project
+        .load(&mut diagnostics)
+        .and_then(|()| project.load_fonts(cache.as_ref()))
+    {
+        report.refuse(&errors);
+        return ExitCode::from(FAILURE);
     }
-    world.set_system_fonts(folio::system_fonts());
+    let Opened {
+        root, mut world, ..
+    } = project;
     if let Some(today) = args.today {
         world.set_today(Some(today));
     }
@@ -1069,6 +1052,11 @@ impl Report {
         self.diagnostics_of(files, diagnostics, &[]);
     }
 
+    /// Reports why a project could not be opened.
+    pub(super) fn refuse(&mut self, errors: &ProjectErrors) {
+        self.diagnostics(&errors.files, &errors.diagnostics);
+    }
+
     /// Reports diagnostics, each with the builds that report it: `owners`
     /// holds them in the order of `diagnostics`, and a diagnostic past its
     /// end has none.
@@ -1161,6 +1149,12 @@ impl Report {
             errln!("{json}");
         }
     }
+}
+
+/// Prints why a project could not be opened, and fails.
+pub(super) fn refuse(errors: &ProjectErrors, color: bool) -> ExitCode {
+    print(&errors.files, &errors.diagnostics, color);
+    ExitCode::from(FAILURE)
 }
 
 /// An error that points at no source.
