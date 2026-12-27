@@ -50,7 +50,9 @@ pub use notes::{Footnote, NoteFormat, NoteMark, NoteNumbering, NoteSeparator, Re
 pub use numbering::{
     AbstractList, Instance, Level, NumFormat, NumRef, Numbering, Suffix, paragraphs_mut,
 };
-pub use sections::{Columns, HeaderFooter, PageSetup, Section, SectionStart};
+pub use sections::{
+    Columns, HeaderFooter, PageNumberFormat, PageNumbering, PageSetup, Section, SectionStart,
+};
 pub use styles::{
     Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, HeaderStops, LineHeight,
     ParagraphBorders, ParagraphFormat, ParagraphStyle, Rule, RunFormat, VertAlign,
@@ -497,6 +499,12 @@ impl Docx {
                         start: if first { last.start } else { section.start },
                         ..section.clone()
                     };
+                    // Its pages start at the number the empty one's did.
+                    if taken.numbering.start.is_none()
+                        && taken.numbering.format == last.numbering.format
+                    {
+                        taken.numbering.start = last.numbering.start;
+                    }
                     // The document's first page keeps its own header and
                     // footer.
                     if first && last.title_page {

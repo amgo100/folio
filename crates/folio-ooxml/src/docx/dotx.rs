@@ -1244,6 +1244,15 @@ impl DocxTemplate {
         stops
     }
 
+    /// Whether a section without a header, or a footer, takes the
+    /// template's.
+    pub fn lends(&self, header: bool) -> bool {
+        match header {
+            true => !self.dotx.headers.is_empty(),
+            false => !self.dotx.footers.is_empty(),
+        }
+    }
+
     /// Whether a section without a header takes headers, or a title page's
     /// footer, from the template, which it does not once it has one.
     pub fn lends_headers(&self) -> bool {

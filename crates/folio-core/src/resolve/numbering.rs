@@ -193,8 +193,12 @@ impl<'a> PagePattern<'a> {
 
     /// The number of the page counted `n`.
     pub fn format(&self, n: u64) -> EcoString {
-        let number = Symbol::of(self.symbol).map_or_else(EcoString::new, |s| s.format(n));
-        eco_format!("{}{number}{}", self.prefix, self.suffix)
+        eco_format!("{}{}{}", self.prefix, self.number(n), self.suffix)
+    }
+
+    /// The number alone, without the text around it.
+    pub fn number(&self, n: u64) -> EcoString {
+        Symbol::of(self.symbol).map_or_else(EcoString::new, |s| s.format(n))
     }
 }
 

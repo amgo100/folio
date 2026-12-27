@@ -46,7 +46,7 @@
 use std::collections::{HashMap, HashSet};
 
 use folio_component::Location;
-use folio_core::resolve::{NBSP, QueryResult, Resolution, Target, TitlePiece};
+use folio_core::resolve::{NBSP, PageRef, QueryResult, Resolution, Target, TitlePiece};
 use folio_core::text::{CollectedParagraph, TextBlock};
 use folio_ooxml::docx::fields::{self as field, Contents, Mark};
 use folio_ooxml::docx::{BuiltinStyle, Inline, ParagraphFormat, Run, RunFormat};
@@ -403,7 +403,14 @@ fn references(cx: &mut Cx<'_>, resolution: &Resolution, items: &mut Vec<Item>) {
             })
             .collect();
         let text: String = texts.concat();
+        // Word would give another number (D-881-1).
+        let unnumbered = reference.page.is_some()
+            && reference
+                .target
+                .and_then(|t| resolution.pages.page(t.location))
+                .is_some_and(|page| numbered_apart(cx, page));
         let (kind, range) = match &reference.page {
+            Some(_) if unnumbered => (Kind::Link, 0..text.len()),
             Some(word) if word.is_empty() => (Kind::Page, 0..text.len()),
             Some(word) => {
                 let lead = format!("{word}{NBSP}");
@@ -814,6 +821,12 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
             }
         }
     };
+    // Word would give such a page another number (D-881-1).
+    if (entries.iter())
+        .any(|e| (resolution.pages.page(e.target)).is_some_and(|page| numbered_apart(cx, page)))
+    {
+        return false;
+    }
     let provenance = cx.id(block.span, block.location);
     let last = entries.len() - 1;
     let sides = cx.place.sides(false);
@@ -1148,6 +1161,12 @@ pub(super) fn finish(cx: &mut Cx<'_>) {
             }
         }
     }
+}
+
+/// Whether Word's fields give a page another number than it has: one
+/// without a number, or a first page numbered apart from its section.
+fn numbered_apart(cx: &Cx<'_>, page: &PageRef) -> bool {
+    page.label.is_empty() || (page.place == 1 && super::sections::first_page_apart(cx))
 }
 
 /// The end of the field that begins at `begin`, past the fields inside it.

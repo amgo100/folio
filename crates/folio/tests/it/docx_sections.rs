@@ -817,34 +817,377 @@ fn a_first_page_s_own_items_are_its_own_header() {
     assert!(rest.contains(">Physics<"), "{rest}");
 }
 
-/// Word's pages are all numbered 1, 2, 3, and the export report lists the
-/// numberings left out, once a master (D-881-1).
-#[test]
-fn a_page_numbering_is_in_the_report() {
-    let world = world(
-        "page.front { page-numbering: \"i\"; }\n\
-         page.unused { page-numbering: \"A\"; }\n\
-         page:first { page-numbering: none; }\n\
-         section.front { break-before: page(front); }\n",
-        "Cover.\n\n#section(class: \"front\")[\n= Preface\n\nText.\n]\n\n\
-         = Body <body>\n\nOn #ref(<body>, form: \"page\").\n",
-    );
-    // Its references name the pages Word prints.
-    let text = folio::text(&world, Target::Docx, Name::new("notes").as_ref())
-        .unwrap()
-        .unwrap();
-    assert!(
-        (text.paragraphs.iter()).any(|p| p.shaped.text() == "On page\u{a0}3."),
-        "{:?}",
-        text.paragraphs
-            .iter()
-            .map(|p| p.shaped.text())
-            .collect::<Vec<_>>()
-    );
-    let left_out: Vec<String> = report(&world)
+/// The text of a header or footer part, each field as its instruction in
+/// braces with its result.
+fn printed(part: &str) -> String {
+    let mut out = String::new();
+    for piece in part.split('<').skip(1) {
+        let (tag, text) = piece.split_once('>').unwrap_or((piece, ""));
+        match tag.split(' ').next() {
+            Some("w:instrText") => out.push_str(&format!("{{{}}}", text.trim())),
+            Some("w:t") => out.push_str(text),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The `page-numbering` entries of the export report.
+fn numbering_report(world: &World) -> Vec<String> {
+    report(world)
         .into_iter()
-        .filter(|(_, property, _)| property == "page-numbering")
-        .map(|(kind, _, element)| format!("{kind} {element}"))
+        .filter(|(_, property, _)| {
+            ["page-numbering", "page-count", "page-number"].contains(&&**property)
+        })
+        .map(|(kind, property, element)| format!("{kind} {property} {element}"))
+        .collect()
+}
+
+const FOOTER: &str = "page footer { content: \"Page \" page-number() \" of \" page-count(); }\n";
+
+/// Front pages are a section of Word's own roman numbers, and the body
+/// after it starts at 1; references stay fields (D-881-1).
+#[test]
+fn front_pages_are_numbered_by_word() {
+    let world = world(
+        &format!(
+            "{FOOTER}page.front {{ page-numbering: \"i\"; }}\n\
+             section.front {{ break-before: page(front); }}\n"
+        ),
+        "#section(class: \"front\")[\n= Preface <preface>\n\nText.\n]\n\n\
+         = Body <body>\n\nSee #ref(<preface>, form: \"page\") and #ref(<body>, form: \"page\").\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let document = part(&parts, "word/document.xml");
+    let found = sections(document);
+    assert_eq!(found.len(), 2, "{document}");
+    assert!(
+        found[0].contains(r#"<w:pgNumType w:fmt="lowerRoman"/>"#),
+        "{}",
+        found[0]
+    );
+    assert!(
+        found[1].contains(r#"<w:pgNumType w:start="1"/>"#),
+        "{}",
+        found[1]
+    );
+    let footer = |at: usize| printed(referenced(&parts, found[at], "footerReference", "default"));
+    assert_eq!(footer(0), r"Page {PAGE}i of {SECTIONPAGES \* roman}i");
+    assert_eq!(footer(1), "Page {PAGE}1 of {SECTIONPAGES}1");
+    let text = printed(document);
+    assert!(
+        text.contains(r"{PAGEREF preface \h \* MERGEFORMAT}i"),
+        "{text}"
+    );
+    assert!(
+        text.contains(r"{PAGEREF body \h \* MERGEFORMAT}1"),
+        "{text}"
+    );
+    assert_eq!(numbering_report(&world), Vec::<String>::new());
+}
+
+/// A cover without a number is page 0 of its section, so that the page
+/// after it is 1, and Word would count it, so the count is text.
+#[test]
+fn a_cover_without_a_number_prints_none() {
+    let world = world(
+        &format!(
+            "{FOOTER}page:first {{ page-numbering: none; }}\nheading {{ break-before: page; }}\n"
+        ),
+        "= Cover <cover>\n\n= Body\n\n\
+         See #ref(<cover>, form: \"page\").\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    let document = part(&parts, "word/document.xml");
+    let found = sections(document);
+    assert_eq!(found.len(), 1, "{document}");
+    assert!(
+        found[0].contains(r#"<w:pgNumType w:start="0"/>"#),
+        "{}",
+        found[0]
+    );
+    assert!(found[0].contains("<w:titlePg/>"), "{}", found[0]);
+    let footer = |ty: &str| printed(referenced(&parts, found[0], "footerReference", ty));
+    assert_eq!(footer("first"), "Page  of");
+    assert_eq!(footer("default"), "Page {PAGE}1 of 1");
+    // Word would give the cover a number.
+    assert!(!printed(document).contains("PAGEREF"), "{document}");
+    assert_eq!(numbering_report(&world), ["direct page-count page footer"]);
+}
+
+/// A first page numbered in another way than its section has its number as
+/// text, as Word gives a section one format.
+#[test]
+fn a_first_page_of_another_numbering_has_its_number_as_text() {
+    let world = world(
+        &format!("{FOOTER}page:first {{ page-numbering: \"i\"; }}\n"),
+        BODY,
+    );
+    let (parts, _) = compile(&world);
+    let found = sections(part(&parts, "word/document.xml"));
+    assert!(
+        found[0].contains(r#"<w:pgNumType w:start="0"/>"#),
+        "{}",
+        found[0]
+    );
+    let first = printed(referenced(&parts, found[0], "footerReference", "first"));
+    assert_eq!(first, "Page i of i");
+    assert_eq!(
+        numbering_report(&world),
+        [
+            "direct page-count page footer",
+            "direct page-number page footer"
+        ]
+    );
+}
+
+/// Word's number of a first page numbered apart is another than the page's,
+/// so references and contents that name it are text; a section with the
+/// first page's numbering counts on from it.
+#[test]
+fn a_first_page_numbered_apart_is_named_by_text() {
+    let world = world(
+        &format!(
+            "{FOOTER}page:first, page.front {{ page-numbering: \"i\"; }}\n\
+             section.front {{ break-before: page(front); }}\n\
+             page {{ sides: two; }}\n"
+        ),
+        "#outline(heading)\n\n= One <one>\n\n\
+         #section(class: \"front\")[\n= Front\n\nText.\n]\n\n\
+         = Three\n\nSee #ref(<one>, form: \"page\").\n",
+    );
+    let (parts, _) = compile(&world);
+    let document = part(&parts, "word/document.xml");
+    let found = sections(document);
+    assert!(
+        found[1].contains(r#"<w:pgNumType w:fmt="lowerRoman" w:start="2"/>"#),
+        "{}",
+        found[1]
+    );
+    assert!(!printed(document).contains("{TOC"), "{document}");
+    assert!(!printed(document).contains("{PAGEREF one"), "{document}");
+    // Every page is on its side.
+    let sides: Vec<String> = report(&world)
+        .into_iter()
+        .filter(|(_, property, _)| property == "sides")
+        .map(|(_, _, element)| element)
         .collect();
-    assert_eq!(left_out, ["omitted page.front", "omitted page:first"]);
+    assert_eq!(sides, Vec::<String>::new());
+}
+
+/// The blank pages Folio pads with are neither counted nor taken for the
+/// start of a section.
+#[test]
+fn blank_pages_leave_the_numbers_of_sections() {
+    let world = world(
+        &format!(
+            "{FOOTER}page {{ page-count-multiple: 4; }}\n\
+             page:first {{ page-numbering: none; }}\n\
+             page.data {{ page-numbering: \"A-1\"; }}\n\
+             section.data {{ break-before: page(data); }}\n\
+             heading {{ break-before: odd-page; }}\n"
+        ),
+        "Cover.\n\n= One\n\n= Two\n\n\
+         #section(class: \"data\")[\nText.\n]\n\nMore.\n",
+    );
+    let (parts, _) = compile(&world);
+    let found = sections(part(&parts, "word/document.xml"));
+    let starts: Vec<&str> = found
+        .iter()
+        .map(|s| s.split("w:start=\"").nth(1).map_or("", |s| &s[..1]))
+        .collect();
+    // One is page 1, blank page 2, Two page 3, and the text after the data 4.
+    assert_eq!(starts, ["0", "", "", "1", "4"], "{found:?}");
+    let footer = printed(referenced(&parts, found[4], "footerReference", "default"));
+    assert_eq!(footer, "Page {PAGE}1 of 4");
+}
+
+/// Left-hand pages of a numbering of their own are no section's start.
+#[test]
+fn left_hand_pages_start_no_section() {
+    let world = world(
+        "page:left, page.plates { page-numbering: none; }\n\
+         section.plates { break-before: page(plates); }\n\
+         heading { break-before: page; }\n",
+        "= One\n\n= Two\n\n= Three\n\n\
+         #section(class: \"plates\")[\nText.\n]\n\nMore.\n",
+    );
+    let (parts, _) = compile(&world);
+    let found = sections(part(&parts, "word/document.xml"));
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert!(found[2].contains(r#"w:start="3""#), "{}", found[2]);
+}
+
+/// A section starts at the number of its own first page, past hidden pages
+/// of its master, which layout keeps, and past text on the `blank` master.
+#[test]
+fn a_section_starts_at_its_own_page() {
+    let world = world(
+        "page.data { page-numbering: \"A-1\"; }\n\
+         page.blank { page-numbering: none; }\n\
+         section.data { break-before: page(data); }\n\
+         section.gone { break-before: page(data); display: hidden; }\n\
+         section.plain { break-before: page(blank); }\n",
+        "One.\n\n#section(class: \"gone\")[\nHidden.\n]\n\nTwo.\n\n\
+         #section(class: \"data\")[\nData.\n]\n\nThree.\n\n\
+         #section(class: \"plain\")[\nPlain.\n]\n\nFour.\n",
+    );
+    let numbers: Vec<String> = folio::pages(&world, Target::Docx, Name::new("notes").as_ref())
+        .unwrap()
+        .unwrap()
+        .pages
+        .iter()
+        .map(|page| page.number.label().to_string())
+        .collect();
+    let (parts, _) = compile(&world);
+    let document = part(&parts, "word/document.xml");
+    let starts: Vec<&str> = sections(document)
+        .iter()
+        .map(|s| s.split("w:start=\"").nth(1).map_or("", |s| &s[..1]))
+        .collect();
+    assert_eq!(numbers.join(" "), "1 A-1 2 A-2 3  4");
+    assert_eq!(starts, ["", "1", "2", "2", "3", "", "4"]);
+}
+
+/// A number's capital letters follow `text-transform`.
+#[test]
+fn a_lowercase_footer_has_small_numbers() {
+    let world = world(
+        "page { page-numbering: \"I\"; }\n\
+         page footer { text-transform: lowercase; content: \"Page \" page-number() \"/\" page-count(); }\n",
+        BODY,
+    );
+    let (parts, _) = compile(&world);
+    let found = sections(part(&parts, "word/document.xml"));
+    let footer = printed(referenced(&parts, found[0], "footerReference", "default"));
+    assert_eq!(footer, r"page {PAGE \* roman}i/{NUMPAGES \* roman}i");
+}
+
+/// A cover alone in its section stays Word's page 1, a right-hand page,
+/// and the next section says where it starts; one that shares its section
+/// is page 0.
+#[test]
+fn a_two_sided_cover_alone_in_its_section_is_a_right_hand_page() {
+    let styles = "page:first { page-numbering: none; }\n\
+                  page.wide { margin-inner: 30mm; }\n\
+                  page.front { page-numbering: \"i\"; }\n\
+                  section.front { break-before: page(front); }\n\
+                  section.wide { break-before: page(wide); }\n\
+                  section.next { break-before: page; }\n\
+                  section.odd { break-before: odd-page; }\n";
+    for (sides, class, starts) in [
+        ("two", "front", vec!["", "1"]),
+        ("two", "wide", vec!["", "1"]),
+        ("two", "odd", vec!["", "1"]),
+        ("two", "next", vec!["0"]),
+        ("two", "", vec![""]),
+        ("one", "front", vec!["0", "1"]),
+        ("one", "wide", vec!["0", ""]),
+        ("one", "", vec!["0"]),
+    ] {
+        let next = match class {
+            "" => String::new(),
+            _ => format!("#section(class: \"{class}\")[\n= Next\n\nText.\n]\n"),
+        };
+        let styles = format!("page {{ sides: {sides}; }}\n{styles}");
+        let (parts, _) = compile(&world(&styles, &format!("Cover.\n\n{next}")));
+        let found: Vec<&str> = sections(part(&parts, "word/document.xml"))
+            .iter()
+            .map(|s| s.split("w:start=\"").nth(1).map_or("", |s| &s[..1]))
+            .collect();
+        assert_eq!(found, starts, "{sides} {class}");
+    }
+}
+
+/// Letters past *aa* are others in Word.
+#[test]
+fn letters_past_aa_are_in_the_report() {
+    for (pages, listed) in [(27, false), (28, true)] {
+        let world = world(
+            "page { page-numbering: \"a\"; }\nheading { break-before: page; }\n",
+            &"= Page\n\n".repeat(pages),
+        );
+        assert_eq!(!numbering_report(&world).is_empty(), listed, "{pages}");
+    }
+}
+
+/// A numbering that goes on after pages of another starts at the number
+/// Folio's layout gives, and its count is text; the text around a number
+/// is typed, and Word's references lose it.
+#[test]
+fn a_numbering_goes_on_after_pages_of_another() {
+    let world = world(
+        &format!(
+            "{FOOTER}page.data {{ page-numbering: \"A-1\"; }}\n\
+             page.unused {{ page-numbering: \"(1)\"; }}\n\
+             heading {{ break-before: page; }}\n\
+             section.data {{ break-before: page(data); }}\n"
+        ),
+        "= One\n\n= Two\n\n\
+         #section(class: \"data\")[\n= Data <data>\n\nText.\n]\n\n\
+         = Three\n\nSee #ref(<data>, form: \"page\").\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let document = part(&parts, "word/document.xml");
+    let found = sections(document);
+    assert_eq!(found.len(), 3, "{document}");
+    assert!(!found[0].contains("pgNumType"), "{}", found[0]);
+    assert!(
+        found[1].contains(r#"<w:pgNumType w:start="1"/>"#),
+        "{}",
+        found[1]
+    );
+    assert!(
+        found[2].contains(r#"<w:pgNumType w:start="3"/>"#),
+        "{}",
+        found[2]
+    );
+    let footer = |at: usize| printed(referenced(&parts, found[at], "footerReference", "default"));
+    assert_eq!(footer(0), "Page {PAGE}1 of 3");
+    assert_eq!(footer(1), "Page A-{PAGE}1 of A-{SECTIONPAGES}1");
+    assert_eq!(footer(2), "Page {PAGE}1 of 3");
+    let text = printed(document);
+    assert!(
+        text.contains(r"{PAGEREF data \h \* MERGEFORMAT}A-1"),
+        "{text}"
+    );
+    assert_eq!(
+        numbering_report(&world),
+        [
+            "direct page-count page footer",
+            "direct page-numbering page.data"
+        ]
+    );
+}
+
+/// One numbering throughout is counted by `NUMPAGES`, in its format, and a
+/// contents list that names a page without a number is text, as Word would
+/// number it.
+#[test]
+fn one_numbering_is_the_document_s_and_contents_may_be_text() {
+    let roman = world(
+        &format!("{FOOTER}page {{ page-numbering: \"I\"; }}\n"),
+        BODY,
+    );
+    let (parts, _) = compile(&roman);
+    let found = sections(part(&parts, "word/document.xml"));
+    assert!(
+        found[0].contains(r#"<w:pgNumType w:fmt="upperRoman"/>"#),
+        "{}",
+        found[0]
+    );
+    let footer = printed(referenced(&parts, found[0], "footerReference", "default"));
+    assert_eq!(footer, r"Page {PAGE}I of {NUMPAGES \* ROMAN}I");
+    for (styles, field) in [
+        ("", true),
+        ("page:first { page-numbering: none; }\n", false),
+    ] {
+        let world = world(styles, "#outline(heading)\n\n= One\n\nText.\n");
+        let (parts, _) = compile(&world);
+        let text = printed(part(&parts, "word/document.xml"));
+        assert_eq!(text.contains("{TOC"), field, "{text}");
+    }
 }
