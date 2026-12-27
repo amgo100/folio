@@ -1070,6 +1070,27 @@ fn row_goes_on(piece: &Piece, cell: &super::super::flow::BandCell) -> bool {
     })
 }
 
+/// Where the last row of `cell` ends in `piece`, the rest of a band, from
+/// the top of the part, while a cell of that row has content in it: at the
+/// foot of the part where the row goes on, or else where the next row
+/// starts.
+fn row_foot(piece: &Piece, cell: &super::super::flow::BandCell) -> Option<Abs> {
+    let level = |a: Abs, b: Abs| (a - b).to_pt().abs() <= super::EPSILON;
+    let cells = || piece.band.cells.iter().zip(&piece.starts);
+    if row_goes_on(piece, cell) {
+        return Some(piece.to);
+    }
+    (cells().zip(&piece.total))
+        .any(|((other, _), total)| *total > 0 && level(other.bottom, cell.bottom))
+        .then(|| {
+            cells()
+                .filter(|(below, at)| level(below.top, cell.bottom) && at.state == State::START)
+                .map(|(_, at)| at.wait.min(piece.to))
+                .reduce(Abs::min)
+        })
+        .flatten()
+}
+
 /// Draws the cells of a read of a band through `piece`, its last part on
 /// the page, from `top` (SPEC §7.4): each cell's leaves placed, in its box,
 /// which reaches the foot of the band's part where the cell continues or
@@ -1099,12 +1120,19 @@ pub(super) fn draw_band(
         if kept == 0 {
             // A cell with nothing on this part of a band that it spans
             // still shows its box: one that finished on an earlier page in
-            // the band's last row, or one whose next leaf does not fit.
+            // the band's last row, or in a row that has content on this
+            // one, or one whose next leaf does not fit.
             let finished = piece.total[c] == 0;
+            let foot = if cell.last || !finished {
+                Some(height)
+            } else {
+                row_foot(piece, cell)
+            };
+            let ended = finished && (piece.ends || !cell.last && !row_goes_on(piece, cell));
             let started = start.state != State::START;
             if !piece.fresh
                 && started
-                && (cell.last || !finished)
+                && let Some(foot) = foot
                 && let Some((block, location)) =
                     cell.flow.items.first().and_then(|i| i.stack.first())
             {
@@ -1129,7 +1157,7 @@ pub(super) fn draw_band(
                     items: Vec::new(),
                     baselines: None,
                     widen: Abs::zero(),
-                    floor: top + height,
+                    floor: top + foot,
                     margin: Vec::new(),
                     extent: None,
                     keepouts: Vec::new(),
@@ -1140,7 +1168,7 @@ pub(super) fn draw_band(
                     sought: false,
                     point: None,
                 };
-                sub.close(top + height, !(finished && piece.ends));
+                sub.close(top + foot, !ended);
                 for (pos, item) in sub.items {
                     asm.add(pos, item);
                 }
@@ -1170,7 +1198,7 @@ pub(super) fn draw_band(
         } else if piece.fresh {
             top + cell.bottom.min(height)
         } else {
-            Abs::zero()
+            row_foot(piece, cell).map_or(Abs::zero(), |foot| top + foot)
         };
         let mut sub = Assembler {
             open: Vec::new(),

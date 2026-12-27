@@ -1630,6 +1630,27 @@ fn boxes_beside_a_page_break_reach_the_foot_of_the_row() {
             .all(|(b, _)| (b[3] - boxes[0].0[3]).abs() < 0.01),
         "{boxes:?}"
     );
+    // On the next page too, where the rest of the row stands: its two boxes
+    // are level, and end where the next row's start.
+    let mut boxes = Vec::new();
+    fills(&laid.pages[1].fragment, origin, &mut boxes);
+    let right: Vec<[f64; 4]> = {
+        let left = boxes
+            .iter()
+            .map(|(b, _)| b[0])
+            .fold(f64::INFINITY, f64::min);
+        (boxes.iter().map(|(b, _)| *b))
+            .filter(|b| b[0] > left + 1.0)
+            .collect()
+    };
+    assert_eq!(right.len(), 4, "{boxes:?}");
+    let top = right.iter().map(|b| b[1]).fold(f64::INFINITY, f64::min);
+    let (rest, next): (Vec<[f64; 4]>, Vec<[f64; 4]>) =
+        right.iter().partition(|b| b[1] < top + 0.01);
+    assert_eq!((rest.len(), next.len()), (2, 2), "{boxes:?}");
+    for b in rest {
+        assert!((b[3] - next[0][1]).abs() < 0.01, "{boxes:?}");
+    }
 }
 
 /// A page break in a breakable row nested in one that may not break is not
