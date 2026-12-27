@@ -5,6 +5,7 @@
 
 mod balance;
 mod conformance;
+#[path = "../../../folio-component/tests/support/component_dependencies.rs"]
 mod dependency_direction;
 mod golden;
 mod suite;
