@@ -1528,11 +1528,6 @@ impl World {
             .to(comments);
     }
 
-    /// Whether DOCX builds write comments ([`World::set_export_comments`]).
-    pub fn exports_comments(&self) -> bool {
-        *self.project.comments(&self.db)
-    }
-
     /// Whether the world serves a long-lived process
     /// ([`WorldBuilder::long_lived`]).
     pub fn is_long_lived(&self) -> bool {

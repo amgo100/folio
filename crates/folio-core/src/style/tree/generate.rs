@@ -237,7 +237,7 @@ pub(super) fn apply_into(
                     && site.element.field(crate::eval::dynamic::SUBJECT).is_some()
             }),
         };
-        let file = file_of(db, build, site.element.span);
+        let file = build.file_of(db, site.element.span);
         let key = DrawKey::new(
             db,
             project,
@@ -715,20 +715,6 @@ fn reusable<'a>(
             reusable(child, affected, out);
         }
     }
-}
-
-/// The path of the file a span is in, or the entry file's.
-pub(super) fn file_of(db: &dyn Db, build: Build<'_>, span: Span) -> ProjectPath {
-    let project = build.project(db);
-    span.id()
-        .and_then(|id| {
-            project
-                .sources(db)
-                .iter()
-                .find(|(_, file)| file.source(db).id() == id)
-                .map(|(path, _)| path.clone())
-        })
-        .unwrap_or_else(|| project.manifest(db).project.entry.v.clone())
 }
 
 /// The generated instances of a document tree as written, by location.

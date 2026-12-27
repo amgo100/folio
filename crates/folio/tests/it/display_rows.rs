@@ -1,11 +1,11 @@
 //! Display formulas in a row (SPEC §8.2, D-1981-1): as far apart as
 //! paragraphs of one line, wherever they stand, and in Word too.
 
-use std::io::{Cursor, Read};
-
 use folio::{Fragment, FragmentItem, Name, Pages, Target, World};
 
 use crate::docx_cells::twips;
+
+use super::support;
 
 const STYLE: &str = "page { page-size: (100mm, 200mm); margin-inner: 10mm; margin-outer: 10mm; }\n\
                      doc { font: \"Source Serif 4\"; font-size: 10pt; }\n";
@@ -16,11 +16,10 @@ fn world(target: &str, style: &str, text: &str) -> World {
          lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
          [variants.notes]\ntargets = [\"{target}\"]\n"
     );
-    let mut world = World::new(&manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source("styles/main.fsty", &format!("{STYLE}{style}"))
-        .unwrap();
+    let mut world = support::match_pdf_world(
+        &manifest,
+        &[("styles/main.fsty", &format!("{STYLE}{style}"))],
+    );
     let elements = "#element card() { kind: block\n body: blocks }\n\n";
     world
         .set_source("main.fol", &format!("{elements}{text}"))
@@ -252,13 +251,7 @@ fn parts(style: &str, text: &str, name: &str) -> (String, String) {
     let compiled = folio::compile(&world, Target::Docx, Some(&variant)).unwrap();
     assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut read = |name: &str| {
-        let mut text = String::new();
-        let mut part = archive.by_name(name).unwrap();
-        part.read_to_string(&mut text).unwrap();
-        text
-    };
+    let read = |name: &str| support::read_part(&bytes, name);
     (read(name), read("word/styles.xml"))
 }
 

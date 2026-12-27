@@ -874,7 +874,7 @@ pub(super) fn no_field(
         query,
         eco_format!("`{name}` has no field `{field}`, so {effect}"),
     );
-    match crate::project::suggest(field, fields) {
+    match folio_component::suggest(field, fields) {
         Some(close) => diagnostic.with_hint(eco_format!("did you mean `{close}`?")),
         None if fields.is_empty() => diagnostic,
         None => {

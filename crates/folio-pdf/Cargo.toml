@@ -13,6 +13,9 @@ folio-component.workspace = true
 folio-fonts.workspace = true
 folio-draw.workspace = true
 folio-math.workspace = true
+# The choice of SVG text's faces and the pixels of a GIF, which the preview
+# and the PDF share.
+folio-render.workspace = true
 ecow.workspace = true
 krilla.workspace = true
 krilla-svg.workspace = true
@@ -20,10 +23,10 @@ usvg.workspace = true
 resvg.workspace = true
 hayro-svg.workspace = true
 kurbo = "0.13.1"
-gif.workspace = true
 
 [dev-dependencies]
 folio-syntax.workspace = true
+gif.workspace = true
 libm.workspace = true
 
 [lints]

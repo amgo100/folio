@@ -7,7 +7,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use folio::layout::{LineSlot, layout_paragraph};
-use folio::{Abs, Lines, ParagraphLayout, Severity, Target, Text, World, diag};
+use folio::{Abs, Lines, ParagraphLayout, Severity, Target, World, diag};
+
+use super::support::text;
 
 /// The page is 100mm wide with 10mm margins: lines are 80mm wide.
 const PAGE: &str = "page { page-size: (100mm, 150mm); margin-inner: 10mm; margin-outer: 10mm; }\n";
@@ -30,10 +32,6 @@ fn world(lang: &str, style: &str, text: &str) -> World {
 
 fn lines(world: &World) -> Lines {
     folio::lines(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-fn text(world: &World) -> Text {
-    folio::text(world, Target::Pdf, None).unwrap().unwrap()
 }
 
 /// The text of each line, with `-` where a hyphen is drawn.

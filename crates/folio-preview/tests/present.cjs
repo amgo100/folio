@@ -31,7 +31,8 @@
 // must play over several frames, the canvas must change while it plays,
 // its first frame must be drawn within three frames at 60 Hz and each
 // later one within two, which leaves room for a loaded machine: a frame
-// takes a few milliseconds.
+// takes a few milliseconds. Where `grow` holds a word enlarged, a view that
+// joins then must show the same.
 //
 //     node present.cjs deck-effects <the audience view's URL> <the presenter view's URL> <effects>
 //
@@ -221,6 +222,9 @@ async function effects() {
     for (const page of [a, p, r]) await playedIn(page);
     await a.until((x) => x.slide === 0 && x.step === 1 && !x.holes, 'the first step');
     await r.until((x) => x.slide === 0 && x.step === 1, 'the first step in the reduced-motion view');
+    // What the effects show over the page, or null where they show nothing.
+    const over = (page) => page.evaluate(() => (effectCanvas.hidden ? null : effectCanvas.toDataURL()));
+    let held = 0;
     const moves = await a.evaluate(() => steps.reduce((n, k) => n + Math.max(1, k), 0) - 1);
     for (let i = 0; i < moves; i++) {
       await a.waitForTimeout(300);
@@ -230,7 +234,17 @@ async function effects() {
       await r.until((x) => x.slide === at.slide && x.step === at.step, `move ${i + 1} in the reduced-motion view`);
       await p.until((x) => x.slide === at.slide && x.step === at.step, `move ${i + 1} in the presenter view`);
       await Promise.all([settle(a), settle(p), settle(r)]);
+      const picture = await over(a);
+      if (!picture) continue;
+      held++;
+      if (await over(r)) problems.push('the reduced-motion view shows something grown');
+      const joined = await open(browser, audienceUrl, problems);
+      await joined.until((x) => same(x, at) && !x.holes, 'the step a view joins at');
+      await joined.waitForTimeout(250);
+      if (await over(joined) !== picture) problems.push(`a view that joins at ${JSON.stringify([at.slide, at.step])} does not show what grow holds`);
+      await joined.close();
     }
+    if (!held) problems.push('nothing in the deck grows');
     const late = [];
     const views = [[a, 'the audience view', expected], [p, 'the presenter view', expected], [r, 'the reduced-motion view', reduced]];
     for (const [page, what, want] of views) {

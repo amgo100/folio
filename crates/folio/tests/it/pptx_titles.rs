@@ -1,9 +1,9 @@
 //! What the slide master and its layouts hold of the look of a PowerPoint
 //! deck's titles, and what is left to each title (SPEC §11.3, D-1996-1).
 
-use std::io::{Cursor, Read};
-
 use folio::{Name, Target, World};
+
+use super::support;
 
 type Parts = Vec<(String, String)>;
 
@@ -48,16 +48,7 @@ fn deck(styles: &str, slides: &[(&str, &str)]) -> Parts {
         compiled.diagnostics
     );
     let bytes = compiled.output.expect("a PPTX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    (0..archive.len())
-        .map(|i| {
-            let mut file = archive.by_index(i).unwrap();
-            let name = file.name().unwrap().into_owned();
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).unwrap();
-            (name, String::from_utf8_lossy(&data).into_owned())
-        })
-        .collect()
+    support::parts(&bytes)
 }
 
 fn part<'a>(parts: &'a Parts, name: &str) -> &'a str {

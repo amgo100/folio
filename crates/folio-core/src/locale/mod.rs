@@ -85,7 +85,7 @@ pub fn word(lang: &Lang, key: &str) -> Option<Word<'static>> {
 
 /// The word for a key of a component's element: the component's own in the
 /// language (by its full tag, then by its primary subtag), else the core's,
-/// else the component's English.
+/// else the component's English, of any region where it gives none for all.
 pub fn component_word<'a>(component: &'a Registered, lang: &Lang, key: &str) -> Option<Word<'a>> {
     let tag = lang.to_string();
     component
@@ -94,6 +94,14 @@ pub fn component_word<'a>(component: &'a Registered, lang: &Lang, key: &str) -> 
         .map(Word::plain)
         .or_else(|| word(lang, key).filter(|_| LANGUAGES.contains(&lang.primary())))
         .or_else(|| component.locale_string("en", key).map(Word::plain))
+        .or_else(|| {
+            let strings = component.declarations.locale_strings.iter();
+            let english = |tag: &str| Lang::new(tag).is_some_and(|l| l.primary() == "en");
+            strings
+                .filter(|s| s.key.as_str() == key)
+                .find(|s| english(&s.lang))
+                .map(|s| Word::plain(&s.text))
+        })
 }
 
 /// The languages that write a decimal comma, by primary subtag; every

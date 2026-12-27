@@ -3,13 +3,12 @@
 
 use folio::{Name, Target, World};
 
-const MANIFEST: &str = "[components]\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en\"\n";
+use super::support::{self, manifest};
+
+const MANIFEST: &str = manifest!("[components]\ninputs = {}\n\n", "lang = \"en\"\n");
 
 fn world(manifest: &str, text: &str) -> World {
-    let mut world = World::new(manifest).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(manifest, &[("main.fol", text)])
 }
 
 /// Each input of the build's variant by name, with its key.

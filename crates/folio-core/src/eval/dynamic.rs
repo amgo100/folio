@@ -1302,7 +1302,8 @@ pub(super) fn binds(element: &Element) -> bool {
 }
 
 fn binds_value(value: &Value) -> bool {
-    super::live::contents(value)
+    value
+        .contents()
         .into_iter()
         .any(|content| content.nodes().iter().any(binds_node))
 }

@@ -7,6 +7,8 @@
 
 use folio::{Abs, Diagnostic, FragmentItem, Severity, Target, World};
 
+use super::support::manifest;
+
 const PNG: &[u8] = include_bytes!("../../../../tests/corpus/figures/assets/wave.png");
 const JPEG: &[u8] = include_bytes!("../../../../tests/corpus/figures/assets/photo.jpg");
 /// `photo.jpg` with Exif orientation 6: turned a quarter turn clockwise.
@@ -20,8 +22,7 @@ const PDF: &[u8] = include_bytes!("../../../../tests/corpus/figures/assets/field
 const PAGE: &str = "page { page-size: (100mm, 150mm); margin-inner: 10mm; margin-outer: 10mm; }\n";
 
 fn world(title: bool, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(
@@ -761,7 +762,7 @@ fn an_edit_to_the_text_prepares_no_image_again() {
     use std::sync::{Arc, Mutex};
     let counts: Arc<Mutex<BTreeMap<String, usize>>> = Arc::default();
     let sink = counts.clone();
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let manifest = manifest!("");
     let mut world = World::builder()
         .on_event(move |event| {
             if let folio::Event::Execute { query } = event {
@@ -809,8 +810,7 @@ fn an_edit_to_the_text_prepares_no_image_again() {
 /// A world whose stylesheet sets only the page and, where given, the
 /// document's `font`, with `t.svg` drawing `text` in `family`, if any.
 fn svg_world(font: Option<&str>, family: Option<&str>, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     let font = font.map_or_else(String::new, |font| format!("doc {{ font: \"{font}\"; }}\n"));
     world

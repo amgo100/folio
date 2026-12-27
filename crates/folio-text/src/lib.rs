@@ -41,7 +41,7 @@ mod paragraph;
 mod script;
 mod shape;
 
-pub use self::breaks::{Break, BreakKind};
+pub use self::breaks::{Break, BreakKind, is_combining_mark};
 pub use self::cache::Cache;
 pub use self::case::Case;
 pub use self::lang::{Dir, Hyphenation, Lang, QuoteReader, Quotes};

@@ -10,6 +10,8 @@ use folio::{BuildKey, DirectReason, Name, ReportItem, Severity, Target, World};
 use folio_ooxml::ZipOptions;
 use folio_ooxml::deck::{Deck, DeckSlide, Frame, Layout, LayoutPlaceholder, PlaceholderKind};
 
+use super::support;
+
 const WAVE: &[u8] = include_bytes!("../../../../tests/corpus/figures/assets/wave.png");
 
 const ELEMENTS: &str = "#element clock() {\n  kind: block\n  body: blocks\n}\n\n\
@@ -33,13 +35,13 @@ fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.a]\ntargets = [\"pptx\", \"pdf\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world.set_source("styles/main.fsty", styles).unwrap();
-    world
-        .set_source("main.fol", &format!("{ELEMENTS}{text}"))
-        .unwrap();
-    world
+    support::match_pdf_world(
+        manifest,
+        &[
+            ("styles/main.fsty", styles),
+            ("main.fol", &format!("{ELEMENTS}{text}")),
+        ],
+    )
 }
 
 /// The slides of the compiled deck, in order, each its part's XML.

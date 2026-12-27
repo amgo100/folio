@@ -5,6 +5,8 @@
 
 use folio::{Abs, Fragment, FragmentItem, Pages, Point, Target, World};
 
+use super::support;
+
 /// A page with a margin column 27mm wide, 5mm right of a body of 63mm.
 const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bottom: 12mm; \
                     margin-inner: 10mm; margin-outer: 32mm; \
@@ -25,15 +27,13 @@ fn world(manifest: &str, style: &str, text: &str) -> World {
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"en\"\nstyles = [\"main.fsty\"]\n{manifest}"
     );
-    let mut world = World::new(&manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source("main.fsty", &format!("{PAGE}{style}"))
-        .unwrap();
-    world
-        .set_source("main.fol", &format!("{DECLARED}{text}"))
-        .unwrap();
-    world
+    support::match_pdf_world(
+        &manifest,
+        &[
+            ("main.fsty", &format!("{PAGE}{style}")),
+            ("main.fol", &format!("{DECLARED}{text}")),
+        ],
+    )
 }
 
 /// The pages of a build without errors.
@@ -498,7 +498,6 @@ fn a_margin_block_does_not_widen_a_fitted_block() {
 /// messages.
 #[track_caller]
 fn office(world: &World, target: Target, name: &str) -> (String, Vec<String>) {
-    use std::io::Read;
     let compiled = folio::compile(world, target, None).unwrap();
     let messages: Vec<String> = compiled
         .diagnostics
@@ -508,13 +507,7 @@ fn office(world: &World, target: Target, name: &str) -> (String, Vec<String>) {
     let bytes = compiled
         .output
         .unwrap_or_else(|| panic!("no output: {messages:?}"));
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
-    let mut data = String::new();
-    archive
-        .by_name(name)
-        .unwrap()
-        .read_to_string(&mut data)
-        .unwrap();
+    let data = support::read_part(&bytes, name);
     (data, messages)
 }
 

@@ -6,19 +6,12 @@
 use folio::edit::{EditError, Editor, EditorError};
 use folio::{Target, World};
 
-const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en-GB\"\n";
+use super::support::{self, manifest, pdf_text};
 
-fn pdf_text(world: &World) -> String {
-    let compiled = folio::compile(world, Target::Pdf, None).unwrap();
-    let pdf = compiled.output.expect("a PDF");
-    folio_pdf::extract_text(&pdf).unwrap().pages.join(" ")
-}
+const MANIFEST: &str = manifest!("[components]\nexam = {}\n\n", "lang = \"en-GB\"\n");
 
 fn world(main: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fol", main)])
 }
 
 #[test]

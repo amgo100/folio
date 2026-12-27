@@ -7,8 +7,10 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use folio::{Fragment, FragmentItem, Name, Pages, Target, World};
+use folio::{Fragment, FragmentItem, Pages, Target, World};
 use folio_component::Paint;
+
+use super::support::{self, letters, variant};
 
 /// A world of a slides variant and a handout variant, whose overlay
 /// flattens the deck.
@@ -18,22 +20,17 @@ fn world(sheet: &str, text: &str) -> World {
                     [variants.slides]\ntargets = [\"pdf\"]\n\n\
                     [variants.handout]\ntargets = [\"pdf\"]\n\
                     styles = [\"styles/handout.fsty\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world
-        .set_source(
-            "styles/main.fsty",
-            &format!("doc {{ font: \"Source Serif 4\"; }}\n{sheet}"),
-        )
-        .unwrap();
-    world
-        .set_source("styles/handout.fsty", "doc { animation: flatten; }\n")
-        .unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
-}
-
-fn variant(name: &str) -> Option<Name> {
-    Some(Name::new(name).unwrap())
+    support::world(
+        manifest,
+        &[
+            (
+                "styles/main.fsty",
+                &format!("doc {{ font: \"Source Serif 4\"; }}\n{sheet}"),
+            ),
+            ("styles/handout.fsty", "doc { animation: flatten; }\n"),
+            ("main.fol", text),
+        ],
+    )
 }
 
 /// The text of a page's runs, each with its colour where it is not black;
@@ -114,17 +111,6 @@ fn dump(world: &World, name: &str) -> String {
         writeln!(out, "page {label}{copy}: {text}").unwrap();
     }
     out
-}
-
-/// A step as its label writes it: a, b … z, aa, ab.
-fn letters(mut n: u32) -> String {
-    let mut out = Vec::new();
-    while n > 0 {
-        n -= 1;
-        out.push(char::from(b'a' + (n % 26) as u8));
-        n /= 26;
-    }
-    out.iter().rev().collect()
 }
 
 /// Checks a case against its golden file, or writes it with `FOLIO_BLESS`.

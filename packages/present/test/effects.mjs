@@ -3,7 +3,8 @@
 // in Chromium, each a `<folio-slide>`, stepped through the whole deck.
 // Both must play the effects of `lesson-effects.txt`, which `folio
 // present`'s test checks its views against too; a window that joins, a jump
-// and a step back must play none.
+// and a step back must play none, and a host that moves by the pages of a deck
+// printed one page a slide must play every slide's transition.
 //
 //     node test/effects.mjs <path to folio.node> <lesson directory>
 //
@@ -135,6 +136,15 @@ try {
   await move({ type: "goTo", slide: 0, step: 1 });
   assert.ok(await tab.evaluate(() => ["audience", "presenter"].every((id) =>
     document.getElementById(id).shadowRoot.querySelector(".effects").hidden)));
+  // By the pages of a deck printed one page a slide: each slide at its last
+  // step, the move marked as one forward.
+  await taken();
+  const { slides } = core.outline();
+  for (let slide = 1; slide < slides.length; slide++) {
+    await move({ type: "goTo", slide, step: slides[slide].steps, forward: true });
+  }
+  const entered = (await taken()).filter((r) => r.id === "audience" && r.phase === "start").flatMap((r) => r.effects);
+  assert.deepEqual(entered, expected.filter((e) => e.startsWith("transition:")), "every slide's transition");
   assert.deepEqual(problems, []);
   console.log(`ok: ${expected.length} effects in each window`);
 } finally {

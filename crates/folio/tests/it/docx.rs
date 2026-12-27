@@ -3,56 +3,9 @@
 //! from the document's text, one section from its page master, pictures
 //! of images and drawings; `docx_math.rs` tests its formulas.
 
-use std::io::{Cursor, Read};
-
 use folio::{Name, Target, World};
 
-fn world(styles: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
-                    [variants.notes]\ntargets = [\"docx\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source(
-            "styles/main.fsty",
-            &format!("doc {{ font: \"Source Serif 4\"; font-size: 11pt; }}\n{styles}"),
-        )
-        .unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
-}
-
-/// The compiled file's parts, by name, and the build's diagnostics.
-fn compile(world: &World) -> (Vec<(String, String)>, Vec<String>) {
-    let variant = Name::new("notes").unwrap();
-    let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
-    let messages = compiled
-        .diagnostics
-        .iter()
-        .map(|d| d.message.to_string())
-        .collect();
-    let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let parts = (0..archive.len())
-        .map(|i| {
-            let mut file = archive.by_index(i).unwrap();
-            let name = file.name().unwrap().into_owned();
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).unwrap();
-            (name, String::from_utf8_lossy(&data).into_owned())
-        })
-        .collect();
-    (parts, messages)
-}
-
-fn part<'a>(parts: &'a [(String, String)], name: &str) -> &'a str {
-    &parts
-        .iter()
-        .find(|(n, _)| n == name)
-        .unwrap_or_else(|| panic!("no part {name}"))
-        .1
-}
+use super::support::{compile_docx as compile, notes_world as world, part, word_style as style};
 
 #[test]
 fn paragraphs_take_styles_and_runs_only_what_differs() {
@@ -210,15 +163,6 @@ fn images_take_the_width_layout_gives_them() {
         "{document}"
     );
     assert!(document.contains(r#"descr="A box.""#));
-}
-
-/// The `w:style` element of a style id in `styles.xml`.
-fn style<'a>(styles: &'a str, id: &str) -> &'a str {
-    let start = styles
-        .find(&format!(r#"w:styleId="{id}""#))
-        .unwrap_or_else(|| panic!("no style {id}: {styles}"));
-    let end = start + styles[start..].find("</w:style>").expect("a closed style");
-    &styles[start..end]
 }
 
 /// The style ids the body's paragraphs name, in order.

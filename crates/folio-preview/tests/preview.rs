@@ -2790,7 +2790,9 @@ fn a_presentation_runs_its_controls_by_mouse_and_keyboard() {
     let send = |ws: &mut WebSocket<TcpStream>, text: &str| ws.send(Message::text(text)).unwrap();
     // Every control of the first slide is placed, and named in the mirror.
     let (first, page) = views_until(&mut ws, |v| v["slide"] == 0);
-    assert!(page.is_none(), "the controls start at their defaults");
+    // At their defaults, they paint the slider's track alone.
+    let page = page.expect("the slider's track");
+    assert!(page_paths(&page).len() >= 2);
     let elements = first["elements"].as_array().unwrap();
     assert_eq!(elements.len(), 6);
     let roles: Vec<&str> = first["mirror"]
@@ -2987,6 +2989,16 @@ fn a_presentation_repaints_its_live_region_as_a_slider_moves() {
     // The angle slider, moved by the keyboard, a degree at a time: each
     // move repaints the graph.
     send(&mut ws, r#"{"type":"tab","back":false}"#);
+    // The region's drawing alone: the sliders' tracks, above it, move at
+    // once.
+    let region_paths = |page: &[u8]| -> Vec<folio_render::PathShape> {
+        let mut paths = page_paths(page);
+        paths.retain(|p| match p.segments.first() {
+            Some(folio_render::Segment::MoveTo(at)) => f64::from(at.y) >= rect[1],
+            _ => true,
+        });
+        paths
+    };
     // A move soon after the last rendering waits out its frame, and the
     // page that shows it follows.
     let mut paths: Vec<Vec<folio_render::PathShape>> = Vec::new();
@@ -2995,7 +3007,7 @@ fn a_presentation_repaints_its_live_region_as_a_slider_moves() {
         loop {
             let (_, page) = views_until(&mut ws, |v| mirror_item(v, "slider", 0)["now"] == angle);
             let Some(page) = page else { continue };
-            let now = page_paths(&page);
+            let now = region_paths(&page);
             if paths.last() != Some(&now) {
                 paths.push(now);
                 break;
@@ -3007,7 +3019,7 @@ fn a_presentation_repaints_its_live_region_as_a_slider_moves() {
     // Back to a value it showed: the same page, from the region's cache.
     send(&mut ws, r#"{"type":"key","key":"ArrowRight"}"#);
     let (_, page) = views_until(&mut ws, |v| mirror_item(v, "slider", 0)["now"] == 43.0);
-    assert_eq!(page_paths(&page.unwrap()), paths[1]);
+    assert_eq!(region_paths(&page.unwrap()), paths[1]);
     presenter.stop();
 }
 
