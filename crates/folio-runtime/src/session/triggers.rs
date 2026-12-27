@@ -237,6 +237,7 @@ impl Session {
         }
         let shown = self.current.map(|(slide, _)| slide);
         self.repause(shown.filter(|&slide| self.is_paused(slide)));
+        self.settle_pauses();
     }
 
     /// Works out which slides are paused after the elements or timelines

@@ -6,9 +6,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use folio_component::{
-    Component, ComponentManifest, ComponentName, Control, Declarations, Event, Instance, Location,
-    PointerKind, PublishedValue, QualifiedName, RuntimeBehaviour, RuntimeSignature, SessionTime,
-    StateBlob, StaticFallback, Target, Trigger, Value, ValueKind, View,
+    Abs, Component, ComponentManifest, ComponentName, Control, Declarations, Event, Instance,
+    Location, Point, PointerKind, PublishedValue, QualifiedName, RuntimeBehaviour,
+    RuntimeSignature, SessionTime, StateBlob, StaticFallback, Target, Trigger, Value, ValueKind,
+    View,
 };
 use folio_runtime::{
     Behaviour, ElementId, Entry, Placement, Retrigger, Session, Slide, Standing, Start, Timeline,
@@ -784,6 +785,43 @@ fn a_held_timeline_keeps_its_slide_paused_where_an_edit_moves_it() {
         session.timeline_time(ElementId(6)),
         Some(Duration::from_secs(1))
     );
+}
+
+#[test]
+fn a_slide_paused_ahead_stays_paused_when_an_edit_moves_it() {
+    let timeline = |slide| {
+        let second = Duration::from_secs(1);
+        let to = rect(0., 0., 100., 100.);
+        Timeline::new(slide, to, Duration::ZERO, second, second, Start::Manual)
+    };
+    let mut session = Session::new([Slide::new(1)]);
+    session.set_timelines([(ElementId(5), timeline(0))]);
+    session.start();
+    session.pause_key();
+    assert!(session.is_paused(0));
+    session.recompile([Slide::new(1); 2], [], Some(1));
+    session.set_timelines([(ElementId(5), timeline(1))]);
+    assert!(session.is_paused(1));
+    // Without its animation there is nothing to pause.
+    session.set_timelines([]);
+    assert!(!session.is_paused(1));
+}
+
+#[test]
+fn a_press_on_a_track_is_on_its_own_element() {
+    let mut session = Session::new([Slide::new(1)]);
+    // The second box reaches up into the first one's track.
+    let above = Placement::new(0, rect(0., 0., 50., 20.)).track(Abs::pt(6.));
+    add(&mut session, 1, "button", above);
+    let below = Placement::new(0, rect(0., 12., 50., 20.));
+    add(&mut session, 2, "button", below);
+    session.start();
+    for (y, id) in [(5., 1), (13., 2), (15., 1), (21., 2)] {
+        let at = Point::new(Abs::pt(10.), Abs::pt(y));
+        session.pointer(PointerKind::Down, at);
+        session.pointer(PointerKind::Up, at);
+        assert_eq!(session.focus(), Some(ElementId(id)), "{y}");
+    }
 }
 
 #[test]

@@ -448,7 +448,7 @@ pub(super) fn own_glyphs(
 }
 
 /// The width of some of a run's glyphs.
-fn advance(run: &GlyphRun, glyphs: Range<usize>) -> Abs {
+pub(super) fn advance(run: &GlyphRun, glyphs: Range<usize>) -> Abs {
     run.glyphs[glyphs]
         .iter()
         .fold(Abs::zero(), |w, g| w + g.x_advance.at(run.size))

@@ -3,7 +3,8 @@
 //! which [`super::paint`] draws under its caption (D-2027-1). The line is as
 //! long as the box, along which a press sets the value: its left end is the
 //! least value and its right end the greatest. Nothing is laid out for it:
-//! it stands in the space between lines, and [`live_area`] takes that space
+//! it stands in the space between lines, smaller where that is narrow, and
+//! [`live_area`] takes that space
 //! into the box that presses reach.
 
 use std::collections::HashSet;
@@ -13,7 +14,7 @@ use folio_component::{
     RuntimeSignature, Shape, Size, SourceRef, Stroke, Value, View,
 };
 
-use super::sites::{Site, area, own_glyphs};
+use super::sites::{Site, advance, area, own_glyphs};
 
 /// How far below the caption's box the line runs, in font sizes.
 const BELOW: f64 = 0.24;
@@ -21,6 +22,9 @@ const BELOW: f64 = 0.24;
 const THUMB: f64 = 0.18;
 /// The thickness of the line, in font sizes.
 const LINE: f64 = 0.06;
+/// How high the text of the next line stands above its baseline, in its font
+/// size: the capitals.
+const CAPITALS: f64 = 0.75;
 /// The opacity of the line, out of 255: the thumb is as opaque as the text.
 const FAINT: u8 = 110;
 
@@ -96,13 +100,50 @@ fn text(fragment: &Fragment, site: &Site) -> Option<(Abs, Paint, SourceRef)> {
 }
 
 /// The box of a dynamic element in a live presentation, which pointer input
-/// is found by: [`area`], with a slider's track.
-pub fn live_area(fragment: &Fragment, site: &Site) -> Option<Rect> {
+/// is found by: [`area`], with a slider's track at its foot, whose height
+/// comes with it, 0 for an element without one.
+pub fn live_area(fragment: &Fragment, site: &Site) -> Option<(Rect, Abs)> {
     let mut rect = area(fragment, site)?;
-    if let Some((size, ..)) = text(fragment, site) {
-        rect.size.height += size * (BELOW + THUMB);
+    let track = text(fragment, site)
+        .and_then(|(size, ..)| scale(fragment, rect, size))
+        .map_or(Abs::zero(), |scale| scale * (BELOW + THUMB));
+    rect.size.height += track;
+    Some((rect, track))
+}
+
+/// The length that a track's proportions are of, below a slider's box: the
+/// font size, or less where the next line leaves less room. `None` where it
+/// leaves none.
+fn scale(fragment: &Fragment, rect: Rect, size: Abs) -> Option<Abs> {
+    let mut top = None;
+    next_top(fragment, rect, Point::default(), &mut top);
+    let foot = rect.origin.y + rect.size.height;
+    let room = top.map_or(size, |top: Abs| (top - foot) * (1.0 / (BELOW + THUMB)));
+    let scale = room.min(size);
+    (scale > Abs::zero()).then_some(scale)
+}
+
+/// The top of what stands first below a box, across its width.
+fn next_top(fragment: &Fragment, rect: Rect, offset: Point, top: &mut Option<Abs>) {
+    let (left, foot) = (rect.origin.x, rect.origin.y + rect.size.height);
+    for (pos, item) in &fragment.items {
+        let at = Point::new(offset.x + pos.x, offset.y + pos.y);
+        // Where it stands on the page, its width and how high it rises.
+        let (width, rise) = match item {
+            FragmentItem::Group(inner) => {
+                next_top(inner, rect, at, top);
+                continue;
+            }
+            FragmentItem::Text(run) => (advance(run, 0..run.glyphs.len()), run.size * CAPITALS),
+            FragmentItem::Image(image) => (image.size.width, Abs::zero()),
+            _ => continue,
+        };
+        let across = at.x < left + rect.size.width && at.x + width > left;
+        if across && at.y > foot {
+            let this = at.y - rise;
+            *top = Some(top.map_or(this, |top| top.min(this)));
+        }
     }
-    Some(rect)
 }
 
 /// A page with a slider's track drawn on it for a view. `laid_out` is the page
@@ -118,6 +159,7 @@ pub(super) fn draw(
     let at = site.track.as_ref()?.at(view)?;
     let rect = area(laid_out, site)?;
     let (size, ..) = text(laid_out, site)?;
+    let size = scale(laid_out, rect, size)?;
     let (_, fill, source) = text(painted, site)?;
     let Paint::Solid(color) = &fill;
     // Rounded, for a colour that is not opaque itself.

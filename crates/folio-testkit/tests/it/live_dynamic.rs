@@ -289,3 +289,36 @@ fn a_slider_shows_its_track_and_where_its_value_stands() {
     assert_eq!(moved[1], moved[0]);
     assert_eq!(moved[2..], tracks[2..]);
 }
+
+#[test]
+fn a_slider_s_track_keeps_clear_of_a_line_close_below() {
+    let (mut world, variant) = deck();
+    let roomy = dynamics(&world, &variant).elements()[1].placement.clone();
+    world
+        .set_source(
+            "styles/lesson.fsty",
+            "paragraph, slider { space-before: 0pt; space-after: 0pt; } doc { line-height: 1.25em; }",
+        )
+        .unwrap();
+    let dynamics = dynamics(&world, &variant);
+    let [first, second] = &dynamics.elements()[1..3] else {
+        panic!("two sliders");
+    };
+    let (first, second) = (&first.placement, &second.placement);
+    let (tight, full) = (first.track, roomy.track);
+    assert!(
+        tight > Abs::zero() && tight < full,
+        "{tight:?} {full:?} {:?} {:?}",
+        first.rect,
+        second.rect
+    );
+    // The box reaches into the next one's, whose capitals start below it.
+    let foot = first.rect.origin.y + first.rect.size.height;
+    assert!(foot > second.rect.origin.y);
+    let mut session = dynamics.session();
+    session.start();
+    session.go_to(1, 1);
+    let on_track = Point::new(first.rect.origin.x, foot - first.track * 0.1);
+    session.pointer(PointerKind::Down, on_track);
+    assert_eq!(session.focus(), Some(dynamics.elements()[1].id));
+}

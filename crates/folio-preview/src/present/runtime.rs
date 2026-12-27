@@ -63,7 +63,7 @@ const FRAME: Duration = Duration::from_micros(16_667);
 
 /// How long after an animation's end the windows are told what it leaves to
 /// pause.
-const AFTER_END: Duration = Duration::from_millis(100);
+const AFTER_END: Duration = Duration::from_millis(250);
 
 /// The layout index that a runtime page's binary message carries: no
 /// layout of the slide, but its step painted for its elements' views.
