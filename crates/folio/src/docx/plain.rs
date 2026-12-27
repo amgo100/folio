@@ -69,6 +69,9 @@ pub(super) struct State<'a> {
     /// The tables that frame margin notes of more than text, by note, each
     /// with the id of its style once that is made.
     note_frames: Vec<(Location, table::Grid, String)>,
+    /// The cells of layout grids that stand in no table, framed as any
+    /// other block.
+    loose: HashSet<Location>,
     /// The elements whose number a paragraph has.
     numbered: HashSet<Location>,
     /// The drafts that are items of a Word list, by the element they number.
@@ -223,9 +226,12 @@ fn inner<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     }
     if space.is_none() {
         if matches!(block.table, Some(TableRole::Grid { .. })) {
-            match !own && table::beside_number(cx, block) {
-                true => {}
-                false => table::grid(cx, block),
+            let written = match own {
+                true => table::one_column(cx, block),
+                false => table::beside_number(cx, block),
+            };
+            if !written {
+                table::grid(cx, block);
             }
             return;
         }
@@ -348,7 +354,8 @@ fn instead<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
 /// that grows with its text, one that holds more than text as a table of
 /// one cell, any other as the border and fill of its paragraphs.
 fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
-    let cell = matches!(block.table, Some(TableRole::Cell(_)));
+    let cell = matches!(block.table, Some(TableRole::Cell(_)))
+        && !state(cx).loose.contains(&block.location);
     let boxed = drawn_box(cx, block);
     // The document's own box is the page's.
     let root = cx.enclosing.len() == 1;

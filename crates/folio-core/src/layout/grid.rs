@@ -490,7 +490,7 @@ impl Measurer<'_> {
             x += *c;
         }
         let header_rows = match grid.table {
-            Some(TableRole::Grid { header_rows }) => header_rows,
+            Some(TableRole::Grid { header_rows, .. }) => header_rows,
             _ => 0,
         };
         let row_tracks = value("row-tracks")

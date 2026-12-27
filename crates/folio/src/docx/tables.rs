@@ -1504,7 +1504,7 @@ pub(super) fn layout(cx: &mut Cx<'_>, block: &TextBlock) -> GridLayout {
     let inside = inside.max(Abs::pt(1.0));
     let each = inside / columns as f64;
     let header_rows = match &block.table {
-        Some(TableRole::Grid { header_rows }) => *header_rows,
+        Some(TableRole::Grid { header_rows, .. }) => *header_rows,
         _ => 0,
     };
     GridLayout {

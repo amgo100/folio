@@ -175,6 +175,7 @@ impl<'a> Cx<'a> {
                     bottom: None,
                     left: None,
                     right: None,
+                    fill: None,
                 });
             }
             // The slide's pictures that stand over it (#1797).
@@ -244,6 +245,7 @@ impl<'a> Cx<'a> {
                                 bottom: None,
                                 left: None,
                                 right: None,
+                                fill: None,
                             })
                         })
                         .collect(),

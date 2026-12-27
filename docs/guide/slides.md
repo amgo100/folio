@@ -446,8 +446,14 @@ own:
   PowerPoint numbers every slide in turn, so those steps are slides 4, 5, 6
   there.
 
-A grid whose cells hold only text becomes a PowerPoint table, in
-PowerPoint's table style. A grid that lays a slide out, with a picture, a
+In an easy-to-edit file, the default, a grid is a PowerPoint table when it
+has rows: it is written with `|`, takes its rows from data, or has
+`header-rows`. A grid of `#cell`s or other blocks only lays the slide out, and
+is no table: its cells are text, boxes and pictures side by side, and a cell
+with a background or a border all around is a shape that holds its text.
+
+In a file that matches the PDF, a grid whose cells hold only text becomes a
+PowerPoint table, in PowerPoint's table style. A grid that lays a slide out, with a picture, a
 drawing, a display formula, another grid or a box of a template in a cell,
 becomes shapes instead: a text box for each cell, with its background, borders and
 rounded corners, where the PDF slide has it. `pptx-grid` on a grid

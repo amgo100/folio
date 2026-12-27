@@ -133,6 +133,9 @@ struct Callout {
     name: String,
     look: Look,
     body: TextBody,
+    /// Whether it is a cell of a layout grid, as tall as its row where
+    /// nothing stands below it in the cell.
+    level: bool,
 }
 
 /// What an element's shapes are known by from step to step: the element and
@@ -1964,7 +1967,7 @@ impl<'a> Cx<'a> {
             return true;
         }
         let placed = self.plain_state().placed;
-        if !placed && let Some(TableRole::Grid { .. }) = &block.table {
+        if !placed && let Some(TableRole::Grid { layout, .. }) = block.table {
             // `pptx-grid` says what it is written as.
             let asked = block
                 .style
@@ -1984,9 +1987,11 @@ impl<'a> Cx<'a> {
                     return true;
                 }
             }
-            // One in a box stands below it, off its fill.
-            let outside =
-                (self.plain_state().outside).filter(|_| on_slide && self.walk.hiding == 0);
+            // One in a box stands below it, off its fill, but for a layout
+            // grid of one column, which is text in it.
+            let inside = layout && !asked && self.grid_cells(block).2 == 1;
+            let outside = (self.plain_state().outside)
+                .filter(|_| on_slide && !inside && self.walk.hiding == 0);
             let under = self.slide.under;
             let ink = self.plain_state().ink;
             if let Some(outside) = outside {
@@ -1997,10 +2002,10 @@ impl<'a> Cx<'a> {
             let written = if asked && on_slide && self.as_shapes(block).is_some() {
                 self.plain_shapes(block, fonts, body);
                 true
-            } else if asked || !on_slide || !self.plain_apart(block) {
+            } else if asked || !on_slide || !(layout || self.plain_apart(block)) {
                 self.plain_table(block, fonts, free, asked)
             } else {
-                self.plain_columns(block, base, fonts, body);
+                self.plain_columns(block, base, fonts, (depth, lists), body, free);
                 true
             };
             if outside.is_some() {
@@ -2010,6 +2015,14 @@ impl<'a> Cx<'a> {
             return written;
         }
         if !placed && matches!(block.table, Some(TableRole::Cell(_))) {
+            // One of a layout grid with a box of its own is that box.
+            let around = self.walk.enclosing_blocks.iter().nth_back(1);
+            if on_slide
+                && around
+                    .is_some_and(|b| matches!(b.table, Some(TableRole::Grid { layout: true, .. })))
+            {
+                return self.plain_boxed(block, base, fonts, (depth, lists), body, free);
+            }
             // Text on a fill of the cell's own keeps its colour.
             if self.plain_state().ink.is_none()
                 || self.look_of(block, self.slide.under).fill.is_none()
@@ -2066,7 +2079,8 @@ impl<'a> Cx<'a> {
     /// Writes a grid as shapes, where `pptx-grid` asks for them: each cell
     /// where layout has it, with what stands in it.
     fn plain_shapes(&mut self, block: &'a TextBlock, fonts: &ThemeFonts, body: &TextBody) {
-        let (Some(TableRole::Grid { header_rows }), 0) = (&block.table, self.walk.hiding) else {
+        let (Some(TableRole::Grid { header_rows, .. }), 0) = (&block.table, self.walk.hiding)
+        else {
             return;
         };
         self.plain_state().placed = true;
@@ -2104,11 +2118,22 @@ impl<'a> Cx<'a> {
             return false;
         }
         if self.walk.hiding == 0
-            && let Some(TableRole::Grid { header_rows }) = &block.table
+            && let Some(TableRole::Grid { header_rows, .. }) = &block.table
         {
+            let fills = self.lone_boxes(block);
             let (mut table, cells) = self.table(block, *header_rows, fonts);
             if table.header {
                 self.plain_header(&mut table);
+            }
+            for (at, (row, column), color) in fills {
+                // A cell placed over another is not in the table.
+                if !cells.places.iter().any(|place| place.at == at) {
+                    continue;
+                }
+                let cell = table.rows.get_mut(row).and_then(|(_, r)| r.get_mut(column));
+                if let Some(TableCell::Cell { fill, .. }) = cell {
+                    *fill = Some(color);
+                }
             }
             free.push(Free {
                 location: block.location,
@@ -2116,6 +2141,36 @@ impl<'a> Cx<'a> {
             });
         }
         true
+    }
+
+    /// The cells of a table that hold a filled box and nothing else, which
+    /// take its fill where the step shows it, with their places (D-2201-1).
+    fn lone_boxes(&mut self, block: &'a TextBlock) -> Vec<(Location, (usize, usize), Color)> {
+        let (cells, places, ..) = self.grid_cells(block);
+        let mut fills = Vec::new();
+        for (cell, place) in cells.iter().zip(&places) {
+            let [TextFlow::Block(held)] = cell.children.as_slice() else {
+                continue;
+            };
+            let shown = |at| matches!(self.shown(at), Shown::Visible(_));
+            if held.part.is_some()
+                || held.table.is_some()
+                || !shown(cell.location)
+                || !shown(held.location)
+            {
+                continue;
+            }
+            let look = self.look_of(held, self.slide.under);
+            let Some(fill) = look.fill else {
+                continue;
+            };
+            self.grouping.inner_drawn.insert(block_id(held));
+            if look.borders.iter().any(Option::is_some) {
+                self.leaves_out("border", held);
+            }
+            fills.push((cell.location, (place.row, place.column), fill));
+        }
+        fills
     }
 
     /// Leaves the look of a table's header row to PowerPoint's table style,
@@ -2143,16 +2198,51 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// Writes a grid that arranges pictures and text: each of its rows as
-    /// columns side by side.
+    /// Writes a grid that lays out its cells, or a table that holds
+    /// pictures: each of its rows as columns side by side. A cell of a
+    /// layout grid with a fill or a border all around is a box of its own
+    /// (D-2201-1), and one of a single column is the text it holds.
     fn plain_columns(
         &mut self,
         block: &'a TextBlock,
         base: &TextStyle,
         fonts: &ThemeFonts,
-        body: &TextBody,
+        (depth, lists): (u8, bool),
+        body: &mut TextBody,
+        free: &mut Vec<Free>,
     ) {
+        let layout = matches!(block.table, Some(TableRole::Grid { layout: true, .. }));
+        let own = self.look_of(block, self.slide.under);
+        if layout && self.walk.hiding == 0 {
+            for (drawn, property) in [
+                (own.fill.is_some(), "background"),
+                (own.borders.iter().any(Option::is_some), "border"),
+                (block.backdrop.is_some(), "backdrop"),
+            ] {
+                if drawn {
+                    self.leaves_out(property, block);
+                }
+            }
+        }
+        // Text that is light on the fill left out takes its colour.
+        let under = Color::Rgb(self.slide.under);
+        let ink = self.plain_state().ink;
+        if !dark(under)
+            && let Some(fill) = own.fill.filter(|fill| dark(*fill))
+        {
+            self.plain_state().ink = Some(fill);
+        }
         let (cells, places, count, rows) = self.grid_cells(block);
+        if layout && count == 1 {
+            // Nothing stands beside anything: text around it goes on.
+            let mut own: Vec<_> = cells.iter().zip(&places).collect();
+            own.sort_by_key(|(_, place)| place.row);
+            for (cell, _) in own {
+                self.block(cell, base, fonts, depth, body, free, lists);
+            }
+            self.plain_state().ink = ink;
+            return;
+        }
         // A cell of each column alone, which says how wide it is.
         let alone: Vec<Option<Location>> = (0..count)
             .map(|column| {
@@ -2165,9 +2255,22 @@ impl<'a> Cx<'a> {
             let mut columns = Vec::new();
             let mut column = 0;
             while column < count {
-                let here = cells.iter().zip(&places);
-                let mut here = here.filter(|(_, p)| p.row == row && p.column == column);
-                let Some((cell, place)) = here.next_back() else {
+                // The cell that starts here, and any placed over it.
+                let mut here = Vec::new();
+                let mut end = column + 1;
+                let mut at = column;
+                while at < end {
+                    let own = cells.iter().zip(&places);
+                    for (cell, place) in own.filter(|(_, p)| p.row == row && p.column == at) {
+                        end = end.max(at + place.colspan).min(count);
+                        here.push(*cell);
+                    }
+                    if here.is_empty() {
+                        break;
+                    }
+                    at += 1;
+                }
+                let Some(first) = here.first() else {
                     // Nothing, or a cell from a row above.
                     if let Some(own) = alone[column] {
                         columns.push((vec![own], Vec::new()));
@@ -2175,12 +2278,14 @@ impl<'a> Cx<'a> {
                     column += 1;
                     continue;
                 };
-                let items = self.plain_flow(|cx, body, free| {
-                    cx.block(cell, base, fonts, 0, body, free, true);
-                });
-                let end = (column + place.colspan.max(1)).min(count);
+                let mut items = Vec::new();
+                for cell in &here {
+                    items.extend(self.plain_flow(|cx, body, free| {
+                        cx.block(cell, base, fonts, 0, body, free, true);
+                    }));
+                }
                 let own: Option<Vec<Location>> = alone[column..end].iter().copied().collect();
-                columns.push((own.unwrap_or_else(|| vec![cell.location]), items));
+                columns.push((own.unwrap_or_else(|| vec![first.location]), items));
                 column = end;
             }
             if columns.iter().any(|(_, items)| !items.is_empty()) {
@@ -2188,6 +2293,7 @@ impl<'a> Cx<'a> {
                 self.plain_state().marks.push((at, Item::Row(columns)));
             }
         }
+        self.plain_state().ink = ink;
     }
 
     /// Writes the cells of a template's grid as a line of text, or where
@@ -2333,6 +2439,7 @@ impl<'a> Cx<'a> {
                 name: callout_name(block),
                 look,
                 body: text,
+                level: block.table.is_some(),
             };
             let item = Item::Callout(Box::new(callout));
             self.plain_state().marks.push((at, item));

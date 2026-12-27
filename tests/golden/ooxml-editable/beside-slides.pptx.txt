@@ -1583,7 +1583,7 @@
 == ppt/slideLayouts/slideLayout7.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" preserve="1" type="cust">
-  <p:cSld name="Text, 2 Texts, Picture, Table and Caption">
+  <p:cSld name="Text, 2 Texts, Picture and Caption (picture 9%)">
     <p:spTree>
       <p:nvGrpSpPr>
         <p:cNvPr id="1" name=""/>
@@ -1665,7 +1665,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="365760" y="1693925"/>
-            <a:ext cx="8412480" cy="405000"/>
+            <a:ext cx="8412480" cy="450000"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1691,8 +1691,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="365760" y="2190365"/>
-            <a:ext cx="8412480" cy="516635"/>
+            <a:off x="365760" y="2235365"/>
+            <a:ext cx="8412480" cy="1709928"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1708,34 +1708,7 @@
       </p:sp>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="6" name="Table Placeholder 210"/>
-          <p:cNvSpPr>
-            <a:spLocks noGrp="1"/>
-          </p:cNvSpPr>
-          <p:nvPr>
-            <p:ph idx="210" type="tbl"/>
-          </p:nvPr>
-        </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="365760" y="2798440"/>
-            <a:ext cx="8412480" cy="1172921"/>
-          </a:xfrm>
-          <a:prstGeom prst="rect">
-            <a:avLst/>
-          </a:prstGeom>
-        </p:spPr>
-        <p:txBody>
-          <a:bodyPr/>
-          <a:lstStyle/>
-          <a:p>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-        </p:txBody>
-      </p:sp>
-      <p:sp>
-        <p:nvSpPr>
-          <p:cNvPr id="7" name="Caption 11"/>
+          <p:cNvPr id="6" name="Caption 11"/>
           <p:cNvSpPr>
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
@@ -1745,8 +1718,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="365760" y="4062801"/>
-            <a:ext cx="8412480" cy="714939"/>
+            <a:off x="365760" y="4036733"/>
+            <a:ext cx="8412480" cy="741007"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -3255,6 +3228,26 @@
                 </a14:m>
                 <a:endParaRPr lang="en-GB"/>
               </a:p>
+              <a:p>
+                <a:pPr algn="ctr">
+                  <a:spcBef>
+                    <a:spcPts val="1800"/>
+                  </a:spcBef>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Amplitude</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+              <a:p>
+                <a:pPr algn="ctr"/>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>1.5 cm</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
             </p:txBody>
           </p:sp>
         </mc:Choice>
@@ -3284,6 +3277,26 @@
                 <a:r>
                   <a:rPr i="1" lang="en-GB"/>
                   <a:t>λ</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+              <a:p>
+                <a:pPr algn="ctr">
+                  <a:spcBef>
+                    <a:spcPts val="1800"/>
+                  </a:spcBef>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Amplitude</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+              <a:p>
+                <a:pPr algn="ctr"/>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>1.5 cm</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB"/>
               </a:p>
@@ -3334,113 +3347,14 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="4167000" y="1693925"/>
-            <a:ext cx="810000" cy="405000"/>
+            <a:off x="4122000" y="1693925"/>
+            <a:ext cx="900000" cy="450000"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
           </a:prstGeom>
         </p:spPr>
       </p:pic>
-      <p:graphicFrame>
-        <p:nvGraphicFramePr>
-          <p:cNvPr id="7" name="Table 6"/>
-          <p:cNvGraphicFramePr>
-            <a:graphicFrameLocks noGrp="1"/>
-          </p:cNvGraphicFramePr>
-          <p:nvPr>
-            <p:ph idx="210" type="tbl"/>
-          </p:nvPr>
-        </p:nvGraphicFramePr>
-        <p:xfrm>
-          <a:off x="457200" y="2798440"/>
-          <a:ext cx="8229600" cy="1172921"/>
-        </p:xfrm>
-        <a:graphic>
-          <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
-            <a:tbl>
-              <a:tblPr bandRow="1" firstRow="0">
-                <a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId>
-              </a:tblPr>
-              <a:tblGrid>
-                <a:gridCol w="8229600"/>
-              </a:tblGrid>
-              <a:tr h="586461">
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr algn="ctr" indent="0" marL="0">
-                        <a:lnSpc>
-                          <a:spcPct val="155000"/>
-                        </a:lnSpc>
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr lang="en-GB" sz="1800">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                          <a:latin typeface="+mn-lt"/>
-                          <a:ea typeface="+mn-ea"/>
-                          <a:cs typeface="+mn-cs"/>
-                        </a:rPr>
-                        <a:t>Amplitude</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB" sz="1800">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
-                        <a:latin typeface="+mn-lt"/>
-                        <a:ea typeface="+mn-ea"/>
-                        <a:cs typeface="+mn-cs"/>
-                      </a:endParaRPr>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr marB="57150" marL="114300" marR="114300" marT="57150"/>
-                </a:tc>
-              </a:tr>
-              <a:tr h="586460">
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr algn="ctr" indent="0" marL="0">
-                        <a:lnSpc>
-                          <a:spcPct val="155000"/>
-                        </a:lnSpc>
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr lang="en-GB" sz="1800">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                          <a:latin typeface="+mn-lt"/>
-                          <a:ea typeface="+mn-ea"/>
-                          <a:cs typeface="+mn-cs"/>
-                        </a:rPr>
-                        <a:t>1.5 cm</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB" sz="1800">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
-                        <a:latin typeface="+mn-lt"/>
-                        <a:ea typeface="+mn-ea"/>
-                        <a:cs typeface="+mn-cs"/>
-                      </a:endParaRPr>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr marB="57150" marL="114300" marR="114300" marT="57150"/>
-                </a:tc>
-              </a:tr>
-            </a:tbl>
-          </a:graphicData>
-        </a:graphic>
-      </p:graphicFrame>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>

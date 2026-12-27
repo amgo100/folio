@@ -240,7 +240,7 @@ impl<'a> Cx<'a> {
             self.matched.beside.insert(block.location);
         }
         let placed = free.len();
-        if !left_out && let Some(TableRole::Grid { header_rows }) = &block.table {
+        if !left_out && let Some(TableRole::Grid { header_rows, .. }) = &block.table {
             // Its cells are no text of the header it stands in.
             let header = (
                 self.grouping.marks_in.take(),
@@ -953,6 +953,7 @@ impl<'a> Cx<'a> {
                                 bottom: None,
                                 left: None,
                                 right: None,
+                                fill: None,
                             });
                         }
                         table_rows.push((370_840, cells));

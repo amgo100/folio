@@ -72,8 +72,11 @@ impl Vm<'_> {
             bail!(span, "unknown element `{name}`");
         };
         // A grid's data rows are cells before its body's (SPEC §7.4).
+        let mut has_rows = false;
         let args = if super::grid::is_grid(name) {
-            self.grid_rows(args, span)?
+            let (args, rows) = self.grid_rows(args, span)?;
+            has_rows = rows;
+            args
         } else if super::graphic::is_primitive(name) {
             // A primitive's geometry is spread into its fields (SPEC §9.1).
             self.graphic_args(name, args)?
@@ -287,6 +290,9 @@ impl Vm<'_> {
             super::graphic::check_image_points(&fields, span)?;
         }
         let mut fields = canonical_fields(schema, fields);
+        if has_rows {
+            fields.insert(super::grid::HAS_ROWS.into(), Value::Bool(true));
+        }
         // Content for some variants that is inline drops the blank lines a
         // body written on lines of its own starts and ends with.
         if is_either(name)

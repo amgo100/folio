@@ -659,6 +659,8 @@ pub enum TableCell {
         /// How far in from its right edge its text ends, in EMU (`marR`),
         /// likewise.
         right: Option<i64>,
+        /// Its fill, where not the table style's.
+        fill: Option<Color>,
     },
     /// A place covered by a cell that starts to its left or above.
     Covered {
@@ -4074,6 +4076,7 @@ impl Deck {
                     bottom: None,
                     left: None,
                     right: None,
+                    fill: None,
                 });
                 let (body, attrs) = match &cell {
                     TableCell::Cell {
@@ -4135,7 +4138,16 @@ impl Deck {
                 let attrs: Vec<_> = (margins.iter().map(|(name, by)| (*name, by.as_str())))
                     .chain(Anchor::attr(body.anchor))
                     .collect();
-                w.empty("a:tcPr", &attrs);
+                match &cell {
+                    TableCell::Cell {
+                        fill: Some(fill), ..
+                    } => {
+                        w.start("a:tcPr", &attrs);
+                        write_fill(w, *fill);
+                        w.end("a:tcPr");
+                    }
+                    _ => w.empty("a:tcPr", &attrs),
+                }
                 w.end("a:tc");
             }
             w.end("a:tr");

@@ -421,7 +421,10 @@ impl Collector<'_> {
         location: Location,
     ) {
         let table = match block.kind {
-            BlockKind::Row | BlockKind::Grid => Some(TableRole::Grid { header_rows: 0 }),
+            BlockKind::Row | BlockKind::Grid => Some(TableRole::Grid {
+                header_rows: 0,
+                layout: false,
+            }),
             BlockKind::Cell => Some(TableRole::Cell(CellSpec {
                 colspan: 1,
                 rowspan: 1,

@@ -174,6 +174,10 @@ pub enum TableRole {
         /// How many of its first rows are header rows, which are set again
         /// at the top of every page that continues it.
         header_rows: usize,
+        /// Whether it only lays its cells out, as one written without rows
+        /// or header rows does (SPEC §7.4): no table to Office (§11.5).
+        /// Never so for a grid of a render template.
+        layout: bool,
     },
     /// A `cell` of a grid.
     Cell(CellSpec),

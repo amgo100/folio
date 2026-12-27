@@ -316,3 +316,22 @@ fn text_over_answer_lines_leaves_them_out_and_says_so() {
     let grid = "figure.answer { display: overlay; background-grid: 5mm; }\n";
     assert!(reported(grid).iter().any(|p| p == "background-grid"));
 }
+
+/// A layout grid is a table only where its cells stand side by side
+/// (D-2201-1): one of a single column is ordinary text, a cell's own frame
+/// that of its paragraphs.
+#[test]
+fn a_layout_grid_of_one_column_is_text() {
+    let styles = "grid.card > cell { background: #ddeeff; padding: 6pt; }\n";
+    let cells = "#cell[First.]\n#cell[Second.]\n]\n";
+    let (document, _) = compile(styles, &format!("#grid[\n{cells}"));
+    assert!(!document.contains("<w:tbl>"), "{document}");
+    assert!(!paragraph(&document, "Second.").contains("w:ind"));
+    let (document, sheet) = compile(styles, &format!("#grid(class: \"card\")[\n{cells}"));
+    assert!(!document.contains("<w:tbl>"), "{document}");
+    assert!(format!("{document}{sheet}").contains("DDEEFF"), "{sheet}");
+    let (document, _) = compile(styles, &format!("#grid(column-tracks: 2)[\n{cells}"));
+    assert_eq!(document.matches("<w:tbl>").count(), 1, "{document}");
+    let (document, _) = compile(styles, "#grid[\n| First. |\n| Second. |\n]\n");
+    assert_eq!(document.matches("<w:tbl>").count(), 1, "{document}");
+}

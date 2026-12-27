@@ -481,10 +481,19 @@ impl Stacker<'_> {
                     });
                 }
                 Node::Row(columns) => {
+                    let tallest = self.need(node, at.width, scale).min(at.height);
                     for (at, column) in across(columns, at) {
                         let nodes: Vec<&Node> = column.iter().collect();
-                        if !nodes.is_empty() {
-                            self.stack(&nodes, at, kind, out);
+                        if nodes.is_empty() {
+                            continue;
+                        }
+                        let first = out.len();
+                        self.stack(&nodes, at, kind, out);
+                        if let ([Node::Object(key)], [slot]) = (column, &mut out[first..])
+                            && let Some(Object::Callout(callout)) = walked.objects.get(key)
+                            && callout.level
+                        {
+                            slot.frame.height = slot.frame.height.max(tallest);
                         }
                     }
                 }

@@ -2,6 +2,7 @@
 //! look is its style's, and a template's grid that only sets a number
 //! beside its text as the numbered text it is.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use folio_component::{Abs, Value};
@@ -253,6 +254,57 @@ pub(super) fn beside_number<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
     cx.enclosing.pop();
     text::flush_number(cx);
     (cx.place, cx.width) = (place, width);
+    true
+}
+
+/// Writes a layout grid that sets nothing side by side as its cells one
+/// below another, each with a look of its own as any block with a frame
+/// (D-2201-1). `false` for any other grid, and for one that is a box
+/// around its cells.
+pub(super) fn one_column<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
+    if !matches!(block.table, Some(TableRole::Grid { layout: true, .. })) {
+        return false;
+    }
+    let layout = tables::layout(cx, block);
+    let mut rows = HashSet::new();
+    let alone = layout.places.iter().all(|place| {
+        let own = place.row..place.row + place.rowspan.max(1);
+        own.into_iter().all(|row| rows.insert(row))
+    });
+    let own = BlockBox::for_office(&block.style, cx.props, block.span);
+    let border = &own.border;
+    if !alone || own.background.is_some() || border.left.is_some() || border.right.is_some() {
+        return false;
+    }
+    if border.top.is_some() || border.bottom.is_some() {
+        super::omit(cx, block, "border");
+    }
+    // In the order the rows stand, which cells placed by hand may not be
+    // written in.
+    let mut cells: Vec<_> = block.children.iter().zip(&layout.places).collect();
+    cells.sort_by_key(|(_, place)| place.row);
+    for (child, _) in cells {
+        let cell = match child {
+            TextFlow::Paragraph(index) => {
+                text(cx, *index);
+                continue;
+            }
+            TextFlow::Block(cell) => cell,
+        };
+        let look = super::drawn_box(cx, cell);
+        if !matches!(cell.table, Some(TableRole::Cell(_)))
+            || look.background.is_some()
+            || look.border != Default::default()
+        {
+            state(cx).loose.insert(cell.location);
+            super::block(cx, cell);
+            continue;
+        }
+        // Without a frame its padding is no indent of the text.
+        cx.enclosing.push(cell);
+        super::content(cx, cell);
+        cx.enclosing.pop();
+    }
     true
 }
 

@@ -326,7 +326,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="900"/>
+          <a:spcPts val="360"/>
         </a:spcBef>
         <a:buNone/>
         <a:defRPr b="0" i="0" sz="1800">
@@ -343,7 +343,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="900"/>
+          <a:spcPts val="360"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -361,7 +361,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="900"/>
+          <a:spcPts val="360"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -379,7 +379,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="900"/>
+          <a:spcPts val="360"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -397,7 +397,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="900"/>
+          <a:spcPts val="360"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -415,7 +415,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="900"/>
+          <a:spcPts val="360"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -433,7 +433,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="900"/>
+          <a:spcPts val="360"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -451,7 +451,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="900"/>
+          <a:spcPts val="360"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -469,7 +469,7 @@
           <a:spcPct val="155000"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="900"/>
+          <a:spcPts val="360"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -845,7 +845,117 @@
 == ppt/slideLayouts/slideLayout3.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" preserve="1" type="cust">
-  <p:cSld name="Title, 4 Texts, Picture and Table">
+  <p:cSld name="Title, Picture and Table">
+    <p:spTree>
+      <p:nvGrpSpPr>
+        <p:cNvPr id="1" name=""/>
+        <p:cNvGrpSpPr/>
+        <p:nvPr/>
+      </p:nvGrpSpPr>
+      <p:grpSpPr>
+        <a:xfrm>
+          <a:off x="0" y="0"/>
+          <a:ext cx="0" cy="0"/>
+          <a:chOff x="0" y="0"/>
+          <a:chExt cx="0" cy="0"/>
+        </a:xfrm>
+      </p:grpSpPr>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="2" name="Title 1"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph type="title"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="518160" y="297180"/>
+            <a:ext cx="11155680" cy="1120140"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr/>
+          <a:lstStyle/>
+          <a:p>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="3" name="Content Placeholder 110"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="110"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="4267200" y="3185768"/>
+            <a:ext cx="3657600" cy="3169312"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr/>
+          <a:lstStyle/>
+          <a:p>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="4" name="Table Placeholder 210"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="210" type="tbl"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="8016240" y="2221075"/>
+            <a:ext cx="3657600" cy="4134005"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr/>
+          <a:lstStyle/>
+          <a:p>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMapOvr>
+    <a:masterClrMapping/>
+  </p:clrMapOvr>
+</p:sldLayout>
+== ppt/slideLayouts/_rels/slideLayout3.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="../slideMasters/slideMaster1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster"/>
+</Relationships>
+== ppt/slideLayouts/slideLayout4.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" preserve="1" type="obj">
+  <p:cSld name="Title, Text">
     <p:spTree>
       <p:nvGrpSpPr>
         <p:cNvPr id="1" name=""/>
@@ -899,226 +1009,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="1463040"/>
-            <a:ext cx="3657600" cy="4892040"/>
-          </a:xfrm>
-          <a:prstGeom prst="rect">
-            <a:avLst/>
-          </a:prstGeom>
-        </p:spPr>
-        <p:txBody>
-          <a:bodyPr/>
-          <a:lstStyle/>
-          <a:p>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-        </p:txBody>
-      </p:sp>
-      <p:sp>
-        <p:nvSpPr>
-          <p:cNvPr id="4" name="Text 2 10"/>
-          <p:cNvSpPr>
-            <a:spLocks noGrp="1"/>
-          </p:cNvSpPr>
-          <p:nvPr>
-            <p:ph idx="10" type="body"/>
-          </p:nvPr>
-        </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="4267200" y="1463040"/>
-            <a:ext cx="3657600" cy="611505"/>
-          </a:xfrm>
-          <a:prstGeom prst="rect">
-            <a:avLst/>
-          </a:prstGeom>
-        </p:spPr>
-        <p:txBody>
-          <a:bodyPr/>
-          <a:lstStyle/>
-          <a:p>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-        </p:txBody>
-      </p:sp>
-      <p:sp>
-        <p:nvSpPr>
-          <p:cNvPr id="5" name="Content Placeholder 110"/>
-          <p:cNvSpPr>
-            <a:spLocks noGrp="1"/>
-          </p:cNvSpPr>
-          <p:nvPr>
-            <p:ph idx="110"/>
-          </p:nvPr>
-        </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="4267200" y="2165985"/>
-            <a:ext cx="3657600" cy="611505"/>
-          </a:xfrm>
-          <a:prstGeom prst="rect">
-            <a:avLst/>
-          </a:prstGeom>
-        </p:spPr>
-        <p:txBody>
-          <a:bodyPr/>
-          <a:lstStyle/>
-          <a:p>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-        </p:txBody>
-      </p:sp>
-      <p:sp>
-        <p:nvSpPr>
-          <p:cNvPr id="6" name="Text 3 11"/>
-          <p:cNvSpPr>
-            <a:spLocks noGrp="1"/>
-          </p:cNvSpPr>
-          <p:nvPr>
-            <p:ph idx="11" type="body"/>
-          </p:nvPr>
-        </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="4267200" y="2868930"/>
-            <a:ext cx="3657600" cy="3486150"/>
-          </a:xfrm>
-          <a:prstGeom prst="rect">
-            <a:avLst/>
-          </a:prstGeom>
-        </p:spPr>
-        <p:txBody>
-          <a:bodyPr/>
-          <a:lstStyle/>
-          <a:p>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-        </p:txBody>
-      </p:sp>
-      <p:sp>
-        <p:nvSpPr>
-          <p:cNvPr id="7" name="Text 4 12"/>
-          <p:cNvSpPr>
-            <a:spLocks noGrp="1"/>
-          </p:cNvSpPr>
-          <p:nvPr>
-            <p:ph idx="12" type="body"/>
-          </p:nvPr>
-        </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="8016240" y="1463040"/>
-            <a:ext cx="3657600" cy="611505"/>
-          </a:xfrm>
-          <a:prstGeom prst="rect">
-            <a:avLst/>
-          </a:prstGeom>
-        </p:spPr>
-        <p:txBody>
-          <a:bodyPr/>
-          <a:lstStyle/>
-          <a:p>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-        </p:txBody>
-      </p:sp>
-      <p:sp>
-        <p:nvSpPr>
-          <p:cNvPr id="8" name="Table Placeholder 210"/>
-          <p:cNvSpPr>
-            <a:spLocks noGrp="1"/>
-          </p:cNvSpPr>
-          <p:nvPr>
-            <p:ph idx="210" type="tbl"/>
-          </p:nvPr>
-        </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="8016240" y="2165985"/>
-            <a:ext cx="3657600" cy="4189095"/>
-          </a:xfrm>
-          <a:prstGeom prst="rect">
-            <a:avLst/>
-          </a:prstGeom>
-        </p:spPr>
-        <p:txBody>
-          <a:bodyPr/>
-          <a:lstStyle/>
-          <a:p>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-        </p:txBody>
-      </p:sp>
-    </p:spTree>
-  </p:cSld>
-  <p:clrMapOvr>
-    <a:masterClrMapping/>
-  </p:clrMapOvr>
-</p:sldLayout>
-== ppt/slideLayouts/_rels/slideLayout3.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
-<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Target="../slideMasters/slideMaster1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster"/>
-</Relationships>
-== ppt/slideLayouts/slideLayout4.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
-<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" preserve="1" type="cust">
-  <p:cSld name="Title, Table">
-    <p:spTree>
-      <p:nvGrpSpPr>
-        <p:cNvPr id="1" name=""/>
-        <p:cNvGrpSpPr/>
-        <p:nvPr/>
-      </p:nvGrpSpPr>
-      <p:grpSpPr>
-        <a:xfrm>
-          <a:off x="0" y="0"/>
-          <a:ext cx="0" cy="0"/>
-          <a:chOff x="0" y="0"/>
-          <a:chExt cx="0" cy="0"/>
-        </a:xfrm>
-      </p:grpSpPr>
-      <p:sp>
-        <p:nvSpPr>
-          <p:cNvPr id="2" name="Title 1"/>
-          <p:cNvSpPr>
-            <a:spLocks noGrp="1"/>
-          </p:cNvSpPr>
-          <p:nvPr>
-            <p:ph type="title"/>
-          </p:nvPr>
-        </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="518160" y="297180"/>
-            <a:ext cx="11155680" cy="1120140"/>
-          </a:xfrm>
-          <a:prstGeom prst="rect">
-            <a:avLst/>
-          </a:prstGeom>
-        </p:spPr>
-        <p:txBody>
-          <a:bodyPr/>
-          <a:lstStyle/>
-          <a:p>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-        </p:txBody>
-      </p:sp>
-      <p:sp>
-        <p:nvSpPr>
-          <p:cNvPr id="3" name="Table Placeholder 210"/>
-          <p:cNvSpPr>
-            <a:spLocks noGrp="1"/>
-          </p:cNvSpPr>
-          <p:nvPr>
-            <p:ph idx="210" type="tbl"/>
-          </p:nvPr>
-        </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="518160" y="1463040"/>
-            <a:ext cx="11155680" cy="4892040"/>
+            <a:off x="7284720" y="1463040"/>
+            <a:ext cx="4389120" cy="4892040"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1341,7 +1233,11 @@
             <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
-            <a:pPr lvl="1"/>
+            <a:pPr lvl="1">
+              <a:spcBef>
+                <a:spcPts val="900"/>
+              </a:spcBef>
+            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>The cell provides the </a:t>
@@ -1357,11 +1253,7 @@
             <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
-            <a:pPr lvl="1">
-              <a:spcBef>
-                <a:spcPts val="360"/>
-              </a:spcBef>
-            </a:pPr>
+            <a:pPr lvl="1"/>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>The resistor limits the current.</a:t>
@@ -1489,29 +1381,71 @@
         <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
           <p:sp>
             <p:nvSpPr>
-              <p:cNvPr id="3" name="Content"/>
-              <p:cNvSpPr>
-                <a:spLocks noGrp="1"/>
-              </p:cNvSpPr>
-              <p:nvPr>
-                <p:ph idx="1"/>
-              </p:nvPr>
+              <p:cNvPr id="3" name="Cell"/>
+              <p:cNvSpPr/>
+              <p:nvPr/>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="518160" y="1463040"/>
+                <a:ext cx="3657600" cy="2681019"/>
+              </a:xfrm>
+              <a:prstGeom prst="roundRect">
+                <a:avLst>
+                  <a:gd fmla="val 3789" name="adj"/>
+                </a:avLst>
+              </a:prstGeom>
+              <a:solidFill>
+                <a:srgbClr val="E8EEF7"/>
+              </a:solidFill>
+              <a:ln w="12700">
+                <a:solidFill>
+                  <a:srgbClr val="1F5FA8"/>
+                </a:solidFill>
+              </a:ln>
+            </p:spPr>
             <p:txBody>
-              <a:bodyPr>
-                <a:normAutofit/>
+              <a:bodyPr bIns="120700" lIns="120700" rIns="120700" rtlCol="0" tIns="120700" wrap="square">
+                <a:spAutoFit/>
               </a:bodyPr>
               <a:lstStyle/>
               <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="155000"/>
+                  </a:lnSpc>
+                  <a:buNone/>
+                </a:pPr>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
+                  <a:rPr b="1" lang="en-GB" sz="1800">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:rPr>
                   <a:t>Ohm’s law</a:t>
                 </a:r>
-                <a:endParaRPr b="1" lang="en-GB"/>
+                <a:endParaRPr b="1" lang="en-GB" sz="1800">
+                  <a:solidFill>
+                    <a:srgbClr val="000000"/>
+                  </a:solidFill>
+                  <a:latin typeface="+mn-lt"/>
+                  <a:ea typeface="+mn-ea"/>
+                  <a:cs typeface="+mn-cs"/>
+                </a:endParaRPr>
               </a:p>
               <a:p>
-                <a:pPr algn="ctr"/>
+                <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="155000"/>
+                  </a:lnSpc>
+                  <a:spcBef>
+                    <a:spcPts val="900"/>
+                  </a:spcBef>
+                  <a:buNone/>
+                </a:pPr>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:oMathParaPr>
@@ -1519,7 +1453,10 @@
                     </m:oMathParaPr>
                     <m:oMath>
                       <m:r>
-                        <a:rPr i="1" lang="en-GB">
+                        <a:rPr i="1" lang="en-GB" sz="1800">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
                           <a:latin typeface="Cambria Math"/>
                           <a:ea typeface="Cambria Math"/>
                           <a:cs typeface="Cambria Math"/>
@@ -1527,7 +1464,10 @@
                         <m:t xml:space="preserve">I</m:t>
                       </m:r>
                       <m:r>
-                        <a:rPr i="0" lang="en-GB">
+                        <a:rPr i="0" lang="en-GB" sz="1800">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
                           <a:latin typeface="Cambria Math"/>
                           <a:ea typeface="Cambria Math"/>
                           <a:cs typeface="Cambria Math"/>
@@ -1537,7 +1477,10 @@
                       <m:f>
                         <m:num>
                           <m:r>
-                            <a:rPr i="1" lang="en-GB">
+                            <a:rPr i="1" lang="en-GB" sz="1800">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
                               <a:latin typeface="Cambria Math"/>
                               <a:ea typeface="Cambria Math"/>
                               <a:cs typeface="Cambria Math"/>
@@ -1547,7 +1490,10 @@
                         </m:num>
                         <m:den>
                           <m:r>
-                            <a:rPr i="1" lang="en-GB">
+                            <a:rPr i="1" lang="en-GB" sz="1800">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
                               <a:latin typeface="Cambria Math"/>
                               <a:ea typeface="Cambria Math"/>
                               <a:cs typeface="Cambria Math"/>
@@ -1562,11 +1508,34 @@
                 <a:endParaRPr lang="en-GB"/>
               </a:p>
               <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="155000"/>
+                  </a:lnSpc>
+                  <a:spcBef>
+                    <a:spcPts val="900"/>
+                  </a:spcBef>
+                  <a:buNone/>
+                </a:pPr>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
+                  <a:rPr lang="en-GB" sz="1800">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:rPr>
                   <a:t>The current is proportional to the potential difference.</a:t>
                 </a:r>
-                <a:endParaRPr lang="en-GB"/>
+                <a:endParaRPr lang="en-GB" sz="1800">
+                  <a:solidFill>
+                    <a:srgbClr val="000000"/>
+                  </a:solidFill>
+                  <a:latin typeface="+mn-lt"/>
+                  <a:ea typeface="+mn-ea"/>
+                  <a:cs typeface="+mn-cs"/>
+                </a:endParaRPr>
               </a:p>
             </p:txBody>
           </p:sp>
@@ -1574,41 +1543,110 @@
         <mc:Fallback>
           <p:sp>
             <p:nvSpPr>
-              <p:cNvPr id="3" name="Content"/>
-              <p:cNvSpPr>
-                <a:spLocks noGrp="1"/>
-              </p:cNvSpPr>
-              <p:nvPr>
-                <p:ph idx="1"/>
-              </p:nvPr>
+              <p:cNvPr id="3" name="Cell"/>
+              <p:cNvSpPr/>
+              <p:nvPr/>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="518160" y="1463040"/>
+                <a:ext cx="3657600" cy="2681019"/>
+              </a:xfrm>
+              <a:prstGeom prst="roundRect">
+                <a:avLst>
+                  <a:gd fmla="val 3789" name="adj"/>
+                </a:avLst>
+              </a:prstGeom>
+              <a:solidFill>
+                <a:srgbClr val="E8EEF7"/>
+              </a:solidFill>
+              <a:ln w="12700">
+                <a:solidFill>
+                  <a:srgbClr val="1F5FA8"/>
+                </a:solidFill>
+              </a:ln>
+            </p:spPr>
             <p:txBody>
-              <a:bodyPr>
-                <a:normAutofit/>
+              <a:bodyPr bIns="120700" lIns="120700" rIns="120700" rtlCol="0" tIns="120700" wrap="square">
+                <a:spAutoFit/>
               </a:bodyPr>
               <a:lstStyle/>
               <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="155000"/>
+                  </a:lnSpc>
+                  <a:buNone/>
+                </a:pPr>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
+                  <a:rPr b="1" lang="en-GB" sz="1800">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:rPr>
                   <a:t>Ohm’s law</a:t>
                 </a:r>
-                <a:endParaRPr b="1" lang="en-GB"/>
+                <a:endParaRPr b="1" lang="en-GB" sz="1800">
+                  <a:solidFill>
+                    <a:srgbClr val="000000"/>
+                  </a:solidFill>
+                  <a:latin typeface="+mn-lt"/>
+                  <a:ea typeface="+mn-ea"/>
+                  <a:cs typeface="+mn-cs"/>
+                </a:endParaRPr>
               </a:p>
               <a:p>
-                <a:pPr algn="ctr"/>
+                <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="155000"/>
+                  </a:lnSpc>
+                  <a:spcBef>
+                    <a:spcPts val="900"/>
+                  </a:spcBef>
+                  <a:buNone/>
+                </a:pPr>
                 <a:r>
-                  <a:rPr i="1" lang="en-GB"/>
+                  <a:rPr i="1" lang="en-GB" sz="1800">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                  </a:rPr>
                   <a:t>I = V/R</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB"/>
               </a:p>
               <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="155000"/>
+                  </a:lnSpc>
+                  <a:spcBef>
+                    <a:spcPts val="900"/>
+                  </a:spcBef>
+                  <a:buNone/>
+                </a:pPr>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
+                  <a:rPr lang="en-GB" sz="1800">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:rPr>
                   <a:t>The current is proportional to the potential difference.</a:t>
                 </a:r>
-                <a:endParaRPr lang="en-GB"/>
+                <a:endParaRPr lang="en-GB" sz="1800">
+                  <a:solidFill>
+                    <a:srgbClr val="000000"/>
+                  </a:solidFill>
+                  <a:latin typeface="+mn-lt"/>
+                  <a:ea typeface="+mn-ea"/>
+                  <a:cs typeface="+mn-cs"/>
+                </a:endParaRPr>
               </a:p>
             </p:txBody>
           </p:sp>
@@ -1616,82 +1654,96 @@
       </mc:AlternateContent>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="4" name="Text 2"/>
-          <p:cNvSpPr>
-            <a:spLocks noGrp="1"/>
-          </p:cNvSpPr>
-          <p:nvPr>
-            <p:ph idx="10" type="body"/>
-          </p:nvPr>
+          <p:cNvPr id="4" name="Cell"/>
+          <p:cNvSpPr/>
+          <p:nvPr/>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="4267200" y="1463040"/>
+            <a:ext cx="3657600" cy="1631288"/>
+          </a:xfrm>
+          <a:prstGeom prst="roundRect">
+            <a:avLst>
+              <a:gd fmla="val 6228" name="adj"/>
+            </a:avLst>
+          </a:prstGeom>
+          <a:solidFill>
+            <a:srgbClr val="E8EEF7"/>
+          </a:solidFill>
+          <a:ln w="12700">
+            <a:solidFill>
+              <a:srgbClr val="1F5FA8"/>
+            </a:solidFill>
+          </a:ln>
+        </p:spPr>
         <p:txBody>
-          <a:bodyPr>
-            <a:normAutofit/>
+          <a:bodyPr bIns="120700" lIns="120700" rIns="120700" rtlCol="0" tIns="120700" wrap="square">
+            <a:spAutoFit/>
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:lnSpc>
+                <a:spcPct val="155000"/>
+              </a:lnSpc>
+              <a:buNone/>
+            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr b="1" lang="en-GB" sz="1800">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+                <a:latin typeface="+mn-lt"/>
+                <a:ea typeface="+mn-ea"/>
+                <a:cs typeface="+mn-cs"/>
+              </a:rPr>
               <a:t>A resistor</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr b="1" lang="en-GB" sz="1800">
+              <a:solidFill>
+                <a:srgbClr val="000000"/>
+              </a:solidFill>
+              <a:latin typeface="+mn-lt"/>
+              <a:ea typeface="+mn-ea"/>
+              <a:cs typeface="+mn-cs"/>
+            </a:endParaRPr>
           </a:p>
-        </p:txBody>
-      </p:sp>
-      <p:sp>
-        <p:nvSpPr>
-          <p:cNvPr id="5" name="Text 3"/>
-          <p:cNvSpPr>
-            <a:spLocks noGrp="1"/>
-          </p:cNvSpPr>
-          <p:nvPr>
-            <p:ph idx="11" type="body"/>
-          </p:nvPr>
-        </p:nvSpPr>
-        <p:spPr/>
-        <p:txBody>
-          <a:bodyPr>
-            <a:normAutofit/>
-          </a:bodyPr>
-          <a:lstStyle/>
           <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:lnSpc>
+                <a:spcPct val="155000"/>
+              </a:lnSpc>
+              <a:spcBef>
+                <a:spcPts val="900"/>
+              </a:spcBef>
+              <a:buNone/>
+            </a:pPr>
             <a:r>
-              <a:rPr lang="en-GB"/>
+              <a:rPr lang="en-GB" sz="1800">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+                <a:latin typeface="+mn-lt"/>
+                <a:ea typeface="+mn-ea"/>
+                <a:cs typeface="+mn-cs"/>
+              </a:rPr>
               <a:t>Its resistance is measured in ohms.</a:t>
             </a:r>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-        </p:txBody>
-      </p:sp>
-      <p:sp>
-        <p:nvSpPr>
-          <p:cNvPr id="6" name="Text 4"/>
-          <p:cNvSpPr>
-            <a:spLocks noGrp="1"/>
-          </p:cNvSpPr>
-          <p:nvPr>
-            <p:ph idx="12" type="body"/>
-          </p:nvPr>
-        </p:nvSpPr>
-        <p:spPr/>
-        <p:txBody>
-          <a:bodyPr>
-            <a:normAutofit/>
-          </a:bodyPr>
-          <a:lstStyle/>
-          <a:p>
-            <a:r>
-              <a:rPr b="1" lang="en-GB"/>
-              <a:t>Readings</a:t>
-            </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB" sz="1800">
+              <a:solidFill>
+                <a:srgbClr val="000000"/>
+              </a:solidFill>
+              <a:latin typeface="+mn-lt"/>
+              <a:ea typeface="+mn-ea"/>
+              <a:cs typeface="+mn-cs"/>
+            </a:endParaRPr>
           </a:p>
         </p:txBody>
       </p:sp>
       <p:pic>
         <p:nvPicPr>
-          <p:cNvPr descr="The symbol for a resistor" id="7" name="Picture 6"/>
+          <p:cNvPr descr="The symbol for a resistor" id="5" name="Picture 4"/>
           <p:cNvPicPr>
             <a:picLocks noChangeAspect="1" noGrp="1"/>
           </p:cNvPicPr>
@@ -1713,7 +1765,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="4267200" y="2165985"/>
+            <a:off x="4267200" y="3185768"/>
             <a:ext cx="3416200" cy="453930"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
@@ -1721,9 +1773,68 @@
           </a:prstGeom>
         </p:spPr>
       </p:pic>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="6" name="Cell"/>
+          <p:cNvSpPr/>
+          <p:nvPr/>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="8016240" y="1463040"/>
+            <a:ext cx="3657600" cy="666595"/>
+          </a:xfrm>
+          <a:prstGeom prst="roundRect">
+            <a:avLst>
+              <a:gd fmla="val 15241" name="adj"/>
+            </a:avLst>
+          </a:prstGeom>
+          <a:solidFill>
+            <a:srgbClr val="E8EEF7"/>
+          </a:solidFill>
+          <a:ln w="12700">
+            <a:solidFill>
+              <a:srgbClr val="1F5FA8"/>
+            </a:solidFill>
+          </a:ln>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr bIns="120700" lIns="120700" rIns="120700" rtlCol="0" tIns="120700" wrap="square">
+            <a:spAutoFit/>
+          </a:bodyPr>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:lnSpc>
+                <a:spcPct val="155000"/>
+              </a:lnSpc>
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr b="1" lang="en-GB" sz="1800">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+                <a:latin typeface="+mn-lt"/>
+                <a:ea typeface="+mn-ea"/>
+                <a:cs typeface="+mn-cs"/>
+              </a:rPr>
+              <a:t>Readings</a:t>
+            </a:r>
+            <a:endParaRPr b="1" lang="en-GB" sz="1800">
+              <a:solidFill>
+                <a:srgbClr val="000000"/>
+              </a:solidFill>
+              <a:latin typeface="+mn-lt"/>
+              <a:ea typeface="+mn-ea"/>
+              <a:cs typeface="+mn-cs"/>
+            </a:endParaRPr>
+          </a:p>
+        </p:txBody>
+      </p:sp>
       <p:graphicFrame>
         <p:nvGraphicFramePr>
-          <p:cNvPr id="8" name="Table 7"/>
+          <p:cNvPr id="7" name="Table 6"/>
           <p:cNvGraphicFramePr>
             <a:graphicFrameLocks noGrp="1"/>
           </p:cNvGraphicFramePr>
@@ -1732,7 +1843,7 @@
           </p:nvPr>
         </p:nvGraphicFramePr>
         <p:xfrm>
-          <a:off x="8016240" y="2165985"/>
+          <a:off x="8016240" y="2221075"/>
           <a:ext cx="3416200" cy="1749222"/>
         </p:xfrm>
         <a:graphic>
@@ -3589,104 +3700,86 @@
           </a:p>
         </p:txBody>
       </p:sp>
-      <p:graphicFrame>
-        <p:nvGraphicFramePr>
-          <p:cNvPr id="3" name="Table 2"/>
-          <p:cNvGraphicFramePr>
-            <a:graphicFrameLocks noGrp="1"/>
-          </p:cNvGraphicFramePr>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="3" name="Content"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="210" type="tbl"/>
+            <p:ph idx="1"/>
           </p:nvPr>
-        </p:nvGraphicFramePr>
-        <p:xfrm>
-          <a:off x="518160" y="1463040"/>
-          <a:ext cx="10972800" cy="792301"/>
-        </p:xfrm>
-        <a:graphic>
-          <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
-            <a:tbl>
-              <a:tblPr bandRow="1" firstRow="0">
-                <a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId>
-              </a:tblPr>
-              <a:tblGrid>
-                <a:gridCol w="6492240"/>
-                <a:gridCol w="4480560"/>
-              </a:tblGrid>
-              <a:tr h="792301">
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:lnSpc>
-                          <a:spcPct val="155000"/>
-                        </a:lnSpc>
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr lang="en-GB" sz="1800">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                          <a:latin typeface="+mn-lt"/>
-                          <a:ea typeface="+mn-ea"/>
-                          <a:cs typeface="+mn-cs"/>
-                        </a:rPr>
-                        <a:t>Charge is never used up.</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB" sz="1800">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
-                        <a:latin typeface="+mn-lt"/>
-                        <a:ea typeface="+mn-ea"/>
-                        <a:cs typeface="+mn-cs"/>
-                      </a:endParaRPr>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr marB="57150" marL="114300" marR="114300" marT="57150"/>
-                </a:tc>
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:lnSpc>
-                          <a:spcPct val="155000"/>
-                        </a:lnSpc>
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr lang="en-GB" sz="1800">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                          <a:latin typeface="+mn-lt"/>
-                          <a:ea typeface="+mn-ea"/>
-                          <a:cs typeface="+mn-cs"/>
-                        </a:rPr>
-                        <a:t>The current that leaves a cell returns to it.</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB" sz="1800">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
-                        <a:latin typeface="+mn-lt"/>
-                        <a:ea typeface="+mn-ea"/>
-                        <a:cs typeface="+mn-cs"/>
-                      </a:endParaRPr>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr marB="57150" marL="114300" marR="114300" marT="57150"/>
-                </a:tc>
-              </a:tr>
-            </a:tbl>
-          </a:graphicData>
-        </a:graphic>
-      </p:graphicFrame>
+        </p:nvSpPr>
+        <p:spPr/>
+        <p:txBody>
+          <a:bodyPr>
+            <a:normAutofit/>
+          </a:bodyPr>
+          <a:lstStyle/>
+          <a:p>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>The current that leaves a cell returns to it.</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="4" name="Keypoint"/>
+          <p:cNvSpPr/>
+          <p:nvPr/>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="518160" y="1463040"/>
+            <a:ext cx="6675120" cy="641195"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+          <a:solidFill>
+            <a:srgbClr val="FFF4D6"/>
+          </a:solidFill>
+          <a:ln>
+            <a:noFill/>
+          </a:ln>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr bIns="108000" lIns="216000" rIns="108000" rtlCol="0" tIns="108000" wrap="square">
+            <a:spAutoFit/>
+          </a:bodyPr>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:lnSpc>
+                <a:spcPct val="155000"/>
+              </a:lnSpc>
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB" sz="1800">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+                <a:latin typeface="+mn-lt"/>
+                <a:ea typeface="+mn-ea"/>
+                <a:cs typeface="+mn-cs"/>
+              </a:rPr>
+              <a:t>Charge is never used up.</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB" sz="1800">
+              <a:solidFill>
+                <a:srgbClr val="000000"/>
+              </a:solidFill>
+              <a:latin typeface="+mn-lt"/>
+              <a:ea typeface="+mn-ea"/>
+              <a:cs typeface="+mn-cs"/>
+            </a:endParaRPr>
+          </a:p>
+        </p:txBody>
+      </p:sp>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>
