@@ -40,54 +40,24 @@ pub struct PackageComputed {
 
 /// Reads `[computed]`: a table per element, with a table per field.
 pub(super) fn read_computed(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageComputed> {
-    let mut out = Vec::new();
-    for (key, value) in table.entries() {
-        let element = match parse_name(key.name) {
-            Ok(name) => cx.spanned(name, key.span.clone()),
-            Err(invalid) => {
-                cx.invalid(key.span.clone(), invalid);
-                continue;
-            }
-        };
-        let Some(fields) = value.table(cx, eco_format!("the computed fields of `{}`", element.v))
-        else {
-            continue;
-        };
-        for (key, value) in fields.entries() {
-            let name = match parse_name(key.name) {
-                Ok(name) => cx.spanned(name, key.span.clone()),
-                Err(invalid) => {
-                    cx.invalid(key.span.clone(), invalid);
-                    continue;
-                }
-            };
-            let Some(entry) = value.table(
-                cx,
-                eco_format!("computed field `{}` of `{}`", name.v, element.v),
-            ) else {
-                continue;
-            };
+    let what = |name: &Name| eco_format!("the computed fields of `{name}`");
+    let elements = table.named(cx, what, |cx, element, fields| {
+        let what = |name: &Name| eco_format!("computed field `{name}` of `{}`", element.v);
+        Some(fields.named(cx, what, |cx, name, entry| {
             entry.check_keys(cx, &["type", "reads", "function"]);
-            let ty = entry
-                .require(cx, "type")
-                .and_then(|v| v.parse(cx, field_type));
+            let ty = entry.parse(cx, "type", field_type);
             let reads = entry.get("reads").map(|v| v.parse_list(cx, parse_name));
-            let function = entry
-                .require(cx, "function")
-                .and_then(|v| v.parse(cx, parse_name));
-            let (Some(ty), Some(function)) = (ty, function) else {
-                continue;
-            };
-            out.push(PackageComputed {
+            let function = entry.parse(cx, "function", parse_name);
+            Some(PackageComputed {
                 element: element.clone(),
                 name,
-                ty,
+                ty: ty?,
                 reads,
-                function,
-            });
-        }
-    }
-    out
+                function: function?,
+            })
+        }))
+    });
+    elements.into_iter().flatten().collect()
 }
 
 /// A computed field's type: one a template can show as text.
@@ -110,25 +80,8 @@ fn field_type(text: &str) -> Result<FieldType, Invalid> {
 
 #[cfg(test)]
 mod tests {
-    use folio_syntax::FileId;
-
-    use super::super::{PackageManifest, ProjectError};
+    use super::super::package::testing::{errors, parse};
     use super::*;
-
-    const MINIMAL: &str = "[package]\nname = \"@school/house\"\nversion = \"1.2.0\"\n\
-                           folio-component = \"1\"\nedition = \"2027\"\n\n";
-
-    fn parse(extra: &str) -> Result<PackageManifest, Vec<ProjectError>> {
-        PackageManifest::parse(&format!("{MINIMAL}{extra}"), FileId::DETACHED)
-    }
-
-    fn errors(extra: &str) -> Vec<String> {
-        parse(extra)
-            .unwrap_err()
-            .into_iter()
-            .map(|e| e.message.to_string())
-            .collect()
-    }
 
     #[test]
     fn computed_fields_are_read() {

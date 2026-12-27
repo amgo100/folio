@@ -49,25 +49,11 @@ pub struct PackageOutput {
 
 /// Reads `[outputs]`: a table per output.
 pub(super) fn read_outputs(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageOutput> {
-    let mut out = Vec::new();
-    for (key, value) in table.entries() {
-        let name = match parse_name(key.name) {
-            Ok(name) => cx.spanned(name, key.span.clone()),
-            Err(invalid) => {
-                cx.invalid(key.span.clone(), invalid);
-                continue;
-            }
-        };
-        let Some(entry) = value.table(cx, eco_format!("output `{}`", name.v)) else {
-            continue;
-        };
+    let what = |name: &Name| eco_format!("output `{name}`");
+    table.named(cx, what, |cx, name, entry| {
         entry.check_keys(cx, &["function", "extension", "format", "elements"]);
-        let function = entry
-            .require(cx, "function")
-            .and_then(|v| v.parse(cx, parse_name));
-        let extension = entry
-            .require(cx, "extension")
-            .and_then(|v| v.parse(cx, parse_extension));
+        let function = entry.parse(cx, "function", parse_name);
+        let extension = entry.parse(cx, "extension", parse_extension);
         let format = entry
             .get("format")
             .and_then(|v| v.parse(cx, parse_format))
@@ -76,18 +62,14 @@ pub(super) fn read_outputs(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageOutput>
             .get("elements")
             .map(|v| v.parse_list(cx, parse_qualified_name))
             .unwrap_or_default();
-        let (Some(function), Some(extension)) = (function, extension) else {
-            continue;
-        };
-        out.push(PackageOutput {
+        Some(PackageOutput {
             name,
-            function,
-            extension,
+            function: function?,
+            extension: extension?,
             format,
             elements,
-        });
-    }
-    out
+        })
+    })
 }
 
 /// An extension: words of letters, digits, `-` and `_` joined by dots,
@@ -123,25 +105,8 @@ fn parse_format(text: &str) -> Result<OutputFormat, Invalid> {
 
 #[cfg(test)]
 mod tests {
-    use folio_syntax::FileId;
-
-    use super::super::{PackageManifest, ProjectError};
+    use super::super::package::testing::{errors, parse};
     use super::*;
-
-    const MINIMAL: &str = "[package]\nname = \"@school/house\"\nversion = \"1.2.0\"\n\
-                           folio-component = \"1\"\nedition = \"2027\"\n\n";
-
-    fn parse(extra: &str) -> Result<PackageManifest, Vec<ProjectError>> {
-        PackageManifest::parse(&format!("{MINIMAL}{extra}"), FileId::DETACHED)
-    }
-
-    fn errors(extra: &str) -> Vec<String> {
-        parse(extra)
-            .unwrap_err()
-            .into_iter()
-            .map(|e| e.message.to_string())
-            .collect()
-    }
 
     #[test]
     fn outputs_are_read() {

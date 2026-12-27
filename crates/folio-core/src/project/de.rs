@@ -7,7 +7,8 @@ use folio_component::suggest;
 use folio_syntax::{DiagSpan, DiagSpanKind, FileId};
 use toml::de::{DeString, DeTable, DeValue};
 
-use super::{ProjectError, Spanned};
+use super::values::parse_name;
+use super::{Name, ProjectError, Spanned};
 
 /// Collects the errors of one file while it is read.
 pub(super) struct Cx {
@@ -59,7 +60,15 @@ impl Cx {
         range: Range<usize>,
         message: impl Into<EcoString>,
     ) -> &mut ProjectError {
-        let span = self.span(range);
+        self.error_at(self.span(range), message)
+    }
+
+    /// Record an error about a value already read, at its span.
+    pub(super) fn error_at(
+        &mut self,
+        span: DiagSpan,
+        message: impl Into<EcoString>,
+    ) -> &mut ProjectError {
         self.errors.push(ProjectError {
             span,
             message: message.into(),
@@ -158,6 +167,23 @@ pub(super) struct Key<'a> {
     pub(super) span: Range<usize>,
 }
 
+impl Key<'_> {
+    /// The key checked and converted by `check`.
+    pub(super) fn parse<T>(
+        &self,
+        cx: &mut Cx,
+        check: impl FnOnce(&str) -> Result<T, Invalid>,
+    ) -> Option<Spanned<T>> {
+        match check(self.name) {
+            Ok(v) => Some(cx.spanned(v, self.span.clone())),
+            Err(invalid) => {
+                cx.invalid(self.span.clone(), invalid);
+                None
+            }
+        }
+    }
+}
+
 impl<'a> Table<'a> {
     /// The top-level table of a document.
     pub(super) fn root(doc: &'a Document<'_>) -> Self {
@@ -216,6 +242,55 @@ impl<'a> Table<'a> {
             );
         }
         value
+    }
+
+    /// The value of a key that must be present, a string checked and
+    /// converted by `check`.
+    pub(super) fn parse<T>(
+        &self,
+        cx: &mut Cx,
+        key: &str,
+        check: impl FnOnce(&str) -> Result<T, Invalid>,
+    ) -> Option<Spanned<T>> {
+        self.require(cx, key).and_then(|v| v.parse(cx, check))
+    }
+
+    /// What `read` makes of the top-level table `[key]`, or the default
+    /// where there is none.
+    pub(super) fn section<T: Default>(
+        &self,
+        cx: &mut Cx,
+        key: &str,
+        read: impl FnOnce(&mut Cx, &Table<'a>) -> T,
+    ) -> T {
+        self.get(key)
+            .and_then(|v| v.table(cx, eco_format!("`[{key}]`")))
+            .map(|table| read(cx, &table))
+            .unwrap_or_default()
+    }
+
+    /// Reads a table of tables with names of the author's choosing, such
+    /// as `[lints.<name>]`, in source order: what `read` makes of each
+    /// entry whose key is a name and whose value is a table, which
+    /// messages call `what`. `read` returns `None` for an entry it
+    /// reported.
+    pub(super) fn named<T>(
+        &self,
+        cx: &mut Cx,
+        what: impl Fn(&Name) -> EcoString,
+        mut read: impl FnMut(&mut Cx, Spanned<Name>, &Table<'a>) -> Option<T>,
+    ) -> Vec<T> {
+        let mut out = Vec::new();
+        for (key, value) in &self.entries {
+            let Some(name) = key.parse(cx, parse_name) else {
+                continue;
+            };
+            let Some(entry) = value.table(cx, what(&name.v)) else {
+                continue;
+            };
+            out.extend(read(cx, name, &entry));
+        }
+        out
     }
 
     /// Report every key that is not in `allowed`.
