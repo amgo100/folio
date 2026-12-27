@@ -50,7 +50,7 @@ folio-page.empty { visibility: hidden; }
  * It plays the effects of a move forward, a step's or a slide's transition,
  * as `folio present` does (SPEC §11.4, #2119), once the page has what the
  * new place shows; every other move, and the place a window joins at, it
- * shows at once.
+ * shows at once, with what `grow` holds enlarged there.
  */
 export class FolioSlideElement extends HTMLElement {
   static readonly observedAttributes = ["show"];
@@ -71,7 +71,8 @@ export class FolioSlideElement extends HTMLElement {
   // The list last on screen, which the page keeps while a new one waits
   // for its glyphs.
   #visible: DisplayList | null = null;
-  // The move whose effects start when the page shows its place.
+  // What the effects do when the page shows the last place: play the move
+  // to it, or hold what is grown there.
   #move: (() => boolean) | null = null;
   #painted: Uint8Array | null = null;
   #shown: { from: object; part: number; list: DisplayList } | null = null;
@@ -135,8 +136,7 @@ export class FolioSlideElement extends HTMLElement {
     this.#nextStep = window?.nextStep ?? null;
     this.#painted = window?.paintedList ?? null;
     this.#place = null;
-    this.#visible = null;
-    this.#showAtOnce();
+    this.#stopEffects();
     if (!window) return;
     this.#unsubscribe = window.subscribe((message) => this.#receive(message as Message));
     const state = window.state;
@@ -159,13 +159,17 @@ export class FolioSlideElement extends HTMLElement {
   }
 
   attributeChangedCallback(): void {
-    this.#showAtOnce();
     this.#update();
+    this.#showAtOnce();
+  }
+
+  connectedCallback(): void {
+    this.#showAtOnce();
   }
 
   disconnectedCallback(): void {
     this.#pressed = false;
-    this.#showAtOnce();
+    this.#stopEffects();
   }
 
   #receive(message: Message): void {
@@ -181,17 +185,30 @@ export class FolioSlideElement extends HTMLElement {
     if (message.painted !== undefined) this.#painted = message.painted;
     this.#screen = message.screen ?? { blank: false, laser: null };
     this.#update();
-    if (!message.step) return;
     const [from, to] = [before.place, message.state.place];
-    // The same place of a deck opened again after an edit: what plays, or
-    // what `grow` holds, goes on over the page as it is now.
-    if (from && from.slide === to.slide && from.step === to.step && (from.part ?? 0) === (to.part ?? 0)) return;
-    // What played before goes on until the page shows the new place, which
-    // may wait for its glyphs.
-    this.#move = message.forward ? this.#playOf(before.place, before.step, before.shown) : null;
-    if (!this.#move) this.#showAtOnce();
-    // A page that shows it already is not painted again.
-    else if (this.#shown && this.#shown.list === this.#visible) this.#playMove();
+    // The state a view joins its window with may bring no lists: the window
+    // has them.
+    if (!message.step && from) return;
+    if (from && from.slide === to.slide && from.step === to.step && (from.part ?? 0) === (to.part ?? 0)) {
+      // The same place of a deck opened again after an edit: what plays goes
+      // on over the page as it is now, and what `grow` holds is as it says.
+      if (this.#move || this.#effects.running) return;
+      this.#move = this.#holdPlace;
+    } else {
+      // What played before goes on until the page shows the new place, which
+      // may wait for its glyphs.
+      this.#move = message.forward ? this.#playOf(before.place, before.step, before.shown) : null;
+      if (!this.#move) {
+        this.#showAtOnce();
+        return;
+      }
+    }
+    this.#playShown();
+  }
+
+  /** Runs `#move` where the page shows its place already, and is not painted again. */
+  #playShown(): void {
+    if (this.#shown && this.#shown.list === this.#visible) this.#playMove();
   }
 
   /** Starts the effects of the last move, which the page now shows, if it has any. */
@@ -202,10 +219,26 @@ export class FolioSlideElement extends HTMLElement {
   }
 
   /** Ends the effects, and leaves out those of the last move. */
-  #showAtOnce(): void {
+  #stopEffects(): void {
     this.#move = null;
     this.#effects.stop();
   }
+
+  /** Shows the place without effects: what `grow` holds there is grown once the page shows it. */
+  #showAtOnce(): void {
+    this.#stopEffects();
+    this.#move = this.#holdPlace;
+    this.#playShown();
+  }
+
+  readonly #holdPlace = (): boolean => {
+    const effects = this.#window?.effects;
+    const [place, step] = [this.#place, this.#step];
+    if (this.show === "next" || !effects || !place || !step) return false;
+    const part = place.part ?? 0;
+    const list = pageOf(step, part, this.#window?.pictures);
+    return !!list && this.#effects.hold(effects, part, { step: place.step, list, shown: this.#shown?.list });
+  };
 
   /**
    * How to play the move to the place shown from the one before it, given
@@ -217,18 +250,22 @@ export class FolioSlideElement extends HTMLElement {
     const toStep = this.#step;
     const pictures = this.#window?.pictures;
     if (this.show === "next" || !effects || !from || !to || !fromStep || !toStep) return null;
+    const part = to.part ?? 0;
     if (from.slide !== to.slide) {
       // From what is on screen, which is a slide before that one's where
       // the moves outran the paints.
       const visible = this.#visible;
       if (!visible) return null;
-      return () => !!this.#shown && this.#effects.playTransition(effects, visible, this.#shown.list);
+      return () => {
+        const list = pageOf(toStep, part, pictures);
+        return !!list && this.#effects.playTransition(effects, part, visible,
+          { step: to.step, list, shown: this.#shown?.list });
+      };
     }
     if (from.step === to.step) return null;
     // What a step changes is told by the same page on the step before, both
     // as the core laid them out, whose items the effects name; it is drawn
     // as painted for their dynamic elements.
-    const part = to.part ?? 0;
     const shown = (from.part ?? 0) === part ? fromShown : null;
     return () => {
       const list = pageOf(toStep, part, pictures);

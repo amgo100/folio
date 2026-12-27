@@ -146,17 +146,24 @@ export interface Move {
    */
   effects?: SlideEffects | null;
   /**
-   * Whether the place is the next after the one the window had: only such
-   * a move plays its effects. A window that joins, a jump and a step back
-   * show the place at once.
+   * Whether the place is the next after the one the window had, or a later
+   * one that a `goTo` marked `forward` moved to: only such a move plays its
+   * effects. A window that joins, a jump and a step back show the place at
+   * once.
    */
   forward?: boolean;
 }
 
 /** What a window sends the controller. */
 export type Command =
-  /** Moves to a page of a step: its first where `part` is left out, its last with `LAST_PART`. */
-  | { type: "goTo"; slide: number; step: number; part?: number }
+  /**
+   * Moves to a page of a step: its first where `part` is left out, its last
+   * with `LAST_PART`. `forward` says that this is how the host goes on in
+   * the deck, though it may pass over places, as one that moves by the pages
+   * of the deck's PDF does: the slide's transition, or what changes between
+   * the two steps, plays. It is ignored where the place is not a later one.
+   */
+  | { type: "goTo"; slide: number; step: number; part?: number; forward?: boolean }
   /** Moves to the slide a label names: a `#slide`, an element on one, or a deck section's heading. */
   | { type: "goToLabel"; label: string }
   | { type: "next" }
