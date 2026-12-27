@@ -222,27 +222,25 @@ function animationTick(now) {
   reportAnimated(now, performance.now() - t0, exact);
 }
 
-// Whether drawing `list`, which `animatedList` made of `base`, shows another
-// frame of the place's animations than the one on screen. The last frame is
-// the final state, which the layout draws: `base` itself.
-function showsFrame(base, list) {
-  if (list === shownPage.list) return false;
-  return list !== base
-    || (composed !== null && composed.from === base && composed.list === shownPage.list);
-}
+// The frame last told to a test (`reportAnimated`).
+let lastAnimated = null;
 
 // Tells a test that drives the view (`folioAnimated`) of an animation's
-// frame that it drew: on a display frame, or in `show()` (`present.js`),
-// which a server message calls and which may draw the last frame.
+// frame that a display frame drew.
 function reportAnimated(now, ms, exact) {
   if (typeof window.folioAnimated !== "function") return;
-  window.folioAnimated({
-    slide: at.slide,
-    step: at.step,
-    part: at.part,
-    at: now,
-    ms,
-    exact,
-    frames: (animationTables.get(at.slide) || { animations: [] }).animations.map(frameOf),
-  });
+  const { slide, step, part } = at;
+  const frames = (animationTables.get(slide) || { animations: [] }).animations.map(frameOf);
+  lastAnimated = { slide, step, part, frames };
+  window.folioAnimated({ slide, step, part, at: now, ms, exact, frames });
+}
+
+// Tells the test too where `show()` (`present.js`), which a message of the
+// server calls, drew a later frame than the display frames before it: it may
+// be the last one, which no display frame then draws.
+function animationShown(now, ms, exact) {
+  if (!lastAnimated || !samePlace(lastAnimated, at)) return;
+  const table = animationTables.get(at.slide);
+  const before = lastAnimated.frames;
+  if (table && table.animations.some((a, i) => frameOf(a) > before[i])) reportAnimated(now, ms, exact);
 }

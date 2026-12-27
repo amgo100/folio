@@ -50,12 +50,7 @@ function fit(list) {
 function show() {
   let list = listAt(at);
   // With its animations at the frames they have reached (`animate.js`).
-  let animated = false;
-  if (list && typeof animatedList === "function") {
-    const base = list;
-    list = animatedList(base, at);
-    animated = showsFrame(base, list);
-  }
+  if (list && typeof animatedList === "function") list = animatedList(list, at);
   blankEl.hidden = !blank;
   if (list) {
     zoom = fit(list);
@@ -72,7 +67,7 @@ function show() {
     const exact = draw(shownPage);
     statusEl.textContent = "";
     report(exact, ms);
-    if (animated) reportAnimated(drawing, performance.now() - drawing, exact);
+    if (typeof animationShown === "function") animationShown(drawing, performance.now() - drawing, exact);
   } else if (slides.size) {
     statusEl.textContent = failure && failure.slide === at.slide
       ? failure.text
