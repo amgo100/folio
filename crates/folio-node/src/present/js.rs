@@ -9,7 +9,7 @@ use napi_derive::napi;
 
 use super::{Present, Viewport};
 use crate::bindings::{JsProject, JsStepLists};
-use crate::host::HostError;
+use crate::host::{HostError, Naming};
 
 fn js(error: HostError) -> Error {
     Error::from_reason(error.0)
@@ -95,13 +95,15 @@ impl JsPresent {
         json(&self.present.deck().outline().map_err(js)?)
     }
 
-    /// The display lists of a step (slides from 0, steps from 1).
+    /// The display lists of a step (slides from 0, steps from 1). With
+    /// `named` they name their pictures instead of holding their files,
+    /// which `picture` gives.
     #[napi]
-    pub fn step(&mut self, slide: u32, step: u32) -> Result<JsStepLists> {
+    pub fn step(&mut self, slide: u32, step: u32, named: Option<bool>) -> Result<JsStepLists> {
         let lists = self
             .present
             .deck_mut()
-            .step(index(slide), step)
+            .step_with(index(slide), step, Naming::named(named.unwrap_or(false)))
             .map_err(js)?;
         Ok(JsStepLists {
             width: f64::from(lists.width),
@@ -124,15 +126,23 @@ impl JsPresent {
         crate::bindings::glyph_message(self.present.deck(), font, size, &glyphs)
     }
 
-    /// The page shown painted at the session's time, or `null`.
+    /// The page shown painted at the session's time, or `null`; with
+    /// `named`, as for `step`.
     #[napi]
-    pub fn painted(&mut self) -> Result<Option<Buffer>> {
+    pub fn painted(&mut self, named: Option<bool>) -> Result<Option<Buffer>> {
         Ok(self
             .present
             .deck_mut()
-            .painted()
+            .painted_with(Naming::named(named.unwrap_or(false)))
             .map_err(js)?
             .map(Buffer::from))
+    }
+
+    /// The file of a picture that a list given with `named` names, by its
+    /// id, `<content hash>/<format>`; `null` for one no list has named.
+    #[napi]
+    pub fn picture(&self, id: String) -> Option<Buffer> {
+        self.present.deck().picture(&id).map(Buffer::from)
     }
 
     /// Moves to a step of a slide, at its first page or at `part`, a page of

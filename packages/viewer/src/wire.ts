@@ -221,8 +221,48 @@ class Reader {
   }
 }
 
-/** Decodes a message of the wire format. */
-export function decode(bytes: Uint8Array): Message {
+/**
+ * The files of pictures that lists name without their bytes, by picture id:
+ * the content hash and the format byte, as `<16 hexadecimal digits>/<format>`.
+ */
+export type Pictures = ReadonlyMap<string, Uint8Array>;
+
+/** The id of a picture in `Pictures`. */
+const pictureId = (key: string, format: number) => `${key}/${format}`;
+
+/**
+ * The ids of the pictures a list names without their bytes, each once: none
+ * for bytes that are no list. It reads no other item, so a sender can call
+ * it for every list it sends.
+ */
+export function picturesNamed(bytes: Uint8Array): string[] {
+  const magic = [0x46, 0x44, 0x4c];
+  if (bytes.length < 5 || magic.some((b, i) => bytes[i] !== b) || bytes[4] !== 0) return [];
+  const r = new Reader(bytes);
+  r.skip(5 + 8); // The header, the width and the height.
+  r.span();
+  const ids = new Set<string>();
+  for (let i = r.count(2); i > 0; i--) {
+    const tag = r.uint();
+    const len = r.uint();
+    const end = r.pos + len;
+    if (tag === TAG_IMAGE) {
+      const body = new Reader(bytes.subarray(r.pos, end));
+      body.span();
+      const item = command(tag, body);
+      if (item.kind === "image" && item.known && item.key !== null) ids.add(pictureId(item.key, item.format));
+    }
+    r.skip(len);
+  }
+  return [...ids];
+}
+
+/**
+ * Decodes a message of the wire format. The pictures a list names without
+ * their bytes get them from `pictures`; one it does not hold stays `known`,
+ * for an `ImageCache` that has seen it before.
+ */
+export function decode(bytes: Uint8Array, pictures?: Pictures): Message {
   const r = new Reader(bytes);
   if (r.u8() !== 0x46 || r.u8() !== 0x44 || r.u8() !== 0x4c) {
     throw new DecodeError("not a display list");
@@ -251,7 +291,15 @@ export function decode(bytes: Uint8Array): Message {
     tags[i] = tag;
     const body = new Reader(bytes.subarray(r.pos, end));
     body.span();
-    items.push(command(tag, body));
+    const item = command(tag, body);
+    if (item.kind === "image" && item.known && item.key !== null) {
+      const file = pictures?.get(pictureId(item.key, item.format));
+      if (file) {
+        item.bytes = file;
+        item.known = false;
+      }
+    }
+    items.push(item);
     r.pos = end; // Fields a later version appends are skipped.
   }
   if (r.left() !== 0) throw new DecodeError("bytes follow the display list");
@@ -275,6 +323,9 @@ function spansMessage(r: Reader): SpanMap {
   if (r.left() !== 0) throw new DecodeError("bytes follow the span map");
   return { span, items };
 }
+
+/** The tag of an image item. */
+const TAG_IMAGE = 4;
 
 const TEXT = new TextDecoder("utf-8", { fatal: true });
 
@@ -460,7 +511,7 @@ function command(tag: number, r: Reader): Item {
     }
     case 2: return { kind: "frame", rect: r.rect() };
     case 3: return { kind: "box", rect: r.rect() }; // Draws nothing.
-    case 4: { // Image
+    case TAG_IMAGE: {
       const rect = r.rect();
       const format = r.u8();
       const n = r.count(1);
