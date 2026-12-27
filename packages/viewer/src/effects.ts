@@ -599,7 +599,11 @@ function changeOfChain(effects: SlideEffects, chain: number, a: number, b: numbe
     } else if (change) return { control, change };
   }
   const grown = a === b ? null : grownBy(effects, chain, b);
-  return grown && grown !== grownBy(effects, chain, a) ? { control: grown, change: "emph" } : emphasis;
+  const was = grownBy(effects, chain, a);
+  // What another alert held grown goes on grown where this one has started
+  // before, as an alert in one that ends does.
+  const starts = !was || (was !== grown && changeOf(grown ?? was, a, b) === "emph");
+  return grown && starts ? { control: grown, change: "emph" } : emphasis;
 }
 
 const signatures = new WeakMap<Item, string>();

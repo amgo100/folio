@@ -187,7 +187,7 @@ test("an enlarged phrase stays one, whatever changes in it", { skip }, () => ope
     const grow = { name: "grow", args: [], ms: 60 };
     const run = async (inner, outer, a, b, before, after) => {
       let first = null;
-      const { player, effects } = window.player({
+      const { player, effects, reports } = window.player({
         kind: "alert", steps: outer, emphasis: grow,
         look: (canvas) => { first ??= window.colours(canvas, 26, 38, 42, 54); },
       }, 2);
@@ -201,7 +201,7 @@ test("an enlarged phrase stays one, whatever changes in it", { skip }, () => ope
       player.hold(effects, 0, page(b, after));
       const joined = window.colours(player.canvas, 26, 38, 42, 54);
       player.stop();
-      return { first, seen, joined };
+      return { first, seen, joined, played: reports.filter((r) => r.phase === "start").map((r) => r.effects) };
     };
     const from2 = [[2, null]], from3 = [[3, null]];
     return {
@@ -210,14 +210,21 @@ test("an enlarged phrase stays one, whatever changes in it", { skip }, () => ope
         from2, 2, 3, [red, green], [red, blue]),
       // A word in it is to grow too.
       nested: await run({ kind: "alert", steps: from3, emphasis: grow }, from2, 2, 3, [red, green], [red, green]),
+      // It ends, and a word in it that began to grow before stays grown.
+      ended: await run({ kind: "alert", steps: from3, emphasis: grow }, [[2, 3]], 3, 4, [red, green], [red, green]),
       // A word came into it on a step the move passes over.
       passed: await run({ kind: "uncover", steps: from2, entrance: { name: "fade", args: [], ms: 60 } },
         from3, 1, 3, [red], [red, green]),
     };
   });
   const whole = ["100", "100", "010", "010"];
-  assert.deepEqual(result.colour, { first: whole, seen: ["100", "100", "001", "001"], joined: ["100", "100", "001", "001"] });
+  assert.deepEqual(result.colour, {
+    first: whole, seen: ["100", "100", "001", "001"], joined: ["100", "100", "001", "001"],
+    played: [["emphasis-from:color", "emphasis-to:color"]],
+  });
   assert.deepEqual([result.nested.seen, result.nested.joined], [whole, whole]);
+  assert.deepEqual(result.ended.played, []);
+  assert.deepEqual([result.ended.seen, result.ended.joined], [["111", "010", "010", "111"], ["111", "010", "010", "111"]]);
   assert.deepEqual([result.passed.seen, result.passed.joined], [whole, whole]);
 }));
 
