@@ -264,7 +264,7 @@ fn step(
 }
 
 /// The events of the script before the ticks: the box's size, a step, the
-/// pointer, the focus and keys while focused, each kind of trigger, each
+/// focus, the pointer and keys while focused, each kind of trigger, each
 /// published value as a bound input at its default and its range's ends,
 /// and the presenter's controls where the signature accepts them.
 fn script(signature: &RuntimeSignature) -> Vec<Event> {
@@ -273,6 +273,8 @@ fn script(signature: &RuntimeSignature) -> Vec<Event> {
         Event::Resize(Size::new(Abs::pt(120.0), Abs::pt(24.0))),
         Event::StepEnter(1),
         Event::Triggered(Trigger::Step(1)),
+        // A press focuses the element first, as the session does.
+        Event::Focus(true),
         Event::Pointer {
             kind: PointerKind::Down,
             pos: at(2.0, 2.0),
@@ -285,8 +287,6 @@ fn script(signature: &RuntimeSignature) -> Vec<Event> {
             kind: PointerKind::Up,
             pos: at(12.0, 3.0),
         },
-        // A click focuses the element first, as the session does.
-        Event::Focus(true),
         Event::Pointer {
             kind: PointerKind::Click,
             pos: at(12.0, 3.0),

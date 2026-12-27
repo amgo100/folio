@@ -67,8 +67,8 @@ async function main() {
     const place = await page.evaluate(() => at);
     if (place.slide !== 0) throw new Error('dragging the slider moved the deck');
 
-    // Keys: Tab to the slider, the left arrow.
-    await page.keyboard.press('Tab');
+    // Keys: the slider kept the focus, though the drag ended past its box
+    // (#2120), and takes the left arrow.
     await mirror('slider', 'aria-current', 'true', 'the slider focused');
     await wait(() => document.querySelector('#runtime .dynamic.focused') !== null, null, 'the focus ring');
     await page.keyboard.press('ArrowLeft');

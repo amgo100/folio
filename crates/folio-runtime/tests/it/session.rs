@@ -12,7 +12,7 @@ use folio_component::{
 };
 use folio_component::{Control, Trigger};
 use folio_runtime::{
-    Behaviour, Binding, Delivery, ElementId, MAX_CASCADE, Placement, Session, Slide,
+    Behaviour, Binding, Delivery, ElementId, MAX_CASCADE, Placement, Session, Slide, Start,
 };
 
 pub(crate) fn name(text: &str) -> Name {
@@ -456,6 +456,15 @@ fn keys_go_to_the_focused_element_focused_by_click_or_tab() {
     session.key(Key::Left);
     assert!(log(&mut session).is_empty());
 
+    // So does one that starts and ends beside every element.
+    session.tab(false);
+    session.pointer(PointerKind::Down, pt(300., 300.));
+    assert_eq!(session.focus(), Some(ElementId(1)));
+    session.pointer(PointerKind::Up, pt(310., 300.));
+    session.pointer(PointerKind::Click, pt(310., 300.));
+    assert_eq!(session.focus(), None);
+    log(&mut session);
+
     // Leaving the slide takes it away too; Tab finds the new slide's.
     session.tab(true);
     assert_eq!(session.focus(), Some(ElementId(2)));
@@ -470,6 +479,77 @@ fn keys_go_to_the_focused_element_focused_by_click_or_tab() {
     assert_eq!(session.focus(), None);
     session.key(Key::Left);
     assert!(log(&mut session).is_empty());
+}
+
+#[test]
+fn a_press_focuses_its_element_wherever_it_ends() {
+    // #2120: a browser sends a click where a captured drag ends, too.
+    let mut session = Session::new([Slide::new(1)]);
+    for (id, x) in [(1, 0.), (2, 100.)] {
+        add(
+            &mut session,
+            id,
+            "probe",
+            Placement::new(0, rect(x, 0., 50., 50.)).start(Start::Click),
+        );
+    }
+    session.start();
+    log(&mut session);
+    let drag = |session: &mut Session, from: Point, to: Point| {
+        session.pointer(PointerKind::Down, from);
+        session.pointer(PointerKind::Move, to);
+        session.pointer(PointerKind::Up, to);
+        session.pointer(PointerKind::Click, to);
+    };
+
+    // Let go beside every element: the element pressed has the focus and
+    // takes the keys, and the click reaches nothing.
+    drag(&mut session, pt(10., 10.), pt(60., 10.));
+    assert_eq!(session.focus(), Some(ElementId(1)));
+    session.key(Key::Right);
+    assert_eq!(
+        log_all(&mut session),
+        [
+            (1, Event::Focus(true)),
+            (1, pointer(PointerKind::Down, 10., 10.)),
+            (1, pointer(PointerKind::Move, 60., 10.)),
+            (1, pointer(PointerKind::Up, 60., 10.)),
+            (1, Event::Key(Key::Right)),
+        ]
+    );
+
+    // Dragged again, it keeps the focus; let go over another element, it
+    // does not press or start that one.
+    drag(&mut session, pt(10., 10.), pt(110., 10.));
+    assert_eq!(session.focus(), Some(ElementId(1)));
+    assert_eq!(
+        log_all(&mut session),
+        [
+            (1, pointer(PointerKind::Down, 10., 10.)),
+            (1, pointer(PointerKind::Move, 110., 10.)),
+            (1, pointer(PointerKind::Up, 110., 10.)),
+        ]
+    );
+
+    // A press beside every element that ends over one takes the focus away
+    // and does not click it.
+    drag(&mut session, pt(300., 10.), pt(110., 10.));
+    assert_eq!(session.focus(), None);
+    assert!(!log_all(&mut session).iter().any(|(_, event)| matches!(
+        event,
+        Event::Pointer {
+            kind: PointerKind::Click,
+            ..
+        } | Event::Triggered(_)
+    )));
+
+    // A press and its click on one element click it once.
+    drag(&mut session, pt(110., 10.), pt(120., 10.));
+    assert_eq!(session.focus(), Some(ElementId(2)));
+    let events = log_all(&mut session);
+    assert_eq!(events[0], (2, Event::Focus(true)));
+    assert!(events.contains(&(2, pointer(PointerKind::Click, 20., 10.))));
+    assert_eq!(events.last(), Some(&(2, Event::Triggered(Trigger::Click))));
 }
 
 #[test]
@@ -710,7 +790,6 @@ fn elements_added_during_a_session_catch_up() {
     );
 
     // An element added again on another slide loses the focus.
-    session.tab(false);
     assert_eq!(session.focus(), Some(ElementId(1)));
     add(
         &mut session,
