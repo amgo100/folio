@@ -1,9 +1,10 @@
 //! The lockfile, `folio.lock` (SPEC §2.4, §3.6).
 
 use ecow::{EcoString, eco_format};
+use folio_component::suggest;
 use folio_syntax::FileId;
 
-use super::de::{Cx, Invalid, Table, suggest};
+use super::de::{Cx, Invalid, Table};
 use super::values::{ComponentName, Name, Sha256, parse_component_name, parse_name};
 use super::{ProjectError, Spanned};
 

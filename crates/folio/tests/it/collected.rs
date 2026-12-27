@@ -3,7 +3,9 @@
 //! name, and leaves its numbers, totals and lints as they are where it is
 //! written.
 
-use folio::{Fragment, FragmentItem, Name, Severity, Target, World};
+use folio::{Fragment, FragmentItem, Severity, Target, World};
+
+use super::support::name as variant;
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
     compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
@@ -39,10 +41,6 @@ fn world_with(style: &str, text: &str) -> World {
 
 fn world(text: &str) -> World {
     world_with(STYLE, text)
-}
-
-fn variant(name: &str) -> Name {
-    Name::new(name).unwrap()
 }
 
 fn paragraphs(world: &World, target: Target, name: &str) -> Vec<String> {

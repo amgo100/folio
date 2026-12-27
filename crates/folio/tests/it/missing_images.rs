@@ -6,6 +6,8 @@ use folio::{BuildMode, Fragment, FragmentItem, Severity, Target, World};
 use folio_component::{Name, Point, Size};
 use folio_core::project::FormattingMode;
 
+use super::support;
+
 const MANIFEST: &str = r#"
 [project]
 entry = "main.fol"
@@ -31,13 +33,10 @@ const PAGE: &str = "page { page-size: (300pt, 400pt); margin-inner: 50pt; margin
 const RED: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="red"/></svg>"#;
 
 fn world(main: &str, sheet: &str) -> World {
-    let mut world = World::builder().build(MANIFEST, None).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source("main.fsty", &format!("{PAGE}{sheet}"))
-        .unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world
+    support::match_pdf_world(
+        MANIFEST,
+        &[("main.fsty", &format!("{PAGE}{sheet}")), ("main.fol", main)],
+    )
 }
 
 fn exam() -> Name {
@@ -330,10 +329,7 @@ fn without_alt_text_it_names_the_file() {
 fn part(world: &World, target: Target, name: &str) -> String {
     let compiled = folio::compile(world, target, Some(&exam())).unwrap();
     let bytes = compiled.output.expect("an output");
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
-    let mut out = String::new();
-    std::io::Read::read_to_string(&mut archive.by_name(name).unwrap(), &mut out).unwrap();
-    out
+    support::read_part(&bytes, name)
 }
 
 const DOCUMENT: &str = "word/document.xml";

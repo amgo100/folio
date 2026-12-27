@@ -55,6 +55,7 @@ import { DrawingEditing, OverlayLayers } from "./drawing.ts";
 import { ContributionsView } from "./contributions.ts";
 import { ShowHidden } from "./hidden.ts";
 import { MathEditing } from "./math.ts";
+import { placeAt } from "./on-pages.ts";
 import { type CommentArea, Comments, type CommentsCalls, type ShownComment } from "./comments.ts";
 import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
 import { NewProjectDialog } from "./new-project.ts";
@@ -107,7 +108,7 @@ const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5
 
 /**
  * The core process as this window calls it (`windowApi` in
- * `studio-core.ts`): @folio/editor's core and @folio/panels' core on one
+ * `window-api.ts`): @folio/editor's core and @folio/panels' core on one
  * port, and the window's own calls. `build` is the build the pages are
  * laid out for, the same object the panels' build switcher changes.
  */
@@ -1029,17 +1030,14 @@ export class StudioWindow {
 
   /** Offers *Edit source* for the point of a page that was right-clicked. */
   private pageMenu(e: MouseEvent): void {
-    const pages = [...this.editor.shadowRoot?.querySelectorAll("folio-page") ?? []] as FolioPageElement[];
-    const path = e.composedPath();
-    const page = pages.findIndex((p) => path.includes(p));
-    const at = page < 0 ? null : pages[page]!.pointAt(e.clientX, e.clientY);
+    const at = placeAt(this.editor, e);
     if (!at || !this.panels) return;
     e.preventDefault();
     const menu = element("page-menu");
     menu.style.left = `${e.clientX}px`;
     menu.style.top = `${e.clientY}px`;
     menu.hidden = false;
-    this.menuAt = { page, x: at.x, y: at.y };
+    this.menuAt = at;
     element<HTMLButtonElement>("edit-source").focus();
   }
 

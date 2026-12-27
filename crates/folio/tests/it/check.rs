@@ -9,13 +9,9 @@ use std::path::{Path, PathBuf};
 use folio::loader::Loader;
 use folio::{Name, Target, World};
 
-const MANIFEST: &str =
-    "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+use super::support::{baselines, corpus_dir as corpus, each_project, manifest};
 
-/// The corpus directory.
-fn corpus() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus")
-}
+const MANIFEST: &str = manifest!("");
 
 /// A world with a corpus project, read by the loader as `folio build`
 /// reads it: its manifest and lockfile, its sources, its other files, such
@@ -30,36 +26,6 @@ fn project(dir: &Path) -> World {
     assert!(warnings.is_empty(), "{}: {warnings:?}", dir.display());
     world.load_fonts(dir, None).unwrap();
     world
-}
-
-/// Runs `check` on each of `projects` on threads of their own, one per
-/// core, and fails with the first project's failure, in order, if any
-/// fails. The projects are independent, so this checks what checking them
-/// one after the other checks.
-fn each_project(projects: &[PathBuf], check: impl Fn(&Path) + Sync) {
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let failed = std::sync::Mutex::new(Vec::new());
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    std::thread::scope(|scope| {
-        for _ in 0..threads.min(projects.len()) {
-            scope.spawn(|| {
-                loop {
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(dir) = projects.get(i) else { break };
-                    if let Err(panic) =
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check(dir)))
-                    {
-                        failed.lock().unwrap().push((i, panic));
-                    }
-                }
-            });
-        }
-    });
-    let mut failed = failed.into_inner().unwrap();
-    failed.sort_by_key(|(i, _)| *i);
-    if let Some((_, panic)) = failed.into_iter().next() {
-        std::panic::resume_unwind(panic);
-    }
 }
 
 /// Every build of every corpus project reports the same diagnostics when
@@ -224,18 +190,6 @@ fn page_hashes_leave_out_sources() {
     let all: Vec<usize> = (0..after.pages.len()).collect();
     assert_eq!(after.remapped(&before), all);
     assert!(before.remapped(&before).is_empty());
-}
-
-/// The baselines of the glyph runs of a page, from the top.
-fn baselines(fragment: &folio::Fragment, y: f64, out: &mut Vec<f64>) {
-    for (pos, item) in &fragment.items {
-        let y = y + pos.y.to_pt();
-        match item {
-            folio::FragmentItem::Group(group) => baselines(group, y, out),
-            folio::FragmentItem::Text(_) => out.push(y),
-            _ => {}
-        }
-    }
 }
 
 /// Paragraphs that are equal in every way, as those a loop makes, are

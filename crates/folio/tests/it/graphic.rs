@@ -294,6 +294,8 @@ fn drags_snap_to_a_components_grid() {
         g.grid
     );
     assert_eq!(g.snap([1.3, -0.7]), [1.5, -0.5]);
+    // Halfway, away from zero on both sides of the origin.
+    assert_eq!(g.snap([0.75, -0.75]), [1.0, -1.0]);
 }
 
 #[test]

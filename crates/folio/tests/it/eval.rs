@@ -13,25 +13,14 @@ use folio_component::{
     FieldDecl, FieldType,
 };
 
-const MANIFEST: &str = "\
-[project]
-entry = \"main.fol\"
-edition = \"2027\"
-compiler = \"0.0.0\"
-";
+use super::support::manifest;
 
-const VARIANTS: &str = "\
-[project]
-entry = \"main.fol\"
-edition = \"2027\"
-compiler = \"0.0.0\"
+const MANIFEST: &str = manifest!("");
 
-[variants.exam]
-targets = [\"pdf\"]
-
-[variants.markscheme]
-targets = [\"pdf\"]
-";
+const VARIANTS: &str = manifest!(
+    "\n[variants.exam]\ntargets = [\"pdf\"]\n\n\
+     [variants.markscheme]\ntargets = [\"pdf\"]\n"
+);
 
 /// A world with the logged names of the queries it executed.
 struct Logged {

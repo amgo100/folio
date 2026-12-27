@@ -7,22 +7,24 @@ use std::io::{Cursor, Read};
 
 use folio::{QueryResult, Target, World};
 
+use super::support;
+
 const STYLE: &str = "doc { font: \"Source Serif 4\"; font-size: 11pt; }\n\
                      slide-master \"M\" { slide-size: 16:9; }\n\
                      .pl { lang: \"pl\"; }\n.en { lang: \"en\"; }\n";
 
 fn world(lang: &str, style: &str, text: &str) -> World {
-    let mut world = World::new(&format!(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    support::world(
+        &format!(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"{lang}\"\nstyles = [\"main.fsty\"]\n\n\
          [components]\ninputs = {{}}\n"
-    ))
-    .unwrap();
-    world
-        .set_source("main.fsty", &format!("{STYLE}{style}"))
-        .unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+        ),
+        &[
+            ("main.fsty", &format!("{STYLE}{style}")),
+            ("main.fol", text),
+        ],
+    )
 }
 
 /// What each `#outline`, `#list-of` and value of an entry shows, an entry

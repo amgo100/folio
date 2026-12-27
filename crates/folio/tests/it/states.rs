@@ -17,9 +17,7 @@ use folio_component::{
     ElementKind, ElementSchema, Location, Name, StateDecl, Value,
 };
 
-fn name(text: &str) -> Name {
-    Name::new(text).unwrap()
-}
+use super::support::name;
 
 /// A component with a lamp, which can be on and blinking, and a default
 /// stylesheet.

@@ -26,7 +26,8 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use folio_component::{Abs, Location, Value};
+use folio_component::{Abs, Location, MAX_ROMAN, Value, roman};
+use folio_core::resolve::{Resolution, Target};
 use folio_core::text::{CollectedParagraph, TableRole, TextAnchor, TextBlock, TextFlow};
 use folio_ooxml::docx::drawing::{
     Anchored, Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
@@ -379,7 +380,7 @@ fn plan(
                 f.location == note.location
                     && f.numbered_marker
                     && f.pattern.as_ref().is_some_and(|p| p.counts())
-            })
+            }) && word_counts(r, note.location)
         });
     if !numbered {
         made.custom = Some(match text.is_empty() {
@@ -2183,33 +2184,9 @@ fn numbering(cx: &mut Cx<'_>, pending: &[Note], order: &[(usize, usize)]) -> Not
     numbering
 }
 
-/// The text Word shows for number `n` in a format.
+/// The text Word shows for number `n` in a format, for the numbers Word
+/// writes: roman ones past [`MAX_ROMAN`] are custom marks ([`word_counts`]).
 fn word_text(format: NoteFormat, n: u64) -> String {
-    fn roman(mut n: u64) -> String {
-        const TABLE: [(u64, &str); 13] = [
-            (1000, "m"),
-            (900, "cm"),
-            (500, "d"),
-            (400, "cd"),
-            (100, "c"),
-            (90, "xc"),
-            (50, "l"),
-            (40, "xl"),
-            (10, "x"),
-            (9, "ix"),
-            (5, "v"),
-            (4, "iv"),
-            (1, "i"),
-        ];
-        let mut out = String::new();
-        for (value, letters) in TABLE {
-            while n >= value {
-                out.push_str(letters);
-                n -= value;
-            }
-        }
-        out
-    }
     // Letters and symbols repeat: a … z, aa … zz; *, †, ‡, §, **, ….
     let repeated = |set: &[&str], n: u64| {
         let len = set.len() as u64;
@@ -2225,10 +2202,40 @@ fn word_text(format: NoteFormat, n: u64) -> String {
         NoteFormat::Decimal => n.to_string(),
         NoteFormat::LowerLetter => repeated(&LETTERS, n),
         NoteFormat::UpperLetter => repeated(&LETTERS, n).to_uppercase(),
-        NoteFormat::LowerRoman => roman(n),
-        NoteFormat::UpperRoman => roman(n).to_uppercase(),
+        NoteFormat::LowerRoman => roman(n).to_lowercase().into(),
+        NoteFormat::UpperRoman => roman(n).into(),
         NoteFormat::Symbols => repeated(&["*", "†", "‡", "§"], n),
     }
+}
+
+/// Whether Word may count a footnote itself, as [`counts_alike`] says of its
+/// number in the format Word has for all footnotes, that of the first it
+/// numbers ([`numbering`]).
+fn word_counts(resolution: &Resolution, note: Location) -> bool {
+    let number = resolution.number(Target::element(note));
+    let Some(&value) = number.and_then(|number| number.values.first()) else {
+        return true;
+    };
+    let first = (resolution.footnotes.iter())
+        .filter(|f| f.numbered_marker)
+        .find_map(|f| f.pattern.as_ref().filter(|p| p.counts()));
+    counts_alike(
+        first.and_then(note_format),
+        value,
+        resolution.footnotes_per_page,
+    )
+}
+
+/// Whether Word counts past `value` in a format as Folio does: not past
+/// [`MAX_ROMAN`] in roman numerals, which Word goes on with as `mmmm` where
+/// Folio writes digits. Numbers that start again on each page stay small,
+/// and Word's own follow its pages, whatever the value.
+fn counts_alike(format: Option<NoteFormat>, value: u64, per_page: bool) -> bool {
+    let roman = matches!(
+        format,
+        Some(NoteFormat::LowerRoman | NoteFormat::UpperRoman)
+    );
+    per_page || value <= MAX_ROMAN || !roman
 }
 
 /// The format Word writes a pattern's numbers in, where it has one.
@@ -2248,4 +2255,20 @@ fn note_format(pattern: &folio_core::resolve::Pattern) -> Option<NoteFormat> {
         .iter()
         .find(|(_, expected)| shown.iter().zip(expected).all(|(a, b)| a == b))
         .map(|(format, _)| *format)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn word_counts_roman_footnotes_to_3999() {
+        let roman = Some(NoteFormat::LowerRoman);
+        assert!(counts_alike(roman, 3999, false));
+        assert!(!counts_alike(roman, 4000, false));
+        assert!(!counts_alike(Some(NoteFormat::UpperRoman), 4000, false));
+        assert!(counts_alike(roman, 4000, true));
+        assert!(counts_alike(Some(NoteFormat::Decimal), 4000, false));
+        assert!(counts_alike(None, 4000, false));
+    }
 }

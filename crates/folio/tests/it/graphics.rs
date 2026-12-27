@@ -4,26 +4,21 @@
 
 use folio::{Diagnostic, FormattingMode, Fragment, FragmentItem, Point, Severity, Target, World};
 
+use super::support::{self, diagnostics, pdf_text, read_part as zip_part};
+
 fn world(style: &str, text: &str) -> World {
     let manifest = "[components]\nunits = {}\nplot = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source(
-            "styles/main.fsty",
-            &format!("doc {{ font: \"Source Serif 4\"; }}\n{style}"),
-        )
-        .unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
+    support::match_pdf_world(
+        manifest,
+        &[
+            (
+                "styles/main.fsty",
+                &format!("doc {{ font: \"Source Serif 4\"; }}\n{style}"),
+            ),
+            ("main.fol", text),
+        ],
+    )
 }
 
 /// A shape on a page: where it is drawn from, its fill and stroke as
@@ -1226,16 +1221,6 @@ fn backdrops_in_office() {
     assert_eq!(warned(&table), (1, 1));
 }
 
-/// The text of a part of a zip package.
-fn zip_part(bytes: &[u8], name: &str) -> String {
-    use std::io::Read;
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
-    let mut file = archive.by_name(name).unwrap();
-    let mut text = String::new();
-    file.read_to_string(&mut text).unwrap();
-    text
-}
-
 /// `export-as: native` (SPEC §5.3, §9.4): a template's inline drawing is a
 /// group of shapes in Word, its element's text staying text, where without
 /// it the element is a picture.
@@ -2215,13 +2200,6 @@ fn a_grid_s_dots_fit_each_level_and_em_lengths_are_checked_at_their_size() {
 const STEPS: &str = "#doc(title: [Steps])\n\n\
      #element step() {\n  kind: block\n  body: blocks\n  counter: auto\n}\n\n\
      #step[First.]\n\n#step[Second.]\n\n#step[Third.]\n";
-
-/// The text of the PDF a world builds.
-fn pdf_text(w: &World) -> String {
-    let compiled = folio::compile(w, Target::Pdf, None).unwrap();
-    let pdf = compiled.output.expect("a PDF");
-    folio_pdf::extract_text(&pdf).unwrap().pages.join(" ")
-}
 
 #[test]
 fn template_labels_show_the_element_number() {

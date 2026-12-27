@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 
 use folio::{Severity, Target, World};
 
+use super::support;
+
 const MANIFEST: &str = r#"
 [project]
 entry = "main.fol"
@@ -96,16 +98,16 @@ fn the_deepest_track_list_is_accepted() {
     );
     assert_eq!(errors, Vec::<String>::new());
     let manifest = format!("{MANIFEST}styles = [\"main.fsty\"]\n");
-    let mut world = World::new(&manifest).unwrap();
-    world
-        .set_source(
-            "main.fsty",
-            "grid { column-tracks: repeat(2, minmax(2cm, 1fr)), 1fr; }\n",
-        )
-        .unwrap();
-    world
-        .set_source("main.fol", "#grid[#cell[a] #cell[b] #cell[c]]\n")
-        .unwrap();
+    let world = support::world(
+        &manifest,
+        &[
+            (
+                "main.fsty",
+                "grid { column-tracks: repeat(2, minmax(2cm, 1fr)), 1fr; }\n",
+            ),
+            ("main.fol", "#grid[#cell[a] #cell[b] #cell[c]]\n"),
+        ],
+    );
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
     let errors: Vec<_> = compiled
         .diagnostics

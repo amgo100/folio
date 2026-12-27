@@ -27,8 +27,8 @@ use super::props::{PropId, Properties};
 use super::rules::{StateRule, cascade};
 use super::selector::{Asked, CellPlace, Needs, NodeName, NodeView, Role};
 use super::tree::{
-    Child, StyledNode, cell_places, plain_children, plain_previous, plain_view, styled_with_steps,
-    styles,
+    Child, StyledNode, cell_places, holding, plain_children, plain_previous, plain_view,
+    styled_with_steps, styles,
 };
 use crate::db::{Build, Db};
 use crate::diag::{Diagnostic, report};
@@ -321,8 +321,7 @@ pub fn state_style(
     }
     let base = styles(db, build).as_ref()?;
     let targets: HashSet<Location> = decls.keys().copied().collect();
-    let mut affected = HashSet::new();
-    holding(&base.root, &targets, &mut Vec::new(), &mut affected);
+    let affected = holding(&base.root, &targets);
     // The elements as the step's rules style them, and with the states'
     // over them.
     let stepped = step
@@ -685,41 +684,6 @@ fn walk_changed(
     }
     for child in &node.children {
         walk_changed(child, after, seen, out);
-    }
-}
-
-/// Finds the elements of a styled tree that `targets` holds, and those
-/// that hold them: what a set of states styles again.
-pub(super) fn holding(
-    node: &StyledNode,
-    targets: &HashSet<Location>,
-    path: &mut Vec<Location>,
-    out: &mut HashSet<Location>,
-) {
-    let element = matches!(node.name, NodeName::Element(_));
-    if element && targets.contains(&node.location) {
-        out.extend(path.iter().copied());
-        mark_all(node, out);
-        return;
-    }
-    if element {
-        path.push(node.location);
-    }
-    for child in &node.children {
-        holding(child, targets, path, out);
-    }
-    if element {
-        path.pop();
-    }
-}
-
-/// Records every element `node` holds, and itself.
-fn mark_all(node: &StyledNode, out: &mut HashSet<Location>) {
-    if matches!(node.name, NodeName::Element(_)) {
-        out.insert(node.location);
-    }
-    for child in &node.children {
-        mark_all(child, out);
     }
 }
 

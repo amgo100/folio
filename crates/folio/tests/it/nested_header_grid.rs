@@ -8,7 +8,9 @@
 //! Each test lays out through a bounded page ([`folio::pages_through`]), so
 //! that a regression fails here rather than running out of memory.
 
-use folio::{Fragment, FragmentItem, Pages, Target, World};
+use folio::{Target, World};
+
+use super::support::{self, page_texts as texts};
 
 /// More pages than any document here needs: a layout that makes more has
 /// stopped making progress.
@@ -23,35 +25,7 @@ const STYLE: &str = "page { page-size: A4; }\n\
 fn world(text: &str) -> World {
     let manifest = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_source("styles/main.fsty", STYLE).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
-}
-
-/// The text the pages show, page by page.
-fn texts(pages: &Pages) -> Vec<String> {
-    fn walk(fragment: &Fragment, out: &mut String) {
-        for (_, item) in &fragment.items {
-            match item {
-                FragmentItem::Group(group) => walk(group, out),
-                FragmentItem::Text(run) => {
-                    out.push_str(&run.text);
-                    out.push(' ');
-                }
-                _ => {}
-            }
-        }
-    }
-    pages
-        .pages
-        .iter()
-        .map(|page| {
-            let mut out = String::new();
-            walk(&page.fragment, &mut out);
-            out
-        })
-        .collect()
+    support::world(manifest, &[("styles/main.fsty", STYLE), ("main.fol", text)])
 }
 
 /// Lays the document out through page [`BOUND`] and checks that it ends

@@ -5,7 +5,7 @@ use folio_syntax::{DiagSpan, DiagSpanKind, FileId};
 
 use crate::diag::Fix;
 
-use super::de::{Cx, Invalid, Table, Value, list, suggest};
+use super::de::{Cx, Invalid, Table, Value, list};
 use super::values::{
     ComponentName, Date, Edition, FIRST_PARTY_COMPONENTS, Lang, Name, PathPattern, ProjectPath,
     QualifiedName, RelativePath, Target, is_first_party, parse_component_name, parse_name,
@@ -14,7 +14,7 @@ use super::values::{
 use super::{ProjectError, Spanned};
 use crate::diag::Diagnostic;
 use crate::variants::condition;
-use folio_component::UNIVERSAL_FIELDS;
+use folio_component::{UNIVERSAL_FIELDS, suggest};
 
 /// A parsed `folio.toml`: the project's entry point, pinned versions,
 /// components, variants, numbering groups, formatting mode, output naming

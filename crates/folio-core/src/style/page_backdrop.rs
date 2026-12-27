@@ -586,7 +586,7 @@ pub(crate) fn unknown_function(
         span,
         eco_format!("`{component}` declares no page backdrop `{function}`"),
     );
-    match crate::project::suggest(function, declared) {
+    match folio_component::suggest(function, declared) {
         Some(close) => error.with_hint(eco_format!("did you mean `{namespace}.{close}()`?")),
         None if declared.is_empty() => error.with_hint(
             "a package declares its page backdrops in its manifest: `[backdrops.margin-marks]`",

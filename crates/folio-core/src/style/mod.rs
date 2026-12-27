@@ -110,7 +110,7 @@ pub use self::tree::{
     pre_pass, slide_masters, styles,
 };
 pub(crate) use self::tree::{
-    Child, Restyler, StepDecl, cell_spec, column_count, content_elements, plain_view,
+    Child, Restyler, StepDecl, cell_spec, column_count, content_elements, holding, plain_view,
     styled_children, styled_with_steps,
 };
 pub(crate) use self::tree::{ScopedMaster, master_view, scoped_masters};

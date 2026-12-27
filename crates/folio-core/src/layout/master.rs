@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use ecow::EcoString;
 use folio_component::{
-    Abs, Color, Dash, GridLevel, LineCap, Paint, Point, Ratio, Rect, Scalar, Size, Stroke, Value,
+    Abs, Color, GridLevel, Paint, Point, Ratio, Rect, Scalar, Size, Stroke, Value,
 };
 use folio_syntax::Span;
 
@@ -718,7 +718,7 @@ impl Rules {
         };
         let stroke = match value("rule-stroke") {
             Some(Value::Auto) | None => Some(Stroke::solid(Color::BLACK, Abs::pt(0.5))),
-            Some(v) => stroke(v),
+            Some(v) => Stroke::from_border(v, None),
         };
         Some(Self {
             count,
@@ -837,11 +837,11 @@ impl BlockBox {
         let (span, x, width) = (Span::detached(), Abs::zero(), Abs::zero());
         let value = |name: &str| style.value(props, super::builtin(props, name));
         let flag = |name: &str| matches!(value(name), Some(Value::Bool(true)));
-        let all = value("border").and_then(stroke);
+        let all = value("border").and_then(|v| Stroke::from_border(v, None));
         // A side's `auto` takes `border`'s value, and its `none` removes it.
         let side = |name: &str| match value(name) {
             Some(Value::Auto) | None => all.clone(),
-            Some(v) => stroke(v),
+            Some(v) => Stroke::from_border(v, None),
         };
         // `border-color` paints the borders there are (D-1641-3): `none`
         // keeps their room without a line.
@@ -1334,72 +1334,10 @@ fn gutter(mut sides: Sides<Abs>, gutter: Option<Abs>) -> Sides<Abs> {
     sides
 }
 
-/// The word of a keyword or string.
-fn item_word(value: &Value) -> &str {
-    match value {
-        Value::Keyword(k) => k.as_str(),
-        Value::Str(s) => s.as_str(),
-        _ => "",
-    }
-}
-
-/// A border from its value: a thickness, a style keyword (`solid`,
-/// `dashed`, `dotted`, `none`) and a colour, in any order and each
-/// optional (`1.5pt solid $accent`). A thickness alone is solid black; a
-/// colour or style alone is a point thick. `None` for no border.
-pub fn stroke(value: &Value) -> Option<Stroke> {
-    let items: &[Value] = match value {
-        Value::Array(items) => items,
-        Value::None | Value::Auto => return None,
-        single => std::slice::from_ref(single),
-    };
-    let mut thickness = None;
-    let mut color = None;
-    let mut style = "solid";
-    for item in items {
-        match item {
-            Value::Length(l) => thickness = Some(*l),
-            Value::Color(c) => color = Some(*c),
-            // Content writes the style as a string (SPEC §4.2).
-            Value::Keyword(_) | Value::Str(_) => match item_word(item) {
-                "none" | "hidden" => return None,
-                "dashed" => style = "dashed",
-                "dotted" => style = "dotted",
-                _ => style = "solid",
-            },
-            Value::None => return None,
-            _ => {}
-        }
-    }
-    let thickness = thickness.unwrap_or(Abs::pt(1.0));
-    if thickness <= Abs::zero() {
-        return None;
-    }
-    let mut stroke = Stroke::solid(color.unwrap_or(Color::BLACK), thickness);
-    match style {
-        "dashed" => {
-            stroke.dash = Some(Dash {
-                array: [thickness * 3.0, thickness * 2.0].into_iter().collect(),
-                phase: Abs::zero(),
-            });
-        }
-        "dotted" => {
-            stroke.cap = LineCap::Round;
-            stroke.dash = Some(Dash {
-                array: [Abs::zero(), thickness * 2.0].into_iter().collect(),
-                phase: Abs::zero(),
-            });
-        }
-        _ => {}
-    }
-    Some(stroke)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use ecow::EcoVec;
-    use folio_component::Name;
 
     /// An A4 master with margins of 10mm at the top, 20mm at the bottom,
     /// 30mm inside and 15mm outside.
@@ -1588,26 +1526,5 @@ mod tests {
         let p = padding(Some(&arr(&[1.0, 2.0, 3.0, 4.0])));
         assert_eq!(p.left, Abs::pt(4.0));
         assert_eq!(padding(None), Sides::default());
-    }
-
-    #[test]
-    fn borders_from_values() {
-        let kw = |w: &str| Value::Keyword(Name::new(w).unwrap());
-        let red = Color::rgb(255, 0, 0);
-        let s = stroke(&Value::Array(EcoVec::from([
-            Value::Length(Abs::pt(1.5)),
-            kw("dashed"),
-            Value::Color(red),
-        ])))
-        .unwrap();
-        assert_eq!(s.thickness, Abs::pt(1.5));
-        assert_eq!(s.paint, Paint::Solid(red));
-        assert!(s.dash.is_some());
-        let s = stroke(&Value::Length(Abs::pt(2.0))).unwrap();
-        assert_eq!(s.paint, Paint::Solid(Color::BLACK));
-        assert!(s.dash.is_none());
-        assert_eq!(stroke(&kw("none")), None);
-        assert_eq!(stroke(&Value::None), None);
-        assert_eq!(stroke(&Value::Length(Abs::zero())), None);
     }
 }

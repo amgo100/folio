@@ -7,8 +7,9 @@ use folio::caret::CaretMap;
 use folio::edit::math::Formula;
 use folio::{Abs, Point, Target, World};
 
-const MANIFEST: &str = "[components]\nunits = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en\"\n";
+use super::support::manifest;
+
+const MANIFEST: &str = manifest!("[components]\nunits = {}\n\n", "lang = \"en\"\n");
 
 const TEXT: &str = "Then $x^2 + 1/2 = qty(9.81, \"m s^-2\")$ holds.\n";
 
@@ -57,4 +58,21 @@ fn stops_are_drawn_in_order_and_found_by_clicks() {
     assert!(at(frac + 3) > at(frac));
     // Nothing of another formula or of the text.
     assert_eq!(map.math_caret("other.fol", range.clone(), x), None);
+}
+
+/// A formula made twice, as by a loop, has the caret of an empty slot in
+/// its first copy, as it has every other caret.
+#[test]
+fn an_empty_slot_of_a_repeated_formula_is_drawn_in_its_first_copy() {
+    let text = "#for n in (1, 2) [\n  Copy: $a/()$ ends.\n\n]\n";
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    let fragments: Vec<_> = pages.pages.iter().map(|p| &p.fragment).collect();
+    let map = CaretMap::new(&world, &fragments);
+    let slash = text.find('/').unwrap();
+    let formula = Formula::find(world.source("main.fol").unwrap().root(), slash).unwrap();
+    let caret = |at| map.math_caret("main.fol", formula.range.clone(), at);
+    let numerator = caret(slash).unwrap();
+    assert_eq!(caret(slash + 2), Some(numerator));
 }

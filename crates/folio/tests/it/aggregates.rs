@@ -6,12 +6,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ecow::EcoVec;
-use folio::{Name, Registry, Target, World};
+use folio::{Registry, Target, World};
 use folio_component::{
     AggregateDecl, Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations,
     ElementKind, ElementSchema, FieldDecl, FieldType, InstanceTree, LintDiagnostic, LintReads,
     Value,
 };
+
+use super::support::name;
 
 fn manifest(group: bool) -> String {
     let group = if group {
@@ -25,10 +27,6 @@ fn manifest(group: bool) -> String {
          [variants.exam]\ntargets = [\"pdf\"]\n\n\
          [variants.markscheme]\ntargets = [\"pdf\"]\n{group}"
     )
-}
-
-fn name(text: &str) -> Name {
-    Name::new(text).unwrap()
 }
 
 /// How often the component's calls ran.

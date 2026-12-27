@@ -2,27 +2,22 @@
 //! on `animate` samples its function in the Style stage, and every state
 //! is laid out in one box, the union of the states' boxes.
 
-use folio::{Diagnostic, Severity, Target, World};
+use folio::{Severity, Target, World};
+
+use super::support::{self, diagnostics, letters, manifest, variant};
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world
-        .set_source(
-            "styles/main.fsty",
-            &format!("doc {{ font: \"Source Serif 4\"; }}\n{style}"),
-        )
-        .unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n");
+    support::world(
+        manifest,
+        &[
+            (
+                "styles/main.fsty",
+                &format!("doc {{ font: \"Source Serif 4\"; }}\n{style}"),
+            ),
+            ("main.fol", text),
+        ],
+    )
 }
 
 fn messages(world: &World, severity: Severity) -> Vec<String> {
@@ -273,9 +268,7 @@ fn the_lesson_samples_six_frames_of_its_animation() {
 /// A world of the project in `tests/corpus/<name>`, read as the loader
 /// reads it, with `extra` appended to the stylesheet `sheet`.
 fn corpus(name: &str, sheet: &str, extra: &str) -> World {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/corpus")
-        .join(name);
+    let dir = support::corpus_dir().join(name);
     let mut loader = folio::loader::Loader::new(&dir).unwrap();
     let mut w = loader.world(World::builder()).unwrap();
     let mut warnings = Vec::new();
@@ -287,25 +280,10 @@ fn corpus(name: &str, sheet: &str, extra: &str) -> World {
     w
 }
 
-fn variant(name: &str) -> Option<folio::Name> {
-    Some(folio::Name::new(name).unwrap())
-}
-
 fn deck(world: &World, name: &str) -> folio::Pages {
     folio::deck_pages(world, Target::Pdf, variant(name).as_ref())
         .unwrap()
         .unwrap()
-}
-
-/// A step as its label writes it: a, b … z, aa, ab.
-fn letters(mut n: u32) -> String {
-    let mut out = Vec::new();
-    while n > 0 {
-        n -= 1;
-        out.push(char::from(b'a' + (n % 26) as u8));
-        n /= 26;
-    }
-    out.iter().rev().collect()
 }
 
 /// Each page's label, as the PDF writes it.
