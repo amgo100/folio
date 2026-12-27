@@ -12,6 +12,8 @@ use std::io::{Cursor, Read};
 use folio::{BuildKey, Name, ReportItem, Target, World};
 use folio_fonts::{Font, FontData};
 
+use super::support;
+
 /// The `embedfonts` corpus project: a handout for PDF and DOCX and slides
 /// for PPTX, its text in Source Sans 3 (CFF), its headings in STIX Two
 /// Text (TrueType).
@@ -330,14 +332,13 @@ fn restricted_world(embed: bool) -> World {
          [variants.slides]\ntargets = [\"pptx\"]\n\n\
          [output]\nembed-fonts = {embed}\n"
     );
-    let mut world = World::new(&manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source("main.fsty", "doc { font: \"XTIX Two Text\"; }\n")
-        .unwrap();
-    world
-        .set_source("main.fol", "= Forces\n\nA force.\n")
-        .unwrap();
+    let mut world = support::match_pdf_world(
+        &manifest,
+        &[
+            ("main.fsty", "doc { font: \"XTIX Two Text\"; }\n"),
+            ("main.fol", "= Forces\n\nA force.\n"),
+        ],
+    );
     world.set_fonts([folio::FontFile::new(
         folio::FontOrigin::Project("fonts/XTIX-Regular.ttf".into()),
         renamed_stix(0x0002),
@@ -546,26 +547,24 @@ fn answers_world(css: &str) -> World {
                     [variants.handout]\ntargets = [\"docx\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
                     [output]\nembed-fonts = true\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source(
-            "main.fsty",
-            &format!(
-                "doc {{ font: \"STIX Two Text\"; }}\n\
+    support::match_pdf_world(
+        manifest,
+        &[
+            (
+                "main.fsty",
+                &format!(
+                    "doc {{ font: \"STIX Two Text\"; }}\n\
                  figure.code {{ font: \"STIX Two Math\"; }}\n{css}"
+                ),
             ),
-        )
-        .unwrap();
-    world
-        .set_source(
-            "main.fol",
-            "= Forces\n\nA ball is dropped from rest.\n\n\
+            (
+                "main.fol",
+                "= Forces\n\nA ball is dropped from rest.\n\n\
              #figure(class: \"answer\")[Zero Ω.]\n\n\
              #figure(class: \"answer code\")[Ten.]\n",
-        )
-        .unwrap();
-    world
+            ),
+        ],
+    )
 }
 
 /// #1034: the faces of a Word or PowerPoint file and the families its
@@ -658,18 +657,17 @@ fn pptx_embeds_the_faces_of_live_samples() {
                     lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
                     [output]\nembed-fonts = true\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source("main.fsty", "doc { font: \"STIX Two Text\"; }\n")
-        .unwrap();
-    world
-        .set_source(
-            "main.fol",
-            "#slide[\n  #toggle(\"t\")\n\n  \
+    let world = support::match_pdf_world(
+        manifest,
+        &[
+            ("main.fsty", "doc { font: \"STIX Two Text\"; }\n"),
+            (
+                "main.fol",
+                "#slide[\n  #toggle(\"t\")\n\n  \
              #live(samples: ((t: true),), (t) => [#if t [*Zap*] else [Off].])\n]\n",
-        )
-        .unwrap();
+            ),
+        ],
+    );
     let (pptx, messages) = compile(&world, Target::Pptx);
     assert!(messages.is_empty(), "{messages:?}");
     let slides = text(&pptx, "ppt/slides/slide2.xml");
@@ -780,24 +778,23 @@ fn pptx_embeds_the_face_of_the_footer() {
                     lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
                     [output]\nembed-fonts = true\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source(
-            "main.fsty",
-            "doc { font: \"STIX Two Text\"; }\n\
+    let mut world = support::match_pdf_world(
+        manifest,
+        &[
+            (
+                "main.fsty",
+                "doc { font: \"STIX Two Text\"; }\n\
              slide-master \"Plain\" {\n  \
                body { font: \"STIX Two Text\"; }\n  \
                footer { content: field(doc.title) \" \\u{b7} Vex \" slide-number(); }\n\
              }\n",
-        )
-        .unwrap();
-    world
-        .set_source(
-            "main.fol",
-            "#doc(title: [Quokka])\n\n#slide[\n  *A ball.*\n]\n",
-        )
-        .unwrap();
+            ),
+            (
+                "main.fol",
+                "#doc(title: [Quokka])\n\n#slide[\n  *A ball.*\n]\n",
+            ),
+        ],
+    );
     let (pptx, messages) = compile(&world, Target::Pptx);
     assert!(messages.is_empty(), "{messages:?}");
     let master = text(&pptx, "ppt/slideMasters/slideMaster1.xml");
@@ -868,15 +865,16 @@ fn stix_deck(css: &str, source: &str) -> (Vec<u8>, Vec<String>) {
                     lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
                     [output]\nembed-fonts = true\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source(
-            "main.fsty",
-            &format!("doc {{ font: \"STIX Two Text\"; }}\n{css}"),
-        )
-        .unwrap();
-    world.set_source("main.fol", source).unwrap();
+    let world = support::match_pdf_world(
+        manifest,
+        &[
+            (
+                "main.fsty",
+                &format!("doc {{ font: \"STIX Two Text\"; }}\n{css}"),
+            ),
+            ("main.fol", source),
+        ],
+    );
     compile(&world, Target::Pptx)
 }
 

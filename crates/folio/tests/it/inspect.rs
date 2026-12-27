@@ -6,9 +6,12 @@
 use folio::inspect::{self, BodyShape};
 use folio::{Name, Target, World};
 
-const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en-GB\"\n\n\
-                        [variants.paper]\ntargets = [\"pdf\"]\n";
+use super::support::{self, manifest};
+
+const MANIFEST: &str = manifest!(
+    "[components]\nexam = {}\n\n",
+    "lang = \"en-GB\"\n\n[variants.paper]\ntargets = [\"pdf\"]\n"
+);
 
 const MAIN: &str = "= Forces\n\n*a*_b_\n\n\
                     #exam.question(marks: 3, class: \"wide tight\")[\n\
@@ -24,11 +27,7 @@ const DECL: &str = "#element callout(title: str, tone: str = \"calm\") {\n  kind
                     body: blocks\n}\n\n";
 
 fn world() -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world
-        .set_source("main.fol", &format!("{DECL}{MAIN}"))
-        .unwrap();
-    world
+    support::world(MANIFEST, &[("main.fol", &format!("{DECL}{MAIN}"))])
 }
 
 /// A byte of `MAIN` as a byte of the source.

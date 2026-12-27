@@ -2,10 +2,10 @@
 //! §5.1, D-2054-1, #2054): a paragraph of its own after all the element
 //! holds, styled by the part `trailer`, never alone on a page.
 
-use std::io::{Cursor, Read};
-
-use folio::{BuildKey, Fragment, FragmentItem, GlyphRun, Pages, ReportItem, Target, World};
+use folio::{BuildKey, Pages, ReportItem, Target, World};
 use folio_component::Point;
+
+use super::support::{glyph_runs as walk, text_parts as parts};
 
 const MANIFEST: &str = r#"
 [project]
@@ -43,17 +43,6 @@ fn world(main: &str, sheet: &str) -> World {
         .set_source("styles/main.fsty", &format!("{PAGE}{sheet}"))
         .unwrap();
     world
-}
-
-fn walk(fragment: &Fragment, at: Point, out: &mut Vec<(GlyphRun, Point)>) {
-    for (pos, item) in &fragment.items {
-        let origin = at + *pos;
-        match item {
-            FragmentItem::Group(group) => walk(group, origin, out),
-            FragmentItem::Text(run) => out.push((run.clone(), origin)),
-            _ => {}
-        }
-    }
 }
 
 /// The lines of each page: the texts of the runs on one baseline, joined,
@@ -380,18 +369,4 @@ fn a_trailer_below_a_heading_is_no_heading_in_word() {
     let headings = document.matches("w:pStyle w:val=\"Heading").count();
     assert_eq!(headings, 1, "{document}");
     assert!(document.contains("(10 minutes)"));
-}
-
-/// The XML parts of an Office file, by name.
-fn parts(bytes: &[u8]) -> Vec<(String, String)> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-    let mut out = Vec::new();
-    for i in 0..archive.len() {
-        let mut file = archive.by_index(i).unwrap();
-        let mut text = String::new();
-        if file.read_to_string(&mut text).is_ok() {
-            out.push((file.name().unwrap().into_owned(), text));
-        }
-    }
-    out
 }

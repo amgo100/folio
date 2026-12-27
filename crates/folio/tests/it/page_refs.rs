@@ -6,22 +6,17 @@
 
 use folio::{Target, World};
 
-fn manifest(lang: &str) -> String {
-    format!(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-         lang = \"{lang}\"\nstyles = [\"styles/main.fsty\"]\n"
-    )
-}
+use super::support::{self, manifest_in as manifest};
 
 fn world(style: &str, text: &str) -> World {
     world_in("en", style, text)
 }
 
 fn world_in(lang: &str, style: &str, text: &str) -> World {
-    let mut world = World::new(&manifest(lang)).unwrap();
-    world.set_source("styles/main.fsty", style).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(
+        &manifest(lang),
+        &[("styles/main.fsty", style), ("main.fol", text)],
+    )
 }
 
 fn paragraphs(world: &World, target: Target) -> Vec<String> {

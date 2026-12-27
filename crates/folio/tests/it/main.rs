@@ -209,6 +209,7 @@ mod style;
 mod style_checks;
 mod style_edit;
 mod style_values;
+mod support;
 mod switches;
 mod table_widths;
 mod target_mappings;

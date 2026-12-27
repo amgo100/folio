@@ -3,7 +3,9 @@
 //! `#except-variant`, placeholders, the references to what a variant does
 //! not show (§4.5), and the lint `variant-condition`.
 
-use folio::{Compiled, Name, Severity, Target, World};
+use folio::{Compiled, Severity, Target, World};
+
+use super::support::{name, variant_paragraphs as paragraphs};
 
 fn manifest(extra: &str) -> String {
     format!(
@@ -26,21 +28,6 @@ fn world_with(extra: &str, style: &str, markscheme: &str, text: &str) -> World {
         .unwrap();
     world.set_source("main.fol", text).unwrap();
     world
-}
-
-fn name(variant: &str) -> Name {
-    Name::new(variant).unwrap()
-}
-
-/// The text of every paragraph a variant sets.
-fn paragraphs(world: &World, variant: &str) -> Vec<String> {
-    folio::text(world, Target::Pdf, Some(&name(variant)))
-        .unwrap()
-        .unwrap()
-        .paragraphs
-        .iter()
-        .map(|p| p.shaped.text().replace('\u{a0}', "~"))
-        .collect()
 }
 
 fn compile(world: &World, variant: &str) -> Compiled {

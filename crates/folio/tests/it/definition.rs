@@ -4,8 +4,9 @@
 use folio::World;
 use folio::definition::{self, Target};
 
-const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en-GB\"\n";
+use super::support::{self, manifest};
+
+const MANIFEST: &str = manifest!("[components]\nexam = {}\n\n", "lang = \"en-GB\"\n");
 
 #[test]
 fn a_component_element_has_a_schema_page() {
@@ -35,14 +36,16 @@ fn a_component_element_has_a_schema_page() {
 #[test]
 fn a_declaration_no_build_reads_is_left_out() {
     let main = "#element aside() {\n  kind: block\n}\n\n#aside[A]\n";
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world
-        .set_source(
-            "drafts/aside.fol",
-            "#element aside() {\n  kind: inline\n}\n",
-        )
-        .unwrap();
+    let world = support::world(
+        MANIFEST,
+        &[
+            ("main.fol", main),
+            (
+                "drafts/aside.fol",
+                "#element aside() {\n  kind: inline\n}\n",
+            ),
+        ],
+    );
     let at = main.find("#aside[").unwrap() + 2;
     assert_eq!(
         definition::definition(&world, "main.fol", at),

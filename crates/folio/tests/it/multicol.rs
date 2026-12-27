@@ -6,7 +6,11 @@
 //! here against the first-party component, which every world has.
 
 use folio::{Diagnostic, Page, Pages, World};
-use folio_component::{Abs, Fragment, Point, Target};
+use folio_component::{Abs, Fragment, Point};
+
+use super::support::{
+    self, WORDS, diagnostics, mixed_prose as prose, page_runs, page_text, pages, pdf, x_of,
+};
 
 const MANIFEST: &str = "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n";
@@ -22,33 +26,6 @@ const SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm
 
 /// The project's element that holds a set, as a teacher declares one.
 const ELEMENT: &str = "#element set() {\n  kind: block\n  body: blocks\n}\n\n";
-
-const WORDS: &[&str] = &[
-    "force",
-    "energy",
-    "momentum",
-    "the",
-    "of",
-    "a",
-    "field",
-    "charge",
-    "is",
-    "and",
-    "wave",
-    "particle",
-    "mass",
-    "velocity",
-    "in",
-    "acceleration",
-];
-
-/// `words` words of prose, different for each seed.
-fn prose(seed: usize, words: usize) -> String {
-    (0..words)
-        .map(|i| WORDS[(seed * 7 + i * 3 + i / 5) % WORDS.len()])
-        .collect::<Vec<_>>()
-        .join(" ")
-}
 
 /// A paragraph before a column set of `paragraphs` paragraphs, and one
 /// after it.
@@ -67,67 +44,11 @@ fn document(paragraphs: usize, class: &str) -> String {
 }
 
 fn world_with(main: &str, sheet: &str) -> World {
-    let mut world = World::builder().build(MANIFEST, None).unwrap();
-    world.set_source("main.fsty", sheet).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fsty", sheet), ("main.fol", main)])
 }
 
 fn world(main: &str) -> World {
     world_with(main, SHEET)
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
-}
-
-fn pdf(world: &World) -> Vec<u8> {
-    let compiled = folio::compile(world, Target::Pdf, None).unwrap();
-    compiled.output.expect("a PDF").to_vec()
-}
-
-/// The glyph runs of a fragment and its descendants, with their origins on
-/// the page.
-fn runs(fragment: &Fragment, at: Point, out: &mut Vec<(Point, String)>) {
-    for (pos, item) in &fragment.items {
-        let p = Point::new(at.x + pos.x, at.y + pos.y);
-        match item {
-            folio::FragmentItem::Group(group) => runs(group, p, out),
-            folio::FragmentItem::Text(run) => out.push((p, run.text.to_string())),
-            _ => {}
-        }
-    }
-}
-
-fn page_runs(page: &Page) -> Vec<(Point, String)> {
-    let mut out = Vec::new();
-    runs(&page.fragment, Point::zero(), &mut out);
-    out
-}
-
-/// The text of a page's runs, in drawing order.
-fn page_text(page: &Page) -> String {
-    page_runs(page)
-        .into_iter()
-        .map(|(_, t)| t)
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// The leftmost x of the runs of a page that hold `needle`.
-fn x_of(page: &Page, needle: &str) -> Option<Abs> {
-    page_runs(page)
-        .into_iter()
-        .filter(|(_, t)| t.contains(needle))
-        .map(|(p, _)| p.x)
-        .reduce(Abs::min)
 }
 
 /// The vertical lines among the shapes of a fragment and its descendants:

@@ -5,7 +5,9 @@
 //! heights layout gives them, for the Office writers; and nothing of what
 //! they leave out reaching the output (SPEC §6.4).
 
-use folio::{Abs, Compiled, Fragment, FragmentItem, Name, Pages, Point, Severity, Target, World};
+use folio::{Abs, Compiled, Fragment, FragmentItem, Pages, Severity, Target, World};
+
+use super::support::{self, name, runs_of_pages as runs, variant_pages as pages};
 
 /// A5 with 15mm margins: a body of 118mm by 180mm. The figures these tests
 /// hide stay where they are written in every variant, as a float hidden in
@@ -21,25 +23,14 @@ fn world(style: &str, markscheme: &str, text: &str) -> World {
                     [variants.exam]\ntargets = [\"pdf\", \"docx\"]\n\n\
                     [variants.markscheme]\ntargets = [\"pdf\"]\n\
                     styles = [\"styles/markscheme.fsty\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world
-        .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
-        .unwrap();
-    world
-        .set_source("styles/markscheme.fsty", markscheme)
-        .unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
-}
-
-fn name(variant: &str) -> Name {
-    Name::new(variant).unwrap()
-}
-
-fn pages(world: &World, variant: &str) -> Pages {
-    folio::pages(world, Target::Pdf, Some(&name(variant)))
-        .unwrap()
-        .unwrap()
+    support::world(
+        manifest,
+        &[
+            ("styles/main.fsty", &format!("{PAGE}{style}")),
+            ("styles/markscheme.fsty", markscheme),
+            ("main.fol", text),
+        ],
+    )
 }
 
 fn compile(world: &World, variant: &str) -> Compiled {
@@ -58,41 +49,7 @@ fn diagnostics(world: &World, variant: &str) -> Vec<String> {
 
 /// A paragraph of `n` words.
 fn prose(n: usize) -> String {
-    let words = ["force", "energy", "momentum", "field", "charge", "wave"];
-    let mut out = String::from("Text");
-    for i in 0..n {
-        out.push(' ');
-        out.push_str(words[i % words.len()]);
-    }
-    out.push('.');
-    out
-}
-
-/// Every glyph run on the pages: its page, where its baseline starts on
-/// the page, and its text.
-fn runs(pages: &Pages) -> Vec<(usize, Point, String)> {
-    fn walk(fragment: &Fragment, at: Point, page: usize, out: &mut Vec<(usize, Point, String)>) {
-        for (pos, item) in &fragment.items {
-            let here = Point::new(at.x + pos.x, at.y + pos.y);
-            match item {
-                FragmentItem::Group(group) => walk(group, here, page, out),
-                FragmentItem::Text(run) => {
-                    let text: String = run
-                        .glyphs
-                        .iter()
-                        .map(|g| &run.text[g.range.start as usize..g.range.end as usize])
-                        .collect();
-                    out.push((page, here, text));
-                }
-                _ => {}
-            }
-        }
-    }
-    let mut out = Vec::new();
-    for (i, page) in pages.pages.iter().enumerate() {
-        walk(&page.fragment, Point::zero(), i, &mut out);
-    }
-    out
+    support::prose("Text", n)
 }
 
 /// All the text the pages show.
@@ -1013,23 +970,21 @@ fn shared_numbers_do_not_count_measured_content_twice() {
                     styles = [\"styles/markscheme.fsty\"]\n\n\
                     [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
                     shared-counters = [\"figure\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world
-        .set_source(
-            "styles/main.fsty",
-            &format!("{PAGE}figure.h {{ display: hidden; }}\n"),
-        )
-        .unwrap();
-    world
-        .set_source("styles/markscheme.fsty", "figure.h { display: block; }\n")
-        .unwrap();
-    world
-        .set_source(
-            "main.fol",
-            "#figure[A.] <a>\n\n#figure(class: \"h\")[#figure[Inner.] <inner>\n\nSee @inner.]\n\n\
+    let world = support::world(
+        manifest,
+        &[
+            (
+                "styles/main.fsty",
+                &format!("{PAGE}figure.h {{ display: hidden; }}\n"),
+            ),
+            ("styles/markscheme.fsty", "figure.h { display: block; }\n"),
+            (
+                "main.fol",
+                "#figure[A.] <a>\n\n#figure(class: \"h\")[#figure[Inner.] <inner>\n\nSee @inner.]\n\n\
              #figure[Last.] <last>\n\nSee @inner and @last.\n",
-        )
-        .unwrap();
+            ),
+        ],
+    );
     let markscheme = shown(&pages(&world, "markscheme")).replace('\u{a0}', " ");
     assert!(
         markscheme.contains("Figure 3") && markscheme.contains("Figure 4"),

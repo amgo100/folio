@@ -2,9 +2,9 @@
 //! Word's ordinary means in cases the corpus does not show. The corpus's
 //! documents are checked by `folio-testkit`'s `office_editable.rs`.
 
-use std::io::{Cursor, Read};
-
 use folio::{BuildKey, Name, ReportItem, Target, World};
+
+use super::support;
 
 /// The document and styles parts of a document of `text`.
 fn compile(styles: &str, text: &str) -> (String, String) {
@@ -17,13 +17,7 @@ fn compile(styles: &str, text: &str) -> (String, String) {
         compiled.diagnostics
     );
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut part = |name: &str| {
-        let mut text = String::new();
-        let mut file = archive.by_name(name).unwrap();
-        file.read_to_string(&mut text).unwrap();
-        text
-    };
+    let part = |name: &str| support::read_part(&bytes, name);
     (part("word/document.xml"), part("word/styles.xml"))
 }
 

@@ -5,6 +5,8 @@
 
 use folio::{Target, World};
 
+use super::support;
+
 /// A5 with 15mm margins.
 const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
                     margin-inner: 15mm; margin-outer: 15mm; }\n\
@@ -21,20 +23,17 @@ const FIELD: &str = "field { background: #e8eef7; border-radius: 6pt; padding: 8
 fn world(style: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n[components]\nmulticol = {}\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world
-        .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
-        .unwrap();
-    world
-        .set_source("main.fol", &format!("{DECLS}{text}"))
-        .unwrap();
-    world
+    support::match_pdf_world(
+        manifest,
+        &[
+            ("styles/main.fsty", &format!("{PAGE}{style}")),
+            ("main.fol", &format!("{DECLS}{text}")),
+        ],
+    )
 }
 
 /// Word's document part of a build, and its diagnostics.
 fn document(world: &World) -> (String, Vec<String>) {
-    use std::io::Read;
     let built = folio::compile(world, Target::Docx, None).unwrap();
     let messages = built
         .diagnostics
@@ -42,10 +41,7 @@ fn document(world: &World) -> (String, Vec<String>) {
         .map(|d| d.message.to_string())
         .collect();
     let bytes = built.output.expect("a DOCX file");
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
-    let mut file = archive.by_name("word/document.xml").unwrap();
-    let mut text = String::new();
-    file.read_to_string(&mut text).unwrap();
+    let text = support::read_part(&bytes, "word/document.xml");
     (text, messages)
 }
 

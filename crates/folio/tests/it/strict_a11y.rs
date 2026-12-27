@@ -5,19 +5,12 @@
 
 use folio::{Diagnostic, Name, Severity, Target, World};
 
-const MANIFEST: &str = "\
-[components]
-plot = {}
+use super::support::manifest;
 
-[project]
-entry = \"main.fol\"
-edition = \"2027\"
-compiler = \"0.0.0\"
-lang = \"en\"
-
-[variants.paper]
-targets = [\"pdf\", \"docx\", \"pptx\"]
-";
+const MANIFEST: &str = manifest!(
+    "[components]\nplot = {}\n\n",
+    "lang = \"en\"\n\n[variants.paper]\ntargets = [\"pdf\", \"docx\", \"pptx\"]\n"
+);
 
 const SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"10\">\
                    <rect width=\"20\" height=\"10\"/></svg>";

@@ -5,9 +5,9 @@
 //! and even pages' own where the document has them; named masters and
 //! odd-page breaks starting sections.
 
-use std::io::{Cursor, Read};
-
 use folio::{BuildKey, Name, ReportItem, Target, World};
+
+use super::support::{compile_docx as compile, part, sections};
 
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
@@ -27,48 +27,6 @@ fn world(styles: &str, text: &str) -> World {
         .unwrap();
     world.set_source("main.fol", text).unwrap();
     world
-}
-
-/// The compiled file's parts, by name, and the build's diagnostics.
-fn compile(world: &World) -> (Vec<(String, String)>, Vec<String>) {
-    let variant = Name::new("notes").unwrap();
-    let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
-    let messages = compiled
-        .diagnostics
-        .iter()
-        .map(|d| d.message.to_string())
-        .collect();
-    let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let parts = (0..archive.len())
-        .map(|i| {
-            let mut file = archive.by_index(i).unwrap();
-            let name = file.name().unwrap().into_owned();
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).unwrap();
-            (name, String::from_utf8_lossy(&data).into_owned())
-        })
-        .collect();
-    (parts, messages)
-}
-
-fn part<'a>(parts: &'a [(String, String)], name: &str) -> &'a str {
-    &parts
-        .iter()
-        .find(|(n, _)| n == name)
-        .unwrap_or_else(|| panic!("no part {name}"))
-        .1
-}
-
-/// The `w:sectPr` elements of the document, in order.
-fn sections(document: &str) -> Vec<&str> {
-    document
-        .match_indices("<w:sectPr>")
-        .map(|(at, _)| {
-            let end = document[at..].find("</w:sectPr>").unwrap() + at;
-            &document[at..end]
-        })
-        .collect()
 }
 
 /// The part a section's reference of `kind` (`headerReference` or

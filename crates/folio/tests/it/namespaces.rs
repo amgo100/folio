@@ -5,6 +5,8 @@
 
 use folio::{Diagnostic, Severity, Target, World};
 
+use super::support::diagnostics;
+
 const PACKAGE: &str = "[package]\nname = \"@school/house\"\nversion = \"1.0.0\"\n\
                        folio-component = \"1\"\nedition = \"2027\"\n";
 
@@ -29,13 +31,6 @@ fn with_code<'a>(found: &'a [Diagnostic], code: &str) -> Vec<&'a Diagnostic> {
         .iter()
         .filter(|d| d.code.as_deref() == Some(code))
         .collect()
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
 }
 
 /// After an upgrade of the package adds `question`, the name bound to the

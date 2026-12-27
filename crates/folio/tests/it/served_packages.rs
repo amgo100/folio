@@ -5,6 +5,8 @@
 use folio::served::{self, PageChanges, Unit};
 use folio::{Severity, Target, World};
 
+use super::support;
+
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
      compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
      [variants.notes]\ntargets = [\"pdf\"]\n\n\
@@ -44,10 +46,10 @@ fn main_text() -> String {
 }
 
 fn world() -> World {
-    let mut world = World::builder().build(MANIFEST, None).unwrap();
-    world.set_source("main.fol", &main_text()).unwrap();
-    world.set_source("main.fsty", SHEET).unwrap();
-    world
+    support::world(
+        MANIFEST,
+        &[("main.fol", &main_text()), ("main.fsty", SHEET)],
+    )
 }
 
 fn errors(world: &World) -> Vec<String> {

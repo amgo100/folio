@@ -4,11 +4,12 @@
 //! project uses by unqualified and qualified names.
 
 use std::fs;
-use std::path::Path;
 
 use folio::style::{NodeName, Styled, StyledNode};
 use folio::{Diagnostic, Severity, Target, World};
 use folio_component::Value;
+
+use super::support::{self, manifest, styled, write};
 
 fn manifest(extra: &str) -> String {
     format!(
@@ -162,10 +163,6 @@ fn located(world: &World) -> Vec<(String, String)> {
             (file, d.message.to_string())
         })
         .collect()
-}
-
-fn styled(world: &World) -> Styled {
-    folio::styles(world, Target::Pdf, None).unwrap().unwrap()
 }
 
 /// The nodes of an element of a namespace, in document order.
@@ -536,10 +533,10 @@ fn errors_in_a_package_name_the_package_and_the_file() {
         "{found:?}"
     );
     // A directory without a manifest.
-    let mut world = World::builder().build(&manifest(""), None).unwrap();
-    world.set_office_mode(folio::OfficeMode::MatchPdf);
-    world.set_source("main.fol", "Text.\n").unwrap();
-    world.set_source("styles/main.fsty", "").unwrap();
+    let world = support::match_pdf_world(
+        &manifest(""),
+        &[("main.fol", "Text.\n"), ("styles/main.fsty", "")],
+    );
     assert_eq!(
         diagnostics(&world),
         [
@@ -620,12 +617,6 @@ fn a_package_s_elements_reach_word_without_warnings() {
     assert!(!compiled.has_errors(), "{found:?}");
 }
 
-fn write(root: &Path, path: &str, text: &str) {
-    let path = root.join(path);
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, text).unwrap();
-}
-
 /// A package outside the project is read under a root that starts with
 /// its name, where no file of the project can be, and diagnostics in it
 /// name that path.
@@ -682,11 +673,7 @@ fn a_package_outside_the_project_is_read_by_the_loader() {
     );
 
     // A manifest that no longer declares it drops its files.
-    write(
-        &root,
-        "folio.toml",
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n",
-    );
+    write(&root, "folio.toml", manifest!(""));
     let update = loader
         .update(&mut world, [root.join("folio.toml")], &mut warnings)
         .unwrap();

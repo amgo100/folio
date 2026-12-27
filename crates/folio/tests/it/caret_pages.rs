@@ -3,18 +3,17 @@
 //! request asks for are those the whole map would lead it to.
 
 use std::collections::BTreeSet;
-use std::path::Path;
 use std::sync::Arc;
 
 use folio::caret::{Bodies, CaretMap, CaretPages, CaretPlace, CaretRange, CaretRequest};
 use folio::loader::Loader;
 use folio::{Fragment, Target, World, span_map};
 
+use super::support;
+
 /// The whole caret map and the pages' maps of every variant of a corpus project.
 fn maps(project: &str) -> Vec<(CaretMap, CaretPages, usize)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/corpus")
-        .join(project);
+    let dir = support::corpus_dir().join(project);
     let mut loader = Loader::new(&dir).unwrap();
     let mut world = loader.world(World::builder()).unwrap();
     loader.load(&mut world, &mut Vec::new()).unwrap();

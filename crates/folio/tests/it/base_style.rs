@@ -2,9 +2,13 @@
 //! cascade, which gives the built-in elements a readable look in a project
 //! without stylesheets, and which every project stylesheet wins over.
 
-use folio::style::{BASE_STYLESHEET, NodeName, Styled, StyledNode};
+use folio::style::{BASE_STYLESHEET, NodeName, StyledNode};
 use folio::{Name, Source, Target, World};
-use folio_component::{Abs, Value};
+use folio_component::Value;
+
+use super::support::manifest;
+
+use super::support::{all, first, get, pt, styled};
 
 /// A document with the built-in elements that the base stylesheet styles.
 const MAIN: &str = "\
@@ -32,8 +36,7 @@ Two paragraphs.
 ";
 
 fn world(manifest_styles: Option<&str>, sheet: &str) -> World {
-    let mut manifest =
-        String::from("[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n");
+    let mut manifest = String::from(manifest!(""));
     if let Some(path) = manifest_styles {
         manifest.push_str(&format!("styles = [\"{path}\"]\n"));
     }
@@ -43,38 +46,6 @@ fn world(manifest_styles: Option<&str>, sheet: &str) -> World {
         world.set_source(path, sheet).unwrap();
     }
     world
-}
-
-fn styled(world: &World) -> Styled {
-    folio::styles(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-fn all<'a>(styled: &'a Styled, element: &str) -> Vec<&'a StyledNode> {
-    styled
-        .nodes()
-        .into_iter()
-        .filter(|n| match &n.name {
-            NodeName::Element(qualified) => qualified.to_string() == element,
-            NodeName::Part(part) => part.as_str() == element,
-            NodeName::Page => element == "page",
-        })
-        .collect()
-}
-
-#[track_caller]
-fn first<'a>(styled: &'a Styled, element: &str) -> &'a StyledNode {
-    all(styled, element)
-        .into_iter()
-        .next()
-        .unwrap_or_else(|| panic!("no `{element}`"))
-}
-
-fn get(styled: &Styled, node: &StyledNode, property: &str) -> Value {
-    styled.value(node, property).cloned().unwrap_or(Value::None)
-}
-
-fn pt(value: f64) -> Value {
-    Value::Length(Abs::pt(value))
 }
 
 fn kw(word: &str) -> Value {
@@ -221,12 +192,7 @@ fn project_stylesheets_win_whatever_their_specificity() {
 fn notes_take_the_documents_style_and_markers_their_anchors() {
     // A note looks the same wherever its anchor is (SPEC §7.8, D-327-1 =
     // A), and the marker at the anchor scales with it (D-327-3 = B).
-    let mut world = World::builder()
-        .build(
-            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n",
-            None,
-        )
-        .unwrap();
+    let mut world = World::builder().build(manifest!(""), None).unwrap();
     world
         .set_source(
             "main.fol",

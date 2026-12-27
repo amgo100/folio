@@ -3,18 +3,17 @@
 //! names the component and the line of `folio.toml` to add, with a fix
 //! that adds it.
 
-use folio::{Target, World};
+use folio::Target;
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"main.fsty\"]\n";
+use super::support::{self, manifest};
+
+const MANIFEST: &str = manifest!("lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n");
 
 /// The `component-undeclared` diagnostics of a build of `main` and
 /// `sheet`: each message, whether it is an error, and the text each fix
 /// inserts.
 fn undeclared(main: &str, sheet: &str) -> Vec<(String, bool, Vec<String>)> {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world.set_source("main.fsty", sheet).unwrap();
+    let world = support::world(MANIFEST, &[("main.fol", main), ("main.fsty", sheet)]);
     folio::compile(&world, Target::Pdf, None)
         .unwrap()
         .diagnostics
@@ -119,19 +118,16 @@ fn an_element_of_the_project_keeps_its_class_selector() {
 
 #[test]
 fn a_declared_component_has_no_such_diagnostics() {
-    let mut world = World::new(&format!(
-        "{MANIFEST}\n[components]\nexam = {{}}\nmulticol = {{}}\n"
-    ))
-    .unwrap();
-    world
-        .set_source("main.fol", "#question(marks: 2)[Find it.]\n")
-        .unwrap();
-    world
-        .set_source(
-            "main.fsty",
-            "question { color: #c00000; }\nexam.part { color: #c00000; }\ndoc { multicol.columns: 2; }\n",
-        )
-        .unwrap();
+    let world = support::world(
+        &format!("{MANIFEST}\n[components]\nexam = {{}}\nmulticol = {{}}\n"),
+        &[
+            ("main.fol", "#question(marks: 2)[Find it.]\n"),
+            (
+                "main.fsty",
+                "question { color: #c00000; }\nexam.part { color: #c00000; }\ndoc { multicol.columns: 2; }\n",
+            ),
+        ],
+    );
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
     assert!(
         compiled
