@@ -15,7 +15,7 @@
 // LaTeX formula always is, and a screen reader hears the formula and its
 // caret (`math-access.ts`).
 
-import type { EditorSession } from "@folio/editor";
+import { type EditorSession, mapThrough } from "@folio/editor";
 import type { FolioEditorElement } from "@folio/editor/element";
 import {
   type CaretMapData, type EditEvent as MathEvent, type MathCaret, type MathCore, type MathEdit, MathEditor,
@@ -23,11 +23,11 @@ import {
 } from "@folio/math-editor";
 import type { Build, SourceAt } from "@folio/panels";
 import type { Overlay } from "@folio/viewer";
-import type { FolioPageElement } from "@folio/viewer/element";
 
 import type { EditEvent } from "../shared/messages.ts";
 import { keepClipboard, type OverlayLayers } from "./drawing.ts";
 import { MathAnnouncer, MathSourceBar } from "./math-access.ts";
+import { capture, type PagePlace, placeAt } from "./on-pages.ts";
 
 /** What the maths editor calls of the core process (`windowApi` in `studio-core.ts`). */
 export interface MathsCore {
@@ -98,13 +98,9 @@ export class MathEditing {
       if (!(e instanceof Closed)) onError(e);
     };
     this.sourceBar = new MathSourceBar(document.body, this.onError);
-    const on = <K extends keyof HTMLElementEventMap>(type: K, f: (e: HTMLElementEventMap[K]) => void) => {
-      editor.addEventListener(type, f, { capture: true });
-      this.stops.push(() => editor.removeEventListener(type, f, { capture: true }));
-    };
-    on("dblclick", (e) => void this.openAt(e).catch(this.onError));
-    on("pointerdown", (e) => this.down(e));
-    on("keydown", (e) => this.key(e));
+    capture(editor, this.stops, "dblclick", (e) => void this.openAt(e).catch(this.onError));
+    capture(editor, this.stops, "pointerdown", (e) => this.down(e));
+    capture(editor, this.stops, "keydown", (e) => this.key(e));
     this.stops.push(keepClipboard(editor, (e) => {
       if (!this.leaving) return this.open;
       // What is pasted waits as keys do, and then goes to the page.
@@ -414,7 +410,7 @@ export class MathEditing {
     // A LaTeX formula has no caret of its own: it is found by its start.
     const formula = math.state.formula;
     const from = math.state.caret?.at ?? (formula ? formula.range.start + 1 : null);
-    const at = from === null ? null : mapThrough(from, changes);
+    const at = from === null ? null : mapThrough(from, changes, "insertion", "start");
     // A formula open as source stays so, its field showing the new source.
     const source = this.sourceBar.shown;
     if (at === null || !(await math.open(at)) || this.math !== math) {
@@ -426,15 +422,6 @@ export class MathEditing {
     if (!source || this.sourceBar.busy) return;
     if (math.state.mode !== "source" && (await math.toggleSource()) !== "source") return;
     if (this.math === math) this.showSource(math, false);
-  }
-
-  /** The page and point of the pages under a pointer event, or null. */
-  private at(e: MouseEvent): { page: number; x: number; y: number } | null {
-    const pages = [...this.editor.shadowRoot?.querySelectorAll("folio-page") ?? []] as FolioPageElement[];
-    const path = e.composedPath();
-    const page = pages.findIndex((p) => path.includes(p));
-    const at = page < 0 ? null : pages[page]!.pointAt(e.clientX, e.clientY);
-    return at ? { page, x: at.x, y: at.y } : null;
   }
 
   /**
@@ -455,7 +442,7 @@ export class MathEditing {
 
   /** Opens the formula double-clicked, where there is one, its caret at the click. */
   private async openAt(e: MouseEvent): Promise<void> {
-    const at = this.at(e);
+    const at = placeAt(this.editor, e);
     if (!at) return;
     // What was typed in the formula open before is written first. The lines
     // may have moved since: what was pressed is found where it stands then.
@@ -556,7 +543,7 @@ export class MathEditing {
   /** A press inside the formula places its caret; one outside closes it. */
   private down(e: PointerEvent): void {
     if (e.button > 0) return;
-    const at = this.at(e);
+    const at = placeAt(this.editor, e);
     const take = () => {
       e.stopImmediatePropagation();
       e.preventDefault();
@@ -630,7 +617,7 @@ export class MathEditing {
   }
 
   /** Whether a point stands on a line of the formula, within its glyphs' extent. */
-  private inside(f: MathFormula, path: string, at: { page: number; x: number; y: number }): boolean {
+  private inside(f: MathFormula, path: string, at: PagePlace): boolean {
     const map = this.map();
     const file = map.paths.indexOf(path);
     return map.segments.some((s) => {
@@ -710,23 +697,4 @@ function waits(e: KeyboardEvent, altGraph: boolean): boolean {
   if (types(e, altGraph)) return true;
   if ([...e.key].length > 1) return !e.altKey && /^(?:Arrow|Home$|End$|Backspace$|Delete$|Enter$|Escape$)/u.test(e.key);
   return !e.altKey && (["z", "y", "a", "b", "i"].includes(e.key.toLowerCase()) || (e.shiftKey && /^Digit[0-8]$/u.test(e.code)));
-}
-
-const encoder = new TextEncoder();
-
-/** Where byte `at` goes through an editing event's changes: a byte inside a replaced range goes to its start. */
-function mapThrough(at: number, changes: { start: number; end: number; text: string }[][]): number {
-  for (const edit of changes) {
-    let shift = 0;
-    let to = -1;
-    for (const r of edit) {
-      if (at >= r.end) shift += encoder.encode(r.text).length - (r.end - r.start);
-      else {
-        if (at > r.start) to = r.start + shift;
-        break;
-      }
-    }
-    at = to >= 0 ? to : at + shift;
-  }
-  return at;
 }
