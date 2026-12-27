@@ -8,12 +8,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::Args;
-use folio::loader::{LoadError, Loader};
 use folio::promote::{PromoteTo, apply, promote};
 use folio::{Diagnostic, World};
 
 use super::build::{Report, error};
-use super::{Color, DiagnosticsFormat, FAILURE, project, toolchain};
+use super::project::{self, Opened};
+use super::{Color, DiagnosticsFormat, FAILURE, toolchain};
 
 /// The arguments of `folio promote`.
 #[derive(Debug, Args)]
@@ -108,37 +108,33 @@ fn run(args: &PromoteArgs, report: &mut Report) -> bool {
             ),
         );
     };
-    let root = match project::find_root(args.root.as_deref()) {
-        Ok(root) => root,
-        Err(message) => return fail(report, message),
-    };
-    let mut loader = match Loader::new(&root) {
-        Ok(loader) => loader,
-        Err(e) => return fail(report, e.to_string()),
-    };
-    let entry = match project::entry(&root, args.entry.as_deref()) {
-        Ok(entry) => entry,
-        Err(message) => return fail(report, message),
-    };
-    let mut world = match loader.world(World::builder().entry(entry)) {
-        Ok(world) => world,
-        Err(LoadError::Project(errors)) => {
-            report.diagnostics(&errors.files, &errors.diagnostics);
+    let opened = project::open(
+        args.root.as_deref(),
+        args.entry.as_deref(),
+        World::builder(),
+    );
+    let mut project = match opened {
+        Ok(project) => project,
+        Err(errors) => {
+            report.refuse(&errors);
             return true;
         }
-        Err(e) => return fail(report, e.to_string()),
     };
     let mut diagnostics: Vec<Diagnostic> =
-        toolchain::check(world.manifest(), args.compiler.is_some())
+        toolchain::check(project.world.manifest(), args.compiler.is_some())
             .into_iter()
             .collect();
     if diagnostics.iter().any(Diagnostic::is_error) {
-        report.diagnostics(&world, &diagnostics);
+        report.diagnostics(&project.world, &diagnostics);
         return true;
     }
-    if let Err(e) = loader.load(&mut world, &mut diagnostics) {
-        return fail(report, e.to_string());
+    if let Err(errors) = project.load(&mut diagnostics) {
+        report.refuse(&errors);
+        return true;
     }
+    let Opened {
+        root, mut world, ..
+    } = project;
     report.diagnostics(&world, &diagnostics);
 
     // The path as the project names it, from the directory it is given in.
