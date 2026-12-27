@@ -707,7 +707,7 @@ dependencies = [
  "folio-draw",
  "folio-fonts",
  "folio-math",
- "gif",
+ "folio-render",
  "hayro-svg",
  "krilla",
  "krilla-svg",
