@@ -321,4 +321,4 @@
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 69518 bytes, sha256 6aa18335f087a9ff038bacba5cb3f793eb4b7fd4ea2e9e9c91720b3c9c59e197
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-33173 bytes, sha256 4962ad58f9ca6c8bb2d34bba09b363fd7924fbf748e5828914c4bd412d5d436d
+33173 bytes, sha256 ad1779ebd6d7f600ad94c227bfcb93dcfd8481fdf082829517b1a6bd22a7cdeb

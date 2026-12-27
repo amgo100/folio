@@ -861,7 +861,7 @@
 == ppt/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 133767 bytes, sha256 f28fa6bd303e1ba7e2c3da2d225bc0efd25cd72efb1135d3c9da3c9473f16c0f
 == ppt/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-34024 bytes, sha256 06dbfe3461f26be38818e6c2fcd9fe86ca2dee6bdad718875c4ca05557ac9475
+34024 bytes, sha256 4a3eff96ad6131115e85ab8051547efddd88ddacce21b939f74ffd398bfcc478
 == ppt/tableStyles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>
