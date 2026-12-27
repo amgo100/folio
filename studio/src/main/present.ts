@@ -18,6 +18,8 @@ export class PresentWindows {
   private windows = new Map<Role, BrowserWindow>();
   /** The id of the presentation running, which the core's messages name. */
   private id = 0;
+  /** Told once the presentation running has ended. */
+  private onEnd: (() => void) | null = null;
   private readonly preload: string;
   private readonly toCore: (message: MainMessage, ports: MessagePortMain[]) => void;
   private readonly show: boolean;
@@ -38,9 +40,14 @@ export class PresentWindows {
     return this.windows.get(role) ?? null;
   }
 
-  /** Presents `variant`, ending a presentation that runs. */
-  start(variant: string | null, start: SlideStep | null = null): void {
+  /**
+   * Presents `variant`, ending a presentation that runs. `onEnd` is told
+   * once this one has ended, unless another took its place.
+   */
+  start(variant: string | null, start: SlideStep | null = null, onEnd: (() => void) | null = null): void {
+    this.onEnd = null;
     this.end();
+    this.onEnd = onEnd;
     this.id += 1;
     const displays = screen.getAllDisplays();
     const primary = screen.getPrimaryDisplay();
@@ -61,6 +68,9 @@ export class PresentWindows {
     if (windows.length > 0) this.toCore({ type: "present-end", id: this.id }, []);
     this.windows.clear();
     for (const w of windows) if (!w.isDestroyed()) w.close();
+    const told = this.onEnd;
+    this.onEnd = null;
+    told?.();
   }
 
   /** Whether `contents` is a presentation window's. */
