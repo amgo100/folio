@@ -890,7 +890,7 @@ fn ruled(cx: &mut Cx<'_>, block: &TextBlock, boxed: &BlockBox) -> bool {
         ..Rule::new(stroke_border(stroke))
     };
     let whole = whole_space(cx, block);
-    for n in 0..rules.count as usize {
+    for n in 0..rules.count {
         let page = std::mem::take(&mut state(cx).page_break);
         let format = ParagraphFormat {
             page_break_before: page.then_some(true),
@@ -908,7 +908,7 @@ fn ruled(cx: &mut Cx<'_>, block: &TextBlock, boxed: &BlockBox) -> bool {
             0,
             Vec::new(),
         );
-        keep_line(cx, keeps_line(whole, n, rules.count as usize));
+        keep_line(cx, keeps_line(whole, n, rules.count));
     }
     true
 }

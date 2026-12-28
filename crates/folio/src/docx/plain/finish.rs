@@ -92,21 +92,19 @@ pub(in crate::docx) fn finish(
     let mut aside: Vec<Range<usize>> = (cx.notes.boxed(|_| false).into_iter())
         .chain(cx.notes.footnoted())
         .collect();
-    let mut tables = HashSet::new();
+    let mut tables: Vec<Range<usize>> = Vec::new();
     for (at, mark) in marks.iter().enumerate() {
         let Some(k) = *mark else { continue };
         let end = super::content_of(cx, at, k).end.max(at + 1);
         match containers[k].kind {
             Kind::Wrapped { .. } => aside.push(at..end),
-            _ => {
-                tables.insert(end);
-            }
+            _ => tables.push(at..end),
         }
     }
     let kept: HashSet<usize> = (std::mem::take(&mut state(cx).kept).into_iter())
         .map(|mut end| {
-            while !tables.contains(&end)
-                && let Some(aside) = aside.iter().find(|a| a.start < end && end <= a.end)
+            while let Some(aside) = aside.iter().find(|a| a.start < end && end <= a.end)
+                && !(tables.iter()).any(|t| t.end == end && t.start < aside.start)
             {
                 end = aside.start;
             }

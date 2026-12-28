@@ -516,6 +516,8 @@ fn what_stands_beside_the_text_is_not_its_end() {
     let text = "#question[\nStem.\n\n#part(marks: 2)[\nFind.\n\n#answer(lines: 3)[A.]\n\n\
                 #figure(caption: [Cap.])[Drawing.]\n]\n]\n";
     assert_eq!(kept_in(wrap, text, "AnswerLine"), [true; 3]);
+    let holds_grid = text.replace("Drawing.", &format!("\n{}", grid("5 N")));
+    assert_eq!(kept_in(wrap, &holds_grid, "AnswerLine"), [true; 3]);
 
     let border = "figure { border: 1pt solid #112233; padding: 5pt; }\n";
     let nested = question(&format!("#figure[\n{}]\n", grid("5 N")));
