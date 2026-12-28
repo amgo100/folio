@@ -18,6 +18,8 @@ export interface SavingHost extends WindowHost {
   readonly drawing: DrawingEditing | null;
   /** Shows the document's state; with `keep`, a message in the status bar stays. */
   showState(keep?: boolean): void;
+  /** Says a problem, which ends no conflict with the disk. */
+  problem(text: string): void;
   /** Says a finished step's status later, unless a newer message came. */
   statusLater(): (text: string) => void;
 }
@@ -119,7 +121,7 @@ export class Saving {
     }
     // Another project opened meanwhile.
     if (this.host.session !== session) return;
-    if (failed.length > 0) this.host.status(`Not saved: ${failed.join("; ")}`);
+    if (failed.length > 0) this.host.problem(`Not saved: ${failed.join("; ")}`);
     else say(saved.length === 0 ? "Nothing to save." : `Saved ${saved.join(", ")}.`);
   }
 

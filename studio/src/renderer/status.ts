@@ -56,7 +56,7 @@ export class StatusBar {
     element("status").textContent = text;
   }
 
-  /** Says a problem the main process reports: a message, which ends no conflict with the disk. */
+  /** Says a problem, with the disk or in the main process: a message, which ends no conflict with the disk. */
   problem(text: string): void {
     this.messages += 1;
     element("status").textContent = text;
