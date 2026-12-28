@@ -1021,6 +1021,21 @@ fn insert_text_into_raw_text() {
     refused("a `code` b", |tx, _| tx.insert_text(5, "`"));
     refused("a `code` b", |tx, _| tx.replace_text(4..6, "`"));
     refused("```py\na\n```", |tx, _| tx.insert_text(4, "x"));
+    // A line break goes on in the block, and makes two of code in a line.
+    check(
+        "```\n  a = 1\n  b\n```",
+        "```\n  a =\n   1\n  b\n```",
+        |tx, _| tx.split_block(9),
+    );
+    for (at, made) in [
+        (5, "a `co`\n\n`de` b"),
+        (7, "a `code`\n\nb"),
+        (3, "a\n\n`code` b"),
+    ] {
+        check("a `code` b", made, |tx, _| tx.split_block(at));
+    }
+    check("- a `code`", "- a `co`\n- `de`", |tx, _| tx.split_block(7));
+    refused("a ```py co``` b", |tx, _| tx.split_block(9));
     // In code it is a value.
     refused("#f(`code`)", |tx, _| tx.insert_text(5, "x"));
 }
@@ -1039,6 +1054,10 @@ fn replace_text_leaves_no_marker_at_the_start_of_a_line() {
         ("#term[b - c]", 6..8, "#term[\\- c]"),
         // An item before the line does not take it in.
         ("- a\nb - c", 4..5, "- a\n\\- c"),
+        // What was no marker before is none after.
+        ("= 1. Intro", 9..10, "= 1. Intr"),
+        ("#grid[\n  | - 5 |\n]", 13..14, "#grid[\n  | -  |\n]"),
+        ("$x$ = 5", 0..3, " \\= 5"),
         // Hyphens stay two.
         ("a -x- b", 3..4, "a -\\- b"),
         // Markers that are ones stay.

@@ -372,6 +372,33 @@ test("a formula left with nothing in it is taken off the page (#2027)", { skip }
       }
     }
   }
+  // Another formula put on the page in its place, and one edited after it.
+  await caretBefore("plain paragraph");
+  for (let i = 0; i < 2; i++) {
+    await window.evaluate(() => window.folioStudio.command("formula"));
+    await window.waitForFunction(() => window.folioStudio.math.open);
+    await drained();
+  }
+  assert.equal((await text()).split("$$").length, 2, "one empty formula");
+  await window.keyboard.press("Escape");
+  await drained();
+  assert.equal(await text(), TEXT);
+  // At a line's start, what follows stays the text it was.
+  await window.evaluate(async () => {
+    const { session } = window.folioStudio;
+    const at = session.text("main.fol").indexOf("A plain");
+    await session.edit("main.fol", "Edit", [{ op: "editSource", range: { start: at, end: at + 1 }, text: "$x$ = a" }]);
+    await session.settled();
+  });
+  const at = await pointOf("$x$");
+  await window.mouse.dblclick(at.x, at.y);
+  await window.waitForFunction(() => window.folioStudio.math.open);
+  await window.keyboard.press("End");
+  await window.keyboard.press("Backspace");
+  await drained();
+  assert.ok((await text()).includes("$$ = a"));
+  await window.keyboard.press("Escape");
+  await has("no heading is made", "\n \\= a plain paragraph");
 });
 
 test("text typed after an undo on the page that changed a formula goes where the caret is seen", { skip }, async () => {

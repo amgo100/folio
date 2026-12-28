@@ -141,7 +141,13 @@ impl Transaction<'_> {
                 edits.replace(cut.clone(), with);
             }
             let place = after.unwrap_or(first);
-            keep_text(self.text(), self.source().root(), &mut edits, &block, first);
+            keep_text(
+                self.text(),
+                self.source().root(),
+                &mut edits,
+                &block,
+                first.min(place),
+            );
             // The blanks left at a line's start would put what follows into
             // the list item before it.
             let indent = indent_left(self.text(), &cuts);
@@ -723,11 +729,18 @@ pub(crate) fn keep_text(
     block: &Range<usize>,
     first: usize,
 ) {
+    // Of what goes past the block, nothing is known.
+    if edits.iter().any(|e| e.range.end > block.end) {
+        return;
+    }
     // A table's cell ends where its markup does, not with the line.
     let text = &text[..block.end];
     let line = text[..first].rfind('\n').map_or(0, |i| i + 1);
     let line = line.max(block.start);
     let end = text[first..].find('\n').map_or(text.len(), |i| first + i);
+    // One that stood there as text before is none in this place: `1.` in a
+    // heading, `-` in a table's cell.
+    let was = block_marker(&text[line..end]).map(|i| line + i);
     // The line as it will be, each character with where it stands now.
     let mut now = String::new();
     let mut places = Vec::new();
@@ -747,9 +760,12 @@ pub(crate) fn keep_text(
     places.extend((at..end).map(Some));
     let marker = block_marker(&now).and_then(|i| places.get(i).copied()?);
     if let Some(place) = marker
+        && was != marker
         && LinkedNode::new(root)
             .leaf_at(place, Side::After)
-            .is_some_and(|leaf| leaf.kind() == SyntaxKind::Text)
+            .is_some_and(|leaf| {
+                leaf.kind() == SyntaxKind::Text && leaf.parent_kind() == Some(SyntaxKind::Markup)
+            })
     {
         edits.insert(place, "\\");
     }

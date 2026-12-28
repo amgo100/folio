@@ -9,7 +9,7 @@ use folio_component::{
 };
 use folio_syntax::fmt::Edits;
 use folio_syntax::{
-    LinkedNode, NodeId, Side, Source, SyntaxKind, SyntaxNode, is_in_word, parse_code,
+    LinkedNode, NodeId, Side, Source, SyntaxKind, SyntaxNode, ast, is_in_word, parse_code,
 };
 
 use crate::EditError;
@@ -17,7 +17,7 @@ use crate::buffer::Buffer;
 use crate::mend::{emphasis, emphasis_call, mend};
 use crate::patch::{Patch, check_range};
 use crate::schema::Schemas;
-use crate::selection::{Shown, keep_text};
+use crate::selection::{Shown, body, keep_text};
 
 /// The operations of one step of a buffer's history ([`Buffer::transact`]).
 ///
@@ -94,7 +94,7 @@ impl<'a> Transaction<'a> {
         if text.is_empty() {
             return Ok(());
         }
-        if raw_text_at(self.buffer.source.root(), at) {
+        if raw_around(self.buffer.source.root(), at).is_some() {
             return self.insert_raw(at, text);
         }
         let before = signature(self.text(), self.buffer.source.root(), 0..0);
@@ -140,6 +140,42 @@ impl<'a> Transaction<'a> {
         }
         self.revert();
         Err(EditError::NotInMarkup(at))
+    }
+
+    /// Splits raw text at a byte offset between its delimiters: a block goes
+    /// on in a new line, indented as the one before; text in a line becomes
+    /// two pieces, each in a block of its own, or stays whole where the
+    /// offset is at its end or start.
+    fn split_raw(
+        &mut self,
+        at: usize,
+        block: bool,
+        range: &Range<usize>,
+        body: Option<Range<usize>>,
+    ) -> Result<(), EditError> {
+        if block {
+            let indent = indentation(self.text(), at);
+            let mut edits = Edits::new();
+            edits.insert(at, eco_format!("\n{indent}"));
+            return self.edit_checked(edits).map(|_| ());
+        }
+        let Some(body) = body else {
+            return Err(EditError::NotInMarkup(at));
+        };
+        if at >= body.end {
+            return self.split_block(range.end);
+        }
+        if at <= body.start {
+            return self.split_block(range.start);
+        }
+        // Three backticks and more may be followed by a language's tag.
+        if body.start - range.start > 1 {
+            return Err(EditError::NotInMarkup(at));
+        }
+        let mut edits = Edits::new();
+        edits.insert(at, "` `");
+        self.edit(edits)?;
+        self.split_block(at + 1).inspect_err(|_| self.revert())
     }
 
     /// Inserts text, escaped already, with what keeps the markup beside it as
@@ -257,7 +293,7 @@ impl<'a> Transaction<'a> {
         if !text.is_empty() {
             // In one patch where only text changes.
             let before = signature(self.text(), self.buffer.source.root(), range.clone());
-            if raw_text_at(self.buffer.source.root(), range.start) {
+            if raw_around(self.buffer.source.root(), range.start).is_some() {
                 let mut edits = Edits::new();
                 edits.replace(range.clone(), text);
                 self.edit(edits)?;
@@ -283,8 +319,13 @@ impl<'a> Transaction<'a> {
             }
         }
         let start = range.start;
+        let root = self.buffer.source.root();
         let mut edits = Edits::new();
         edits.delete(range);
+        if text.is_empty() {
+            let block = markup_around(root, start);
+            keep_text(self.text(), root, &mut edits, &block, start);
+        }
         let made = self.edit_checked(edits)?;
         if text.is_empty() {
             return Ok(());
@@ -299,11 +340,20 @@ impl<'a> Transaction<'a> {
     ///
     /// Fails with [`EditError::InPipeRow`] in a cell of a table's pipe
     /// row, which is one line of the source, unless the offset is in
-    /// brackets inside it (`| #cell[..] |`).
+    /// brackets inside it (`| #cell[..] |`). A block of raw text gets a new
+    /// line, and raw text in a line is split in two.
     pub fn split_block(&mut self, at: usize) -> Result<(), EditError> {
         check_range(self.text(), &(at..at))?;
         if in_pipe_row(&self.buffer.source, at) {
             return Err(EditError::InPipeRow(at));
+        }
+        if let Some(raw) = raw_around(self.buffer.source.root(), at) {
+            let block = raw
+                .get()
+                .cast::<ast::Raw<'_>>()
+                .is_some_and(ast::Raw::block);
+            let (range, body) = (raw.range(), body(&raw));
+            return self.split_raw(at, block, &range, body);
         }
         let text = self.text();
         let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
@@ -1314,17 +1364,17 @@ fn inside_emphasis(root: &SyntaxNode, at: usize) -> Vec<usize> {
     places.into_iter().flatten().collect()
 }
 
-/// Whether a caret at `at` stands in raw text of markup, between its
+/// The raw text of markup that a caret at `at` stands in, between its
 /// delimiters.
-fn raw_text_at(root: &SyntaxNode, at: usize) -> bool {
+fn raw_around(root: &SyntaxNode, at: usize) -> Option<LinkedNode<'_>> {
     let root = LinkedNode::new(root);
-    [Side::Before, Side::After].into_iter().any(|side| {
-        root.leaf_at(at, side).is_some_and(|leaf| {
-            leaf.kind() != SyntaxKind::RawDelim
-                && leaf.parent().is_some_and(|raw| {
-                    raw.kind() == SyntaxKind::Raw && raw.parent_kind() == Some(SyntaxKind::Markup)
-                })
-        })
+    [Side::Before, Side::After].into_iter().find_map(|side| {
+        let leaf = root.leaf_at(at, side)?;
+        let raw = leaf.parent()?;
+        let inside = leaf.kind() != SyntaxKind::RawDelim
+            && raw.kind() == SyntaxKind::Raw
+            && raw.parent_kind() == Some(SyntaxKind::Markup);
+        inside.then(|| raw.clone())
     })
 }
 

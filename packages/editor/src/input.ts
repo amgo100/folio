@@ -374,7 +374,7 @@ export class EditorInput {
       // program copied, which stays.
       const written = has || (left === stayed && this.offer(copied));
       last = written || left === stayed ? { ...copied, written } : null;
-      if (!written && !now) {
+      if (!written && !now && !copied.whole) {
         if (left !== stayed) throw new Error("the window lost the focus before the copy was made");
         const clipboard = globalThis.navigator?.clipboard;
         if (!clipboard) throw new Error("the browser gives no access to the clipboard");

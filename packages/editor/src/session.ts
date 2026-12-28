@@ -35,8 +35,13 @@ function blankBefore(text: string, offset: number): number | null {
 /** A place in a source: a file's project path and a byte offset in its text. */
 export interface Position { path: string; offset: number }
 
-/** A copied selection: as plain text, and as markup where it holds more than text. */
-export interface Copied { text: string; markup: CopiedMarkup | null }
+/**
+ * A copied selection: as plain text, and as markup where it holds more than
+ * text. With `whole`, one being cut that holds a formula, a reference or a
+ * call: it is cut only where the clipboard keeps the markup, and is not to
+ * be written there as text alone.
+ */
+export interface Copied { text: string; markup: CopiedMarkup | null; whole?: boolean }
 
 /** Where the caret moves to. */
 export type Motion =
@@ -2166,7 +2171,7 @@ export class EditorSession {
   async copy(cut = false): Promise<string> {
     let text = "";
     await this.take(cut, (copied) => {
-      ({ text } = copied);
+      if (!copied.whole) ({ text } = copied);
       return false;
     });
     return text;
@@ -2195,7 +2200,8 @@ export class EditorSession {
         this.refuse(why);
         return;
       }
-      const kept = await write({ text, markup });
+      const whole = cut && markup !== null && await this.keptFromCut(false) !== null;
+      const kept = await write({ text, markup, ...whole && { whole } });
       if (!cut) return;
       const gone = await this.taken(() => this.replaceSelection("", this.nextGroup(), LABELS.cut, "cut", kept));
       if (gone !== true) this.refuse(gone || "cut");
@@ -2208,12 +2214,15 @@ export class EditorSession {
    */
   private async keptFromCut(objects: boolean): Promise<keyof typeof REFUSALS | null> {
     const range = this.range();
-    // While the pages cannot be laid out, more may go (`replaceSelection`).
-    if (!range || this.stale) return null;
+    if (!range) return null;
     const { path, start, end } = range;
+    // While the pages cannot be laid out, they do not tell what they show,
+    // and more may go (`replaceSelection`).
+    if (this.stale && this.deletable(path, start, end)) return null;
+    const shown = this.stale ? {} : { shown: this.map.shownIn(path, start, end) };
     // Asked by a step whose last operation it always refuses, as in `pipeRowAt`.
     const ops: Op[] = [
-      { op: "replaceSelection", range: { start, end }, text: "", objects, shown: this.map.shownIn(path, start, end) },
+      { op: "replaceSelection", range: { start, end }, text: "", objects, ...shown },
       { op: "insertText", at: 0, text: "\n" },
     ];
     try {

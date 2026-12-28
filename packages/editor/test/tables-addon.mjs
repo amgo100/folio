@@ -751,6 +751,11 @@ assert.equal(session.text(source), original);
     assert.equal(session.text(source), doc.replace(line, () => made));
     await restore();
   }
+  // Several lines pasted into code make a block each, one undo step.
+  await put("`co");
+  assert.ok(await session.paste("x\ny\nz"));
+  assert.equal(session.text(source), doc.replace("`code`", "`cox`\n\n`y`\n\n`zde`"));
+  await restore();
   // A cut the core refuses writes nothing to the clipboard.
   await session.select(source, doc.indexOf("last"), doc.indexOf("- c"));
   let written = false;
