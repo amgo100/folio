@@ -261,6 +261,40 @@ test("a file that cannot be written is asked about: cancel, try again, close wit
   assert.deepEqual(readdirSync(root).filter((name) => name.endsWith(".tmp")), [], "no copy is left behind");
 });
 
+test("a file is said to be saved only once the disk has it", { skip }, async () => {
+  const { app, window, until, read, want, disk } = await typed();
+  // Every message the status bar shows, those soon covered too.
+  await window.evaluate(() => {
+    const status = document.getElementById("status");
+    globalThis.said = [];
+    new MutationObserver(() => globalThis.said.push(status.textContent)).observe(status, { childList: true, characterData: true, subtree: true });
+  });
+  const said = () => window.evaluate(() => globalThis.said);
+  // A slow disk that refuses the file in the end.
+  const slowly = (fail) => app.evaluate((_electron, fail) => {
+    const fs = process.getBuiltinModule("node:fs/promises");
+    globalThis.realRename ??= fs.rename;
+    fs.rename = async (...args) => {
+      await new Promise((r) => setTimeout(r, 700));
+      if (fail) throw new Error("the disk is full");
+      return globalThis.realRename(...args);
+    };
+    process.getBuiltinModule("node:module").syncBuiltinESMExports();
+  }, fail);
+  await slowly(true);
+  await window.getByRole("button", { name: "Save", exact: true }).click();
+  await until("the failed save is said", (s) => /the disk is full/u.test(s.status) && s.modified.length === 1);
+  assert.deepEqual((await said()).filter((text) => /^Saved/u.test(text)), []);
+  assert.equal(read(), disk);
+  await slowly(false);
+  await window.getByRole("button", { name: "Save", exact: true }).click();
+  // Pressed again while the file is on its way.
+  await window.getByRole("button", { name: "Save", exact: true }).click();
+  await until("the save is said", (s) => s.status === "Saved main.fol.");
+  assert.equal(read(), want, "on disk by the time it is said");
+  assert.ok(!(await said()).includes("Nothing to save."));
+});
+
 test("a file changed on disk is asked about, and saved over only where told to", { skip }, async () => {
   const { app, read, want, file, exited } = await typed();
   await answering(app, "Cancel", "Save Anyway");

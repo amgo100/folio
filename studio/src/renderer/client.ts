@@ -17,7 +17,7 @@ import type {
 } from "@folio/panels";
 
 import type { Exported, ExportPlan } from "../core/studio-core.ts";
-import type { Changes, EditEvent, ProjectInfo } from "../shared/messages.ts";
+import type { Changes, EditEvent, ProjectInfo, Saved } from "../shared/messages.ts";
 import type { CommentArea, CommentsCalls, ShownComment } from "./comments.ts";
 import type { Outline } from "./outline.ts";
 import type { LabelEntry } from "./references.ts";
@@ -42,6 +42,8 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
   /** The changes this window did not make, once the project is past `since`. */
   changes(since: number, epoch: number): Promise<Changes> { return this.call("changes", since, epoch); }
   save(path: string): Promise<EditEvent["state"]> { return this.call("save", path); }
+  /** Whether `paths`, just saved, and every other file on its way to the disk reached it, once that is known. */
+  saved(paths: string[]): Promise<Saved[]> { return this.call("saved", paths); }
   /** Tells the core whether an input method's composition is open: nothing is saved by itself meanwhile (#2033). */
   composing(open: boolean): Promise<void> { return this.call("composing", open); }
   /** What composes in this window: a session, or the document's own fields. */

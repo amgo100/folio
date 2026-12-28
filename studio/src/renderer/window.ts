@@ -374,6 +374,7 @@ export class StudioWindow
 
   // The status bar (`status.ts`).
   status(text: string): void { this.statusBar.say(text); }
+  problem(text: string): void { this.statusBar.problem(text); }
   readonly failed = (e: unknown): void => { this.status(e instanceof Error ? e.message : String(e)); };
   refused(why: string): void { this.statusBar.refused(why); }
   statusLater(): (text: string) => void { return this.statusBar.later(); }
