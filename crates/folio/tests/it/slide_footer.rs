@@ -224,7 +224,8 @@ fn a_long_footer_stays_clear_of_the_number() {
     assert!(text[3] - text[2] > 24.0 && text[3] <= 300.0, "{parts:?}");
 }
 
-/// A field the slide lacks leaves no separator behind, as in PowerPoint.
+/// A field the slide lacks leaves no separator behind where the number
+/// stood, as in PowerPoint.
 #[test]
 fn a_missing_field_leaves_no_separator() {
     for content in [
@@ -236,6 +237,11 @@ fn a_missing_field_leaves_no_separator() {
         assert_eq!(texts(&shown, 1), ["Waves", "2"], "{content}");
         assert_eq!(placeholders(&world), ["Waves", "2"], "{content}");
     }
+    // An empty one neither.
+    let text = TEXT.replace("#slide[\n  = Two", "#slide(unit: \"\")[\n  = Two");
+    let content = "field(slide.unit) \" | \" slide-number() \" | \" field(doc.title)";
+    let shown = pages(&world(&holding(content), &text), Target::Pdf);
+    assert_eq!(texts(&shown, 1), ["Waves", "2"]);
 }
 
 /// The slide's fields and the deck's sections in a footer are each slide's,

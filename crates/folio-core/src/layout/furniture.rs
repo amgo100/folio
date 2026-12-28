@@ -1218,7 +1218,9 @@ impl Furnisher<'_, '_> {
                 "page-count" => Some(FooterPiece::Text(
                     count.unwrap_or(crate::resolve::UNRESOLVED).into(),
                 )),
-                "field" => field_text(args, page, self.doc).map(FooterPiece::Field),
+                "field" => field_text(args, page, self.doc)
+                    .filter(|text| !text.is_empty())
+                    .map(FooterPiece::Field),
                 _ => None,
             },
             _ => None,
