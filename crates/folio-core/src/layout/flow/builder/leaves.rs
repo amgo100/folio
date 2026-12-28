@@ -177,11 +177,12 @@ impl Builder<'_> {
                 .iter()
                 .map(|o| o.resized(width, style.indent, self.cx.cache))
                 .collect();
-            if let Some(part) = self.smaller {
-                for object in objects.make_mut().iter_mut().filter(|o| o.follows_line()) {
-                    let whole = object.metrics.map_or(Abs::zero(), |m| m.width);
-                    object.hold(whole * part, self.cx.cache);
-                    *object = object.resized(width, style.indent, self.cx.cache);
+            if let Some(widths) = &self.smaller {
+                for object in objects.make_mut() {
+                    if let Some(&most) = widths.get(&object.location) {
+                        object.hold(most, self.cx.cache);
+                        *object = object.resized(width, style.indent, self.cx.cache);
+                    }
                 }
             }
         }

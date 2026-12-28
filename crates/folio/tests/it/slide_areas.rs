@@ -3,6 +3,8 @@
 
 use folio::{Abs, Fragment, FragmentItem, Pages, Point, Target, World};
 
+use folio_component::PathItem;
+
 use super::support::manifest;
 
 /// Slides of 400pt by 300pt, whose layout has a `kicker` above its title and
@@ -300,6 +302,102 @@ fn text_without_an_area_flows_with_the_picture() {
         title.1 < seen.1 && seen.1 < first.1,
         "{title:?} {seen:?} {first:?}"
     );
+}
+
+/// A picture and its caption stay clear of the slide's footnotes, on a
+/// baseline grid, in a frame as wide as they are, and with the same place on
+/// a slide set in columns.
+#[test]
+fn a_tall_picture_leaves_room_for_what_is_around_it() {
+    let figure = "#figure[#image(\"tall.svg\", alt: \"A\")][Seen]";
+    let slide = |style: &str, body: &str| {
+        let world = pictured(style, &format!("#slide[\n  = Title\n\n  {body}\n]\n"));
+        let pages = pages(&world);
+        assert_eq!((pages.pages.len(), overflows(&world)), (1, 0), "{style}");
+        let images = images(&pages, 0);
+        assert_eq!(images.len(), 1, "{style} {body}");
+        (images[0], pages)
+    };
+    let (plain, _) = slide("", &format!("First\n\n  {figure}"));
+    let noted = format!("First#footnote[Source]\n\n  {figure}");
+    let (image, noted) = slide("", &noted);
+    assert!(image[3] < plain[3]);
+    assert!(at(&noted, 0, "Seen").1 < at(&noted, 0, "Source").1 - 8.0);
+    let grid = "slide-master \"M\" { slide-size: 400pt 300pt; baseline-grid: 13pt; }\n";
+    let (image, _) = slide(grid, &format!("First\n\n  {figure}"));
+    assert!(image[3] > plain[3] - 40.0, "{image:?} {plain:?}");
+    // The frame's width is the picture's.
+    let frame = "figure { width: fit-content; border: 1pt solid; }\n";
+    let (image, framed) = slide(frame, &format!("First\n\n  {figure}"));
+    assert!(image[3] > plain[3] - 20.0, "{image:?} {plain:?}");
+    let lines = verticals(&framed, 0);
+    let [left, right] = lines[..] else {
+        panic!("{lines:?}")
+    };
+    assert!((right - left - image[2]).abs() < 4.0, "{lines:?} {image:?}");
+    // In the text of a slide in columns, once.
+    let columns = "slide { columns: 2; }\n";
+    slide(columns, &format!("First\n  {figure}\n  and more"));
+}
+
+/// Where the left and right borders of the boxes of a page stand.
+fn verticals(pages: &Pages, page: usize) -> Vec<f64> {
+    fn walk(fragment: &Fragment, x: f64, out: &mut Vec<f64>) {
+        for (pos, item) in &fragment.items {
+            let x = x + pos.x.to_pt();
+            match item {
+                FragmentItem::Group(group) => walk(group, x, out),
+                FragmentItem::Shape { shape, .. } => {
+                    let points: Vec<Point> = (shape.path.0.iter())
+                        .filter_map(|step| match step {
+                            PathItem::MoveTo(p) | PathItem::LineTo(p) => Some(*p),
+                            _ => None,
+                        })
+                        .collect();
+                    let span = |of: fn(&Point) -> Abs| {
+                        let all = points.iter().map(|p| of(p).to_pt());
+                        let least = all.clone().fold(f64::INFINITY, f64::min);
+                        (least, all.fold(f64::NEG_INFINITY, f64::max) - least)
+                    };
+                    let (left, width) = span(|p| p.x);
+                    if width < 2.0 && span(|p| p.y).1 > 20.0 {
+                        out.push(x + left);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&pages.pages[page].fragment, 0.0, &mut out);
+    out.sort_by(f64::total_cmp);
+    out
+}
+
+/// Without a `body` and a `picture` area a picture follows the title, and
+/// text in a step control keeps a slide of a title and a picture flowing,
+/// also where it names an area the layout lacks.
+#[test]
+fn a_title_keeps_clear_of_what_has_no_area() {
+    let clock = "slide-layout \"L\" { title: area(5%, 5%, 65%, 15%); \
+                 timer: area(75%, 5%, 20%, 80%); }\nslide { slide-layout: \"L\"; }\n";
+    let figure = "#figure[#image(\"tall.svg\", alt: \"A\", width: 20pt)][Seen]";
+    let world = pictured(clock, &format!("#slide[\n  = Title\n\n  {figure}\n]\n"));
+    let placed = pages(&world);
+    assert!(images(&placed, 0)[0][1] > at(&placed, 0, "Title").1);
+    let two = "slide-layout \"L\" { title: area(5%, 5%, 90%, 15%); \
+               picture: area(5%, 25%, 90%, 65%); }\nslide { slide-layout: \"L\"; }\n\
+               .q { slide-area: aside; }\n";
+    let text = format!(
+        "#slide[\n  = Title\n\n  {figure}\n\n  \
+         #uncover(\"1-\")[#note(class: \"q\")[Text]]\n]\n"
+    );
+    let placed = pages(&pictured(two, &text));
+    assert!(at(&placed, 0, "Text").1 > at(&placed, 0, "Seen").1);
+    // A picture inside two controls still has the area.
+    let text = format!("#slide[\n  = Title\n\n  #uncover(\"1-\")[#only(\"1-\")[{figure}]]\n]\n");
+    let placed = pages(&pictured(two, &text));
+    assert!((images(&placed, 0)[0][1] - 75.0).abs() < 1.0);
 }
 
 #[test]

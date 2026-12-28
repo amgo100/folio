@@ -1943,9 +1943,10 @@ struct Ask {
     role: Option<SlideRole>,
     /// Whether it is at the top of the slide, not in a step control there.
     top: bool,
-    /// Whether it is a step control that holds nothing but blocks with
-    /// areas of their own.
-    emptied: bool,
+    /// What a step control holds, where all of it asks for an area or is a
+    /// picture: each block's `slide-area`, and whether it is a picture.
+    /// Empty otherwise.
+    holds: Vec<(Option<EcoString>, bool)>,
     /// Whether it holds an image.
     image: bool,
 }
@@ -2159,7 +2160,7 @@ impl<'a> Plan<'a> {
             if paragraph && role.is_none() && self.is_picture(child) {
                 role = Some(SlideRole::Picture);
             }
-            let control = builtin && matches!(name.name.as_str(), "only" | "uncover" | "alert");
+            let control = is_control(name);
             let area = slide_area(self.styled, child);
             let asked = area.is_some();
             // A section gives its place to its blocks unless it is set as
@@ -2182,7 +2183,10 @@ impl<'a> Plan<'a> {
                     area,
                     role: role.filter(|&role| top || role == SlideRole::Picture),
                     top,
-                    emptied: control && self.leaves(child),
+                    holds: match control {
+                        true => self.leaves(child).unwrap_or_default(),
+                        false => Vec::new(),
+                    },
                     image: role == Some(SlideRole::Picture) && holds_image(child),
                 });
             }
@@ -2237,7 +2241,7 @@ impl<'a> Plan<'a> {
                     area: None,
                     role: Some(SlideRole::Picture),
                     top: false,
-                    emptied: false,
+                    holds: Vec::new(),
                     image: holds_image(child),
                 });
             }
@@ -2245,15 +2249,27 @@ impl<'a> Plan<'a> {
         self.nested(node);
     }
 
-    /// Whether all that step control `node` holds has an area of its own.
-    fn leaves(&self, node: &StyledNode) -> bool {
-        !node.children.is_empty()
-            && node.children.iter().all(|child| {
-                matches!(child.name, NodeName::Element(_))
-                    && (slide_area(self.styled, child).is_some()
-                        || role(self.styled, child) == Some(SlideRole::Picture)
-                        || self.is_picture(child))
-            })
+    /// The blocks that step control `node` holds, those of a control in it
+    /// among them, where each asks for an area or is a picture: its
+    /// `slide-area`, and whether it is a picture.
+    fn leaves(&self, node: &StyledNode) -> Option<Vec<(Option<EcoString>, bool)>> {
+        let mut out = Vec::new();
+        for child in &node.children {
+            let NodeName::Element(name) = &child.name else {
+                return None;
+            };
+            let area = slide_area(self.styled, child);
+            let picture =
+                role(self.styled, child) == Some(SlideRole::Picture) || self.is_picture(child);
+            if area.is_some() || picture {
+                out.push((area, picture));
+            } else if is_control(name) {
+                out.extend(self.leaves(child)?);
+            } else {
+                return None;
+            }
+        }
+        Some(out)
     }
 
     /// Whether section `node` is set as its blocks would be without it.
@@ -2321,6 +2337,11 @@ impl<'a> Plan<'a> {
             self.roles(child, index);
         }
     }
+}
+
+/// Whether an element is a step control that holds content (SPEC §10.1).
+fn is_control(name: &folio_component::QualifiedName) -> bool {
+    name.namespace.is_none() && matches!(name.name.as_str(), "only" | "uncover" | "alert")
 }
 
 /// Whether `node` is an image or holds one.
@@ -2400,10 +2421,12 @@ fn slide_area(styled: &Styled, node: &StyledNode) -> Option<EcoString> {
 /// areas, and the title with it; on a layout of `title` and `picture`
 /// alone, the picture flows with them, which would else lie over them.
 /// In a PowerPoint build, whose writer places images itself, a `picture`
-/// area counts for the slides with a picture of another kind. The blocks stand in areas too on a layout whose `align-areas` makes a
-/// row (D-2059-1).
+/// area counts for the slides with a picture of another kind. The blocks
+/// stand in areas too on a layout whose `align-areas` makes a row
+/// (D-2059-1).
 /// `align` is the slide's `align-content`. A name the layout has no area
 /// of is warned of, once a layout, in `warned`.
+#[allow(clippy::too_many_arguments)]
 fn slide_areas(
     db: &dyn Db,
     build: Build<'_>,
@@ -2463,15 +2486,21 @@ fn slide_areas(
         .any(|ask| ask.area.as_ref().is_some_and(|name| found(name).is_some()));
     let body = found("body").map(|(_, i)| i);
     let is_title = |ask: &Ask| ask.role == Some(SlideRole::Title) && title == Some(ask.location);
+    // Whether a block stands in the area it names, or as a picture does.
+    let stands = |name: Option<&EcoString>, picture: bool| {
+        name.is_some_and(|name| found(name).is_some()) || picture && found("picture").is_some()
+    };
     // Whether a block has no area to stand in.
     let rest = body.is_none()
         && asks.iter().any(|ask| {
-            let named = ask.area.as_ref().is_some_and(|name| found(name).is_some());
             ask.top
-                && !ask.emptied
-                && !named
+                && (ask.holds.is_empty()
+                    || ask
+                        .holds
+                        .iter()
+                        .any(|(name, picture)| !stands(name.as_ref(), *picture)))
                 && !is_title(ask)
-                && ask.role != Some(SlideRole::Picture)
+                && !stands(ask.area.as_ref(), ask.role == Some(SlideRole::Picture))
         });
     // The PowerPoint writer puts images in the layout's picture placeholder
     // itself, with their captions (D-1734-1), and any other picture where
