@@ -195,6 +195,26 @@ placeholder is a little larger than the area because PowerPoint keeps a
 margin inside every text box. The first layout defined is the one a slide takes when
 nothing asks for another.
 
+A `footer` in the master is at the foot of every slide, in the PDF, in a live
+presentation and in PowerPoint:
+
+```fsty
+slide-master "Lesson" {
+  …
+  footer {
+    content: field(doc.title) " · " slide-number();
+  }
+}
+```
+
+The text stands in the middle, on more lines where it is long, and the
+slide's number at the right. The footer
+prints text, `field(doc.title)` and other fields of the document or the slide,
+`slide-number()`, `page-count()`, `section-number()` and `section-count()`.
+Its size, colour and other text properties apply in the PDF and in a live
+presentation; PowerPoint's footer keeps its own size. Leave the lowest tenth
+of the slide free in your layouts, so that no text runs into it.
+
 A package can define masters and layouts in its stylesheets, so that every
 deck of a school shares them: a project that declares the package uses them
 by name, as its own. To change one, define a master or a layout of the same
@@ -874,8 +894,6 @@ once everything on the slide has ended.
   as superscripts.
 - **PDF slides do not fit their text.** Text too long for a slide goes on
   to another page of its master, with a `page-overflow` warning.
-- **The master's `footer` is not on the PDF slides.** It is in
-  PowerPoint, and the PDF warns that it is not shown.
 - **Word is for handouts.** A deck written to Word is its slides' text and
   pictures, one after another; write a handout to Word instead.
 - **Hiding the document's title** (`doc > title { display: none; }`)

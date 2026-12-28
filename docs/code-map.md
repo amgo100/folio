@@ -106,6 +106,7 @@ moves or renames what a section describes corrects that section.
 ### Pages: masters, blocks and tables
 
 - headers and footers as `page header`/`page footer` parts printing `content` with `page-number()`, `page-count-multiple` padding with `blank` pages, and each page laid out in the body of its own master (`Flow::leaf_in`, `lines_at`)
+- the `footer` of a slide master on the slides' pages (`style::slide_footer`: its `content` divided into the text and the slide's number; `Walker::slide_footer` styles it, `footer_box` is its place; #2227)
 - paragraphs broken into lines at the width of the region they start in (the `lines` query breaks them at the master's widths in parallel first), a body height that lines can reserve space from at a page's foot (test hooks in `layout::Regions` and `layout::paginate`)
 - inline objects with a width, ascent, descent and baseline shift that lines are as tall as, block boxes for sized content that is not text, sized blocks: `min-height` and ruled lines (`rule-lines`, `rule-spacing`, `rule-stroke`, `rule-breakable`) as answer space needs them (SPEC §6.3)
 - tables (SPEC §7.4): the `grid` and `cell` elements, tracks from `column-tracks` and `row-tracks` sized from the cells' min- and max-content widths (`layout::grid`, memoised in the line-break cache), each row a band leaf of cells side by side, broken between bands and inside them with `row-breakable: true`, header rows set again on every page that continues a grid, the base stylesheet's light rules (D-62-2)
