@@ -22,9 +22,9 @@ use skrifa::{FontRef, GlyphId, MetadataProvider, Tag};
 /// before its points are rounded to font units.
 const TOLERANCE: f64 = 0.5;
 
-/// The most points of a face's outlines together: a crafted font could
-/// give each of its glyphs as many as a glyph can hold (SPEC §14.3). Large
-/// CJK faces have some 4 million.
+/// The most points a face's outlines may draw together, those that come to
+/// nothing included: a crafted font could give each of its glyphs as many
+/// as a glyph can hold (SPEC §14.3). Large CJK faces have some 4 million.
 const MAX_POINTS: usize = 1 << 24;
 
 /// The tables of a face that describe its outlines, as TrueType keeps
@@ -66,7 +66,7 @@ pub(crate) fn outline_tables(face: &FontRef<'_>) -> Result<Tables, String> {
     let mut loca: Vec<u8> = Vec::new();
     let mut bearings = Vec::with_capacity(usize::from(count));
     let mut whole = Extent::default();
-    let mut points = 0;
+    let mut drawn = 0;
     let (mut max_points, mut max_contours) = (0u16, 0u16);
     let mut offset = |glyf: &Vec<u8>| {
         // At most MAX_POINTS points of 5 bytes, and the glyphs' headers.
@@ -75,17 +75,20 @@ pub(crate) fn outline_tables(face: &FontRef<'_>) -> Result<Tables, String> {
     for id in 0..count {
         offset(&glyf);
         let mut pen = Pen::new(TOLERANCE * units / 1000.0);
-        if let Some(outline) = outlines.get(GlyphId::from(id)) {
-            let settings = DrawSettings::unhinted(Size::unscaled(), LocationRef::default());
-            outline
-                .draw(settings, &mut pen)
-                .map_err(|e| format!("its glyph {id} is unreadable: {e}"))?;
-        }
+        // A face whose outlines cannot be read has none of its glyphs here:
+        // embedded, its text would be invisible.
+        let outline = outlines
+            .get(GlyphId::from(id))
+            .ok_or_else(|| format!("it has no outline for its glyph {id}"))?;
+        let settings = DrawSettings::unhinted(Size::unscaled(), LocationRef::default());
+        outline
+            .draw(settings, &mut pen)
+            .map_err(|e| format!("its glyph {id} is unreadable: {e}"))?;
         let glyph = pen
             .finish()
             .ok_or_else(|| format!("its glyph {id} is too large"))?;
-        points += usize::from(glyph.points);
-        if points > MAX_POINTS {
+        drawn += glyph.drawn;
+        if drawn > MAX_POINTS {
             return Err("its outlines are too large".to_owned());
         }
         max_points = max_points.max(glyph.points);
@@ -200,6 +203,8 @@ struct Dot {
 /// A glyph as the `glyf` table keeps it.
 struct Glyph {
     data: Vec<u8>,
+    /// How many points it was drawn with, those dropped included.
+    drawn: usize,
     points: u16,
     contours: u16,
     /// Left, bottom, right and top, unless the glyph is empty.
@@ -212,6 +217,7 @@ struct Pen {
     at: Point,
     contour: Vec<Dot>,
     contours: Vec<Vec<Dot>>,
+    /// How many points it was given.
     points: usize,
     /// Whether the glyph is beyond what TrueType can hold.
     failed: bool,
@@ -275,6 +281,7 @@ impl Pen {
         let Some(first) = dots().next() else {
             return Some(Glyph {
                 data: Vec::new(),
+                drawn: self.points,
                 points: 0,
                 contours: 0,
                 bounds: None,
@@ -307,6 +314,7 @@ impl Pen {
         data.resize(data.len().next_multiple_of(2), 0);
         Some(Glyph {
             data,
+            drawn: self.points,
             points,
             contours: contours.unsigned_abs(),
             bounds: Some(bounds),
@@ -582,7 +590,7 @@ mod tests {
         pen.line_to(6.0, 6.0);
         pen.close();
         let glyph = pen.finish().expect("a glyph");
-        assert_eq!((glyph.points, glyph.contours), (4, 1));
+        assert_eq!((glyph.points, glyph.contours, glyph.drawn), (4, 1, 7));
         assert_eq!(glyph.bounds, Some([0, 0, 300, 100]));
         let expected = [
             &[0, 1, 0, 0, 0, 0, 1, 44, 0, 100, 0, 3, 0, 0][..],
@@ -592,6 +600,31 @@ mod tests {
         ]
         .concat();
         assert_eq!(glyph.data, expected);
+    }
+
+    /// A face whose outlines cannot be read is refused, not embedded with
+    /// empty glyphs.
+    #[test]
+    fn refuses_unreadable_outlines() {
+        let files = bundled();
+        let faces = files.iter().filter_map(|file| file.faces().ok());
+        let own = faces
+            .flatten()
+            .find(|f| f.info().postscript_name == "SourceSans3-Regular")
+            .expect("a bundled face");
+        let mut data = own.data().to_vec();
+        let record = (12..)
+            .step_by(16)
+            .find(|at| &data[*at..at + 4] == b"CFF ")
+            .expect("a CFF table");
+        let offset = u32::from_be_bytes(data[record + 8..record + 12].try_into().unwrap());
+        let offset = usize::try_from(offset).unwrap();
+        data[offset..offset + 64].fill(0xFF);
+        let font = Font::new(FontData::from(data), 0).expect("a font");
+        assert!(matches!(
+            office_face(&font, "F", OfficeStyle::Regular),
+            Err(crate::EmbedError::Malformed(_))
+        ));
     }
 
     /// Outlines beyond what TrueType holds are refused.
