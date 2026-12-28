@@ -107,7 +107,11 @@ impl Request {
 
     /// Whether the websocket's origin is the preview's own, local or one of
     /// the external addresses the server accepts, or there is none, as from
-    /// a program rather than a page in a browser.
+    /// a program rather than a page in a browser. A forwarding proxy may
+    /// write its local target in place of the address the browser used, and
+    /// keep the browser's scheme: a Codespace sends `https://localhost:<port>`.
+    /// So the local addresses pass over `https` too once the editor has
+    /// named an `https` address.
     pub(crate) fn origin_allowed(&self, port: u16, externals: &Externals) -> bool {
         let origins: Vec<&str> = self
             .headers
@@ -118,10 +122,14 @@ impl Request {
         match origins.as_slice() {
             [] => true,
             [origin] => {
-                local_hosts(port)
-                    .iter()
-                    .any(|host| origin.eq_ignore_ascii_case(&format!("http://{host}")))
+                let local = |scheme: &str| {
+                    local_hosts(port)
+                        .iter()
+                        .any(|host| origin.eq_ignore_ascii_case(&format!("{scheme}://{host}")))
+                };
+                local("http")
                     || externals.any(|e| e.is_origin(origin))
+                    || (local("https") && externals.any(|e| e.secure))
             }
             _ => false,
         }
@@ -503,6 +511,28 @@ mod tests {
             );
             assert_eq!(!request.host_is_local(2, &first), host_refused, "{host}");
         }
+    }
+
+    #[test]
+    fn local_origins_pass_over_https_behind_an_https_address() {
+        // As a proxy that writes its local target in both headers sends it.
+        let from = |origin: &str| {
+            parse(&format!(
+                "GET /ws HTTP/1.1\r\nHost: localhost:8000\r\nOrigin: {origin}\r\n\r\n"
+            ))
+        };
+        let rewritten = from("https://localhost:8000");
+        let externals = Externals::default();
+        assert!(rewritten.host_is_local(8000, &externals));
+        assert!(!rewritten.origin_allowed(8000, &externals));
+        accept(&externals, 8000, "http://localhost:61234/");
+        assert!(!rewritten.origin_allowed(8000, &externals));
+        accept(&externals, 8000, "https://name-8000.app.github.dev/");
+        assert!(rewritten.origin_allowed(8000, &externals));
+        assert!(from("http://localhost:8000").origin_allowed(8000, &externals));
+        // Another port, or no port, is another server's page.
+        assert!(!from("https://localhost:8001").origin_allowed(8000, &externals));
+        assert!(!from("https://localhost").origin_allowed(8000, &externals));
     }
 
     #[test]
