@@ -63,6 +63,7 @@ overrides-sheet = "styles/overrides.fsty"   # rules for single elements
 
 - A stylesheet can read another with `@import "tokens.fsty";` at its top level. The path is relative to the stylesheet that imports it.
 - `@import` inside an `@variant` or `@target` block is a syntax error.
+- `@import` of a package's file, such as `@import "@school/theme/x.fsty";`, is an error. List the package's stylesheet in `styles` instead ([below](#stylesheets-of-a-package)).
 - A stylesheet reached twice (listed and imported, or imported by two sheets) is read once.
 - A project with no stylesheets builds too: Folio's [base stylesheet](#the-base-stylesheet) gives every element a readable look.
 

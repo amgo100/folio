@@ -986,9 +986,7 @@ fn place_blocks(
     asks: &[Ask],
     unknown_areas: &mut HashSet<(EcoString, EcoString)>,
 ) {
-    if let Some(align) = layout.and_then(|l| l.area("body")).and_then(|a| a.align) {
-        slide.align_content = align;
-    }
+    // The other areas take the slide's own value, not the body's (#2027).
     slide.areas = slide_areas(
         db,
         layout,
@@ -999,6 +997,9 @@ fn place_blocks(
         unknown_areas,
     )
     .map(Arc::new);
+    if let Some(align) = layout.and_then(|l| l.area("body")).and_then(|a| a.align) {
+        slide.align_content = align;
+    }
     // A body in a row stands as the row does.
     if let Some(areas) = &slide.areas
         && let Some(body) = areas.body().map(|body| &areas.areas[body])
@@ -2432,10 +2433,11 @@ struct Rewriting<'a> {
 }
 
 /// `node` with each slide, and each node that holds one, on the master of
-/// its slide, each slide's content aligned as its slide records, and
-/// without the speaker notes, which the pages of slides leave out, nor what
-/// stands outside the slides: the children of a node that holds slides are
-/// only its slides and the nodes that hold them.
+/// its slide, each slide's content aligned as its slide records, each live
+/// region as tall as its `reserve` at least, and without the speaker notes,
+/// which the pages of slides leave out, nor what stands outside the slides:
+/// the children of a node that holds slides are only its slides and the
+/// nodes that hold them.
 fn rewrite(node: &StyledNode, on: &Rewriting<'_>, restyler: &mut Restyler<'_>) -> StyledNode {
     let key = (node.location, node.name.clone());
     let mut style = match on.slide_of.get(&key) {
@@ -2468,6 +2470,14 @@ fn rewrite(node: &StyledNode, on: &Rewriting<'_>, restyler: &mut Restyler<'_>) -
         && align != AlignContent::of(&style, &on.styled.properties).unwrap_or_default()
     {
         style = restyler.align_content(&style, align.name());
+    }
+    // A live region keeps the height its `reserve` gives it (SPEC §10.6).
+    if let NodeName::Element(name) = &node.name
+        && name.namespace.is_none()
+        && name.name.as_str() == "live"
+        && let Some(height) = crate::live::reserved_content(&style, &on.styled.properties)
+    {
+        style = restyler.at_least(&style, height);
     }
     let holder = on.holds.contains(&key);
     let children = node

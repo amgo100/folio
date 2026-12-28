@@ -221,6 +221,47 @@ pub fn shown_samples(db: &dyn Db, build: Build<'_>) -> Vec<u32> {
 /// out, so the steps, passes and previews of a deck pay nothing for them.
 pub const CHECKS: u32 = u32::MAX;
 
+/// The height `reserve` gives a live region of a style (SPEC §10.6), where
+/// it gives one.
+fn reserved_height(
+    style: &crate::style::ComputedStyle,
+    props: &crate::style::Properties,
+) -> Option<folio_component::Abs> {
+    match style.value(props, crate::style::builtin(props, "reserve"))? {
+        Style::Array(sizes) => match sizes.as_slice() {
+            [_, Style::Length(height)] => Some(*height),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// How much of a block's height its padding and borders take.
+fn vertical_inset(
+    style: &crate::style::ComputedStyle,
+    props: &crate::style::Properties,
+) -> folio_component::Abs {
+    let none = folio_component::Abs::zero();
+    let span = Span::detached();
+    let inset = crate::layout::BlockBox::of(style, props, span, none, none).inset();
+    inset.top + inset.bottom
+}
+
+/// The least height of the content of a live region of a style, with which
+/// its box is as tall as its `reserve` says, or as its own `min-height`
+/// where that is more; `None` where `reserve` gives no height.
+pub(crate) fn reserved_content(
+    style: &crate::style::ComputedStyle,
+    props: &crate::style::Properties,
+) -> Option<folio_component::Abs> {
+    let height = reserved_height(style, props)? - vertical_inset(style, props);
+    let own = match style.value(props, crate::style::builtin(props, "min-height")) {
+        Some(Style::Length(own)) => *own,
+        _ => folio_component::Abs::zero(),
+    };
+    Some(height.max(own))
+}
+
 /// The code of the overflow check's diagnostics.
 pub const OVERFLOW: &str = "live-overflow";
 
@@ -303,15 +344,11 @@ pub fn check_overflow(db: &dyn Db, build: Build<'_>) {
                 .with_code(OVERFLOW),
             );
         }
-        let reserve = node
-            .style
-            .value(props, crate::style::builtin(props, "reserve"));
-        let Some(Style::Array(sizes)) = reserve else {
+        let Some(reserved) = reserved_height(&node.style, props) else {
             continue;
         };
-        let [_, Style::Length(reserved)] = sizes.as_slice() else {
-            continue;
-        };
+        // Its padding and borders are part of its box.
+        let inset = vertical_inset(&node.style, props);
         let accepted = matches!(
             node.style.value(props, crate::style::builtin(props, "overflow")),
             Some(Style::Keyword(k)) if matches!(k.as_str(), "clip" | "shrink")
@@ -334,7 +371,8 @@ pub fn check_overflow(db: &dyn Db, build: Build<'_>) {
         let Some((height, values)) = tallest else {
             continue;
         };
-        if height <= *reserved + folio_component::Abs::pt(0.01) {
+        let height = height + inset;
+        if height <= reserved + folio_component::Abs::pt(0.01) {
             continue;
         }
         let with: Vec<String> = values
@@ -354,7 +392,7 @@ pub fn check_overflow(db: &dyn Db, build: Build<'_>) {
                     "this live region does not fit its reserved box: {at}it is {} tall, but \
                      `reserve` gives it {}",
                     centimetres(height),
-                    centimetres(*reserved),
+                    centimetres(reserved),
                 ),
             )
             .with_hint(
@@ -674,13 +712,7 @@ pub fn runtime_regions(db: &dyn Db, build: Build<'_>) -> Vec<RegionSite> {
             let Some(node) = nodes.get(&region.location) else {
                 continue;
             };
-            if let Some(Style::Array(sizes)) = node
-                .style
-                .value(props, crate::style::builtin(props, "reserve"))
-                && let [_, Style::Length(height)] = sizes.as_slice()
-            {
-                region.reserved = Some(*height);
-            }
+            region.reserved = reserved_height(&node.style, props);
             region.accepts_overflow = matches!(
                 node.style.value(props, crate::style::builtin(props, "overflow")),
                 Some(Style::Keyword(k)) if matches!(k.as_str(), "clip" | "shrink")

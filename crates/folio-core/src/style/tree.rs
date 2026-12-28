@@ -4521,9 +4521,10 @@ impl<'a> Restyler<'a> {
     /// `style`, an element's on a step, with what the Sequence stage gave
     /// the element (`sequenced`, from `before`, the style stage's style):
     /// the page master of its slide (`break-before`), its float's place
-    /// (`placement`), a slide's mark (`running-mark`) and where a slide's
-    /// content stands (`align-content`), where the Sequence stage changed
-    /// them and the step does not.
+    /// (`placement`), a slide's mark (`running-mark`), where a slide's
+    /// content stands (`align-content`) and the height a live region keeps
+    /// (`min-height`), where the Sequence stage changed them and the step
+    /// does not.
     pub(crate) fn sequenced(
         &mut self,
         props: &Properties,
@@ -4536,6 +4537,7 @@ impl<'a> Restyler<'a> {
             builtin_id!("placement"),
             builtin_id!("running-mark"),
             builtin_id!("align-content"),
+            builtin_id!("min-height"),
         ]
         .into_iter()
         .filter(|&id| {
@@ -4589,6 +4591,28 @@ impl<'a> Restyler<'a> {
         let id = builtin_id!("align-content");
         let word = DeclValue::Value(Declared::Keyword(Name::new(value).expect("an identifier")));
         let asked = self.styler.compute(None, [(id, &word)]);
+        let out = self.styler.adopt(style, &asked, &[id]);
+        self.memo.insert(key, out.clone());
+        out
+    }
+
+    /// `style` with a `min-height` of `height`: a live region's, which
+    /// keeps the box its `reserve` gives it (SPEC §10.6).
+    pub(crate) fn at_least(
+        &mut self,
+        style: &ComputedStyle,
+        height: folio_component::Abs,
+    ) -> ComputedStyle {
+        let key = (
+            style.clone(),
+            eco_format!("min-height: {:x}", height.to_pt().to_bits()),
+        );
+        if let Some(found) = self.memo.get(&key) {
+            return found.clone();
+        }
+        let id = builtin_id!("min-height");
+        let value = DeclValue::Value(Declared::Value(Value::Length(height.into())));
+        let asked = self.styler.compute(None, [(id, &value)]);
         let out = self.styler.adopt(style, &asked, &[id]);
         self.memo.insert(key, out.clone());
         out
