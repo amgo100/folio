@@ -25,6 +25,7 @@ mod bundled;
 mod caret;
 mod caret_bodies;
 mod caret_pages;
+mod caret_rows;
 mod cascade_origins;
 mod check;
 mod citations;

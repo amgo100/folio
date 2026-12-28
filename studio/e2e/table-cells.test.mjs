@@ -117,3 +117,48 @@ test("Enter goes down a column and leaves the rows whole (#2066)", { skip }, asy
   }
   assert.equal((await state()).text, empty, "undo gives back the empty table");
 });
+
+test("the arrow keys go up and down a column (#2027)", { skip }, async () => {
+  const { window, until, state } = studio;
+  const settle = () => window.evaluate(() => window.folioStudio.session.settled());
+  const empty = (await state()).text;
+  const table = (text) => text.slice(text.indexOf("#grid(column-tracks: (auto, auto)"));
+  const rows = (s) => table(s.text).split("\n").filter((l) => /^\s*\|/u.test(l) && !/\|-/u.test(l)).slice(0, 2)
+    .map((l) => l.split("|").slice(1, -1).map((c) => c.trim()));
+  const holds = (...want) => (s) => s.laidOut && JSON.stringify(rows(s)) === JSON.stringify(want);
+  const first = Buffer.byteLength(empty.slice(0, empty.indexOf("|", empty.indexOf("#grid(column-tracks: (auto, auto)")) + 2));
+  await window.evaluate(async (at) => {
+    await window.folioStudio.session.select("main.fol", at, at);
+    await window.folioStudio.session.settled();
+  }, first);
+  await window.locator("#editor").focus();
+
+  for (const [i, text] of ["a", "b", "c", "d"].entries()) {
+    if (i > 0) await window.keyboard.press("Tab");
+    await window.keyboard.type(text, { delay: 30 });
+  }
+  await until("the table is filled", holds(["a", "b"], ["c", "d"]), 60_000);
+  await window.keyboard.press("ArrowUp");
+  await settle();
+  await window.keyboard.type("1", { delay: 30 });
+  await until("Up goes to the cell above", holds(["a", "b1"], ["c", "d"]), 60_000);
+  await window.keyboard.press("Shift+Tab");
+  await window.keyboard.press("ArrowDown");
+  await settle();
+  await window.keyboard.type("2", { delay: 30 });
+  await until("Down goes to the cell below", holds(["a", "b1"], ["c2", "d"]), 60_000);
+  // Out of the last row, past the cell beside.
+  await window.keyboard.press("ArrowDown");
+  await settle();
+  const { offset, text } = await window.evaluate(() => {
+    const { session } = window.folioStudio;
+    return { offset: session.focus.offset, text: session.text("main.fol") };
+  });
+  assert.ok(offset > Buffer.byteLength(text.slice(0, text.indexOf("| d |") + 5)), "Down leaves the table from its last row");
+
+  for (let i = 0; i < 20 && (await state()).text !== empty; i++) {
+    await window.keyboard.press("ControlOrMeta+KeyZ");
+    await settle();
+  }
+  assert.equal((await state()).text, empty, "undo gives back the empty table");
+});

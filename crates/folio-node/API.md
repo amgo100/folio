@@ -24,6 +24,18 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.71
+
+The caret maps (`Pages.carets`, `Typing.caret`) give an inline formula a stop
+before and after it where the text beside it gives none, as at the start or end
+of a paragraph. They list the parts of the pages' tables as `tables`, `{ page,
+box, file, start, end, copy }`, one for each page or column of text that a table
+is on: `file`, `start` and `end` are where the table is written, and `copy` tells
+which of the copies that a loop or a name makes of it. The entries of `cells`, and the lines of empty cells, name theirs
+as `table`, an index into it, by which Up and Down stay in a column. A line
+that shows only a running header or a table's repeated header row has
+`artifact`.
+
 ## 0.2.70
 
 `Editor.copyMarkup(project, path, start, end, shown)` answers the markup of a
