@@ -702,6 +702,10 @@ impl Furnisher<'_, '_> {
             // (D-2051-1); a blank page's text keeps to the body.
             let rect = match region {
                 Region::Body => master.region(region),
+                // At one place on every slide (D-2227-2).
+                Region::Footer if style.slide_footer.is_some() => {
+                    crate::style::footer_box(master.size)
+                }
                 _ => master.furniture_region(region, Extend::of(part_style, self.props)),
             };
             let width = rect.size.width;

@@ -43,6 +43,7 @@ mod page_backdrop;
 mod props;
 mod rules;
 mod selector;
+mod slide_footer;
 mod state;
 pub(crate) mod static_state;
 mod template;
@@ -90,6 +91,7 @@ pub use self::selector::{
     Asked, Attr, AttrOp, AttrTest, CellPlace, Combinator, Compound, NameNeeds, Need, Needs,
     NodeName, NodeView, Position, Pseudo, Role, Selector, Specificity, Spot, Subject, Ways,
 };
+pub(crate) use self::slide_footer::{SlideFooter, footer_box};
 pub(crate) use self::state::find_nodes;
 pub use self::state::{
     ActiveRules, Condition, Repainted, StateElement, StateGroup, StateMatch, StateStyle,

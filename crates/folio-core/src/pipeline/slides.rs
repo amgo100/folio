@@ -112,6 +112,9 @@ pub struct SlideMaster {
     pub declarations: EcoVec<Decl>,
     /// Its placeholders: `title { .. }`, `body { .. }`, `footer { .. }`.
     pub placeholders: EcoVec<Placeholder>,
+    /// Its `footer` as its slides' pages print it (D-2227-2), in PDF and
+    /// live builds; the PowerPoint writer reads the placeholder's rule.
+    pub(crate) footer: Option<crate::style::SlideFooter>,
 }
 
 impl SlideMaster {

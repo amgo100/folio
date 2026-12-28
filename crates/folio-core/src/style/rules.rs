@@ -20,6 +20,7 @@ use super::selector::{
     Asked, AttrTest, Compound, Needs, NodeName, NodeView, Position, Pseudo, Selector, Specificity,
     Subject,
 };
+use super::slide_footer::{self, Piece, SlideFooter};
 use super::template::{Compile, TEMPLATE_PARTS, Template};
 use super::value::{Declared, TokenDef, Tokens, Values, ValuesCx, check_property, coerce, compute};
 use crate::component::{ComponentHost, ComponentText, Kind, Reason, Undeclared};
@@ -1746,16 +1747,17 @@ impl<'a> Compiler<'a> {
     /// so that their errors are reported.
     fn compile_slides(&self, gathered: &[Pending], target: Target) -> PendingSlides {
         let mut slides = PendingSlides::default();
-        // What a slide master sets beyond its pages' properties is not shown
-        // on the slides Folio lays out yet, so it is warned of in PDF and live
-        // builds; the PowerPoint writer shows it, and Word has no slides, so a
-        // PPTX or DOCX build is not warned (#902).
+        // What a slide master sets beyond its pages' properties, its footer
+        // and its text styles is not shown on the slides Folio lays out yet,
+        // so it is warned of in PDF and live builds; the PowerPoint writer
+        // shows it, and Word has no slides, so a PPTX or DOCX build is not
+        // warned (#902).
         let lays_out = matches!(target, Target::Pdf | Target::Live);
         for pending in gathered {
             let values = self.enter(pending);
             self.applies.set(pending.applies && lays_out);
             if let Some(master) = pending.node.cast::<ast::SlideMaster<'_>>() {
-                if let Some(master) = self.slide_master(&values, master)
+                if let Some(master) = self.slide_master(&values, master, lays_out)
                     && pending.applies
                 {
                     slides.masters.push((master, pending.origin, pending.order));
@@ -2722,12 +2724,14 @@ impl<'a> Compiler<'a> {
     }
 
     /// Compiles a slide master (SPEC §11.3): its `slide-size`, its own
-    /// declarations, and the declarations of its `title` and `body`
-    /// placeholders, which style the slides' text.
+    /// declarations, the declarations of its `title` and `body`
+    /// placeholders, which style the slides' text, and its `footer`, where
+    /// the build `lays_out` slides.
     pub(super) fn slide_master(
         &self,
         values: &Values<'_>,
         master: ast::SlideMaster<'_>,
+        lays_out: bool,
     ) -> Option<SlideMaster> {
         let mut size = DEFAULT_SLIDE_SIZE;
         let mut sized = None;
@@ -2783,6 +2787,10 @@ impl<'a> Compiler<'a> {
                 );
             }
         }
+        // Of two footers the later one's, as for the PowerPoint writer.
+        let footer = (master.placeholders())
+            .rfind(|rule| lays_out && rule.name().get() == "footer")
+            .map(|rule| self.slide_footer(values, rule));
         let placeholders = master
             .placeholders()
             .filter_map(|rule| {
@@ -2791,13 +2799,15 @@ impl<'a> Compiler<'a> {
                 let declarations = if text {
                     self.declarations(values, rule.declarations())
                 } else {
-                    self.warn_not_yet(
-                        rule.name().span(),
-                        eco_format!(
-                            "the `{name}` placeholder of a slide master is not shown on PDF \
-                             slides yet"
-                        ),
-                    );
+                    if name.as_str() != "footer" {
+                        self.warn_not_yet(
+                            rule.name().span(),
+                            eco_format!(
+                                "the `{name}` placeholder of a slide master is not shown on \
+                                 PDF slides yet"
+                            ),
+                        );
+                    }
                     EcoVec::new()
                 };
                 Some(Placeholder {
@@ -2815,7 +2825,105 @@ impl<'a> Compiler<'a> {
             template,
             declarations,
             placeholders,
+            footer,
         })
+    }
+
+    /// Compiles the `footer` of a slide master for the slides' pages (SPEC
+    /// §11.3, D-2227-2): its text properties, and its `content`, which
+    /// holds what a PowerPoint footer can; anything else is left out, with
+    /// a warning.
+    fn slide_footer(&self, values: &Values<'_>, rule: ast::PlaceholderRule<'_>) -> SlideFooter {
+        let is_content = |decl: &ast::Declaration<'_>| {
+            decl.namespace().is_none() && decl.property().get() == "content"
+        };
+        let mut declarations =
+            self.declarations(values, rule.declarations().filter(|decl| !is_content(decl)));
+        declarations.retain(|decl| {
+            let property = self.properties.get(decl.prop);
+            let text = matches!(
+                applies_to(property),
+                Applies::Elements | Applies::Anywhere | Applies::Unjudged
+            );
+            if !text {
+                self.warn_not_yet(
+                    decl.span,
+                    eco_format!(
+                        "the footer of a slide master takes `content` and the text properties, \
+                         such as `font-size` and `color`, so `{}` has no effect on it",
+                        property.name
+                    ),
+                );
+            }
+            text
+        });
+        let content = (rule.declarations())
+            .rfind(|decl| !decl.to_untyped().diagnosis().errors && is_content(decl));
+        let mut groups = content.map(|c| c.groups()).into_iter().flatten();
+        let first = groups.next().unwrap_or_default();
+        // `content: none` alone is no footer.
+        let (text, number) = match first.as_slice() {
+            [ast::Expr::None(_)] => (None, None),
+            _ => {
+                for expr in groups.flatten() {
+                    self.not_in_footer(expr.span());
+                }
+                slide_footer::split(self.footer_pieces(values, &first))
+            }
+        };
+        SlideFooter {
+            declarations,
+            text,
+            number,
+        }
+    }
+
+    /// The pieces of a slide master's footer that `content` holds.
+    fn footer_pieces(&self, values: &Values<'_>, content: &[ast::Expr<'_>]) -> Vec<Piece> {
+        let mut out = Vec::new();
+        for &expr in content {
+            let call = match expr {
+                ast::Expr::Str(text) => {
+                    out.push(Piece::Text(text.get()));
+                    continue;
+                }
+                ast::Expr::FuncCall(call) => match call.callee() {
+                    ast::Expr::Ident(name) => name.get().clone(),
+                    _ => EcoString::new(),
+                },
+                _ => EcoString::new(),
+            };
+            match call.as_str() {
+                "slide-number" | "page-number" if out.contains(&Piece::Number) => {
+                    // The words that went with it go with it.
+                    while matches!(out.last(), Some(Piece::Text(_))) {
+                        out.pop();
+                    }
+                    self.warn_not_yet(
+                        expr.span(),
+                        "the footer of a slide master shows the slide's number once, so this \
+                         second one, and the text between the two, are left out of it",
+                    );
+                }
+                "slide-number" | "page-number" => out.push(Piece::Number),
+                "page-count" | "section-number" | "section-count" => {
+                    out.extend(values.single(expr).map(Piece::Count));
+                }
+                "field" => out.extend(values.single(expr).map(Piece::Field)),
+                _ => self.not_in_footer(expr.span()),
+            }
+        }
+        out
+    }
+
+    /// Warns of what a slide master's footer cannot show.
+    fn not_in_footer(&self, span: Span) {
+        self.warn_not_yet(
+            span,
+            "the footer of a slide master shows text, `field(doc.<name>)`, \
+             `field(slide.<name>)`, `slide-number()`, `page-count()`, `section-number()` and \
+             `section-count()`, so this is left out of it",
+        );
     }
 
     /// The PowerPoint template a slide master names (SPEC §11.3, D-903-1):
