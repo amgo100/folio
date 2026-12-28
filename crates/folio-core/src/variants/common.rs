@@ -36,18 +36,30 @@ use crate::eval::{Content, Element, Node, Value};
 use crate::locate::StyledChildren;
 use crate::model::document;
 use crate::pipeline::{counted_root, select};
-use crate::resolve::{Target, count_common};
+use crate::resolve::{Chapter, Target, count_common};
 use crate::style::cascade;
 use crate::style::{NodeName, PropId, Properties, StyledNode};
 use crate::variants::condition;
 
 /// What the common tree of a numbering group counts: each counted target
-/// (an element, or a line of an equation), the counter that counts it and
-/// its values, in document order.
+/// (an element, or a line of an equation), the counter that counts it, its
+/// values and what it is counted within, in document order.
 #[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
 pub struct CommonNumbers {
-    /// Each counted target, its counter and its values.
-    pub numbers: EcoVec<(Target, EcoString, EcoVec<u64>)>,
+    /// Each counted target, with its number.
+    pub numbers: EcoVec<(Target, CommonNumber)>,
+}
+
+/// The number the common tree gives a counted target.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct CommonNumber {
+    /// The counter.
+    pub counter: EcoString,
+    /// Its values.
+    pub values: EcoVec<u64>,
+    /// The element it is counted within by `counters-within`, which a
+    /// variant may hide.
+    pub chapter: Option<Chapter>,
 }
 
 /// The build that stands for a numbering group and a target: the build of
@@ -77,8 +89,9 @@ pub struct CommonTree {
     pub root: Element,
     /// Its styled node.
     pub styled: StyledNode,
-    /// The instances whose versions differ in `counter-reset`.
-    differ: Vec<Span>,
+    /// The instances whose versions differ in `counter-reset` or
+    /// `counters-within`, each with the property.
+    differ: Vec<(Span, &'static str)>,
 }
 
 /// The common tree of the numbering group that `build` stands for
@@ -118,7 +131,7 @@ pub fn common_tree(db: &dyn Db, build: Build<'_>) -> Option<CommonTree> {
     }
     let mut merger = Merger {
         props,
-        counter_reset: props.builtin("counter-reset"),
+        restarts: RESTARTS.map(|name| (name, props.builtin(name))),
         differ: Vec::new(),
         orders,
     };
@@ -134,7 +147,7 @@ pub fn common_tree(db: &dyn Db, build: Build<'_>) -> Option<CommonTree> {
 /// ([`group_build`]): the values of every counter, of which its variants
 /// keep those they share; `None` when a variant of the group cannot be
 /// styled, so that each variant counts its own content. Warns at an
-/// instance whose `counter-reset` the variants that show it style
+/// instance whose `counter-reset` or `counters-within` the variants that show it style
 /// differently: the common tree counts it with one of their styles.
 #[salsa::tracked(returns(ref))]
 pub fn common_numbers(db: &dyn Db, build: Build<'_>) -> Option<CommonNumbers> {
@@ -142,14 +155,14 @@ pub fn common_numbers(db: &dyn Db, build: Build<'_>) -> Option<CommonNumbers> {
     let variant = build.variant(db).as_ref()?;
     let group = project.manifest(db).numbering_group(variant.as_str())?;
     let tree = common_tree(db, build).as_ref()?;
-    for &span in &tree.differ {
+    for &(span, property) in &tree.differ {
         diag::report(
             db,
             Diagnostic::warning(
                 span,
                 eco_format!(
                     "the variants of numbering group `{}` restart counters differently here, so \
-                     their shared numbers follow one variant's `counter-reset`",
+                     their shared numbers follow one variant's `{property}`",
                     group.name.v
                 ),
             )
@@ -163,7 +176,14 @@ pub fn common_numbers(db: &dyn Db, build: Build<'_>) -> Option<CommonNumbers> {
     Some(CommonNumbers {
         numbers: numbers
             .into_iter()
-            .map(|n| (n.target, n.counter, n.values))
+            .map(|n| {
+                let number = CommonNumber {
+                    counter: n.counter,
+                    values: n.values,
+                    chapter: n.chapter,
+                };
+                (n.target, number)
+            })
             .collect(),
     })
 }
@@ -296,12 +316,16 @@ impl Scope<'_> {
 /// styled node.
 type Versions<'a> = Vec<(&'a Element, &'a StyledNode)>;
 
+/// The properties that restart counters where they apply (SPEC §4.5).
+const RESTARTS: [&str; 2] = ["counter-reset", "counters-within"];
+
 /// Merges the selected trees of a group's variants.
 struct Merger<'a> {
     props: &'a Properties,
-    counter_reset: PropId,
-    /// The instances whose versions differ in `counter-reset`.
-    differ: Vec<Span>,
+    /// The properties that restart counters.
+    restarts: [(&'static str, PropId); 2],
+    /// The instances whose versions differ in one, with its name.
+    differ: Vec<(Span, &'static str)>,
     /// The position of each instance in each variant's document before
     /// Select, in document order.
     orders: Vec<HashMap<Location, usize>>,
@@ -340,12 +364,14 @@ impl Merger<'_> {
             }
         }
         let (first, first_node) = versions[base];
-        let reset = |node: &StyledNode| node.style.value(self.props, self.counter_reset).cloned();
-        if versions
-            .iter()
-            .any(|(_, node)| reset(node) != reset(first_node))
-        {
-            self.differ.push(first.span);
+        for (name, id) in self.restarts {
+            let value = |node: &StyledNode| node.style.value(self.props, id).cloned();
+            if versions
+                .iter()
+                .any(|(_, node)| value(node) != value(first_node))
+            {
+                self.differ.push((first.span, name));
+            }
         }
         // The fields of content, in the order the versions give them: one
         // that the versions before leave out, as a node of a template that

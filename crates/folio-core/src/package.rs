@@ -37,7 +37,7 @@ mod outputs;
 
 pub(crate) use self::backdrops::backdrop;
 pub use self::computed::compute;
-pub use self::furniture::{FurnitureRuns, furniture};
+pub use self::furniture::{FurnitureRuns, component_furniture, furniture};
 pub use self::mappings::export;
 pub use self::outputs::{PackageOutputFile, package_output};
 
@@ -1231,7 +1231,9 @@ fn read_package(
     declarations.furniture = manifest
         .furniture
         .iter()
-        .map(|f| folio_component::FurnitureDecl::new(f.name.v.clone()))
+        .map(|f| {
+            folio_component::FurnitureDecl::new(f.name.v.clone()).with_page_class(f.page_class)
+        })
         .collect();
     // Its computed fields (#1562).
     declarations.computed_fields =
