@@ -924,3 +924,22 @@ fn boxes_and_tables_stand_at_the_texts_edges() {
     assert_eq!(other.0 - one.1, 2 * MARGIN, "{two}");
     assert!(near(other.1, right), "{two}");
 }
+
+/// A box that `slide-area: picture` puts in a layout's place for pictures
+/// stands at its edges.
+#[test]
+fn a_box_in_a_picture_area_stands_at_its_edges() {
+    let styles = "slide-layout \"Beside\" {\n  title: area(5%, 5%, 90%, 14%);\n  \
+                  body: area(5%, 22%, 45%, 70%);\n  picture: area(55%, 22%, 40%, 70%);\n}\n\
+                  slide { slide-layout: \"Beside\"; }\ncallout { background: #ddeeff; }\n\
+                  .q { slide-area: picture; }\n";
+    let text = "#callout(class: \"q\")[Boxed.]\n\nWords.";
+    let slide = slide(styles, text);
+    // 55% to 95% of 720pt.
+    let (left, right) = (396 * 12_700, 684 * 12_700);
+    let of = |text: &str| {
+        let end = slide.find(text).unwrap();
+        edges(&slide[slide[..end].rfind("<p:spPr>").unwrap()..])
+    };
+    assert_eq!(of("Boxed."), (left, right), "{slide}");
+}
