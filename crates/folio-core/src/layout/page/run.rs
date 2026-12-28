@@ -1586,6 +1586,9 @@ impl<'a> Run<'a> {
             next.soft += item.inside.soft;
             next.constraints
                 .extend(item.inside.constraints.iter().copied());
+            for fewest in &item.fewest {
+                fewest.in_band(band.height, full - cut, &mut next);
+            }
             for (c, run) in runs.iter().enumerate() {
                 let start = &starts[c];
                 let m = kept[c];

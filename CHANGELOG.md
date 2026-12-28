@@ -115,6 +115,8 @@ warning that offers to move its pin.
   page before it ends it, so a figure or a box that just misses the foot of
   a page no longer leaves half of it empty. `break-cost` says how much paper
   a block may waste to stay whole, and an exam's questions have one.
+  `break-min-lines: 3;` on a kind of box stops a page from holding only a
+  line or two of it.
 - **Make slides from the same source**: each `#slide[..]` is a slide.
   A heading between slides starts a section of the deck, and the other
   text between them is notes for a handout, on no slide. The sections

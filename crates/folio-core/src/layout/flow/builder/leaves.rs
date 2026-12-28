@@ -319,6 +319,7 @@ impl Builder<'_> {
             blank: None,
             over: at,
             closed: false,
+            fewest: EcoVec::new(),
         });
         self.origins.push(origin);
         // An empty paragraph, such as that of a `#pause`, leaves two

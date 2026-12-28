@@ -418,6 +418,9 @@ pub struct BlockBox {
     /// What a page break inside it costs (`break-cost`, SPEC §7.1), of the
     /// [`FILL`](super::FILL) an empty page costs: zero for nothing.
     pub break_cost: Scalar,
+    /// The fewest of its lines that a page break inside it leaves on either
+    /// side (`break-min-lines`, SPEC §7.1): 0 and 1 ask for nothing.
+    pub break_min_lines: usize,
     /// Whether it may be broken across pages at all: `false` avoids a
     /// break inside it more strongly than `keep-together`.
     pub breakable: bool,
@@ -894,6 +897,11 @@ impl BlockBox {
                 Some(Value::Number(n)) => n.get(),
                 _ => 0.0,
             }),
+            break_min_lines: match value("break-min-lines") {
+                // No page holds more lines than that.
+                Some(Value::Int(n)) => usize::try_from(*n).unwrap_or(0).min(1000),
+                _ => 0,
+            },
             breakable: !matches!(value("breakable"), Some(Value::Bool(false))),
             break_before: match value("break-before") {
                 Some(Value::Keyword(k)) => match k.as_str() {
@@ -1483,6 +1491,7 @@ mod tests {
             keep_together: false,
             keep_on_spread: false,
             break_cost: Scalar::new(0.0),
+            break_min_lines: 0,
             breakable: true,
             break_before: BreakBefore::Auto,
             min_height: Abs::zero(),

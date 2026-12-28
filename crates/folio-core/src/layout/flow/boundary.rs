@@ -58,6 +58,11 @@ pub(in crate::layout) enum Constraint {
     RulesWidow(Span),
     /// It leaves fewer than two of a block's ruled lines on the page.
     RulesOrphan(Span),
+    /// It leaves fewer lines of a block than its `break-min-lines` on the
+    /// next page (SPEC §7.1).
+    BlockWidow(Span),
+    /// It leaves fewer than that on the page.
+    BlockOrphan(Span),
     /// It falls inside a row of a grid without `row-breakable: true`
     /// (SPEC §7.4).
     UnbreakableRow(Span),
