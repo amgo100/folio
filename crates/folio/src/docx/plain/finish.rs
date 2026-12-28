@@ -87,15 +87,28 @@ pub(in crate::docx) fn finish(
         }
     };
     let whole = std::mem::take(&mut state(cx).whole);
-    // A note's drafts come after the paragraph that anchors it, which is
-    // what is kept.
-    let notes: Vec<Range<usize>> = (cx.notes.boxed(|_| false).into_iter())
+    // The drafts of a note and of a float beside the text come after the
+    // paragraph above them, which is what is kept, but for those in a table.
+    let mut aside: Vec<Range<usize>> = (cx.notes.boxed(|_| false).into_iter())
         .chain(cx.notes.footnoted())
         .collect();
+    let mut tables = HashSet::new();
+    for (at, mark) in marks.iter().enumerate() {
+        let Some(k) = *mark else { continue };
+        let end = super::content_of(cx, at, k).end.max(at + 1);
+        match containers[k].kind {
+            Kind::Wrapped { .. } => aside.push(at..end),
+            _ => {
+                tables.insert(end);
+            }
+        }
+    }
     let kept: HashSet<usize> = (std::mem::take(&mut state(cx).kept).into_iter())
         .map(|mut end| {
-            while let Some(note) = notes.iter().find(|n| n.start < end && end <= n.end) {
-                end = note.start;
+            while !tables.contains(&end)
+                && let Some(aside) = aside.iter().find(|a| a.start < end && end <= a.end)
+            {
+                end = aside.start;
             }
             end
         })
@@ -493,17 +506,18 @@ fn keep(paragraph: &mut Paragraph, kept: bool, styles: &[ParagraphStyle]) {
 /// Keeps a table's row with the next, or with what follows the table.
 fn keep_row(row: &mut Row, styles: &[ParagraphStyle]) {
     for block in row.cells.iter_mut().flat_map(|cell| &mut cell.content) {
-        if let Block::Paragraph(paragraph) = block {
-            keep(paragraph, true, styles);
+        match block {
+            Block::Paragraph(paragraph) => keep(paragraph, true, styles),
+            Block::Table(table) => table.rows.iter_mut().for_each(|row| keep_row(row, styles)),
         }
     }
 }
 
 /// Whether a table's row is kept with what follows it.
 fn is_kept(row: &Row, styles: &[ParagraphStyle]) -> bool {
-    (row.cells.iter().flat_map(|cell| &cell.content)).any(|block| {
-        matches!(block, Block::Paragraph(p)
-            if in_effect(p, styles, |f| f.keep_next) == Some(true))
+    (row.cells.iter().flat_map(|cell| &cell.content)).any(|block| match block {
+        Block::Paragraph(p) => in_effect(p, styles, |f| f.keep_next) == Some(true),
+        Block::Table(table) => table.rows.last().is_some_and(|row| is_kept(row, styles)),
     })
 }
 

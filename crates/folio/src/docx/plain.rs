@@ -202,6 +202,7 @@ pub(super) fn block<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         false => cx.place.enter(cx.props, block),
     }
     numbering::enter(cx, block);
+    let start = cx.drafts.len();
     inner(cx, block);
     numbering::leave(cx, block);
     if (block.part.as_ref()).is_some_and(|p| p.as_str() == folio_core::style::HEADER_PART) {
@@ -214,7 +215,7 @@ pub(super) fn block<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         }
     }
     let kept = styles::paragraph_format(cx.props, &block.style).keep_next == Some(true);
-    if kept && !styles::loose_term(&cx.enclosing, false) {
+    if kept && cx.drafts.len() > start && !styles::loose_term(&cx.enclosing, false) {
         keep_end(cx);
     }
     cx.place = place;

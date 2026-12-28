@@ -369,7 +369,7 @@ fn a_layout_grid_of_one_column_is_text() {
 fn keeps(document: &str, styles: &str) -> Vec<(String, bool)> {
     (document.split("<w:p>").skip(1))
         .map(|p| {
-            let p = &p[..p.find("</w:p>").unwrap()];
+            let p = &p[..p.find("</w:p>").unwrap_or(p.len())];
             let id = p.split("w:pStyle w:val=\"").nth(1).unwrap_or("Normal\"");
             let id = id[..id.find('"').unwrap()].to_owned();
             let own = p.contains("<w:keepNext/>");
@@ -496,4 +496,32 @@ fn a_long_box_above_a_total_still_breaks() {
     };
     assert!(!bullets(35).contains(&true));
     assert_eq!(bullets(2), [true; 2]);
+}
+
+/// Notes and floats, which Word sets beside the text, do not come between
+/// what is kept and what follows it, and a block that writes nothing keeps
+/// nothing.
+#[test]
+fn what_stands_beside_the_text_is_not_its_end() {
+    let grid = |cell: &str| format!("#grid(column-tracks: (auto, auto))[\n| Force | {cell} |\n]\n");
+    let question = |text: &str| format!("#question(marks: 2)[\nStem.\n\n{text}]\n");
+    let noted = question(&grid("5 N#footnote[A note.]"));
+    assert_eq!(kept(&noted, "TableText"), [true; 2]);
+    assert_eq!(
+        kept(&question("More.#footnote[A note.]\n"), "QuestionText"),
+        [true]
+    );
+
+    let wrap = "figure { placement: wrap; width: 4cm; }\n";
+    let text = "#question[\nStem.\n\n#part(marks: 2)[\nFind.\n\n#answer(lines: 3)[A.]\n\n\
+                #figure(caption: [Cap.])[Drawing.]\n]\n]\n";
+    assert_eq!(kept_in(wrap, text, "AnswerLine"), [true; 3]);
+
+    let border = "figure { border: 1pt solid #112233; padding: 5pt; }\n";
+    let nested = question(&format!("#figure[\n{}]\n", grid("5 N")));
+    assert_eq!(kept_in(border, &nested, "TableText"), [true; 2]);
+
+    let nothing = "Above.\n\n#grid[]\n\nBelow.\n";
+    let (document, styles) = compile("grid { keep-with-next: true; }\n", nothing);
+    assert!(keeps(&document, &styles).iter().all(|(_, kept)| !kept));
 }
