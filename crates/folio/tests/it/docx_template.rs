@@ -577,3 +577,22 @@ fn a_widened_header_clears_the_template_s_tab_stops() {
         assert!(header.1.contains(&clear), "{}", header.1);
     }
 }
+
+/// *Turn over* counts the pages as the field `PAGE` does: a template that
+/// lends a header takes away the start at 0 of a document whose first page
+/// is not counted, so it is left out there (#1027).
+#[test]
+fn turn_over_is_not_counted_wrongly_under_a_template_s_header() {
+    let turns = |styles: &str| {
+        let mut world = world(&format!("{STYLES}{styles}"), Some(school()));
+        let manifest = format!("[components]\nexam = {{}}\n\n{MANIFEST}");
+        world.set_manifest(&manifest).unwrap();
+        world.set_office_mode(folio::OfficeMode::Editable);
+        let (parts, _) = compile(&world, "sheet", Target::Docx);
+        (parts.iter()).any(|(name, xml)| name.contains("footer") && xml.contains("Turn over"))
+    };
+    let footer = "page footer { content: turn-over(); }\n";
+    assert!(turns(footer));
+    let cover = format!("{footer}page:first {{ page-numbering: none; }}\n");
+    assert!(!turns(&cover));
+}

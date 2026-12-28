@@ -868,7 +868,14 @@ pub(super) fn make(
         });
 
     let numberings = numbers(cx, styled, &plans, mirrored);
-    let places = pages_before(&numberings, &plans);
+    let mut places = pages_before(&numberings, &plans);
+    // A template's own header or footer takes away the start at 0 (below),
+    // which its number would print.
+    if template.is_some_and(|template| template.lends(true) || template.lends(false)) {
+        places.iter_mut().for_each(|place| {
+            place.take_if(|before| *before != 0);
+        });
+    }
     // Whether the document shows the numbers of pages in its text.
     let refers = resolve_counters(cx.db, cx.build)
         .as_ref()
