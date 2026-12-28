@@ -547,3 +547,55 @@ fn autosave_saves_every_buffer_it_can() {
     assert_eq!(again.saved, ["a.fol"]);
     assert_eq!(store.0.files()["a.fol"], b"Big First.\n");
 }
+
+/// An autosave writes over nothing but what the buffer last read or wrote:
+/// a file changed or removed outside waits for a save the user asks for,
+/// whether or not the store has told of it.
+#[test]
+fn autosave_leaves_a_file_changed_outside() {
+    use folio::edit::{Editor, EditorError};
+    use std::time::Duration;
+
+    let idle = Duration::from_secs(1);
+    let mut store = two_files();
+    let mut world = store::world(&mut store, World::builder()).unwrap();
+    let mut editor = Editor::new();
+    for path in ["a.fol", "main.fol"] {
+        editor.open(&world, path).unwrap();
+        editor
+            .transact(&mut world, path, "Typing", None, |tx| {
+                tx.insert_text(0, "Big ")
+            })
+            .unwrap();
+    }
+    // Not told of yet.
+    store.insert("a.fol", "Theirs.\n");
+    let autosaved = editor.autosave(&mut store, &mut world, idle);
+    assert_eq!(autosaved.saved, ["main.fol"]);
+    let conflict = |failed: &[(String, EditorError)]| matches!(failed, [(path, EditorError::Conflict(_))] if path == "a.fol");
+    assert!(conflict(&autosaved.failed), "{:?}", autosaved.failed);
+    assert_eq!(store.files()["a.fol"], b"Theirs.\n");
+    // Told of, and still in conflict.
+    editor
+        .store_changed(&mut store, &mut world, &["a.fol"])
+        .unwrap();
+    let again = editor.autosave(&mut store, &mut world, idle);
+    assert!(again.saved.is_empty() && conflict(&again.failed));
+    // The user's save goes over it, and autosaves go on.
+    editor.save(&mut store, &mut world, "a.fol").unwrap();
+    assert_eq!(store.files()["a.fol"], b"Big First.\n");
+    let typed = |editor: &mut Editor, world: &mut World| {
+        editor
+            .transact(world, "a.fol", "Typing", None, |tx| tx.insert_text(0, "A "))
+            .unwrap();
+    };
+    typed(&mut editor, &mut world);
+    let after = editor.autosave(&mut store, &mut world, idle);
+    assert_eq!(after.saved, ["a.fol"]);
+    // A file removed outside is not written again.
+    typed(&mut editor, &mut world);
+    store.remove("a.fol").unwrap();
+    let removed = editor.autosave(&mut store, &mut world, idle);
+    assert!(removed.saved.is_empty() && conflict(&removed.failed));
+    assert!(!store.files().contains_key("a.fol"));
+}

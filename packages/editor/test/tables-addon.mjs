@@ -779,6 +779,49 @@ assert.equal(session.text(source), original);
     assert.ok(await session.paste("if x:\n    a\n    b"));
     assert.equal(session.text(source), "```\nif x:\n    a\n    b\n```\n");
   }
+  // Enter at a paragraph's end, then what is typed: a paragraph of its own.
+  for (const settle of [false, true]) {
+    for (const [text, expected] of [
+      ["One\n", "One\n\nab c\n"],
+      ["One\n\nTwo\n", "One\n\nab c\n\nTwo\n"],
+      ["One\n\n#grid[\n  | a |\n]\n", "One\n\nab c\n\n#grid[\n  | a |\n]\n"],
+    ]) {
+      const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\n', null);
+      project.setSource(source, text);
+      const session = new EditorSession(addonCore(project, new Editor()), { reflowPause: 0 });
+      session.onError = (e) => failures.push(e);
+      await session.open(source);
+      await session.settled();
+      await session.select(source, 3, 3);
+      await session.splitBlock();
+      // A space before the first word is left out.
+      for (const c of " ab c") {
+        await session.insertText(c);
+        if (settle) await session.settled();
+      }
+      assert.equal(session.text(source), expected);
+      assert.equal(session.focus.offset, expected.indexOf("ab c") + 4);
+    }
+  }
+  // Empty lines in what is pasted make one break between two blocks, and
+  // stay as they are in a block of code.
+  for (const [text, at, pasted, expected] of [
+    ["One\n", 3, "a\n\nb", "Onea\n\nb\n"],
+    ["One\n", 3, "a\r\n\r\n \r\n\r\nb\r\nc", "Onea\n\nb\n\nc\n"],
+    ["One\n", 3, "\n\n\nb", "One\n\nb\n"],
+    ["- One\n- Two\n", 5, "a\n\nb", "- Onea\n- b\n- Two\n"],
+    ["```\n\n```\n", 4, "a\n\n\nb", "```\na\n\n\nb\n```\n"],
+  ]) {
+    const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\n', null);
+    project.setSource(source, text);
+    const session = new EditorSession(addonCore(project, new Editor()), { reflowPause: 0 });
+    session.onError = (e) => failures.push(e);
+    await session.open(source);
+    await session.settled();
+    await session.select(source, at, at);
+    assert.ok(await session.paste(pasted));
+    assert.equal(session.text(source), expected, JSON.stringify(pasted));
+  }
   // A cut the core refuses writes nothing to the clipboard.
   await session.select(source, doc.indexOf("last"), doc.indexOf("- c"));
   let written = false;
@@ -1048,6 +1091,23 @@ assert.equal(session.text(source), original);
     assert.equal(session.text(source), doc);
     assert.equal(session.focus.offset, after(to), `Enter after ${from}`);
   }
+  // Copies on pages of their own, with no text between them or after them.
+  {
+    const doc = '#for i in (1, 2, 3) [\n#grid(column-tracks: 2, break-before: "page")[\n  | a | b |\n  | c | d |\n]\n]\n';
+    const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\n', null);
+    project.setSource(source, doc);
+    const session = new EditorSession(addonCore(project, new Editor()));
+    session.onError = (e) => failures.push(e);
+    await session.open(source);
+    await session.settled();
+    for (const [from, to] of [["| a", "| c"], ["| c", "| c"], ["| d", "| d"]]) {
+      await session.select(source, doc.indexOf(from) + 3, doc.indexOf(from) + 3);
+      const { page } = session.view().caret;
+      await session.splitBlock();
+      assert.equal(session.focus.offset, doc.indexOf(to) + 3, `Enter after ${from}`);
+      assert.equal(session.view().caret.page, page, `Enter after ${from} stays in its copy`);
+    }
+  }
   // Many empty lines in what is pasted take no time to join.
   await session.select(source, after("| c"), after("| c"));
   const started = performance.now();
@@ -1230,5 +1290,29 @@ console.log("tables on the page view: ok");
   await session.insertText("!");
   await session.settled();
   assert.equal(session.text("main.fol").split("\n")[1].replace(/ +/gu, " "), " | a | #answer(lines: 2)[It falls] | c! |");
+  assert.deepEqual(failures, []);
+}
+
+// The grip of a formula in a line would stand on the word before it, where a
+// press places the caret (#2027). That of a paragraph, beside its text, stays.
+{
+  const doc = "Some words$x + 1$ and more.\n\nNext.\n";
+  const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\n', null);
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor()));
+  session.onError = (e) => failures.push(e);
+  await session.open(source);
+  await session.settled();
+  const handles = new BlockHandles(session);
+  const map = session.caretMap;
+  const end = map.caret(map.stops.findIndex((s) => s.offset === doc.indexOf("$")));
+  const y = end.y + end.height / 2;
+  await handles.hover(0, end.x + 3, y);
+  assert.notEqual(handles.hovered, null, "the formula is under the pointer");
+  assert.ok(handles.marks(0).some((m) => m.kind === "handle" && m.handle === "block" && m.element === "math"));
+  for (let x = end.x - 12; x < end.x + 3; x++) assert.equal(handles.onGrip(0, x, y), false, `${x - end.x} beside the formula`);
+  const start = map.caret(0);
+  await handles.hover(0, start.x + 5, y);
+  assert.ok(handles.onGrip(0, start.x - 5, y), "the paragraph's grip");
   assert.deepEqual(failures, []);
 }

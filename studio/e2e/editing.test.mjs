@@ -63,6 +63,25 @@ test("a deletion and a newline undo one at a time, in order", { skip }, async ()
   await until("undo takes the deletion back", shows(start));
 });
 
+test("text typed after Enter at a paragraph's end is a paragraph of its own (#2027)", { skip }, async () => {
+  const { window, until, caretBefore, state } = studio;
+  const start = (await state()).text;
+  const at = start.indexOf(MARK);
+  const paragraph = start.slice(at, start.indexOf("\n\n", at));
+  await caretBefore(start.slice(at));
+  await window.evaluate(async (end) => {
+    const { session } = window.folioStudio;
+    await session.select("main.fol", end, end);
+    await session.settled();
+  }, bytes(start.slice(0, at) + paragraph));
+  await window.keyboard.press("Enter");
+  await window.keyboard.type("Two words", { delay: 30 });
+  await until("the text stands between the paragraphs", shows(start.replace(paragraph, `${paragraph}\n\nTwo words`)));
+  for (let i = 0; i < 6 && (await state()).text !== start; i++) await window.keyboard.press("ControlOrMeta+KeyZ").then(() =>
+    window.evaluate(() => window.folioStudio.session.settled()));
+  await until("undo takes them back", shows(start));
+});
+
 test("letters typed right beside bold text are kept (#2067)", { skip }, async () => {
   const { window, until, caretBefore, state } = studio;
   const start = (await state()).text;

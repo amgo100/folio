@@ -1464,6 +1464,14 @@ export class EditorSession {
     return event;
   }
 
+  /** Whether the caret stands on a blank line that an empty line comes before, as Enter at a paragraph's end leaves it. */
+  private onEmptyLine(): boolean {
+    const { path, offset } = this.focus!;
+    const text = this.texts.get(path) ?? "";
+    const at = utf16At(text, offset);
+    return /\n[ \t]*\r?\n[ \t]*$/u.test(text.slice(0, at)) && /^[ \t]*(\r?\n|$)/u.test(text.slice(at));
+  }
+
   /**
    * Splits the block at the caret, which goes to the new one: also from the
    * end of inline raw text, where the core splits behind the closing mark.
@@ -1476,6 +1484,36 @@ export class EditorSession {
       this.focus = { path: this.focus!.path, offset: end };
       this.anchor = { ...this.focus };
       this.emit({ kind: "selection" });
+    }
+    return event;
+  }
+
+  /**
+   * Writes the lines after the first of text of several, each in a block of
+   * its own. Blank lines between two others make one break, as they do in the
+   * source, where a split for each would leave empty items in a list; only a
+   * block of raw text, in which a split is a line break alone, keeps them.
+   * `made` is told after each edit; the last is answered.
+   */
+  private async furtherLines(lines: readonly string[], label: string, group: number, made: () => void): Promise<EditEvent | null> {
+    let event: EditEvent | null = null;
+    // Whether the block just begun is still to take its line.
+    let begun = false;
+    let raw = false;
+    for (const [i, line] of lines.entries()) {
+      if (!begun || raw) {
+        event = await this.split(group);
+        made();
+        raw = /^\n[ \t]*$/u.test((event.changes.at(-1) ?? []).map((e) => e.text).join(""));
+      }
+      begun = i + 1 < lines.length && line.trim() === "";
+      if (begun && !raw) continue;
+      const { path, offset } = this.focus!;
+      const part = i + 1 < lines.length ? this.lineBefore(line, path, offset) : line;
+      if (part !== "") {
+        event = await this.write(label, part, group);
+        made();
+      }
     }
     return event;
   }
@@ -1651,17 +1689,13 @@ export class EditorSession {
     }
     let at = this.focus.offset;
     const write = async () => {
-      for (let i = 0; i < parts.length; i++) {
-        if (i > 0) {
-          await this.split(group);
-          written = true;
-        }
-        const { path, offset } = this.focus!;
-        const part = i + 1 < parts.length ? this.lineBefore(parts[i]!, path, offset) : parts[i]!;
-        if (part === "") continue;
-        await this.write(label, part, group);
+      const { path, offset } = this.focus!;
+      const first = parts.length > 1 ? this.lineBefore(parts[0]!, path, offset) : parts[0]!;
+      if (first !== "") {
+        await this.write(label, first, group);
         written = true;
       }
+      await this.furtherLines(parts.slice(1), label, group, () => { written = true; });
     };
     try {
       const { path } = this.focus;
@@ -1671,6 +1705,9 @@ export class EditorSession {
         // Refused where the caret is, though it is drawn elsewhere: the
         // text goes in where the caret is seen.
         const first = !written && this.focus.path === path && this.focus.offset === at;
+        // Spaces on the empty line of a paragraph just begun are none yet: the
+        // caret stays there for its first word.
+        if (refusesText(error) && first && !deleted && text.trim() === "" && this.onEmptyLine()) return true;
         if (!refusesText(error) || deleted || !first || !(await this.toDrawn())) throw error;
         at = this.focus.offset;
         await write();
@@ -2450,15 +2487,10 @@ export class EditorSession {
       if (first !== "") this.afterTyped(event, at);
     }
     let written = first !== "";
-    for (const [i, line] of rest.entries()) {
-      try {
-        event = await this.split(comp.group);
-        written = true;
-        const part = i + 1 < rest.length ? this.lineBefore(line, comp.path, this.focus!.offset) : line;
-        if (part !== "") event = await this.write(LABELS.type, part, comp.group);
-      } catch (error) {
-        throw written && refusesText(error) ? new Partly(REFUSALS.part) : error;
-      }
+    try {
+      event = await this.furtherLines(rest, LABELS.type, comp.group, () => { written = true; }) ?? event;
+    } catch (error) {
+      throw written && refusesText(error) ? new Partly(REFUSALS.part) : error;
     }
     this.emit({ kind: "selection" });
     return event;

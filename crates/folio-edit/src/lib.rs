@@ -64,6 +64,7 @@ pub use self::buffer::{AUTOSAVE_IDLE, Buffer, DiskChange, FileKind};
 pub use self::fragment::{Fragment, copy_markup};
 pub use self::labels::is_label;
 pub use self::markup::{BlockKind, Emphasis};
+pub use self::mend::move_markup;
 pub use self::patch::Patch;
 pub use self::schema::Schemas;
 pub use self::selection::Shown;

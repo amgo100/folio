@@ -24,6 +24,17 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.72
+
+`Editor.transact` takes an `insertText` on an empty line between two paragraphs,
+or at a paragraph's end where such a line follows: the text becomes a paragraph
+of its own, where it was refused before. `Project.moveNote` keeps the markup
+beside the note as it reads, so its `ops` may hold more than two `editSource`
+operations, the last place first. `Editor.autosave` leaves a file that changed
+or went on disk since it was read, and names it among those that failed.
+`Editor.complete` offers a stylesheet's pseudo-classes after a `:` (SPEC §12.3,
+§12.4, D-2235-1, #2027). Breaks nothing.
+
 ## 0.2.71
 
 The caret maps (`Pages.carets`, `Typing.caret`) give an inline formula a stop

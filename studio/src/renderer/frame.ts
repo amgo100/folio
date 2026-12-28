@@ -104,6 +104,8 @@ interface RegionState {
   splitter: HTMLElement;
   tabs: { id: string; order: number; button: HTMLButtonElement; panel: HTMLElement; available: boolean }[];
   layout: RegionLayout;
+  /** The tab asked for before it was available, shown once it is. */
+  awaited?: string | null;
 }
 
 /** The frame of a window's page: its regions and status bar. */
@@ -194,6 +196,7 @@ export class Frame {
   select(region: Region, tab: string, focus = false): void {
     const state = this.region(region);
     const found = state.tabs.find((t) => t.id === tab && t.available);
+    state.awaited = found ? null : tab;
     if (!found) return;
     state.layout.tab = tab;
     state.layout.collapsed = false;
@@ -233,7 +236,8 @@ export class Frame {
     const found = this.region(region).tabs.find((t) => t.id === tab);
     if (!found || found.available === available) return;
     found.available = available;
-    this.apply(region);
+    if (available && this.region(region).awaited === tab) this.select(region, tab);
+    else this.apply(region);
   }
 
   /** A short count beside a tab's title; null takes it away. */

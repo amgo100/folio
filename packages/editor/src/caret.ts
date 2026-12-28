@@ -301,6 +301,16 @@ export class CaretMap {
     return after ?? before;
   }
 
+  /** The boxes of the lines of text on page `page`, from their first stop to their last. */
+  linesOn(page: number): { x: number; y: number; width: number; height: number }[] {
+    return this.lines.flatMap((l, i) => {
+      const xs = l.page === page ? this.lineStops[i]!.map((s) => this.stops[s]!.x) : [];
+      if (xs.length === 0) return [];
+      const x = Math.min(...xs);
+      return [{ x, y: l.top, width: Math.max(...xs) - x, height: l.bottom - l.top }];
+    });
+  }
+
   /** The innermost table cell that byte `offset` of `path` is written in, or null. */
   cellAt(path: string, offset: number): CellPlace | null {
     const file = this.fileOf.get(path);
@@ -408,6 +418,7 @@ export class CaretMap {
           .map((p) => p.grid)).size;
         const box = on === page ? this.boxesAround(stop, c)[inner] : undefined;
         if (!box || box[0] > edge || box[2] < edge || (later === 0 && box[1] < own[3] - 1)) continue;
+        if (this.otherCopy(from, stop, cell)) continue;
         // A row written before this one is below it as a loop makes it, or
         // in the whole table shown again, which stands apart.
         if (c.start <= cell.start
@@ -416,6 +427,20 @@ export class CaretMap {
       }
     }
     return best?.stop ?? null;
+  }
+
+  /**
+   * Whether stops `a` and `b`, in cells of the table that `cell` is of, stand
+   * in different copies of it, as a loop or a name used twice makes them.
+   */
+  private otherCopy(a: number, b: number, cell: CellPlace): boolean {
+    const copy = (stop: number) => this.tableRows().copyAround(this.stops[stop]!.line, cell.file, cell.grid);
+    const [one, other] = [copy(a), copy(b)];
+    return one !== null && other !== null && one !== other;
+  }
+
+  private tableRows(): Rows {
+    return this.rows ??= new Rows(this.lines, this.stops, this.lineStops, this.cells, this.tables);
   }
 
   /** Whether table cells stand one on the other at `x` of page `page`, from `top` down to `bottom`. */
@@ -485,8 +510,7 @@ export class CaretMap {
   vertical(index: number, x: number, down: boolean): { stop: number; x: number } | null {
     const stop = this.stops[index];
     if (!stop) return null;
-    this.rows ??= new Rows(this.lines, this.stops, this.lineStops, this.cells, this.tables);
-    const to = this.rows.vertical(stop.line, x, down);
+    const to = this.tableRows().vertical(stop.line, x, down);
     const at = to && this.nearest(...to);
     return at === null ? null : { stop: at, x: to![1] };
   }
