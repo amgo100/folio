@@ -428,8 +428,8 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
         // A rendering of a live region at a sample, or an input's caption
         // at one (SPEC §10.6): evaluation makes them, and Select keeps
         // those of the sample a build shows. `sample` is 0 for the
-        // defaults. It is a block where its content holds blocks,
-        // and inline otherwise, as `#only` is.
+        // defaults. It is a block where its content holds blocks, and inline
+        // otherwise, as `#only` is.
         element("live-rendering", ElementKind::Inline, false)
             .fields([
                 FieldDecl::required(name("sample"), FieldType::Int),

@@ -988,17 +988,20 @@ impl Vm<'_> {
             return Ok(());
         };
         let numbers: Vec<u32> = at.iter().map(|(n, _)| *n).collect();
-        let mut body = Content::node(Node::Element(rendering(0, &numbers, own, false, span)));
+        // As a region's renderings, each a block where it holds blocks.
+        let block = holds_blocks(&own);
+        let mut body = Content::node(Node::Element(rendering(0, &numbers, own, block, span)));
         for (sample, value) in at {
             let mut at_sample = input.clone();
             at_sample.fields.insert("value".into(), value.clone());
             let fallback = super::runtime::fallback(behaviour, &super::instance_view(&at_sample));
             let caption = self.fallback_content(&fallback, &at_sample, span)?;
+            let block = holds_blocks(&caption);
             body.extend(Content::node(Node::Element(rendering(
                 *sample,
                 &[],
                 caption,
-                false,
+                block,
                 span,
             ))));
         }
