@@ -136,6 +136,38 @@ fn a_dropped_note_is_anchored_where_it_lands() {
     assert!(text.contains("Second paragraph. More words"), "{text}");
 }
 
+/// The markup beside a note that is moved away stays what it is (#2027).
+#[test]
+fn a_note_between_a_bold_word_and_a_letter_is_moved() {
+    for (written, left) in [
+        ("*bold*#sidenote[A note.]word", "#strong[bold]word"),
+        ("#speed#sidenote[A note.]s", "#[#speed]s"),
+    ] {
+        let main =
+            format!("#let speed = [fast]\nFirst line of text.\n\nSecond with {written} here.\n");
+        let mut host = project();
+        host.set_source("main.fol", &main).unwrap();
+        let pages = host.pages("pdf", None, None).expect("laid out");
+        let top = pages.margin_column(0).expect("a margin column")["y"]
+            .as_f64()
+            .unwrap();
+        let note = (0..)
+            .find(|&i| pages.element(i).expect("the note").name == "sidenote")
+            .unwrap();
+        let moved = host
+            .move_note(&pages, note, 0, 0.0, top + 1.0)
+            .unwrap()
+            .expect("a move");
+        assert_eq!(
+            apply(&mut host, &moved.ops),
+            format!(
+                "#let speed = [fast]\nFirst line of text.#sidenote[A note.]\n\n\
+                 Second with {left} here.\n"
+            )
+        );
+    }
+}
+
 /// A note the project declares (#1614): listed among the pages' margin
 /// notes, added by its name and moved by its handle, as a sidenote is.
 #[test]

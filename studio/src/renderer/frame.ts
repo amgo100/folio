@@ -104,6 +104,8 @@ interface RegionState {
   splitter: HTMLElement;
   tabs: { id: string; order: number; button: HTMLButtonElement; panel: HTMLElement; available: boolean }[];
   layout: RegionLayout;
+  /** The tab asked for before it was available, shown once it is. */
+  awaited?: string | null;
 }
 
 /** The frame of a window's page: its regions and status bar. */
@@ -190,16 +192,26 @@ export class Frame {
     };
   }
 
-  /** Shows a tab: its region opened, and the keyboard on the tab where `focus` is set. */
+  /**
+   * Shows a tab: its region opened, and the keyboard on the tab where `focus`
+   * is set. One that is not available yet is shown once it is, unless the
+   * region is asked for something else before.
+   */
   select(region: Region, tab: string, focus = false): void {
     const state = this.region(region);
     const found = state.tabs.find((t) => t.id === tab && t.available);
+    state.awaited = found ? null : tab;
     if (!found) return;
     state.layout.tab = tab;
     state.layout.collapsed = false;
     this.apply(region);
     this.save();
     if (focus) found.button.focus();
+  }
+
+  /** No longer waits to show a tab of a region that was not available when asked for. */
+  release(region: Region): void {
+    this.region(region).awaited = null;
   }
 
   /** The tab a region shows, or null. */
@@ -219,6 +231,7 @@ export class Frame {
 
   setCollapsed(region: Region, collapsed: boolean): void {
     const state = this.region(region);
+    state.awaited = null;
     if (state.layout.collapsed === collapsed) return;
     // A region collapsed with the keyboard inside it gives it to its toggle.
     const inside = state.body.contains(document.activeElement);
@@ -233,7 +246,8 @@ export class Frame {
     const found = this.region(region).tabs.find((t) => t.id === tab);
     if (!found || found.available === available) return;
     found.available = available;
-    this.apply(region);
+    if (available && this.region(region).awaited === tab) this.select(region, tab);
+    else this.apply(region);
   }
 
   /** A short count beside a tab's title; null takes it away. */
@@ -271,6 +285,7 @@ export class Frame {
     this.project = project;
     const layout = readLayout(project === null ? null : this.storage?.getItem(this.key(project)) ?? null);
     for (const region of REGIONS) {
+      this.release(region);
       this.region(region).layout = layout[region];
       this.apply(region);
     }

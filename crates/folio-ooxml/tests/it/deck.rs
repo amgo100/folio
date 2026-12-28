@@ -86,12 +86,14 @@ fn deck() -> Deck {
             name: "Title and Content".into(),
             placeholders: vec![
                 LayoutPlaceholder {
+                    shape: None,
                     align: None,
                     anchor: None,
                     kind: PlaceholderKind::Title,
                     frame: title,
                 },
                 LayoutPlaceholder {
+                    shape: None,
                     align: None,
                     anchor: None,
                     kind: PlaceholderKind::Body,
@@ -103,18 +105,21 @@ fn deck() -> Deck {
             name: "Picture with Caption".into(),
             placeholders: vec![
                 LayoutPlaceholder {
+                    shape: None,
                     align: None,
                     anchor: None,
                     kind: PlaceholderKind::Title,
                     frame: title,
                 },
                 LayoutPlaceholder {
+                    shape: None,
                     align: None,
                     anchor: None,
                     kind: PlaceholderKind::Picture,
                     frame: frame(w / 2, h / 4, w * 2 / 5, h / 2),
                 },
                 LayoutPlaceholder {
+                    shape: None,
                     align: None,
                     anchor: None,
                     kind: PlaceholderKind::Other("caption".into()),

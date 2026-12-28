@@ -22,7 +22,10 @@ use crate::db::Db;
 use crate::diag;
 use crate::fonts::Fonts;
 use crate::pipeline::step_styled;
-use crate::style::{ComputedStyle, FurnitureParts, MasterStyle, Properties, TemplateDrawing};
+use crate::style::{
+    ComputedStyle, FooterPiece, FurnitureParts, MasterStyle, Properties, TemplateDrawing,
+    split_footer,
+};
 use crate::text::{FurnitureDrawingKey, Text, furniture_drawing_text};
 
 /// Gives the text of furniture: a style, the part it is of (`None` for
@@ -702,13 +705,21 @@ impl Furnisher<'_, '_> {
             // (D-2051-1); a blank page's text keeps to the body.
             let rect = match region {
                 Region::Body => master.region(region),
+                // At one place on every slide (D-2227-2).
+                Region::Footer if style.slide_footer.is_some() => {
+                    crate::style::footer_box(master.size)
+                }
                 _ => master.furniture_region(region, Extend::of(part_style, self.props)),
             };
             let width = rect.size.width;
             // The items at the start, the centre and the end of the line
             // (D-1331-1), where any prints something; else the part's own
             // `content`.
-            let set_items: Vec<Placed> = items
+            let own_items = match in_footer && style.slide_footer.is_some() {
+                true => &EcoVec::new(),
+                false => items,
+            };
+            let mut set_items: Vec<Placed> = own_items
                 .iter()
                 .enumerate()
                 .map(|(i, item_style)| {
@@ -762,6 +773,9 @@ impl Furnisher<'_, '_> {
                     (items, h, (x, w, shows, styled))
                 })
                 .collect();
+            if in_footer && style.slide_footer.is_some() {
+                set_items = self.slide_footer(page, count, part, style, width);
+            }
             // The items take the part's place where any has `content`
             // (D-1331-1), as the style stage warns, whatever this page
             // prints.
@@ -1168,6 +1182,100 @@ impl Furnisher<'_, '_> {
                     })
                     .flatten()
             })
+    }
+
+    /// The items of the footer that slide master `style` gives its slides
+    /// (SPEC §11.3, D-2227-2), in a line `width` wide: the text in the
+    /// middle, broken into lines where it would reach the slide's number,
+    /// and the number at the end.
+    fn slide_footer(
+        &self,
+        page: &PageView,
+        count: Option<&str>,
+        part: Option<&Name>,
+        style: &MasterStyle,
+        width: Abs,
+    ) -> Vec<Placed> {
+        let [_, center, end] = style.parts.footer.as_slice() else {
+            return Vec::new();
+        };
+        let content = super::builtin(self.props, "content");
+        let pieces = match center.value(self.props, content) {
+            Some(Value::Array(items)) => items.as_slice(),
+            Some(single) => std::slice::from_ref(single),
+            None => &[],
+        };
+        // What the slide has nothing for is no piece of its footer.
+        let pieces = pieces.iter().filter_map(|piece| match piece {
+            Value::Str(text) => Some(FooterPiece::Text(text.clone())),
+            Value::Call(name, args) => match name.as_str() {
+                "page-number" => Some(FooterPiece::Number(page.label.clone())),
+                "section-number" => page
+                    .section
+                    .map(|section| FooterPiece::Text(eco_format!("{section}"))),
+                "section-count" => (!page.sections.is_empty())
+                    .then(|| FooterPiece::Text(eco_format!("{}", page.sections.len()))),
+                "page-count" => Some(FooterPiece::Text(
+                    count.unwrap_or(crate::resolve::UNRESOLVED).into(),
+                )),
+                "field" => field_text(args, page, self.doc)
+                    .filter(|text| !text.is_empty())
+                    .map(FooterPiece::Field),
+                _ => None,
+            },
+            _ => None,
+        });
+        let (text, number) = split_footer(pieces.collect());
+        let row = |text: &EcoString, item: usize, style_of: &ComputedStyle| {
+            let runs = [Run::plain(text.clone())];
+            self.set_row(&runs, style_of, part, &style.parts, true, Some(item))
+        };
+        let placed = |text: EcoString,
+                      (items, height): (Vec<(Point, FragmentItem)>, Abs),
+                      style: &ComputedStyle,
+                      align,
+                      at: Abs| {
+            let (left, right) = extent(&items)?;
+            let baseline = one_baseline(&items);
+            let items = (items.into_iter())
+                .map(|(pos, item)| (Point::new(pos.x + at, pos.y), item))
+                .collect();
+            let runs = StyledRuns {
+                runs: EcoVec::from([(text, style.clone())]),
+                baseline,
+                ..StyledRuns::default()
+            };
+            let shows = (false, false, align);
+            Some((items, height, (left + at, right - left, shows, runs)))
+        };
+        let mut out: Vec<Placed> = Vec::new();
+        let mut room = width;
+        if let Some((items, w, h, ..)) = row(&number, 2, end) {
+            // As much room on the left keeps the text in the middle.
+            let size = end.value(self.props, super::builtin(self.props, "font-size"));
+            let gap = match size {
+                Some(Value::Length(size)) => *size,
+                _ => Abs::zero(),
+            };
+            room = (width - (w + gap) * 2.0).max(width / 4.0);
+            out.extend(placed(number, (items, h), end, PartAlign::End, width - w));
+        }
+        if let Some((items, w, h, ..)) = row(&text, 1, center) {
+            let (items, height, w) = match w > room {
+                true => match (self.furnish)(center, part, &text) {
+                    Some(set) => {
+                        let (items, height) = self.set(set, room);
+                        (items, height, room)
+                    }
+                    None => (items, h, w),
+                },
+                false => (items, h, w),
+            };
+            let at = (width - w) / 2.0;
+            let shown = placed(text, (items, height), center, PartAlign::Center, at);
+            out.splice(0..0, shown);
+        }
+        out
     }
 
     /// Runs of furniture set on one line, unbroken, on a shared baseline:

@@ -8,6 +8,7 @@
 // events and draws with the host's own marks.
 
 import { decode, type Mark, type Overlay, type Rect } from "@folio/viewer";
+import type { CaretMap } from "./caret.ts";
 import type { EditorCore, FloatTarget, InstanceRef, NoteCaret, NoteRect, StyleChange, TableColumns } from "./core.ts";
 import type { EditorSession } from "./session.ts";
 import { writtenAt } from "./text.ts";
@@ -605,7 +606,7 @@ export class BlockHandles {
   private async overlay(page: number, request: { block: number | null; dragged: number | null }): Promise<Overlay | null> {
     try {
       const message = decode(await this.core.handles!(page, request));
-      return message.kind === "overlay" ? gripsBeside(message.overlay) : null;
+      return message.kind === "overlay" ? gripsBeside(message.overlay, page, this.session.caretMap) : null;
     } catch {
       return null;
     }
@@ -620,17 +621,22 @@ export function gripRect(r: Rect): Rect {
 }
 
 /**
- * The overlay without the grips that would stand on their own element: an
- * inline formula has a box for each piece a line may break at, and the grip
- * of `b` in `a + b` would take the presses on its plus.
+ * The overlay without the grips of formulas that would stand on text or on
+ * their own element: that of an inline one stands on the word before it, and as it
+ * has a box for each piece a line may break at, the grip of `b` in
+ * `a + b` stands on its plus. Each would take the presses made there.
  */
-function gripsBeside(overlay: Overlay): Overlay {
+function gripsBeside(overlay: Overlay, page: number, map: CaretMap): Overlay {
   const own = overlay.marks.filter((m): m is SnapMark => m.kind === "handle" && m.handle === "block");
+  const overlap = (a: Rect, b: Rect) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
   const covers = (g: Rect, m: SnapMark, r: SnapMark) => m.span.source === r.span.source && m.span.instance === r.span.instance
-    && g.x < r.rect.x + r.rect.width && g.x + g.width > r.rect.x
-    && g.y < r.rect.y + r.rect.height && g.y + g.height > r.rect.y;
-  return { marks: overlay.marks.filter((m) => m.kind !== "handle" || m.handle !== "drag"
-    || !own.some((r) => covers(gripRect(m.rect), m, r))) };
+    && overlap(g, r.rect);
+  const lines = map.linesOn(page);
+  return { marks: overlay.marks.filter((m) => {
+    if (m.kind !== "handle" || m.handle !== "drag") return true;
+    const grip = gripRect(m.rect);
+    return !own.some((r) => covers(grip, m, r)) && !(m.element === "math" && lines.some((l) => overlap(grip, l)));
+  }) };
 }
 
 /** The elements that read `width`, which a resize grip widens. */

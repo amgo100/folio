@@ -81,6 +81,9 @@ impl<'a> Transaction<'a> {
     /// is put in brackets (`#[@fig]s`), and a character that the text would
     /// make syntax is escaped (D-2229-1).
     ///
+    /// On an empty line between two paragraphs, where Enter at a paragraph's
+    /// end leaves the caret, it is a paragraph of its own.
+    ///
     /// Between the delimiters of raw text it goes in as it is.
     ///
     /// Fails with [`EditError::NotInMarkup`] where the offset is not in the
@@ -113,6 +116,11 @@ impl<'a> Transaction<'a> {
                 self.revert();
             }
         }
+        for level in [Escape::Backslash, Escape::Syntax, Escape::Punctuation] {
+            if self.insert_paragraph(at, &level.escape(text))? {
+                return Ok(());
+            }
+        }
         // The text would change what stands beside it: go on a reference's
         // name, make a `*` or an `@` that is a character syntax, or a hyphen
         // at the line's start an item's marker. What keeps that as it was is
@@ -124,6 +132,56 @@ impl<'a> Transaction<'a> {
             }
         }
         Err(EditError::NotInMarkup(at))
+    }
+
+    /// Inserts text, escaped already, as a paragraph of its own on an empty
+    /// line with an empty line before it and after it, or the end of the
+    /// markup: where [`split_block`](Self::split_block) at a paragraph's end
+    /// leaves the caret. Whether it is one there, with all else as it was.
+    fn insert_paragraph(&mut self, at: usize, escaped: &str) -> Result<bool, EditError> {
+        // Blanks at the start of a line show nothing, and would join the break.
+        let escaped = escaped.trim_start_matches([' ', '\t']);
+        if escaped.trim().is_empty() {
+            return Ok(false);
+        }
+        // The break the text goes in becomes two, or ends at it.
+        let others = |text: &str, root: &SyntaxNode, gap: Range<usize>| {
+            let mut found = signature(text, root, gap);
+            found.retain(|(kind, ..)| *kind != SyntaxKind::Parbreak);
+            found
+        };
+        let root = self.buffer.source.root();
+        let in_break = LinkedNode::new(root)
+            .leaf_at(at, Side::Before)
+            .is_some_and(|leaf| leaf.kind() == SyntaxKind::Parbreak);
+        if !in_break {
+            return Ok(false);
+        }
+        let before = others(self.text(), root, 0..0);
+        let mut edits = Edits::new();
+        edits.insert(at, escaped);
+        self.edit(edits)?;
+        let gap = at..at + escaped.len();
+        let root = self.buffer.source.root();
+        let linked = LinkedNode::new(root);
+        let apart = |leaf: Option<LinkedNode<'_>>| {
+            leaf.is_none_or(|leaf| match leaf.kind() {
+                SyntaxKind::Parbreak => true,
+                // The blanks at the end of a body or a file.
+                SyntaxKind::Space => leaf.next_sibling_with_trivia().is_none(),
+                SyntaxKind::RightBracket => true,
+                _ => false,
+            })
+        };
+        let alone = linked
+            .leaf_at(gap.start, Side::Before)
+            .is_some_and(|leaf| leaf.kind() == SyntaxKind::Parbreak)
+            && apart(linked.leaf_at(gap.end, Side::After));
+        if alone && typed_text(root, gap.clone()) && others(self.text(), root, gap) == before {
+            return Ok(true);
+        }
+        self.revert();
+        Ok(false)
     }
 
     /// Inserts text as it is into raw text, which has no escapes: a backtick
@@ -1419,7 +1477,7 @@ pub(crate) fn typed_raw(root: &SyntaxNode, range: Range<usize>) -> bool {
 }
 
 /// The range of the innermost markup that a caret at `at` stands in.
-fn markup_around(root: &SyntaxNode, at: usize) -> Range<usize> {
+pub(crate) fn markup_around(root: &SyntaxNode, at: usize) -> Range<usize> {
     let mut found = 0..root.len();
     let mut node = LinkedNode::new(root);
     while let Some(child) = node.children().find(|c| {

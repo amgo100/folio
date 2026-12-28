@@ -106,6 +106,12 @@ export class Rows {
     return this.tables.some((t, p) => this.lineIn(line, t.page, t.box) && this.sameTable(p, part));
   }
 
+  /** Which copy of the table written at byte `start` of `file` line `line` stands in, or null where it is in none. */
+  copyAround(line: number, file: number, start: number): string | null {
+    const around = this.tablesAround(line).map(({ part }) => this.tables[part]!);
+    return around.find((t) => t.file === file && t.start === start)?.copy ?? null;
+  }
+
   /** The parts of tables line `line` stands in, the innermost first, each with the largest box of the cell. */
   private tablesAround(line: number): { part: number; box: Box }[] {
     const out: { part: number; box: Box }[] = [];
