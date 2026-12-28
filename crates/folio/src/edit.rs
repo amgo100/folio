@@ -29,7 +29,7 @@
 //! unmodified buffer reloads and a modified one is a conflict that keeps
 //! its text, in the buffer and in the world.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display};
 use std::ops::Range;
 use std::time::Duration;
@@ -122,6 +122,9 @@ pub enum EditorError {
     /// The store could not be read or written, or the file it holds has
     /// errors.
     Store(EcoString),
+    /// The file changed in the store under the buffer's unsaved edits, so an
+    /// autosave leaves both as they are.
+    Conflict(EcoString),
 }
 
 impl Display for EditorError {
@@ -133,6 +136,11 @@ impl Display for EditorError {
                 write!(f, "`{path}` was changed outside the editor; open it again")
             }
             Self::Edit(error) => error.fmt(f),
+            Self::Conflict(path) => write!(
+                f,
+                "`{path}` has unsaved edits and was changed outside the editor; \
+                 save it to keep them, or reload it"
+            ),
             Self::World(message) | Self::Store(message) => f.write_str(message),
         }
     }
@@ -162,6 +170,9 @@ impl From<WorldError> for EditorError {
 #[derive(Debug, Default, Clone)]
 pub struct Editor {
     buffers: BTreeMap<EcoString, Buffer>,
+    /// The buffers whose file the store is known to have held: only such a
+    /// file that is not there was removed, and another is new.
+    stored: BTreeSet<EcoString>,
 }
 
 impl Editor {
@@ -189,6 +200,7 @@ impl Editor {
 
     /// Closes a buffer, with its history. Returns whether one was open.
     pub fn close(&mut self, path: &str) -> bool {
+        self.stored.remove(path);
         self.buffers.remove(path).is_some()
     }
 
@@ -365,6 +377,7 @@ impl Editor {
             return Err(EditorError::Diverged(path.into()));
         }
         buffer.saved();
+        self.stored.insert(path.into());
         Ok(())
     }
 
@@ -374,6 +387,14 @@ impl Editor {
     /// as [`Self::save`] saves it, and one that fails does not stop the
     /// others: the answer has the paths saved and each failure, both in
     /// path order.
+    ///
+    /// A buffer is written only where the store still holds the text the
+    /// buffer last read or wrote there, or the one it is to write, so an
+    /// autosave never replaces a change made outside, even one the store has
+    /// not told of yet, nor writes a file again that was removed: such a
+    /// buffer fails with [`EditorError::Conflict`] and waits for a
+    /// [`Self::save`] the user asks for or a reload. A source that the store
+    /// is not known to have held is new, and is written.
     pub fn autosave(
         &mut self,
         store: &mut dyn SourceStore,
@@ -388,12 +409,38 @@ impl Editor {
             .collect();
         let mut autosaved = Autosaved::default();
         for path in due {
-            match self.save(store, world, &path) {
+            let free = self.unchanged_in(store, &path);
+            match free.and_then(|()| self.save(store, world, &path)) {
                 Ok(()) => autosaved.saved.push(path),
                 Err(error) => autosaved.failed.push((path, error)),
             }
         }
         autosaved
+    }
+
+    /// Whether the store's file at `path` is as the buffer there knows it: an
+    /// [`EditorError::Conflict`] where it was changed or removed.
+    fn unchanged_in(&mut self, store: &mut dyn SourceStore, path: &str) -> Result<(), EditorError> {
+        let buffer = self
+            .buffer(path)
+            .ok_or_else(|| EditorError::NotOpen(path.into()))?;
+        let bytes = store
+            .read(path)
+            .map_err(|e| EditorError::Store(e.to_string().into()))?;
+        let same = match bytes {
+            None => !self.stored.contains(path),
+            Some(bytes) => {
+                let same = source_text(bytes)
+                    .is_some_and(|text| buffer.on_disk() == Some(&text) || text == buffer.text());
+                self.stored.insert(path.into());
+                same
+            }
+        };
+        if same {
+            Ok(())
+        } else {
+            Err(EditorError::Conflict(path.into()))
+        }
     }
 
     /// Takes in the paths a store says changed outside the editor, as
@@ -482,8 +529,9 @@ impl Editor {
         let mut buffers = Vec::new();
         for (path, buffer, change) in decided {
             if let StoreChange::Removed = change {
-                self.buffers.remove(&path);
+                self.close(&path);
             } else {
+                self.stored.insert(path.clone());
                 self.buffers.insert(path.clone(), buffer);
             }
             buffers.push((path.to_string(), change));

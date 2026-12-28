@@ -20,6 +20,16 @@ let cdp;
 before(async () => {
   if (skip) return;
   studio = await launch("acceptance");
+  // A window that loses the focus ends its composition, and windows that
+  // share a virtual display take it from each other: one that never has it
+  // loses none. The keyboard here comes through the DevTools protocol.
+  if (process.platform === "linux") {
+    await studio.app.evaluate(({ BrowserWindow }) => {
+      const [window] = BrowserWindow.getAllWindows();
+      window.setFocusable(false);
+      window.blur();
+    });
+  }
   cdp = await studio.window.context().newCDPSession(studio.window);
 });
 after(async () => { await studio?.close(); });

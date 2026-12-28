@@ -101,7 +101,21 @@ test("the exam is compared with its mark scheme, and its Word outline shown in t
 test("the lesson's slides are in the sorter with the step cards of the slide in view", { skip }, async () => {
   studio = await launch("lesson");
   const { window, until } = studio;
+  // Slides pressed before the deck's slides are known, as on a slow machine:
+  // the sorter comes into view once they are.
+  await window.evaluate(() => window.folioStudio.frame.setAvailable("navigator", "slides", false));
   await window.getByRole("radiogroup", { name: "View" }).getByRole("radio", { name: "Slides" }).click();
+  await until("Slides is chosen", (s) => s.view === "slides");
+  // Left again before then, the navigator stays as it is.
+  const views = window.getByRole("radiogroup", { name: "View" });
+  await views.getByRole("radio", { name: "Pages" }).click();
+  await until("Pages is chosen", (s) => s.view === "pages");
+  await window.evaluate(() => window.folioStudio.panels.steps.refresh());
+  assert.notEqual(await window.evaluate(() => window.folioStudio.frame.selected("navigator")), "slides");
+  await window.evaluate(() => window.folioStudio.frame.setAvailable("navigator", "slides", false));
+  await views.getByRole("radio", { name: "Slides" }).click();
+  await until("Slides is chosen", (s) => s.view === "slides");
+  await window.evaluate(() => window.folioStudio.panels.steps.refresh());
   let s = await until("the sorter lists the slides", (s) => s.view === "slides" && s.views.sorter.slides >= 20
     && s.views.sorter.thumbs > 0, 90_000);
   assert.equal(s.views.sorter.selected, 0);

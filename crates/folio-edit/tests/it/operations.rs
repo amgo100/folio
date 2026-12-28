@@ -1083,3 +1083,30 @@ fn replace_text_leaves_no_marker_at_the_start_of_a_line() {
         check(text, made, |tx, _| tx.replace_text(range, ""));
     }
 }
+
+/// On the empty line that Enter at a paragraph's end leaves, text is a
+/// paragraph of its own (D-2235-1).
+#[test]
+fn text_on_an_empty_line_is_a_paragraph() {
+    for (text, at, typed, expected) in [
+        ("One\n\n\n", 5, "b", "One\n\nb\n"),
+        ("One\n\n\n\nTwo\n", 5, "b", "One\n\nb\n\nTwo\n"),
+        ("One\n\n  \n\nTwo\n", 7, "- b", "One\n\n  \\- b\n\nTwo\n"),
+        ("One\n\n\n\nTwo\n", 5, " \tb", "One\n\nb\n\nTwo\n"),
+        ("= One\n\n\n", 7, "b", "= One\n\nb\n"),
+        ("- a\n\n\n\n- b\n", 5, "=", "- a\n\n\\=\n\n- b\n"),
+        (
+            "One\n\n\n\n#term[a]\n",
+            5,
+            "a*b*",
+            "One\n\na\\*b\\*\n\n#term[a]\n",
+        ),
+        ("#q[\n  One\n\n  \n]\n", 13, "b", "#q[\n  One\n\n  b\n]\n"),
+        ("#q[One\n\n]", 8, "b", "#q[One\n\nb]"),
+    ] {
+        check(text, expected, |tx, _| tx.insert_text(at, typed));
+    }
+    // It would join the paragraph after it, or the one before.
+    refused("One\n\n\nTwo\n", |tx, _| tx.insert_text(5, "b"));
+    refused("One\n\n\n\nTwo\n", |tx, _| tx.insert_text(4, "b"));
+}

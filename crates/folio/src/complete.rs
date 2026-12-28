@@ -14,7 +14,9 @@
 //! In a stylesheet:
 //! - where a selector stands (outside a rule's block, or in an `@variant`
 //!   or `@target` block), element names as above, the names of parts
-//!   (slots and content fields) and `page`; after `#{`, labels;
+//!   (slots and content fields) and `page`; after `#{`, labels; after a
+//!   `:`, the pseudo-classes that may stand on the element before it, the
+//!   states its component declares among them;
 //! - in an `@variant` scope, here and in a scoped rule: variants,
 //!   switches and their values;
 //! - inside a rule's block, before a `:`, the properties the build knows,
@@ -117,6 +119,9 @@ fn complete_at(world: &World, path: &str, byte: usize) -> Option<Completion> {
     let typed = &before[start..];
     let lead = &before[..start];
     let items = if path.ends_with(".fsty") {
+        if in_comment(&source, byte) {
+            return None;
+        }
         stylesheet(world, lead, typed)
     } else {
         content(world, &source, lead, typed, byte)
@@ -359,7 +364,10 @@ fn stylesheet(world: &World, lead: &str, typed: &str) -> Option<Vec<Item>> {
     }
     match block(lead) {
         Block::Selector => {
-            if lead.ends_with(['$', '#', '@', ':', '[', '=', '"']) {
+            if let Some(before) = lead.strip_suffix(':') {
+                return pseudo_classes(world, before, typed);
+            }
+            if lead.ends_with(['$', '#', '@', '[', '=', '"']) {
                 return None;
             }
             let mut items = elements(world, typed, false);
@@ -410,6 +418,162 @@ fn stylesheet(world: &World, lead: &str, typed: &str) -> Option<Vec<Item>> {
             Some(items)
         }
     }
+}
+
+/// Whether a byte stands in a comment, or at the end of one that goes on.
+fn in_comment(source: &folio_syntax::Source, byte: usize) -> bool {
+    let root = LinkedNode::new(source.root());
+    root.leaf_at(byte, Side::Before)
+        .is_some_and(|leaf| match leaf.kind() {
+            SyntaxKind::LineComment => true,
+            SyntaxKind::BlockComment => {
+                byte < leaf.range().end || !leaf.leaf_text().ends_with("*/")
+            }
+            _ => false,
+        })
+}
+
+/// The pseudo-classes that need an argument are written with its opening
+/// parenthesis, as they are offered.
+const PSEUDO_CLASSES: &[(&str, &str)] = &[
+    ("first", "the first among its siblings"),
+    ("last", "the last among its siblings"),
+    ("nth(", "the n-th among its siblings, from 1"),
+    ("nth-col(", "a cell of a table's n-th column"),
+    ("nth-row(", "a cell of a table's n-th row"),
+    ("header", "a cell of a table's header"),
+    ("has(", "one with such a child"),
+    ("not(", "one that is not such"),
+    ("step(", "in the steps given, such as `2-`"),
+];
+
+/// The pseudo-classes of a page.
+const PAGE_PSEUDO_CLASSES: &[(&str, &str)] = &[
+    ("first", "the first page"),
+    ("left", "a left page"),
+    ("right", "a right page"),
+    ("not(", "a page that is not such"),
+];
+
+/// The pseudo-classes that may stand after the compound that ends `before`,
+/// a stylesheet's text up to the `:`, starting with `typed` (SPEC §5.1): the
+/// states its element's component declares first. `None` where the `:` is no
+/// selector's, such as after a token's name.
+fn pseudo_classes(world: &World, before: &str, typed: &str) -> Option<Vec<Item>> {
+    let (around, compound) = last_compound(before);
+    let in_string = !compound.matches('"').count().is_multiple_of(2);
+    if in_string || compound.starts_with(['$', '@']) {
+        return None;
+    }
+    // After a space, a `:` stands alone: `heading :first`.
+    let name = compound
+        .find([':', '[', '#', '*'])
+        .map_or(compound, |end| &compound[..end]);
+    // In the parentheses of `:has(..)` or `:not(..)`.
+    let within = around
+        .strip_suffix('(')
+        .map(|head| &head[head.rfind(':').map_or(0, |i| i + 1)..]);
+    let page = match within {
+        // `page:not(:first)` tests the page.
+        Some("not") if name.is_empty() => {
+            let head = &around[..around.len() - ":not(".len()];
+            last_compound(head).1
+        }
+        _ => name,
+    };
+    let page = page.split([':', '.']).next() == Some("page");
+    let mut items = Vec::new();
+    let mut push = |label: &str, detail: EcoString| {
+        if label.starts_with(typed) && !items.iter().any(|i: &Item| i.label == label) {
+            items.push(Item {
+                label: label.into(),
+                insert: label.into(),
+                kind: ItemKind::Keyword,
+                detail,
+            });
+        }
+    };
+    // An element at rest has the look of the rules without states, so none
+    // stands in a `:not(..)`.
+    if within != Some("not") && !page {
+        for (element, state) in states(world, name) {
+            push(&state, eco_format!("a state of `{element}`"));
+        }
+    }
+    let known = if page {
+        PAGE_PSEUDO_CLASSES
+    } else {
+        PSEUDO_CLASSES
+    };
+    for (label, detail) in known {
+        let fits = match within {
+            // A child is seen without its place or children.
+            Some("has") => *label == "not(",
+            Some("not") => !matches!(*label, "not(" | "step("),
+            _ => true,
+        };
+        if fits {
+            push(label, (*detail).into());
+        }
+    }
+    Some(items)
+}
+
+/// The text before the compound selector that a text ends with, and the
+/// compound: `question ` and `part.hard:not(.a)`. What stands in brackets,
+/// parentheses or a label's braces belongs to it.
+fn last_compound(text: &str) -> (&str, &str) {
+    let mut closed = 0usize;
+    for (i, c) in text.char_indices().rev() {
+        match c {
+            ')' | ']' => closed += 1,
+            // A label's, unless it ends a block.
+            '}' if closed > 0
+                || text[..i]
+                    .rfind('{')
+                    .is_some_and(|o| text[..o].ends_with('#')) =>
+            {
+                closed += 1;
+            }
+            '(' | '[' if closed > 0 => closed -= 1,
+            '{' if closed > 0 => closed -= 1,
+            _ if closed > 0 => {}
+            '(' | '[' | '{' | '}' | '>' | '+' | ',' | ';' | '/' => {
+                return text.split_at(i + c.len_utf8());
+            }
+            c if c.is_whitespace() => return text.split_at(i + c.len_utf8()),
+            _ => {}
+        }
+    }
+    ("", text)
+}
+
+/// The states that components declare for the element a compound starts
+/// with (`slider`, `inputs.slider.wide`), each with its element: none where
+/// it names no element.
+fn states(world: &World, name: &str) -> Vec<(EcoString, EcoString)> {
+    let Some(host) = folio_core::db::component_host(world.db(), world.project()).as_ref() else {
+        return Vec::new();
+    };
+    let mut parts = name.split('.');
+    let (first, second) = (parts.next().unwrap_or_default(), parts.next());
+    let Some(element) = second
+        .and_then(|name| crate::definition::resolve_element(world, Some(first), name))
+        .or_else(|| crate::definition::resolve_element(world, None, first))
+    else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for component in host.components() {
+        let namespace = component.manifest.namespace();
+        for declared in &component.declarations.states {
+            if element.namespace.as_ref() == Some(&namespace) && element.name == declared.element {
+                let states = declared.states.iter();
+                found.extend(states.map(|s| (declared.element.as_str().into(), s.as_str().into())));
+            }
+        }
+    }
+    found
 }
 
 /// Where in a stylesheet a place is.

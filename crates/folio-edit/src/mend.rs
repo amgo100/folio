@@ -24,10 +24,12 @@ use std::ops::Range;
 use ecow::{EcoString, eco_format};
 use folio_syntax::fmt::Edits;
 use folio_syntax::{
-    LinkedNode, Side, SyntaxKind, SyntaxNode, is_id_continue, is_id_start, is_in_word, link_prefix,
+    LinkedNode, Side, Source, SyntaxKind, SyntaxNode, is_id_continue, is_id_start, is_in_word,
+    link_prefix,
 };
 
-use crate::transaction::ancestors;
+use crate::selection::keep_text;
+use crate::transaction::{ancestors, markup_around, written};
 
 /// The edits with what keeps the markup beside them as it was. Only markup
 /// that an edit leaves alone and touches is looked at, not what it writes.
@@ -50,6 +52,34 @@ pub(crate) fn mend(text: &str, root: &SyntaxNode, edits: &Edits) -> Edits {
         }
     }
     mender.mended
+}
+
+/// The edits that take the markup in `remove` out of a source and write
+/// `piece` at `to`, a byte outside it, and where `piece` starts once they are
+/// made: a margin note's call moved to another line. With `mended`, what the
+/// markup beside both places needs to stay what it was is among them
+/// (D-2083-1), as after every edit [`Transaction`](crate::Transaction) checks;
+/// without, the source is left to read them as they stand.
+pub fn move_markup(
+    source: &Source,
+    remove: Range<usize>,
+    to: usize,
+    piece: &str,
+    mended: bool,
+) -> (Edits, usize) {
+    let (text, root) = (source.text(), source.root());
+    let mut edits = Edits::new();
+    edits.delete(remove.clone());
+    if mended {
+        let block = markup_around(root, remove.start);
+        keep_text(text, root, &mut edits, &block, remove.start);
+    }
+    edits.insert(to, piece);
+    if mended {
+        edits = mend(text, root, &edits);
+    }
+    let at = written(&edits, to, piece);
+    (edits, at)
 }
 
 /// Whether a call takes in what is written right after it: a bracket, or a

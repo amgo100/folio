@@ -16,6 +16,8 @@ use std::ops::Range;
 use ecow::EcoString;
 use folio_component::{Abs, Point, Rect};
 
+use folio_edit::move_markup;
+use folio_syntax::fmt::Edits;
 use folio_syntax::{FileId, LinkedNode, Side, Source, Span, SyntaxKind};
 use icu_segmenter::WordSegmenter;
 use icu_segmenter::options::WordBreakInvariantOptions;
@@ -177,20 +179,16 @@ fn anchor_in(
     })
 }
 
-/// A margin note's move, as two edits of its file: `remove` taken out,
-/// then `text` written at `at` (a byte of the text after the removal).
+/// A margin note's move.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteMove {
     /// The file the note's call is written in.
     pub path: EcoString,
-    /// The bytes taken out: the call with the `#` before it and a label
-    /// after it, and the spaces that would otherwise be left behind (a
-    /// space before a full stop, or a line of its own).
-    pub remove: Range<usize>,
-    /// The call and its label, as written.
-    pub text: String,
-    /// Where they are written once `remove` is out.
-    pub at: usize,
+    /// The edits of its text: the call taken out, with the `#` before it, a
+    /// label after it and the spaces that would otherwise be left behind (a
+    /// space before a full stop, or a line of its own), and written at its
+    /// anchor, with what keeps the markup beside both places as it was.
+    pub edits: Edits,
     /// The caret stop at the end of the line it is anchored at.
     pub stop: usize,
 }
@@ -247,20 +245,15 @@ pub fn move_place(
             gates_at(other, at).is_some_and(|g| g == own)
                 && scope::binding(world, other, at, &name) == bound
                 && (stands_at(text, &moved, &remove, at)
-                    || moves_whole(text, had, &moved, &remove, at))
+                    || moves_whole(&source, had, &moved, &remove, at).is_some())
         },
     )
     .ok_or(NoteError::NoAnchor)?;
     if stands_at(text, &moved, &remove, to) {
         return Err(NoteError::InsideItself);
     }
-    Ok(NoteMove {
-        path,
-        text: text[moved.clone()].to_owned(),
-        at: shifted(&remove, to),
-        remove,
-        stop,
-    })
+    let edits = moves_whole(&source, had, &moved, &remove, to).ok_or(NoteError::NoAnchor)?;
+    Ok(NoteMove { path, edits, stop })
 }
 
 /// Whether a note at `moved` already stands at byte `at`: inside what its
@@ -279,15 +272,6 @@ fn stands_at(text: &str, moved: &Range<usize>, remove: &Range<usize>, at: usize)
             let between = &text[at..moved.start];
             between.trim().is_empty() && between.matches('\n').count() <= 1
         })
-}
-
-/// Byte `at` of a text once `remove` is out of it.
-fn shifted(remove: &Range<usize>, at: usize) -> usize {
-    if at >= remove.end {
-        at - remove.len()
-    } else {
-        at
-    }
 }
 
 /// What a note's move takes out: its call (`moved`), the line it stands
@@ -346,27 +330,28 @@ fn embedded(source: &Source, span: Span, notes: &HashSet<Span>) -> Option<Range<
     Some(hash.offset()..end)
 }
 
-/// Whether the call at `moved` (with the `#` before it), `remove` taken
-/// out and the call written at `to` instead, reads as the same call
-/// there, with no new syntax errors: not taking the brackets or a field
-/// access after it as its own.
+/// The edits that take `remove` out and write the call at `moved` (with the
+/// `#` before it) at `to` instead, where it reads as the same call there,
+/// with no new syntax errors: not taking the brackets or a field access after
+/// it as its own. The markup beside both places stays what it was: the bold
+/// word of `*bold*#sidenote[..]word` is written as a call.
 fn moves_whole(
-    text: &str,
+    source: &Source,
     before: usize,
     moved: &Range<usize>,
     remove: &Range<usize>,
     to: usize,
-) -> bool {
+) -> Option<Edits> {
+    let text = source.text();
     let piece = &text[moved.clone()];
-    let mut after = String::with_capacity(text.len());
-    after.push_str(&text[..remove.start]);
-    after.push_str(&text[remove.end..]);
-    let at = shifted(remove, to);
-    if !after.is_char_boundary(at) {
-        return false;
-    }
-    after.insert_str(at, piece);
-    reads_whole(&after, before, at, embedded_call_len(piece))
+    let len = embedded_call_len(piece);
+    // The markup of a file with errors is a guess: it is kept only where the
+    // move alone would add one.
+    let plain = (before > 0).then_some(false);
+    plain.into_iter().chain([true]).find_map(|mended| {
+        let (edits, at) = move_markup(source, remove.clone(), to, piece, mended);
+        reads_whole(&edits.apply(text), before, at, len).then_some(edits)
+    })
 }
 
 /// The syntax errors of a source.
@@ -758,14 +743,41 @@ mod tests {
 
     #[test]
     fn a_move_that_changes_how_the_call_reads_is_refused() {
-        let text = "word[1] more #sidenote[x].";
+        let source = Source::detached("word[1] more #sidenote[x].");
+        let text = source.text();
         let start = text.find('#').unwrap();
         let moved = start..start + "#sidenote[x]".len();
         // Before `[1]`, the brackets would become the note's second body.
         let remove = super::removal(text, &moved);
-        assert!(!moves_whole(text, 0, &moved, &remove, "word".len()));
+        assert!(moves_whole(&source, 0, &moved, &remove, "word".len()).is_none());
         // After `more`, it reads as itself.
-        assert!(moves_whole(text, 0, &moved, &remove, "word[1] more".len()));
+        assert!(moves_whole(&source, 0, &moved, &remove, "word[1] more".len()).is_some());
+    }
+
+    #[test]
+    fn a_move_keeps_the_markup_beside_the_note() {
+        let take = |text: &str| {
+            let source = Source::detached(text);
+            let start = text.find('#').unwrap();
+            let end = start + text[start..].find(']').unwrap() + 1;
+            let moved = start..end;
+            let remove = super::removal(text, &moved);
+            let to = text.find("Here").unwrap() + "Here".len();
+            let edits = moves_whole(&source, 0, &moved, &remove, to).expect("a move");
+            edits.apply(text)
+        };
+        assert_eq!(
+            take("Here. A *bold*#note[x]word."),
+            "Here#note[x]. A #strong[bold]word."
+        );
+        assert_eq!(
+            take("A *bold*#note[x]word. Here."),
+            "A #strong[bold]word. Here#note[x]."
+        );
+        assert_eq!(take("Here, @fig#note[x]s."), "Here#note[x], #[@fig]s.");
+        assert_eq!(take("Here. a#note[x]_b_"), "Here#note[x]. a#emph[b]");
+        assert_eq!(take("Here.\n\n#note[x] - b"), "Here#note[x].\n\n\\- b");
+        assert_eq!(take("Here. *a* #note[x] b"), "Here#note[x]. *a* b");
     }
 
     #[test]
