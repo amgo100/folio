@@ -1068,8 +1068,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="3388995"/>
-            <a:ext cx="11155680" cy="2966085"/>
+            <a:off x="609600" y="3388995"/>
+            <a:ext cx="10972800" cy="2966085"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1222,8 +1222,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="6096000" y="5057776"/>
-            <a:ext cx="5486400" cy="1114424"/>
+            <a:off x="6004560" y="5057776"/>
+            <a:ext cx="5669280" cy="1114424"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1404,8 +1404,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="1463040"/>
-            <a:ext cx="11155680" cy="3291840"/>
+            <a:off x="609600" y="1463040"/>
+            <a:ext cx="10972800" cy="3291840"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -2638,8 +2638,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="3388995"/>
-            <a:ext cx="11155680" cy="2966085"/>
+            <a:off x="609600" y="3388995"/>
+            <a:ext cx="10972800" cy="2966085"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -2792,8 +2792,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="6096000" y="5057776"/>
-            <a:ext cx="5486400" cy="1114424"/>
+            <a:off x="6004560" y="5057776"/>
+            <a:ext cx="5669280" cy="1114424"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -2974,8 +2974,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="1463040"/>
-            <a:ext cx="11155680" cy="3291840"/>
+            <a:off x="609600" y="1463040"/>
+            <a:ext cx="10972800" cy="3291840"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -3875,7 +3875,7 @@
           </p:nvPr>
         </p:nvGraphicFramePr>
         <p:xfrm>
-          <a:off x="518160" y="3388995"/>
+          <a:off x="609600" y="3388995"/>
           <a:ext cx="10972800" cy="1941322"/>
         </p:xfrm>
         <a:graphic>
@@ -5330,8 +5330,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="1463040"/>
-            <a:ext cx="11155680" cy="1760320"/>
+            <a:off x="609600" y="1463040"/>
+            <a:ext cx="10972800" cy="1760320"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
