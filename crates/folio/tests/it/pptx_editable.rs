@@ -8,7 +8,7 @@ use folio::{Name, Target, World};
 
 /// The slides of a deck of `text`.
 fn slides(styles: &str, text: &str) -> Vec<String> {
-    numbered(&plain_deck(styles), text, "ppt/slides/slide")
+    numbered(&plain_deck(styles), text, "ppt/slides/slide.xml")
 }
 
 /// `styles` with a layout of a title and a text.
@@ -21,7 +21,8 @@ fn plain_deck(styles: &str) -> String {
     )
 }
 
-/// The parts `name` and a number of a deck of `text`, in their order.
+/// The parts of a deck of `text` that have a number before the extension of
+/// `name`, in their order.
 fn numbered(styles: &str, text: &str, name: &str) -> Vec<String> {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
@@ -46,7 +47,8 @@ fn numbered(styles: &str, text: &str, name: &str) -> Vec<String> {
     let bytes = compiled.output.expect("a PPTX build writes a file");
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
     let mut out = Vec::new();
-    while let Ok(mut file) = archive.by_name(&format!("{name}{}.xml", out.len() + 1)) {
+    let (name, extension) = name.rsplit_once('.').unwrap();
+    while let Ok(mut file) = archive.by_name(&format!("{name}{}.{extension}", out.len() + 1)) {
         let mut part = String::new();
         file.read_to_string(&mut part).unwrap();
         out.push(part);
@@ -263,7 +265,7 @@ fn a_masters_titles_stand_above_its_text() {
                   slide-master \"Plain\" { slide-size: 720pt 405pt; margin-top: 80pt; margin-inner: 80pt; margin-outer: 80pt; margin-bottom: 80pt; }\n\
                   slide.wide { slide-master: \"Wide\"; }\n";
     let text = "#slide[\n= One\n\nFirst.\n]\n\n#slide(class: \"wide\")[\n= Two\n\nSecond.\n]\n";
-    let layouts = numbered(styles, text, "ppt/slideLayouts/slideLayout");
+    let layouts = numbered(styles, text, "ppt/slideLayouts/slideLayout.xml");
     let starts: Vec<Vec<&str>> = (layouts.iter())
         .map(|layout| {
             let shapes = layout.split("<p:sp>").skip(1);
@@ -291,8 +293,8 @@ fn a_made_layout_keeps_its_backdrop() {
                   slide { slide-layout: \"Text\"; }\n";
     let text = "#slide[\n= One\n\nWords.\n\n\
                 #draw(unit: 1cm, alt: \"A line\")[#path((0, 0), (2, 1))]\n]\n";
-    let slides = numbered(styles, text, "ppt/slides/slide");
-    let layouts = numbered(styles, text, "ppt/slideLayouts/slideLayout");
+    let slides = numbered(styles, text, "ppt/slides/slide.xml");
+    let layouts = numbered(styles, text, "ppt/slideLayouts/slideLayout.xml");
     let lines = |part: &str| {
         let shapes = part.split("<p:sp>").skip(1);
         shapes.filter(|s| !s.contains("<p:ph")).count()
@@ -334,7 +336,7 @@ fn prose_is_the_masters_first_level() {
     };
     assert!(!paragraph("Plain words.").contains("<a:pPr"), "{slide}");
     assert!(paragraph("A point").contains("lvl=\"1\""), "{slide}");
-    let master = numbered("", text, "ppt/slideMasters/slideMaster").remove(0);
+    let master = numbered("", text, "ppt/slideMasters/slideMaster.xml").remove(0);
     let body = master.split("<p:bodyStyle>").nth(1).expect("its text");
     let level = |n: u8| body.split(&format!("<a:lvl{n}pPr")).nth(1).unwrap();
     assert!(level(1).contains(" marL=\"0\" indent=\"0\""), "{body}");
@@ -362,13 +364,30 @@ fn a_reset_keeps_pictures_and_captions() {
                 #draw(unit: 1cm, alt: \"A line\")[#path((0, 0), (2, 1))]]\n]\n";
     let styles = "figure { align: center; }\n";
     let slide = slides(styles, text).remove(0);
-    let layouts = numbered(styles, text, "ppt/slideLayouts/slideLayout");
+    let layouts = numbered(styles, text, "ppt/slideLayouts/slideLayout.xml");
     let layout = layouts.iter().find(|l| l.contains("Caption")).unwrap();
     assert!(!layout.contains("type=\"pic\""), "{layout}");
     assert!(!slide.contains("type=\"pic\""), "{slide}");
     assert!(layout.contains("algn=\"ctr\""), "{layout}");
     let caption = slide.split("<a:p>").find(|p| p.contains("A line."));
     assert!(!caption.unwrap().contains("algn="), "{slide}");
+}
+
+/// A picture stands exactly where its placeholder does, and its files say
+/// it is larger than the slide, so that a reset moves and shrinks neither
+/// (D-2217-2).
+#[test]
+fn a_reset_keeps_a_pictures_place_and_size() {
+    let text = "#slide[\n= Title\n\n#draw(unit: 1cm, alt: \"A line\")[#path((0, 0), (2, 1))]\n\n\
+                Words.\n]\n";
+    let slide = slides("", text).remove(0);
+    let picture = slide.split("<p:pic>").nth(1).unwrap();
+    let own = &picture[picture.find("<a:off").unwrap()..picture.find("</a:xfrm>").unwrap()];
+    let layouts = numbered(&plain_deck(""), text, "ppt/slideLayouts/slideLayout.xml");
+    let layout = layouts.iter().find(|l| l.contains("Picture")).unwrap();
+    assert!(layout.contains(own), "{own}\n{layout}");
+    let drawing = numbered(&plain_deck(""), text, "ppt/media/image.svg").remove(0);
+    assert!(drawing.contains("width=\"2880.000pt\""), "{drawing}");
 }
 
 /// A table's header row looks as PowerPoint's table style has it.
@@ -393,7 +412,7 @@ fn layouts_say_how_they_differ() {
         )
     };
     let text = own(1) + &own(4);
-    let layouts = numbered("", &text, "ppt/slideLayouts/slideLayout");
+    let layouts = numbered("", &text, "ppt/slideLayouts/slideLayout.xml");
     let names: Vec<&str> = (layouts.iter())
         .filter_map(|l| l.split("<p:cSld name=\"").nth(1)?.split('"').next())
         .collect();
@@ -641,7 +660,7 @@ fn what_a_shapes_cell_holds_stays_in_it() {
     let layouts = numbered(
         &plain_deck(styles),
         &format!("#slide[\n= Title\n\n{body}\n]\n"),
-        "ppt/slideLayouts/slideLayout",
+        "ppt/slideLayouts/slideLayout.xml",
     );
     let layout = layouts.iter().find(|l| l.contains("idx=\"10\""));
     let layout = layout.expect("a layout with a second text");

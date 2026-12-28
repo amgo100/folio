@@ -896,8 +896,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="457200" y="1693925"/>
-            <a:ext cx="8229600" cy="1080000"/>
+            <a:off x="3492000" y="1693925"/>
+            <a:ext cx="2160000" cy="1080000"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1088,8 +1088,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="457200" y="1693925"/>
-            <a:ext cx="8229600" cy="1645920"/>
+            <a:off x="2926080" y="1693925"/>
+            <a:ext cx="3291840" cy="1645920"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1281,7 +1281,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="457200" y="1693925"/>
-            <a:ext cx="8229600" cy="1143000"/>
+            <a:ext cx="2286000" cy="1143000"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1335,7 +1335,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="457200" y="3536440"/>
-            <a:ext cx="8229600" cy="1241300"/>
+            <a:ext cx="1885950" cy="942975"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1664,8 +1664,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="457200" y="1693925"/>
-            <a:ext cx="8229600" cy="450000"/>
+            <a:off x="4122000" y="1693925"/>
+            <a:ext cx="900000" cy="450000"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1857,7 +1857,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="457200" y="1693925"/>
-            <a:ext cx="8229600" cy="513000"/>
+            <a:ext cx="1026000" cy="513000"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1911,7 +1911,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="457200" y="3445936"/>
-            <a:ext cx="8229600" cy="513000"/>
+            <a:ext cx="1026000" cy="513000"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1966,7 +1966,7 @@
 == ppt/slideLayouts/slideLayout9.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" preserve="1" type="cust">
-  <p:cSld name="Text, 2 Texts, Picture and Caption (picture 18%)">
+  <p:cSld name="Text, 2 Texts, Picture and Caption (picture 14%)">
     <p:spTree>
       <p:nvGrpSpPr>
         <p:cNvPr id="1" name=""/>
@@ -2047,8 +2047,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="457200" y="2100262"/>
-            <a:ext cx="8229600" cy="922972"/>
+            <a:off x="3852000" y="2100262"/>
+            <a:ext cx="1440000" cy="720000"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -2239,8 +2239,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="457200" y="1693925"/>
-            <a:ext cx="4023360" cy="513000"/>
+            <a:off x="1955880" y="1693925"/>
+            <a:ext cx="1026000" cy="513000"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -2638,7 +2638,7 @@
   <Relationship Id="rId2" Target="../media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-1217 bytes, sha256 5f39f03fb323917db0e1c18b82c599301234c18268e0c5795e812134f92e3ce0
+1238 bytes, sha256 76338605ba9b57500977a46e1a46e7035836730bb8c451227955cefc326ce158
 == ppt/slides/slide2.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -2802,9 +2802,9 @@
   <Relationship Id="rId3" Target="../media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-3648 bytes, sha256 ca511be13d4f4be2a13f143c642bb6c88bfef5b4f7d7049b540555fd31167744
+3669 bytes, sha256 988a5d8da047f3d11116057aa07330873b6d84394436a3b795826afa363d640e
 == ppt/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-8100 bytes, sha256 ccb1142a7cff0be4bb803b0f4e46adc2a377b36c359713accf24d618aafe64be
+8111 bytes, sha256 8342946323d4d42687556c13bad18b606013225703620f6f4898921d705cbdb6
 == ppt/slides/slide3.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">

@@ -1064,7 +1064,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="8046720" y="1874520"/>
-            <a:ext cx="3413760" cy="3931920"/>
+            <a:ext cx="3413760" cy="418420"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -2397,9 +2397,9 @@
   <Relationship Id="rId3" Target="../media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-1096 bytes, sha256 d9f7b29d0b9d3ca19c71facbdb65252aa689aa17cf6db4aee50519acd8c4f0da
+1117 bytes, sha256 76f6886e423fa66e4640b3ecdb873f495a3b0e58ceec67d5bd23bde7083e5e48
 == ppt/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-426 bytes, sha256 ef6f7557bf0c85c930ccf411db8229d4e9e8f56abc736af0922f42443af16020
+430 bytes, sha256 aa8f364702fefe270142a9477cbe1a060cddcfebab5f5444f3eb3c1d390d2a8a
 == ppt/slides/slide6.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">

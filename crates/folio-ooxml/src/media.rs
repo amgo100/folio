@@ -114,6 +114,8 @@ pub struct BlipIds {
 pub struct Media {
     folder: String,
     stored: Vec<(Image, MediaParts)>,
+    /// The slide its images say they are larger than.
+    slide: Option<(i64, i64)>,
 }
 
 impl Media {
@@ -122,6 +124,19 @@ impl Media {
         Self {
             folder: folder.trim_end_matches('/').to_owned(),
             stored: Vec::new(),
+            slide: None,
+        }
+    }
+
+    /// The store, the files of its images saying that they are larger than a
+    /// slide of `slide` EMU, whatever they said, so that PowerPoint keeps a
+    /// picture as large as its placeholder when a slide is reset
+    /// (SPEC §11.5, D-2217-2).
+    #[must_use]
+    pub fn larger_than(self, slide: (i64, i64)) -> Self {
+        Self {
+            slide: Some(slide),
+            ..self
         }
     }
 
@@ -141,7 +156,8 @@ impl Media {
         for ext in names {
             package.check_new(&format!("{folder}/image{n}.{ext}"))?;
         }
-        let parts = match image {
+        let enlarged = (self.slide).and_then(|slide| crate::native_size::enlarged(image, slide));
+        let parts = match enlarged.as_ref().unwrap_or(image) {
             Image::Png(data) => MediaParts {
                 raster: package.add_part(
                     &format!("{folder}/image{n}.png"),
