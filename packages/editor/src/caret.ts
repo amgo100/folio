@@ -7,6 +7,7 @@
 // host and the core agree on every move, which `crates/folio-node/tests/
 // it/editor_rules.rs` checks.
 
+import { Rows } from "./rows.ts";
 import { byteLength, graphemeAfter, sliceBytes, utf16At } from "./text.ts";
 
 /** Words by UAX #29, for a double click: `don't` and `3.14` are one, `well-known` three with its hyphen. */
@@ -25,6 +26,8 @@ export interface CaretLine {
   right: number;
   size: number;
   cell?: [number, number, number, number];
+  /** The table of an empty cell with this line: its file, an index into the map's paths, and where its grid is written. */
+  table?: [number, number];
 }
 
 /** A place where a caret can stand. */
@@ -65,9 +68,10 @@ export interface CaretData {
   segments: CaretSegment[];
   /**
    * The boxes of table cells that hold text, as `[left, top, right,
-   * bottom]`: a click in one stays out of the empty cells beside it.
+   * bottom]`: a click in one stays out of the empty cells beside it. Each
+   * with its table, as a line's.
    */
-  cells?: { page: number; box: [number, number, number, number] }[];
+  cells?: { page: number; box: [number, number, number, number]; table?: [number, number] }[];
   /**
    * The boxes that keep the space of content the variant leaves out, as a
    * paper's answer space: a click in one finds no stop.
@@ -122,13 +126,15 @@ export class CaretMap {
   /** The pages it is of, in order, or null for all the pages laid out. */
   readonly pages: readonly number[] | null;
   /** The boxes of table cells that hold text, by page. */
-  readonly cells: readonly { page: number; box: [number, number, number, number] }[];
+  readonly cells: readonly { page: number; box: [number, number, number, number]; table?: [number, number] }[];
   /** The boxes that keep the space of content the variant leaves out, by page. */
   readonly spaces: readonly { page: number; box: [number, number, number, number] }[];
   /** Where the table cells are written, by page. */
   readonly places: readonly CellPlace[];
   /** Each line's stops in reading order. */
   private readonly lineStops: number[][];
+  /** Its tables' cells, once Up or Down was asked for. */
+  private rows: Rows | null = null;
   private readonly fileOf = new Map<string, number>();
 
   constructor(data: CaretData & { pages?: readonly number[] | null }) {
@@ -163,6 +169,8 @@ export class CaretMap {
       const i = paths.indexOf(path);
       return i < 0 ? paths.push(path) - 1 : i;
     });
+    const tabled = <T extends { table?: [number, number] }>(of: T): T =>
+      (of.table ? { ...of, table: [files[of.table[0]]!, of.table[1]] } : of);
     // Lines, stops and segments are in page order: each run of the new
     // ones of a page goes where the page's old ones were.
     const lines: CaretLine[] = [];
@@ -174,7 +182,7 @@ export class CaretMap {
     const oldLine = new Map<number, number>();
     const newLine = new Map<number, number>();
     merge(kept, added, (l) => l.line.page, (l, fromFresh) => {
-      (fromFresh ? newLine : oldLine).set(l.i, lines.push(l.line) - 1);
+      (fromFresh ? newLine : oldLine).set(l.i, lines.push(fromFresh ? tabled(l.line) : l.line) - 1);
     });
     const stops: CaretStop[] = [];
     merge(this.stops.filter((s) => !taken.has(s.page)), fresh.stops.filter((s) => taken.has(s.page)), (s) => s.page, (s, fromFresh) => {
@@ -194,7 +202,7 @@ export class CaretMap {
       },
     );
     const cells = this.cells.filter((c) => !taken.has(c.page))
-      .concat((fresh.cells ?? []).filter((c) => taken.has(c.page)));
+      .concat((fresh.cells ?? []).filter((c) => taken.has(c.page)).map(tabled));
     const spaces = this.spaces.filter((c) => !taken.has(c.page))
       .concat((fresh.spaces ?? []).filter((c) => taken.has(c.page)));
     const places = this.places.filter((c) => !taken.has(c.page))
@@ -325,7 +333,7 @@ export class CaretMap {
     return to.reduce((a, b) => (away(b) < away(a) ? b : a));
   }
 
-  /** Whether the pages it holds show a stop in `cell`: none in one of only a formula, a note in it aside. */
+  /** Whether the pages it holds show a stop in `cell`: none in one of only a drawing, a note in it aside. */
   takesCaret(cell: CellPlace): boolean {
     return this.lastStops(cell).some((i) => this.boxesAround(i, cell).length > 0);
   }
@@ -431,21 +439,26 @@ export class CaretMap {
     return index >= 1 && index <= this.stops.length ? index - 1 : null;
   }
 
-  /** The stop on the line after stop `index`'s, nearest `x` across it. */
+  /**
+   * The stop on the line after stop `index`'s, nearest `x` across it. In a
+   * table that is the cell's next line, then the cell under it, and from
+   * the last row what follows the table (`Rows`).
+   */
   down(index: number, x: number): number | null {
-    const stop = this.stops[index];
-    const own = stop && this.lineStops[stop.line];
-    if (!own || own.length === 0) return null;
-    const next = this.stops[own[own.length - 1]! + 1];
-    return next ? this.nearest(next.line, x) : null;
+    return this.vertical(index, x, true);
   }
 
   /** The stop on the line before stop `index`'s, nearest `x` across it. */
   up(index: number, x: number): number | null {
+    return this.vertical(index, x, false);
+  }
+
+  private vertical(index: number, x: number, down: boolean): number | null {
     const stop = this.stops[index];
-    const own = stop && this.lineStops[stop.line];
-    if (!own || own.length === 0 || own[0]! === 0) return null;
-    return this.nearest(this.stops[own[0]! - 1]!.line, x);
+    if (!stop) return null;
+    this.rows ??= new Rows(this.lines, this.stops, this.lineStops, this.cells);
+    const line = this.rows.vertical(stop.line, x, down);
+    return line === null ? null : this.nearest(line, x);
   }
 
   /**
@@ -543,11 +556,14 @@ export class CaretMap {
     type Box = [number, number, number, number];
     const within = (b: Box, c: Box) =>
       c[0] - 0.01 <= b[0] && b[2] <= c[2] + 0.01 && c[1] - 0.01 <= b[1] && b[3] <= c[3] + 0.01;
+    // Sizes that differ by rounding alone are equal.
+    const size = (b: Box) => [Math.round((b[3] - b[1]) * 1000), Math.round((b[2] - b[0]) * 1000)] as const;
     let own: Box | null = null;
     for (const { page: p, box } of this.cells) {
       if (p !== page || !inside(box)) continue;
-      const [h, w] = [box[3] - box[1], box[2] - box[0]];
-      if (own === null || h < own[3] - own[1] || (h === own[3] - own[1] && w < own[2] - own[0])) own = box;
+      const [h, w] = size(box);
+      const [ownH, ownW] = own === null ? [Infinity, Infinity] : size(own);
+      if (h < ownH || (h === ownH && w < ownW)) own = box;
     }
     if (own !== null && !this.lines.some((l) => l.page === page && l.cell !== undefined && within(l.cell, own!))) own = null;
     let best = -1;

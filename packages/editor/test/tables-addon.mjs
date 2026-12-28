@@ -151,8 +151,7 @@ assert.equal(session.text(source), original);
 
   await put("Before");
   assert.equal(session.inCell(), false);
-  // The formula's cell takes no caret, and Tab passes it.
-  const cells = ["| a", "| a | ", "[b", "| c", "[d", "#cell[d] #cell[", "[f"]
+  const cells = ["| a", "| a | ", "| $x$", "[b", "| c", "[d", "#cell[d] #cell[", "[f"]
     .map((before) => Buffer.byteLength(doc.slice(0, doc.indexOf(before) + before.length)));
   await put("| a");
   for (const at of [...cells.slice(1), cells.at(-1)]) {
@@ -382,8 +381,9 @@ assert.equal(session.text(source), original);
   };
 
   for (const [from, to] of [
-    ["| a", "| gh"], // Past the formula, whose cell takes no caret.
-    ["| ab", "| gh"],
+    ["| a", "| $x$"],
+    ["| ab", "| $x$"],
+    ["| $x$", "| gh"],
     ["| c", "| ef"],
     ["| cd | ", "| ef | "],
     ["| ef", "(colspan: 2)[ij"],
@@ -419,7 +419,7 @@ assert.equal(session.text(source), original);
   void session.splitBlock();
   void session.insertText("2");
   await session.settled();
-  assert.equal(session.text(source), doc.replace("| ab", "| ab1").replace("| gh", "| gh2"));
+  assert.equal(session.text(source), doc.replace("| ab", "| ab1").replace("| $x$", "| $x$2"));
   await restore();
   await session.select(source, after("| "), after("| ab"));
   await session.splitBlock();
@@ -970,6 +970,56 @@ for (const [doc, moves] of [
     await session.splitBlock();
     assert.equal(session.text(source), doc);
     assert.equal(session.focus.offset, after(to), `Enter after ${from}`);
+  }
+}
+
+// End goes past a formula that ends its paragraph or its cell, and Home
+// before one that starts it, and typing goes on there; Up and Down stay in
+// the table's column (#2027).
+{
+  const doc = [
+    "The energy is $E = m c^2$",
+    "",
+    "$a/b$ starts this",
+    "",
+    "#grid(column-tracks: (1fr, 1fr))[",
+    "  | one | is $x/y$ |",
+    "  | two | $z$ |",
+    "]",
+    "",
+    "End",
+    "",
+  ].join("\n");
+  const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\n', null);
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor()), { reflowPause: 0 });
+  session.onError = (e) => failures.push(e);
+  await session.open(source);
+  await session.settled();
+  const after = (text) => Buffer.byteLength(doc.slice(0, doc.indexOf(text) + text.length));
+  const put = async (text) => {
+    await session.select(source, after(text), after(text));
+    await session.settled();
+  };
+  for (const [from, motion, to] of [
+    ["The en", "lineEnd", "c^2$"],
+    ["starts", "lineStart", "c^2$\n\n"],
+    ["| is", "lineEnd", "x/y$"],
+    ["| on", "down", "| tw"],
+    ["| tw", "up", "| on"],
+    ["| two", "down", "End"],
+    ["| two | $z$", "up", "| is"],
+  ]) {
+    await put(from);
+    await session.move(motion);
+    assert.equal(session.focus.offset, after(to), `${motion} from ${from}`);
+    await session.insertText("so");
+    await session.settled();
+    const at = after(to);
+    const bytes = Buffer.from(doc);
+    assert.equal(session.text(source), `${bytes.subarray(0, at)}so${bytes.subarray(at)}`, `typing after ${motion} from ${from}`);
+    while (session.text(source) !== doc) await session.undo();
+    await session.settled();
   }
 }
 

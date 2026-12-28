@@ -651,8 +651,8 @@ export class EditorSession {
 
   /**
    * How many spaces stand between the stop the caret is shown at and the
-   * caret: those typed after the last word of a cell, an item or a
-   * paragraph, or after the bold text or the formula that ends it, which
+   * caret: those typed after the last word or formula of a cell, an item or
+   * a paragraph, or after the bold text or the call that ends it, which
    * the pages do not show and give no stops.
    */
   private trailing(stop: number): number {
@@ -704,7 +704,7 @@ export class EditorSession {
     // About a space's width in most faces.
     const { size, left, right } = this.map.lines[line]!;
     const on = spaces * size / 4;
-    // A formula that ends the line has no stop after it.
+    // What ends the line may have no stop after it, as a call has none.
     const { path, offset } = this.focus!;
     const text = this.texts.get(path) ?? "";
     const past = sliceBytes(text, this.current(this.map, this.mapSeq, stop), offset);
@@ -1955,7 +1955,7 @@ export class EditorSession {
   /**
    * The last stop of the cell as far along the next row written below
    * `cell`'s as `cell` is along its own, which holds no stop to be placed on
-   * the page by (one of only a formula), or null. The rows a loop makes are written
+   * the page by (one of only a drawing), or null. The rows a loop makes are written
    * once, and count as one.
    */
   private async rowBelow(path: string, cell: CellPlace): Promise<number | null> {

@@ -358,6 +358,13 @@ const EXTRA: &str = "Peace is שלום in Hebrew, and *water* is מים, office.
     #for n in (1, 2, 3) [\n  Copy: $a/() + sqrt(y) + x_()^2$ ends.\n\n]\n\
     $ mat(1, 2, 3; 4, , 6; 7, 8, 9) + (a/b)/(c/d)^(e_f) - vec(v) $\n\n\
     #grid(column-tracks: (1fr, 2fr))[\n  | a |  |\n  |  | $x^2$ |\n  | long text in a cell | b |\n]\n\n\
+    $c^2$ begins here, *bold*$x$ and ends with $a/b$\n\n\
+    #let twice = [#grid(column-tracks: (1fr, 1fr))[\n| one | two |\n| $y$ | four |\n]]\n\
+    #twice\n\nBetween the two\n\n#twice\n\n\
+    #grid(column-tracks: (1fr, 1fr))[\n\
+    \x20 | #cell(colspan: 2)[Wide] |\n\
+    \x20 | A | #cell[Top\n\n#grid(column-tracks: (1fr, 1fr))[\n| e | f |\n|  | h |\n]\n] |\n\
+    \x20 | B | C |\n  | D | E |\n  | F | G |\n  | H | I |\n  | J | K |\n  | L | M |\n]\n\n\
     #draw(unit: 1cm)[\n\
     \x20 #shape(rect((-2, -1), (3, 1.5)))\n\
     \x20 #shape(circle((0, 0), 1), label: $C$)\n\

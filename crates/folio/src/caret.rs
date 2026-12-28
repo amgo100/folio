@@ -19,7 +19,9 @@
 //! Whitespace written between two nodes, which a paragraph shows as one
 //! space, has a stop at each end that stands apart from the text beside
 //! it, so a caret stands before and after an inline formula, whose symbols
-//! give no stops, and passes over it in one step. A selection over the
+//! give no stops, and passes over it in one step. Where no text beside the
+//! formula gives them, as at either end of a paragraph, the formula has
+//! these stops itself. A selection over the
 //! whole of a node shown as something other than its text, such as a
 //! formula's symbol or an escape, covers its glyphs.
 //!
@@ -90,12 +92,14 @@ use folio_core::db::Build;
 use folio_core::eval::{Element, Node, Value};
 use folio_core::style::StyledNode;
 use folio_edit::{given_by_name, may_be_content};
-use folio_syntax::{FileId, LinkedNode, Source, SyntaxKind};
+use folio_syntax::{FileId, LinkedNode, Source, SyntaxKind, ast};
 use icu_segmenter::GraphemeClusterSegmenter;
 
 use crate::diag::Files;
 use crate::span_map::{Index, NodeMap, glyphs, span};
 use crate::{Failed, Fonts, Name, World};
+
+mod rows;
 
 /// A place where a caret can stand, from [`CaretMap::stop`].
 #[derive(Debug, Copy, Clone, PartialEq)]
@@ -146,6 +150,18 @@ struct CellPlace {
     grid: usize,
 }
 
+/// A table: its file, and where the call of its grid starts in it.
+type Table = (FileId, usize);
+
+/// The box on a page of a table cell that holds text.
+#[derive(Debug, Clone, PartialEq)]
+struct CellBox {
+    page: usize,
+    rect: Rect,
+    /// Its table, where the file writes the grid around the cell.
+    table: Option<Table>,
+}
+
 /// A line of a page: runs of glyphs that share a baseline band.
 #[derive(Debug, Clone, PartialEq)]
 struct Line {
@@ -165,6 +181,8 @@ struct Line {
     /// For the line of the one stop of an empty table cell or body, which
     /// ends no line of text, its box, where a click finds it.
     cell: Option<Rect>,
+    /// The table of an empty cell with this line.
+    table: Option<Table>,
 }
 
 /// The stretch of a glyph between two neighbouring stops.
@@ -189,7 +207,7 @@ pub struct CaretMap {
     names: HashMap<FileId, EcoString>,
     /// The boxes of table cells that hold text, by page: a click in one
     /// stays out of the empty cells beside it.
-    cells: Vec<(usize, Rect)>,
+    cells: Vec<CellBox>,
     /// The boxes that keep the space of content the variant leaves out, by
     /// page: a click in one finds no stop.
     spaces: Vec<(usize, Rect)>,
@@ -466,8 +484,71 @@ impl CaretMap {
             stops: Vec::new(),
             artifact,
             cell: None,
+            table: None,
         });
         self.lines.len() - 1
+    }
+
+    /// Makes one line of those that `piece` stands on and those of the text
+    /// beside it, with the stops `found` on them: the parts of a fraction
+    /// may be too far apart to share a line, or too far from the baseline
+    /// of the text. The line, and its baseline.
+    fn join_formula(
+        &mut self,
+        piece: &FormulaPiece,
+        found: &mut [(Stop, bool, Abs, bool)],
+    ) -> (usize, Abs) {
+        let near = Abs::pt(1.0);
+        let (high, low) = (piece.baselines.0 - near, piece.baselines.1 + near);
+        // The lines of text it stands in, each with its baseline.
+        let mut text: Vec<(usize, Abs)> = Vec::new();
+        for &(stop, _, baseline, _) in found.iter() {
+            let line = &self.lines[stop.line];
+            let gap = (piece.left - line.right).max(line.left - piece.right);
+            if high <= baseline
+                && baseline <= low
+                && gap <= line.size / 2.0
+                && !text.iter().any(|&(l, _)| l == stop.line)
+            {
+                text.push((stop.line, baseline));
+            }
+        }
+        let (home, baseline) = text.first().copied().unwrap_or_else(|| {
+            let own = piece.lines.iter().copied();
+            let line = own.max_by_key(|&l| self.lines[l].size);
+            let middle = (piece.baselines.0 + piece.baselines.1) / 2.0;
+            (line.unwrap_or_default(), middle)
+        });
+        if text.is_empty() {
+            let line = &mut self.lines[home];
+            line.top = line.top.min(piece.top);
+            line.bottom = line.bottom.max(piece.bottom);
+        }
+        for &(other, _) in text.iter().skip(1) {
+            let Line {
+                top,
+                bottom,
+                left,
+                right,
+                size,
+                artifact,
+                ..
+            } = self.lines[other];
+            let line = &mut self.lines[home];
+            line.top = line.top.min(top);
+            line.bottom = line.bottom.max(bottom);
+            line.left = line.left.min(left);
+            line.right = line.right.max(right);
+            line.size = line.size.max(size);
+            line.artifact &= artifact;
+            for (stop, ..) in found.iter_mut().filter(|(s, ..)| s.line == other) {
+                stop.line = home;
+            }
+        }
+        let line = &mut self.lines[home];
+        line.left = line.left.min(piece.left);
+        line.right = line.right.max(piece.right);
+        (home, baseline)
     }
 
     /// A line of its own for an empty cell's or body's stop at `x`, in its box on
@@ -544,6 +625,7 @@ impl CaretMap {
             stops: Vec::new(),
             artifact: false,
             cell: Some(rect),
+            table: None,
         });
         (self.lines.len() - 1, rtl, x)
     }
@@ -617,18 +699,18 @@ impl CaretMap {
     /// stops follow each other in reading order, since its text is one
     /// stretch of source, except where a function writes text of its
     /// definition into it.
+    ///
+    /// In a table it goes down the cell and then to the cell under it, on
+    /// the next page too, and from the last row to what follows the table;
+    /// it enters a table in the cell of the first row under `x`.
     pub fn down(&self, index: usize, x: Abs) -> Option<usize> {
-        let line = &self.lines[self.stops.get(index)?.line];
-        let next = *line.stops.last()? + 1;
-        self.nearest(self.stops.get(next)?.line, x)
+        self.vertical(index, x, true)
     }
 
     /// The stop on the line before the line of stop `index` in reading
     /// order, nearest `x` across it, as [`down`](Self::down) goes down.
     pub fn up(&self, index: usize, x: Abs) -> Option<usize> {
-        let line = &self.lines[self.stops.get(index)?.line];
-        let before = line.stops.first()?.checked_sub(1)?;
-        self.nearest(self.stops[before].line, x)
+        self.vertical(index, x, false)
     }
 
     /// The stop to the right of stop `index` as the eye sees it, where the
@@ -720,18 +802,20 @@ impl CaretMap {
         let own = self
             .cells
             .iter()
-            .filter(|&&(p, cell)| p == page && inside(cell))
-            .map(|&(_, cell)| cell)
-            .min_by_key(|cell| (cell.size.height, cell.size.width))
+            .filter(|c| c.page == page && inside(c.rect))
+            .map(|c| c.rect)
+            .min_by_key(|cell| {
+                // Sizes that differ by rounding alone are equal, here and
+                // in the editor, which knows the edges.
+                let size = |s: Abs| (s.to_pt() * 1000.0).round() as i64;
+                (size(cell.size.height), size(cell.size.width))
+            })
             .filter(|&cell| {
                 self.lines
                     .iter()
                     .any(|l| l.page == page && l.cell.is_some_and(|b| within(b, cell)))
             });
-        let in_filled = self
-            .cells
-            .iter()
-            .any(|&(p, cell)| p == page && inside(cell));
+        let in_filled = self.cells.iter().any(|c| c.page == page && inside(c.rect));
         let line = self
             .lines
             .iter()
@@ -1000,12 +1084,16 @@ struct LineData {
     size: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     cell: Option<[f64; 4]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    table: Option<(usize, usize)>,
 }
 
 #[derive(serde::Serialize)]
 struct CellData {
     page: usize,
     r#box: [f64; 4],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    table: Option<(usize, usize)>,
 }
 
 #[derive(serde::Serialize)]
@@ -1098,13 +1186,19 @@ fn data<'a>(maps: &[&'a CaretMap]) -> Data<'a> {
             right: l.right.to_pt(),
             size: l.size.to_pt(),
             cell: l.cell.map(edges),
+            table: l.table.map(|(file, grid)| (index(map, file), grid)),
         }));
-        let boxed = |&(page, rect): &(usize, Rect)| CellData {
-            page,
-            r#box: edges(rect),
-        };
-        data.cells.extend(map.cells.iter().map(boxed));
-        data.spaces.extend(map.spaces.iter().map(boxed));
+        data.cells.extend(map.cells.iter().map(|c| CellData {
+            page: c.page,
+            r#box: edges(c.rect),
+            table: c.table.map(|(file, grid)| (index(map, file), grid)),
+        }));
+        data.spaces
+            .extend(map.spaces.iter().map(|&(page, rect)| CellData {
+                page,
+                r#box: edges(rect),
+                table: None,
+            }));
         data.places.extend(map.places.iter().map(|c| PlaceData {
             page: c.page,
             file: index(map, c.file),
@@ -1402,6 +1496,9 @@ struct Builder<'a> {
     /// The files read; `None` for one not among `files`.
     sources: HashMap<FileId, Option<Read>>,
     nodes: HashMap<u64, NodeText>,
+    /// The bytes of the inline formula around each node, where markup
+    /// writes one, with those of the node.
+    formulas: HashMap<u64, Option<(Range<usize>, Range<usize>)>>,
     /// The order in which files first appear in the pages, which orders a
     /// page's stops by file before offset.
     rank: HashMap<FileId, usize>,
@@ -1417,6 +1514,25 @@ struct Read {
     path: EcoString,
     /// Whether it may have a grid's cells in it.
     tables: bool,
+}
+
+/// The glyphs of an inline formula on one line of text. The parts of a
+/// fraction may be on several lines of the map until
+/// [`CaretMap::join_formula`] makes them one.
+struct FormulaPiece {
+    lines: Vec<usize>,
+    file: FileId,
+    /// The formula, its dollars included.
+    bytes: Range<usize>,
+    /// From the first of the nodes these glyphs show to the last.
+    shown: Range<usize>,
+    left: Abs,
+    right: Abs,
+    /// The highest and the lowest of the baselines of its glyphs.
+    baselines: (Abs, Abs),
+    /// The band of its glyphs.
+    top: Abs,
+    bottom: Abs,
 }
 
 /// The text a glyph shows.
@@ -1442,6 +1558,7 @@ impl<'a> Builder<'a> {
             carets: LigatureCarets::new(fonts),
             sources: HashMap::new(),
             nodes: HashMap::new(),
+            formulas: HashMap::new(),
             rank: HashMap::new(),
             kinds: HashMap::new(),
         }
@@ -1503,6 +1620,19 @@ impl<'a> Builder<'a> {
                 })
             }
         }
+    }
+
+    /// The inline formula that `glyph` is of, where markup writes it: its
+    /// file, its bytes and those of the glyph's node.
+    fn formula(&mut self, glyph: &Glyph) -> Option<(FileId, Range<usize>, Range<usize>)> {
+        let node = glyph.source.0;
+        let id = span(node).id()?;
+        if !self.formulas.contains_key(&node.0) {
+            let around = formula_around(&self.file(id)?.source, node);
+            self.formulas.insert(node.0, around);
+        }
+        let (formula, own) = self.formulas[&node.0].clone()?;
+        Some((id, formula, own))
     }
 
     /// What the group that names `node` is, as tables go.
@@ -1613,7 +1743,8 @@ impl<'a> Builder<'a> {
                 continue;
             };
             if !self.rank.contains_key(&id)
-                && let Some(Shown::Text { .. }) = self.shown(placed.glyph)
+                && (matches!(self.shown(placed.glyph), Some(Shown::Text { .. }))
+                    || self.formula(placed.glyph).is_some())
             {
                 self.rank.insert(id, self.rank.len());
             }
@@ -1648,6 +1779,9 @@ impl<'a> Builder<'a> {
         // grapheme and the run's baseline, to break ties, and whether it is
         // an edge of whitespace between two nodes.
         let mut found: Vec<(Stop, bool, Abs, bool)> = Vec::new();
+        // The inline formulas, line by line, each with the box of its last
+        // glyph.
+        let mut pieces: Vec<(*const Fragment, FormulaPiece)> = Vec::new();
         // The empty table cells of the page given a stop.
         let mut cells_seen = HashSet::new();
         let mut places_seen = HashSet::new();
@@ -1666,6 +1800,47 @@ impl<'a> Builder<'a> {
                 let advance = g.glyph.x_advance.at(run.size);
                 let left = g.pos.x.min(g.pos.x + advance);
                 let right = g.pos.x.max(g.pos.x + advance);
+                if let Some((file, bytes, own)) = self.formula(g.glyph) {
+                    map.see(self, file);
+                    let (top, bottom) = (origin.y - run.size, origin.y + run.size / 4.0);
+                    // Glyphs of one box are on one line of text, and so are
+                    // boxes whose bands mostly share their height.
+                    let boxed: *const Fragment = g.fragment;
+                    let at = pieces.iter().rposition(|(b, p)| {
+                        let overlap = p.bottom.min(bottom) - p.top.max(top);
+                        let band = (p.bottom - p.top).min(bottom - top);
+                        p.file == file
+                            && p.bytes == bytes
+                            && (std::ptr::eq(*b, boxed) || overlap >= band / 2.0)
+                    });
+                    if let Some(at) = at {
+                        let (b, p) = &mut pieces[at];
+                        *b = boxed;
+                        if !p.lines.contains(&line) {
+                            p.lines.push(line);
+                        }
+                        p.left = p.left.min(left);
+                        p.right = p.right.max(right);
+                        p.shown = p.shown.start.min(own.start)..p.shown.end.max(own.end);
+                        p.baselines.0 = p.baselines.0.min(origin.y);
+                        p.baselines.1 = p.baselines.1.max(origin.y);
+                        p.top = p.top.min(top);
+                        p.bottom = p.bottom.max(bottom);
+                    } else {
+                        let piece = FormulaPiece {
+                            lines: vec![line],
+                            file,
+                            bytes,
+                            shown: own,
+                            left,
+                            right,
+                            baselines: (origin.y, origin.y),
+                            top,
+                            bottom,
+                        };
+                        pieces.push((boxed, piece));
+                    }
+                }
                 let (file, bytes, bounds, spacer) = match self.shown(g.glyph) {
                     None => continue,
                     Some(Shown::Atom(file, bytes)) => {
@@ -1731,6 +1906,43 @@ impl<'a> Builder<'a> {
             }
             start = end;
         }
+        // The symbols of an inline formula give no stops. It has one at
+        // each end, where the text beside it gives none: the formula starts
+        // or ends its paragraph, its cell or its line (#2027).
+        for (_, piece) in &pieces {
+            let same = || {
+                let all = pieces.iter().map(|(_, p)| p);
+                all.filter(|p| p.file == piece.file && p.bytes == piece.bytes)
+            };
+            let start = same().map(|p| p.shown.start).min();
+            let end = same().map(|p| p.shown.end).max();
+            let (line, baseline) = map.join_formula(piece, &mut found);
+            let on_line = || found.iter().filter(|(s, ..)| s.line == line);
+            let rtl = on_line().next().is_some_and(|(s, ..)| s.rtl);
+            let mut ends = Vec::new();
+            for (at_start, offset, here) in [
+                (true, piece.bytes.start, start == Some(piece.shown.start)),
+                (false, piece.bytes.end, end == Some(piece.shown.end)),
+            ] {
+                if here && !on_line().any(|(s, ..)| s.file == piece.file && s.offset == offset) {
+                    let x = if at_start == rtl {
+                        piece.right
+                    } else {
+                        piece.left
+                    };
+                    let stop = Stop {
+                        page,
+                        line,
+                        x,
+                        file: piece.file,
+                        offset,
+                        rtl,
+                    };
+                    ends.push((stop, at_start, baseline, true));
+                }
+            }
+            found.extend(ends);
+        }
         // An empty table cell shows no glyph: a stop of its own where
         // typing writes the cell's text (#150, #160).
         let text_found = found.len();
@@ -1763,7 +1975,11 @@ impl<'a> Builder<'a> {
                 });
             }
             let Some(offset) = cell.empty else {
-                map.cells.push((page, rect));
+                map.cells.push(CellBox {
+                    page,
+                    rect,
+                    table: cell.grid.map(|grid| (id, grid)),
+                });
                 continue;
             };
             if found[..text_found]
@@ -1775,12 +1991,12 @@ impl<'a> Builder<'a> {
                 continue;
             }
             cells_seen.insert((node, instance));
-            empty.push((id, offset, rect, row));
+            empty.push((id, offset, rect, row, cell.grid));
         }
         // So has the empty body of an element with a box (D-2041-1).
         for (node, offset, rect, around) in self.empty_bodies(fragment) {
             if let Some(id) = span(node).id() {
-                empty.push((id, offset, rect, around));
+                empty.push((id, offset, rect, around, None));
             }
         }
         let mut spaces = Vec::new();
@@ -1795,7 +2011,7 @@ impl<'a> Builder<'a> {
         }
         map.spaces
             .extend(spaces.into_iter().map(|(_, rect, _)| (page, rect)));
-        for (id, offset, rect, row) in empty {
+        for (id, offset, rect, row, grid) in empty {
             map.see(self, id);
             let (line, rtl, x) = map.empty_cell_line(page, rect, row, |line| {
                 // The line's first stop in reading order.
@@ -1805,6 +2021,7 @@ impl<'a> Builder<'a> {
                     .min_by_key(|(stop, ..)| (self.rank.get(&stop.file), stop.offset))
                     .is_some_and(|(stop, ..)| stop.rtl)
             });
+            map.lines[line].table = grid.map(|grid| (id, grid));
             let size = map.lines[line].size;
             let baseline = map.lines[line].bottom - size / 4.0;
             found.push((
@@ -2158,6 +2375,31 @@ fn grid_around(node: &LinkedNode<'_>) -> Option<usize> {
             }
         }
         at = parent.parent();
+    }
+    None
+}
+
+/// The inline formula around `node` that markup writes, where typing beside
+/// it writes text, and `node`'s own bytes.
+fn formula_around(source: &Source, node: SourceRef) -> Option<(Range<usize>, Range<usize>)> {
+    let found = source.find(span(node))?;
+    // Text of the document, as most nodes are.
+    if matches!(found.kind(), SyntaxKind::Text | SyntaxKind::Space) {
+        return None;
+    }
+    let mut at = Some(&found);
+    while let Some(node) = at {
+        let block = match node.kind() {
+            SyntaxKind::Equation => node.cast::<ast::Equation<'_>>()?.block(),
+            SyntaxKind::TexEquation => node.cast::<ast::TexEquation<'_>>()?.block(),
+            SyntaxKind::Markup | SyntaxKind::ContentBlock => return None,
+            _ => {
+                at = node.parent();
+                continue;
+            }
+        };
+        let inline = !block && node.parent_kind() == Some(SyntaxKind::Markup);
+        return inline.then(|| (node.range(), found.range()));
     }
     None
 }

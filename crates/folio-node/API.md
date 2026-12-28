@@ -24,6 +24,14 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.71
+
+The caret maps (`Pages.carets`, `Typing.caret`) give an inline formula a stop
+before and after it where the text beside it gives none, as at the start or end
+of a paragraph. The entries of `cells`, and the lines of empty cells, name
+their table as `table`, `[file, start of the grid's call]`, by which Up and Down
+stay in a column.
+
 ## 0.2.70
 
 `Editor.copyMarkup(project, path, start, end, shown)` answers the markup of a
