@@ -152,6 +152,34 @@ fn a_number_beside_the_text_is_a_list() {
     assert!(document.contains("<w:tbl>"), "{document}");
 }
 
+/// What stands at the right edge of a numbered element ends there, not
+/// short of it by the room of the number: Word counts a tab stop, and
+/// Folio the place of a box, from the column's side.
+#[test]
+fn text_beside_a_number_ends_at_the_right_edge() {
+    let sheet = format!(
+        "page {{ page-size: A4; margin-inner: 25mm; margin-outer: 25mm; }}\n{NUMBERED}\
+         figure {{ trailer: align-end(\"[2]\"); }}\nframed {{ border: 1pt solid; }}\n"
+    );
+    let text = "#element framed() { kind: block; body: blocks }\n\n#figure[Explain.]\n\n\
+                #figure[\n  #framed[\n    - One.\n    - Two.\n  ]\n\n  Why?\n]\n";
+    let (document, styles) = compile(&sheet, text);
+    // The text is 160mm wide.
+    let tab = "<w:tab w:val=\"right\" w:pos=\"9071\"/>";
+    assert!(format!("{document}{styles}").contains(tab), "{styles}");
+    // The box starts 1cm in, and ends where the text does.
+    let table = &document[document.find("<w:tbl>").expect("a box is a table")..];
+    let number = |open: &str| -> u32 {
+        let from = table
+            .find(open)
+            .unwrap_or_else(|| panic!("no {open}: {table}"))
+            + open.len();
+        table[from..].split('"').next().unwrap().parse().unwrap()
+    };
+    let ends = number("<w:tblInd w:w=\"") + number("<w:gridCol w:w=\"");
+    assert!(ends.abs_diff(9071) <= 2, "{ends}: {table}");
+}
+
 /// The rows of alike template tables are one table, but not over a section
 /// break.
 #[test]

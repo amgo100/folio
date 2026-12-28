@@ -407,7 +407,8 @@ impl Cx<'_> {
         if trailer == Some(range.start) {
             // In a table's cell, the cell's width. Word measures tab stops from
             // the margin, whatever the paragraph's indent.
-            let text = self.page.text_width().min(twips(self.width));
+            let column = twips(self.width + self.place.beside());
+            let text = self.page.text_width().min(column);
             let padded = u32::try_from(self.place.sides(true).1).unwrap_or(0);
             let text = text.saturating_sub(padded);
             format.end_tab = Some(text.max(1));

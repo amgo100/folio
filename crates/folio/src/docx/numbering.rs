@@ -151,6 +151,10 @@ pub(super) struct Place {
     /// How much of `left` is a level of Word's lists that layout does not
     /// have ([`Self::deeper`]).
     levels: Abs,
+    /// How much of `left` is the room of numbers beside the text
+    /// ([`Self::shift`]), by which the width of the blocks written is less
+    /// than their column's.
+    beside: Abs,
     /// Where the box of the innermost block starts and ends.
     edge: (Abs, Abs),
     /// [`Self::outside`] where that box starts.
@@ -185,7 +189,10 @@ impl Place {
         // A block aligned in the body's box leaves what is around it
         // (D-1646-1).
         if folio_core::layout::in_body(block, props) {
-            *self = Self::default();
+            *self = Self {
+                beside: self.beside,
+                ..Self::default()
+            };
         }
         self.within |= is_list(props, block);
         let boxed = super::body::block_box(props, block);
@@ -236,8 +243,17 @@ impl Place {
     /// Moves in by `gutter` twentieths of a point, the room of a number
     /// beside the text.
     pub(super) fn shift(&mut self, gutter: i32) {
-        self.left += super::styles::points(gutter.max(0) as u32);
+        let gutter = super::styles::points(gutter.max(0) as u32);
+        self.left += gutter;
+        self.beside += gutter;
         self.edge.0 = self.left;
+    }
+
+    /// The room of the numbers beside the text in it. A place in Word is
+    /// counted from the column's side, so it is this much farther out than
+    /// the width of the blocks written says.
+    pub(super) fn beside(&self) -> Abs {
+        self.beside
     }
 
     /// Where the text in it starts, and how far before the end of the column
