@@ -33,6 +33,7 @@ pub mod docx;
 pub mod extract;
 pub mod fonts;
 pub mod media;
+mod native_size;
 pub mod omml;
 pub mod opc;
 mod outside;

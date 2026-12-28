@@ -1172,7 +1172,9 @@ pub struct Deck {
     /// lists start at the second; and its layouts hold a picture in a
     /// content placeholder, which PowerPoint fits it in, not in a picture's,
     /// which it fills, cutting the picture's sides off when a slide is
-    /// reset. A template's deck follows the template.
+    /// reset; and the files of its pictures say they are larger than a slide
+    /// ([`Media::larger_than`]), as PowerPoint then makes none larger than
+    /// its file says. A template's deck follows the template.
     pub editable: bool,
 }
 
@@ -2465,6 +2467,9 @@ impl Deck {
         };
 
         let mut media = Media::new("/ppt/media");
+        if self.editable && self.template.is_none() {
+            media = media.larger_than(self.size);
+        }
         let mut report = ExportReport::new();
         if self
             .footer

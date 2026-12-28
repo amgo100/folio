@@ -1366,7 +1366,10 @@ impl<'a> Maker<'_, 'a, '_> {
         let needed: Vec<_> = page
             .slots
             .iter()
-            .filter_map(|slot| Some((slot.kind.clone()?, slot.frame, self.aligned(slot, full))))
+            .filter_map(|slot| {
+                let frame = placeholder_frame(slot, full);
+                Some((slot.kind.clone()?, frame, self.aligned(slot, full)))
+            })
             .collect();
         let layout = self
             .layouts
@@ -2538,6 +2541,19 @@ fn join(line: &mut Paragraph, next: Paragraph, provenance: ProvenanceId) {
         math.at += before;
         math
     }));
+}
+
+/// Where the placeholder of what is in a slot stands on a layout of the
+/// deck's own: a picture's as large as the picture, as PowerPoint centres a
+/// smaller one in its placeholder when the slide is reset, but one that
+/// fills a place of its layout, where it stands so already.
+fn placeholder_frame(slot: &Slot, full: &Walked) -> Frame {
+    match &slot.what {
+        What::Object(key, Sort::Picture) if !slot.fills => {
+            (full.objects.get(key)).map_or(slot.frame, |object| arrange::object_frame(object, slot))
+        }
+        _ => slot.frame,
+    }
 }
 
 /// What a box is called in PowerPoint's selection pane.
