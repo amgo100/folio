@@ -1,5 +1,5 @@
 //! Copying a selection made on the page as markup, and pasting it (SPEC
-//! §12.4, D-2027-1).
+//! §12.4, D-2221-1).
 //!
 //! What is copied is what the pages show of the selection: its text with the
 //! bold, italic, linked and locally formatted text it stands in, and the
