@@ -392,6 +392,9 @@ fn turn_over_is_a_field_of_the_page_s_side_and_the_last_page() {
         polish[0].as_deref(),
         Some("{IF}{PAGE}{<}{NUMPAGES}{\"Proszę odwrócić kartkę\" \"\"}Proszę odwrócić kartkę")
     );
+    // The blank page that pads a document is no page to turn to.
+    let padded = format!("page {{ sides: two; page-count-multiple: 2; }}\n{turn}");
+    assert_eq!(footers(&padded, text)[0][0].as_deref(), Some(one_side));
     // Roman numbers are compared as numbers, and a first page that is not
     // counted is.
     let roman = footers(

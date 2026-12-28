@@ -285,6 +285,24 @@ pub fn chapter_number(level: u8) -> String {
     format!("STYLEREF {} \\s", level.clamp(1, 9))
 }
 
+/// The texts that the fields of an instruction may print: its quoted
+/// arguments, as [`quoted`] writes them.
+pub fn quoted_texts(instruction: &str) -> Vec<String> {
+    let mut texts = Vec::new();
+    let mut text: Option<String> = None;
+    let mut chars = instruction.chars();
+    while let Some(c) = chars.next() {
+        match (c, &mut text) {
+            ('"', None) => text = Some(String::new()),
+            ('"', Some(_)) => texts.extend(text.take()),
+            ('\\', Some(text)) => text.extend(chars.next()),
+            (c, Some(text)) => text.push(c),
+            _ => {}
+        }
+    }
+    texts
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,6 +310,10 @@ mod tests {
 
     #[test]
     fn a_field_in_an_instruction_is_a_field_of_its_own() {
+        assert_eq!(
+            quoted_texts(&format!("IF 1 = 1 {} \"\"", quoted("a \"b\" \\ c"))),
+            ["a \"b\" \\ c", ""]
+        );
         let mut w = XmlWriter::new();
         w.start("w:p", &[]);
         let instruction = format!("IF {} = 1 {} \"\"", nested("PAGE"), quoted("a \"b\" \\ c"));

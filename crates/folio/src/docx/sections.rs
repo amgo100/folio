@@ -871,7 +871,13 @@ pub(super) fn make(
     let mut places = pages_before(&numberings, &plans);
     // A template's own header or footer takes away the start at 0 (below),
     // which its number would print.
-    if template.is_some_and(|template| template.lends(true) || template.lends(false)) {
+    let lends = |header: bool| {
+        template.is_some_and(|template| template.lends(header))
+            && !plans.first().is_some_and(|plan| {
+                prints_part(cx, styled, plan, header, places[0], &numberings.sections[0])
+            })
+    };
+    if lends(true) || lends(false) {
         places.iter_mut().for_each(|place| {
             place.take_if(|before| *before != 0);
         });
@@ -1564,7 +1570,9 @@ pub(super) struct Numbered {
 struct WordPage {
     /// How many pages of the document `PAGE` does not count.
     before: u32,
-    /// The place, from 1, of the page its fields' results are of.
+    /// The place, from 1, of the page its fields' results are of: one of
+    /// the document's first two, as sections share a header or footer of
+    /// the same content and Word computes it for each page.
     at: u32,
     /// How `PAGE` writes numbers.
     format: PageNumberFormat,
@@ -1788,6 +1796,16 @@ fn fixed_text(cx: &mut Cx<'_>, property: &str, element: &str) {
 /// pass's, which reports nothing, as the build's measurements are taken.
 fn page_count(cx: &Cx<'_>) -> Option<usize> {
     settled_pages(cx).map(|pages| pages.pages.len())
+}
+
+/// How many of them come up to the last with content, without the blank
+/// ones that pad the document.
+fn content_pages(cx: &Cx<'_>) -> Option<usize> {
+    let pages = &settled_pages(cx)?.pages;
+    let padding = (pages.iter().rev())
+        .take_while(|page| page.master_name.as_deref() == Some("blank") && page.lines.is_empty())
+        .count();
+    Some(pages.len() - padding)
 }
 
 /// The pages of the build's settled layout pass.
@@ -2214,7 +2232,7 @@ fn write_furniture(
                                 }
                             }
                             // A component's function in a piece is left out
-                            // as one beside it is (D-2127-1).
+                            // (D-2127-1), as a piece's runs are text.
                             Value::Call(name, _)
                                 if !folio_component::is_reserved_furniture(name.as_str()) =>
                             {
@@ -2303,7 +2321,7 @@ fn write_furniture(
                             false => text.to_string(),
                         });
                         if let Some(place) = page.place {
-                            let last = page_count(cx).is_some_and(|n| n <= place.at as usize);
+                            let last = content_pages(cx).is_some_and(|n| n <= place.at as usize);
                             let (instruction, result) = class_field(&classes, place, last);
                             content.push(field(&instruction, result));
                         }
@@ -2314,6 +2332,50 @@ fn write_furniture(
             _ => {}
         }
     }
+}
+
+/// Whether the pages of section `plan` surely print a header or a footer
+/// of the document's own, so that Word takes none from a template.
+fn prints_part(
+    cx: &Cx<'_>,
+    styled: &Styled,
+    plan: &Plan,
+    header: bool,
+    before: Option<u32>,
+    numbers: &SectionNumbers,
+) -> bool {
+    let props = &*styled.properties;
+    let master = styled.master(plan.master.as_deref(), false, false);
+    let (style, items) = match header {
+        true => (&master.header, &master.parts.header),
+        false => (&master.footer, &master.parts.footer),
+    };
+    let place = before.map(|before| WordPage {
+        before,
+        at: 1,
+        format: numbers.word.format,
+        left: Some(false),
+    });
+    let prints = |piece: &Value| match piece {
+        Value::Str(text) => !text.trim().is_empty(),
+        Value::Call(name, args) => match name.as_str() {
+            "page-number" | "page-count" => numbers.pattern.is_some(),
+            name if folio_component::is_reserved_furniture(name) => false,
+            name => match by_class(cx, name, args, place) {
+                Some(ByClass::Same(text)) => !text.trim().is_empty(),
+                Some(ByClass::Field(_)) => true,
+                None => false,
+            },
+        },
+        _ => false,
+    };
+    (std::iter::once(style).chain(items.iter())).any(|style| {
+        match style.value(props, props.builtin("content")) {
+            Some(Value::Array(pieces)) => pieces.iter().any(prints),
+            Some(single) => prints(single),
+            None => false,
+        }
+    })
 }
 
 /// What a component's furniture function prints on each class of page.

@@ -595,4 +595,8 @@ fn turn_over_is_not_counted_wrongly_under_a_template_s_header() {
     assert!(turns(footer));
     let cover = format!("{footer}page:first {{ page-numbering: none; }}\n");
     assert!(!turns(&cover));
+    // Not where the document has a header of its own.
+    assert!(turns(&format!(
+        "{cover}page header {{ content: \"Physics\"; }}\n"
+    )));
 }

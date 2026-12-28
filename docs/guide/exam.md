@@ -400,5 +400,5 @@ your own can open with a title slide and go on with questions. See
   `page footer { content: continuation-note() " " turn-over(); }`.
   An easy-to-edit Word file prints *Turn over* too, and it follows the
   pages as you edit; *Question N continues on the next page* is left out
-  there. LibreOffice shows *Turn over* only in a two-sided document
+  there, and so is a function inside `piece(..)`. LibreOffice shows *Turn over* only in a two-sided document
   (`page { sides: two; }`).
