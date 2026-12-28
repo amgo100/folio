@@ -1340,7 +1340,7 @@ pub const TABLE_STYLE: &str = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}";
 /// one below the table and one below its header row, whose letters are bold,
 /// and grey bands where a table asks for them. PowerPoint's pictures of slides
 /// ignore a style that only the file defines.
-pub const LINES_STYLE: &str = "{9D7B030F-B1BA-407E-804F-0B05F660EEB4}";
+pub const LINES_STYLE: &str = "{9D7B26C5-4107-4FEC-AEDC-1716B250A1EF}";
 
 /// The spTree's own group shape, which every slide, layout and master
 /// starts with.
