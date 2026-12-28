@@ -247,7 +247,7 @@ fn without(range: Range<usize>, blanks: &[Range<usize>]) -> Vec<Range<usize>> {
 }
 
 /// The content block that is the body of a call of an [`INLINE`] element.
-fn inline_call<'a>(node: &LinkedNode<'a>) -> Option<LinkedNode<'a>> {
+pub(crate) fn inline_call<'a>(node: &LinkedNode<'a>) -> Option<LinkedNode<'a>> {
     if node.kind() != SyntaxKind::FuncCall {
         return None;
     }
@@ -269,7 +269,7 @@ fn inline_call<'a>(node: &LinkedNode<'a>) -> Option<LinkedNode<'a>> {
 
 /// Where the text of an element of the line is written, between its
 /// delimiters.
-fn body(node: &LinkedNode<'_>) -> Option<Range<usize>> {
+pub(crate) fn body(node: &LinkedNode<'_>) -> Option<Range<usize>> {
     if let Some((_, body)) = emphasis(node) {
         return Some(body);
     }
@@ -289,7 +289,7 @@ fn body(node: &LinkedNode<'_>) -> Option<Range<usize>> {
 }
 
 /// An element with the `#` before it and the semicolon that ends it.
-fn unit(node: &LinkedNode<'_>) -> Range<usize> {
+pub(crate) fn unit(node: &LinkedNode<'_>) -> Range<usize> {
     let mut range = node.range();
     if node.prev_sibling_kind() == Some(SyntaxKind::Hash) {
         range.start -= 1;
@@ -410,57 +410,6 @@ impl Selection<'_> {
             .all(|(i, _)| ranges.iter().any(|r| r.contains(&(range.start + i))))
     }
 
-    /// Whether the line break in a space ends a block: a heading, an item, a
-    /// table row or a call that makes a block stands beside it.
-    fn ends_block(&self, space: &LinkedNode<'_>) -> bool {
-        let Some(parent) = space.parent() else {
-            return true;
-        };
-        let siblings: Vec<_> = parent.children().collect();
-        let Some(i) = siblings.iter().position(|s| s.offset() == space.offset()) else {
-            return true;
-        };
-        let at = |i: Option<usize>| i.and_then(|i| siblings.get(i));
-        let is_block =
-            |n: &LinkedNode<'_>| is_block_item(n.kind()) || n.kind() == SyntaxKind::TableRow;
-        if at(i.checked_sub(1)).is_some_and(is_block) || at(Some(i + 1)).is_some_and(is_block) {
-            return true;
-        }
-        let ends = |n: Option<&LinkedNode<'_>>| {
-            n.is_none_or(|n| {
-                n.kind() == SyntaxKind::Parbreak
-                    || n.kind() == SyntaxKind::Space && self.text[n.range()].contains('\n')
-            })
-        };
-        let hash = |i: Option<usize>| at(i).is_some_and(|n| n.kind() == SyntaxKind::Hash);
-        // Past the semicolon of a call.
-        let semicolon =
-            |i: usize| usize::from(at(Some(i)).is_some_and(|n| n.kind() == SyntaxKind::Semicolon));
-        let end = i - usize::from(i > 0 && semicolon(i - 1) == 1);
-        let before = end >= 2
-            && hash(Some(end - 2))
-            && self.is_block(&siblings[end - 1], ends(at((end - 2).checked_sub(1))));
-        let after = hash(Some(i + 1))
-            && at(Some(i + 2))
-                .is_none_or(|n| self.is_block(n, ends(at(Some(i + 3 + semicolon(i + 3))))));
-        before || after
-    }
-
-    /// Whether what a `#` embeds makes a block: a call by its element's
-    /// kind, anything else where it stands alone on its lines.
-    fn is_block(&self, node: &LinkedNode<'_>, alone: bool) -> bool {
-        if inline_call(node).is_some() {
-            return false;
-        }
-        let schema = (node.kind() == SyntaxKind::FuncCall)
-            .then(|| node.children().next())
-            .flatten()
-            .and_then(|callee| self.schemas.element(&self.text[callee.range()]));
-        schema.map_or(alone, |s| {
-            !matches!(s.kind, ElementKind::Inline | ElementKind::Note)
-        })
-    }
-
     /// Takes the text of a leaf, whole or the part selected.
     fn letters(&mut self, range: Range<usize>) -> Result<(), EditError> {
         if !self.shows(&range) {
@@ -518,7 +467,9 @@ impl Selection<'_> {
                 }
                 SyntaxKind::Linebreak => self.cuts.push(r),
                 SyntaxKind::Space => {
-                    if self.text[part.clone()].contains('\n') && self.ends_block(&node) {
+                    if self.text[part.clone()].contains('\n')
+                        && ends_block(self.text, self.schemas, &node)
+                    {
                         return Err(EditError::AcrossBlocks(self.range.clone()));
                     }
                     self.cuts.push(part);
@@ -629,16 +580,93 @@ impl Selection<'_> {
     }
 }
 
+/// Whether the line break in a space ends a block: a heading, an item, a
+/// table row or a call that makes a block stands beside it.
+pub(crate) fn ends_block(text: &str, schemas: &dyn Schemas, space: &LinkedNode<'_>) -> bool {
+    let Some(parent) = space.parent() else {
+        return true;
+    };
+    let siblings: Vec<_> = parent.children().collect();
+    let Some(i) = siblings.iter().position(|s| s.offset() == space.offset()) else {
+        return true;
+    };
+    let at = |i: Option<usize>| i.and_then(|i| siblings.get(i));
+    let is_item = |n: &LinkedNode<'_>| is_block_item(n.kind()) || n.kind() == SyntaxKind::TableRow;
+    if at(i.checked_sub(1)).is_some_and(is_item) || at(Some(i + 1)).is_some_and(is_item) {
+        return true;
+    }
+    let ends = |n: Option<&LinkedNode<'_>>| {
+        n.is_none_or(|n| {
+            n.kind() == SyntaxKind::Parbreak
+                || n.kind() == SyntaxKind::Space && text[n.range()].contains('\n')
+        })
+    };
+    let hash = |i: Option<usize>| at(i).is_some_and(|n| n.kind() == SyntaxKind::Hash);
+    // Past the semicolon of a call.
+    let semicolon =
+        |i: usize| usize::from(at(Some(i)).is_some_and(|n| n.kind() == SyntaxKind::Semicolon));
+    let end = i - usize::from(i > 0 && semicolon(i - 1) == 1);
+    let before = end >= 2
+        && hash(Some(end - 2))
+        && is_block(
+            text,
+            schemas,
+            &siblings[end - 1],
+            ends(at((end - 2).checked_sub(1))),
+        );
+    let after = hash(Some(i + 1))
+        && at(Some(i + 2))
+            .is_none_or(|n| is_block(text, schemas, n, ends(at(Some(i + 3 + semicolon(i + 3))))));
+    before || after
+}
+
+/// Whether what a `#` embeds stands alone on its lines.
+pub(crate) fn stands_alone(text: &str, node: &LinkedNode<'_>) -> bool {
+    let Some(parent) = node.parent() else {
+        return true;
+    };
+    let ends = |n: Option<&LinkedNode<'_>>| {
+        n.is_none_or(|n| {
+            n.kind() == SyntaxKind::Parbreak
+                || n.kind() == SyntaxKind::Space && text[n.range()].contains('\n')
+        })
+    };
+    let unit = unit(node);
+    let siblings: Vec<_> = parent.children().collect();
+    ends(siblings.iter().rfind(|s| s.range().end <= unit.start))
+        && ends(siblings.iter().find(|s| s.offset() >= unit.end))
+}
+
+/// Whether what a `#` embeds makes a block: a call by its element's
+/// kind, anything else where it stands alone on its lines.
+pub(crate) fn is_block(
+    text: &str,
+    schemas: &dyn Schemas,
+    node: &LinkedNode<'_>,
+    alone: bool,
+) -> bool {
+    if inline_call(node).is_some() {
+        return false;
+    }
+    let schema = (node.kind() == SyntaxKind::FuncCall)
+        .then(|| node.children().next())
+        .flatten()
+        .and_then(|callee| schemas.element(&text[callee.range()]));
+    schema.map_or(alone, |s| {
+        !matches!(s.kind, ElementKind::Inline | ElementKind::Note)
+    })
+}
+
 /// Whether a call has content among its arguments, which the pages may show
 /// elsewhere or not at all, as a footnote's.
-fn has_content(node: &LinkedNode<'_>) -> bool {
+pub(crate) fn has_content(node: &LinkedNode<'_>) -> bool {
     node.children()
         .any(|c| c.kind() == SyntaxKind::ContentBlock || has_content(&c))
 }
 
 /// The part of the markup around a selection up to the paragraph breaks and
 /// blocks beside it.
-fn region(outer: &LinkedNode<'_>, range: &Range<usize>) -> Range<usize> {
+pub(crate) fn region(outer: &LinkedNode<'_>, range: &Range<usize>) -> Range<usize> {
     let mut region = outer.range();
     for node in outer.children() {
         if node.kind() == SyntaxKind::Parbreak {
@@ -718,18 +746,18 @@ fn keep_text(text: &str, edits: &mut Edits, block: &Range<usize>, first: usize) 
 }
 
 /// A letter of a text with the markup it stands in.
-struct Letter {
-    at: usize,
-    letter: char,
+pub(crate) struct Letter {
+    pub(crate) at: usize,
+    pub(crate) letter: char,
     /// The elements around it, outermost first, and its kind unless it is
     /// text.
-    look: Rc<[EcoString]>,
+    pub(crate) look: Rc<[EcoString]>,
     /// Whether it is part of an address.
     link: bool,
 }
 
 /// The letters of `range`, delimiters of the elements of the line left out.
-fn letters(text: &str, root: &LinkedNode<'_>, range: &Range<usize>) -> Vec<Letter> {
+pub(crate) fn letters(text: &str, root: &LinkedNode<'_>, range: &Range<usize>) -> Vec<Letter> {
     fn walk(
         text: &str,
         node: &LinkedNode<'_>,

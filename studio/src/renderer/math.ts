@@ -15,7 +15,7 @@
 // LaTeX formula always is, and a screen reader hears the formula and its
 // caret (`math-access.ts`).
 
-import { type EditorSession, mapThrough } from "@folio/editor";
+import { type EditorSession, mapThrough, pasted } from "@folio/editor";
 import type { FolioEditorElement } from "@folio/editor/element";
 import {
   type CaretMapData, type EditEvent as MathEvent, type MathCaret, type MathCore, type MathEdit, MathEditor,
@@ -119,8 +119,8 @@ export class MathEditing {
       if (!this.leaving) return this.open;
       // What is pasted waits as keys do, and then goes to the page.
       if (e.type !== "paste") return false;
-      const text = e.clipboardData?.getData("text/plain") ?? "";
-      if (text !== "") this.hold(async () => { void this.session.paste(text); });
+      const { text, markup } = pasted(e);
+      if (text !== "") this.hold(async () => { void this.session.paste(text, markup); });
       return true;
     }));
     this.stops.push(session.subscribe((change) => {

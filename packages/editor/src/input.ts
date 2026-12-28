@@ -15,8 +15,8 @@
 // call that failed and `onRefused` of an edit it did not make, so that a
 // host can say what became of a key.
 
-import type { BlockKind } from "./core.ts";
-import type { EditorSession } from "./session.ts";
+import type { BlockKind, CopiedMarkup } from "./core.ts";
+import type { Copied, EditorSession } from "./session.ts";
 import { utf16At } from "./text.ts";
 
 /** The parts of EditContext the editor uses (Chromium 121+). */
@@ -80,6 +80,40 @@ export const BLOCK_KEYS: Readonly<Record<string, readonly [BlockKind, number]>> 
   Digit8: ["list", 1],
 };
 
+/** The type under which a copy carries its markup beside the plain text, as JSON (`CopiedMarkup`). */
+export const MARKUP_TYPE = "application/x-folio-markup+json";
+
+/**
+ * The last copy made in this window. `written` is false where the browser did
+ * not let the clipboard have its markup, which a paste of the same text in
+ * this window then takes from here.
+ */
+let last: (Copied & { written: boolean }) | null = null;
+/** How many copies are being made: a paste made meanwhile waits behind them, and takes their markup. */
+let copying = 0;
+/** How often the window lost the focus: the clipboard may then hold another program's text. */
+let left = 0;
+
+/** Copied markup as the clipboard gives it, or null where it is none. */
+function markupOf(data: string): CopiedMarkup | null {
+  try {
+    const { lines, names } = JSON.parse(data) as Partial<CopiedMarkup>;
+    const texts = (all: unknown): all is string[] => Array.isArray(all) && all.every((t) => typeof t === "string");
+    return texts(lines) && texts(names) ? { lines, names } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What a paste brings, as `EditorSession.paste` takes it. */
+export function pasted(e: ClipboardEvent): { text: string; markup: CopiedMarkup | null | (() => CopiedMarkup | null) } {
+  const text = e.clipboardData?.getData("text/plain") ?? "";
+  const data = e.clipboardData?.getData(MARKUP_TYPE) ?? "";
+  if (data !== "") return { text, markup: markupOf(data) };
+  const waits = copying > 0;
+  return { text, markup: () => (last?.text === text && (waits || !last.written) ? last.markup : null) };
+}
+
 /** What a key does, for hosts that bind their own shortcuts first. */
 export interface KeyCommand { key: string; extend: boolean; mod: boolean }
 
@@ -96,6 +130,8 @@ export class EditorInput {
   private selected: { start: number; end: number } | null = null;
   /** Escape was the last key: a Tab now leaves the editor. */
   private tabLeaves = false;
+  /** The copy that `offer` has the browser ask for, and whether it did. */
+  private offered: { copied: Copied; taken: boolean } | null = null;
   private readonly cleanup: (() => void)[] = [];
 
   readonly element: HTMLElement;
@@ -113,13 +149,27 @@ export class EditorInput {
       copy: (e) => this.clipboard(e as ClipboardEvent, false),
       cut: (e) => this.clipboard(e as ClipboardEvent, true),
       paste: (e) => {
-        const ev = e as ClipboardEvent;
-        const text = ev.clipboardData?.getData("text/plain") ?? "";
-        ev.preventDefault();
-        if (text !== "") void this.session.paste(text);
+        const { text, markup } = pasted(e as ClipboardEvent);
+        e.preventDefault();
+        if (text !== "") void this.session.paste(text, markup);
       },
     };
+    // A copy asked for by `offer` is made though the page selects nothing.
+    clipboard.beforecopy = (e) => {
+      if (this.offered) e.preventDefault();
+    };
     const { ownerDocument: page } = element;
+    // Once another program, or another field of this window, may have copied
+    // something, a copy kept here is no longer what the clipboard holds.
+    if (page) {
+      for (const type of ["copy", "cut"]) this.on(page, type, () => { last = null; }, true);
+      if (page.defaultView) {
+        this.on(page.defaultView, "blur", () => {
+          left++;
+          last = null;
+        });
+      }
+    }
     for (const [type, listener] of Object.entries(clipboard)) {
       this.on(element, type, listener);
       // Chromium sends these to the body while an element with an
@@ -144,9 +194,9 @@ export class EditorInput {
     this.sync();
   }
 
-  private on(target: EventTarget, type: string, listener: (e: Event) => void): void {
-    target.addEventListener(type, listener);
-    this.cleanup.push(() => target.removeEventListener(type, listener));
+  private on(target: EventTarget, type: string, listener: (e: Event) => void, capture = false): void {
+    target.addEventListener(type, listener, capture);
+    this.cleanup.push(() => target.removeEventListener(type, listener, capture));
   }
 
   /** Whether the element takes input through EditContext. */
@@ -294,26 +344,57 @@ export class EditorInput {
   }
 
   private clipboard(e: ClipboardEvent, cut: boolean): void {
-    if (!this.session.busy && this.session.laidOut) {
-      const text = this.session.shownText();
-      if (text === "" || !e.clipboardData) return;
-      e.clipboardData.setData("text/plain", text);
+    if (this.offered) {
+      const { text, markup } = this.offered.copied;
+      e.clipboardData?.setData("text/plain", text);
+      if (markup) e.clipboardData?.setData(MARKUP_TYPE, JSON.stringify(markup));
       e.preventDefault();
-      // One the core keeps is copied, and the session says it was not cut.
-      if (cut) void this.session.copy(true);
+      this.offered.taken = e.clipboardData !== null;
       return;
     }
-    // Moves are still waiting, or the pages do not show the text yet: the
-    // selection is read once they do and written to the clipboard then; a
-    // cut deletes it only once the clipboard has it.
+    // The plain text goes at once where the pages show the selection. While
+    // moves wait, or the pages do not show the text yet, it is read once
+    // they do.
+    const now = !this.session.busy && this.session.laidOut;
+    const shown = now ? this.session.shownText() : "";
+    if (now && (shown === "" || !e.clipboardData)) return;
     e.preventDefault();
-    const clipboard = globalThis.navigator?.clipboard;
-    if (!clipboard) return;
-    void this.session.copy(false).then(async (text) => {
-      if (text === "") return;
-      await clipboard.writeText(text);
-      if (cut) await this.session.cutIf(text);
-    }).catch((error) => this.session.onError(error));
+    if (now) e.clipboardData!.setData("text/plain", shown);
+    // The core gives the markup a moment later, and the clipboard is written
+    // again with it. A cut deletes the selection only once the clipboard has
+    // it; one the core keeps is copied, and the session says it was not cut.
+    copying++;
+    const stayed = left;
+    void this.session.take(cut, async (copied) => {
+      const has = now && copied.text === shown && !copied.markup;
+      const written = has || this.offer(copied);
+      last = written || left === stayed ? { ...copied, written } : null;
+      if (!written && !now) {
+        const clipboard = globalThis.navigator?.clipboard;
+        if (!clipboard) throw new Error("the browser gives no access to the clipboard");
+        await clipboard.writeText(copied.text);
+      }
+      // A formula is cut only where every window can have it back.
+      return written && copied.markup !== null;
+    }).finally(() => copying--);
+  }
+
+  /**
+   * Writes a copy to the clipboard outside an event of the browser's: it is
+   * asked for a copy, whose event (`clipboard`) takes `copied`. Whether it
+   * was written.
+   */
+  private offer(copied: Copied): boolean {
+    const page = this.element.ownerDocument;
+    const root = this.element.getRootNode() as Document | ShadowRoot;
+    // Elsewhere the copy would be of what has the focus.
+    if (typeof page?.execCommand !== "function" || root.activeElement !== this.element) return false;
+    this.offered = { copied, taken: false };
+    try {
+      return page.execCommand("copy") && this.offered.taken;
+    } finally {
+      this.offered = null;
+    }
   }
 
   private keydown(e: KeyboardEvent): void {

@@ -51,6 +51,9 @@ export type Op =
   // `objects`, whether formulas, references and calls it holds whole may go.
   // API 0.2.62 or later.
   | { op: "replaceSelection"; range: ByteRange; text: string; shown?: ByteRange[]; objects?: boolean }
+  // Copied markup (`EditorCore.copyMarkup`) in place of a selection or at a
+  // caret, API 0.2.70 or later.
+  | { op: "insertMarkup"; range: ByteRange; lines: string[]; names?: string[]; shown?: ByteRange[] }
   | { op: "splitBlock"; at: number }
   | { op: "insertElement"; at: number; callee: string; fields?: [string, string][]; body?: string | null }
   // A call written as source in markup, API 0.2.37 or later.
@@ -74,6 +77,12 @@ export type Op =
   | { op: "mergeCells"; range: ByteRange }
   | { op: "splitCell"; at: number }
   | { op: "moveBlocks"; first: number; last: number; to: number; after?: boolean };
+
+/**
+ * A copied selection as markup (`folio-node`'s `Editor.copyMarkup`): that of
+ * each block it reaches into, and the names it uses that its file defines.
+ */
+export interface CopiedMarkup { lines: string[]; names: string[] }
 
 /**
  * What the handles over a page show: the active block (its outline,
@@ -150,6 +159,12 @@ export interface EditorCore {
   open(path: string): { text: string; state: BufferState } | Promise<{ text: string; state: BufferState }>;
   /** Runs operations as one transaction, merged into the last step of `group` if given. */
   transact(path: string, label: string, ops: Op[], group: number | null): EditEvent | Promise<EditEvent>;
+  /**
+   * The markup of a selection, of which the pages show the ranges `shown`,
+   * or null where it is plain text alone. Optional: without it copies carry
+   * plain text only.
+   */
+  copyMarkup?(path: string, range: ByteRange, shown: ByteRange[]): CopiedMarkup | null | Promise<CopiedMarkup | null>;
   undo(path: string): EditEvent | Promise<EditEvent>;
   redo(path: string): EditEvent | Promise<EditEvent>;
   /** The pages and caret map of the build as the sources stand. */
@@ -266,6 +281,7 @@ export function serveEditorCore(port: MessagePort, core: EditorCore): () => void
   return serve(port, {
     open: (path: string) => core.open(path),
     transact: (path: string, label: string, ops: Op[], group: number | null) => core.transact(path, label, ops, group),
+    copyMarkup: (path: string, range: ByteRange, shown: ByteRange[]) => core.copyMarkup?.(path, range, shown) ?? null,
     undo: (path: string) => core.undo(path),
     redo: (path: string) => core.redo(path),
     layout: (options?: LayoutOptions) => core.layout(options),
@@ -313,6 +329,9 @@ export class EditorCoreClient implements EditorCore {
   open(path: string) { return this.call<{ text: string; state: BufferState }>("open", path); }
   transact(path: string, label: string, ops: Op[], group: number | null) {
     return this.call<EditEvent>("transact", path, label, ops, group);
+  }
+  copyMarkup(path: string, range: ByteRange, shown: ByteRange[]) {
+    return this.call<CopiedMarkup | null>("copyMarkup", path, range, shown);
   }
   undo(path: string) { return this.call<EditEvent>("undo", path); }
   redo(path: string) { return this.call<EditEvent>("redo", path); }
@@ -534,6 +553,8 @@ export interface AddonEditor {
   open(project: AddonProject, path: string): BufferState;
   text(path: string): string;
   transact(project: AddonProject, path: string, label: string, ops: Op[], group?: number | null): EditEvent;
+  /** From API 0.2.70. */
+  copyMarkup?(project: AddonProject, path: string, start: number, end: number, shown: ByteRange[]): CopiedMarkup | null;
   undo(project: AddonProject, path: string): EditEvent;
   redo(project: AddonProject, path: string): EditEvent;
 }
@@ -611,6 +632,7 @@ export function addonCore(
       }
       return event;
     },
+    copyMarkup: (path, { start, end }, shown) => editor.copyMarkup?.(project, path, start, end, shown) ?? null,
     undo: (path) => editor.undo(project, path),
     redo: (path) => editor.redo(project, path),
     layout(options) {

@@ -75,6 +75,22 @@ pub enum Op {
         #[serde(default)]
         objects: bool,
     },
+    /// Puts copied markup ([`Editing::copy_markup`]) in place of a selection
+    /// within one block, or at a caret, each line after the first in a block
+    /// of its own ([`Transaction::insert_markup`]; API 0.2.70).
+    InsertMarkup {
+        /// The bytes selected, or none at the caret.
+        range: Range<usize>,
+        /// The markup of each block.
+        lines: Vec<String>,
+        /// The names it uses that the file must define.
+        #[serde(default)]
+        names: Vec<String>,
+        /// The ranges of the selection that the pages show; all of it
+        /// where they are not given.
+        #[serde(default)]
+        shown: Option<Vec<Range<usize>>>,
+    },
     /// Splits the block at an offset.
     SplitBlock {
         /// The offset.
@@ -315,6 +331,18 @@ impl Op {
                 };
                 tx.replace_selection(range.clone(), text, shown)
             }
+            Self::InsertMarkup {
+                range,
+                lines,
+                names,
+                shown,
+            } => {
+                let shown = Shown {
+                    ranges: shown.as_deref(),
+                    objects: true,
+                };
+                tx.insert_markup(range.clone(), lines, names, shown)
+            }
             Self::SplitBlock { at } => tx.split_block(*at),
             Self::JoinBlocks { at } => tx.join_blocks(*at),
             Self::DeleteRange { range } => tx.delete_range(range.clone()),
@@ -415,6 +443,15 @@ pub struct BufferState {
     /// Whether an input method's composition is in progress: its text is
     /// in the buffer, outside the history, until it ends.
     pub composing: bool,
+}
+
+/// Copied markup ([`Editing::copy_markup`]).
+#[derive(Debug, Clone, Eq, PartialEq, Serialize)]
+pub struct CopiedMarkup {
+    /// The markup of each block the selection reaches into.
+    pub lines: Vec<String>,
+    /// The names it uses that the file it was copied from defines.
+    pub names: Vec<String>,
 }
 
 /// What an autosave did ([`Editing::autosave`]).
@@ -552,6 +589,24 @@ impl Editing {
             })
             .map_err(error)?;
         self.event(path, changes)
+    }
+
+    /// The markup of a selection of an open buffer, of which the pages show
+    /// the ranges `shown`, for [`Op::InsertMarkup`]; `None` where it is
+    /// plain text alone.
+    pub fn copy_markup(
+        &self,
+        host: &Host,
+        path: &str,
+        range: Range<usize>,
+        shown: &[Range<usize>],
+    ) -> HostResult<Option<CopiedMarkup>> {
+        self.buffer(path)?;
+        let copied = self.editor.copy_markup(host.world(), path, range, shown);
+        Ok(copied.map(|f| CopiedMarkup {
+            lines: f.lines.iter().map(ToString::to_string).collect(),
+            names: f.names.iter().map(ToString::to_string).collect(),
+        }))
     }
 
     /// Undoes the last step of a buffer.

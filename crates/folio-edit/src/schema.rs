@@ -20,6 +20,12 @@ pub trait Schemas {
         let _ = callee;
         None
     }
+
+    /// Whether every file knows a name without an import: Folio's own, or a
+    /// component's. Of the elements alone by default.
+    fn is_builtin(&self, name: &str) -> bool {
+        self.element(name).is_some()
+    }
 }
 
 /// A list of schemas, found by name; a qualified callee is found by its

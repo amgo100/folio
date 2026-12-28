@@ -1,5 +1,5 @@
 {
-  "api": "0.2.69",
+  "api": "0.2.70",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -31,6 +31,7 @@
       "autosave",
       "close",
       "compose",
+      "copyMarkup",
       "endComposition",
       "graphicEdit",
       "mathEdit",

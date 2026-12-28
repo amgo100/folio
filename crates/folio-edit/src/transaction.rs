@@ -738,6 +738,11 @@ impl<'a> Transaction<'a> {
         errors(self.buffer.source.root()) > 0
     }
 
+    /// How many patches were made.
+    pub(crate) fn made(&self) -> usize {
+        self.patches.len()
+    }
+
     /// Takes back the last patch.
     pub(crate) fn revert(&mut self) {
         let patch = self.patches.pop().expect("a patch to revert");
@@ -1244,7 +1249,7 @@ pub(crate) fn moved(edits: &Edits, at: usize) -> usize {
 }
 
 /// Where the text an edit wrote at a place starts once all of them are made.
-fn written(edits: &Edits, at: usize, text: &str) -> usize {
+pub(crate) fn written(edits: &Edits, at: usize, text: &str) -> usize {
     edits
         .iter()
         .take_while(|e| e.range.start != at || e.text != text)
@@ -1254,7 +1259,7 @@ fn written(edits: &Edits, at: usize, text: &str) -> usize {
 /// Whether `at` stands in a cell of a table's pipe row, not in brackets
 /// inside it: also at the end of a row written without a closing pipe, whose
 /// last cell the blanks after it belong to.
-fn in_pipe_row(source: &Source, at: usize) -> bool {
+pub(crate) fn in_pipe_row(source: &Source, at: usize) -> bool {
     let before = source.text()[..at].trim_end_matches([' ', '\t']).len();
     let root = LinkedNode::new(source.root());
     let Some(leaf) = root.leaf_at(before, Side::Before) else {

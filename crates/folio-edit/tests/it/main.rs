@@ -2,6 +2,7 @@
 
 mod blocks;
 mod buffer;
+mod fragment;
 mod graphic;
 mod labels;
 mod markup;
@@ -60,7 +61,9 @@ pub fn schemas() -> Vec<ElementSchema> {
     ]);
     in_variant.positional = EcoVec::from([name("variant"), name("body")]);
     in_variant.body = Body::Content(ContentKind::Inline);
-    vec![question, part, term, image, figure, in_variant]
+    let mut footnote = ElementSchema::new(name("footnote"), ElementKind::Note);
+    footnote.body = Body::Content(ContentKind::Blocks);
+    vec![question, part, term, image, figure, in_variant, footnote]
 }
 
 /// A content buffer opened with a text.

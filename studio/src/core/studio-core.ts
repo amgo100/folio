@@ -275,6 +275,8 @@ export interface AddonEditor {
   open(project: AddonProject, path: string): BufferState;
   text(path: string): string;
   transact(project: AddonProject, path: string, label: string, ops: unknown[], group?: number | null): EditEvent;
+  /** The markup of a selection, for a copy (SPEC §12.4), from API 0.2.70. */
+  copyMarkup?(project: AddonProject, path: string, start: number, end: number, shown: unknown[]): unknown;
   undo(project: AddonProject, path: string): EditEvent;
   redo(project: AddonProject, path: string): EditEvent;
   /** Structural maths editing (SPEC §12.4), from API 0.2.13. */
@@ -919,6 +921,12 @@ export class StudioCore {
     const project = this.need();
     const state = this.marked(path, this.editor!.open(project, path));
     return { text: this.editor!.text(path), state, revision: this.revision };
+  }
+
+  /** The markup of a selection of a source's buffer (`Editor.copyMarkup`), or null for plain text. */
+  copyMarkup(path: string, range: { start: number; end: number }, shown: unknown[]): unknown {
+    this.openIfClosed(path);
+    return this.editor!.copyMarkup?.(this.need(), path, range.start, range.end, shown) ?? null;
   }
 
   /**

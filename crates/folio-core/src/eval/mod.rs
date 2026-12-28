@@ -336,6 +336,13 @@ pub fn is_math_name(name: &str) -> bool {
     library::math_item(name, true).is_some()
 }
 
+/// Whether every content file of a project has the name `name` without an
+/// import.
+pub fn is_global_name(db: &dyn Db, project: Project, name: &str) -> bool {
+    let host = crate::db::component_host(db, project).as_ref();
+    library::globals(host).get(name).is_some()
+}
+
 /// The top-level bindings of a content file, as evaluating it on its own
 /// for a variant and version binds them (as for [`evaluate`]), or `None`
 /// where the project has no such source or its evaluation stopped. An

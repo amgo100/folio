@@ -31,6 +31,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display};
+use std::ops::Range;
 use std::time::Duration;
 
 use ecow::EcoString;
@@ -44,7 +45,7 @@ use crate::{World, WorldError};
 
 pub use folio_edit::{
     AUTOSAVE_IDLE, BlockKind, Buffer, DiskChange, EditError, Emphasis, FileKind as SourceKind,
-    Patch, Schemas, Shown, Transaction,
+    Fragment, Patch, Schemas, Shown, Transaction,
 };
 pub use folio_edit::{graphic, math};
 
@@ -88,6 +89,13 @@ impl Schemas for WorldSchemas<'_> {
         let host = folio_core::db::component_host(world.db(), world.project()).as_ref()?;
         let name = folio_component::QualifiedName::new(callee)?;
         host.math_function(&name).ok().map(|f| f.item.clone())
+    }
+
+    /// The project's own elements are known only where they are imported.
+    fn is_builtin(&self, name: &str) -> bool {
+        let world = self.0;
+        folio_core::eval::is_global_name(world.db(), world.project(), name)
+            || folio_core::eval::is_math_name(name)
     }
 }
 
@@ -240,6 +248,20 @@ impl Editor {
         Ok(changes)
     }
 
+    /// The markup of the bytes `range` of the buffer at `path`, of which the
+    /// pages show the ranges `shown`, to be pasted by
+    /// [`Transaction::insert_markup`]; `None` where it is plain text.
+    pub fn copy_markup(
+        &self,
+        world: &World,
+        path: &str,
+        range: Range<usize>,
+        shown: &[Range<usize>],
+    ) -> Option<Fragment> {
+        let buffer = self.buffer(path)?;
+        folio_edit::copy_markup(buffer.source(), &WorldSchemas::new(world), range, shown)
+    }
+
     /// Undoes the last step of the buffer at `path` in the buffer and the
     /// world; the text is byte for byte what it was before the step.
     /// Returns the edits made, or `None` with nothing to undo.
@@ -280,7 +302,7 @@ impl Editor {
         &mut self,
         world: &mut World,
         path: &str,
-        range: std::ops::Range<usize>,
+        range: Range<usize>,
         text: &str,
     ) -> Result<Vec<Edits>, EditorError> {
         let buffer = self.checked(world, path)?;

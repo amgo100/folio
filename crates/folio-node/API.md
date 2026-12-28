@@ -24,6 +24,19 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.70
+
+`Editor.copyMarkup(project, path, start, end, shown)` answers the markup of a
+selection, `{ lines, names }`, or `null` where it is plain text alone. `lines`
+holds the markup of each block the selection reaches into, with the bold,
+italic, linked and locally formatted text, formulas, references, notes and
+calls that the ranges `shown` say the pages show; `names`, the names it uses
+that the file defines or imports, and the sources of its wildcard imports, in
+their quotes, where they may give one. `Editor.transact` takes `{ op:
+"insertMarkup", range, lines, names?, shown? }`, which puts it in place of a
+selection or at a caret, or refuses it where it would not be what it was
+(SPEC §12.4, D-2027-1, #2027). Breaks nothing.
+
 ## 0.2.69
 
 A presenter state of `PresentSession` has `cut_cascades`: how many times
