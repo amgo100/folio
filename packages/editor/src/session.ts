@@ -1465,6 +1465,22 @@ export class EditorSession {
   }
 
   /**
+   * Splits the block at the caret, which goes to the new one: also from the
+   * end of inline raw text, where the core splits behind the closing mark.
+   */
+  private async split(group: number | null): Promise<EditEvent> {
+    const at = this.focus!.offset;
+    const event = await this.transact(LABELS.split, [{ op: "splitBlock", at }], group);
+    const end = endOfEdit(event.changes.at(-1) ?? []);
+    if (this.focus!.offset === at && end !== null && end > at) {
+      this.focus = { path: this.focus!.path, offset: end };
+      this.anchor = { ...this.focus };
+      this.emit({ kind: "selection" });
+    }
+    return event;
+  }
+
+  /**
    * Puts the caret after the text an edit typed, where it is not there yet:
    * the core puts a letter typed right before bold or italic text inside it
    * (`*strong*`). After a letter typed right behind such text the caret
@@ -1637,7 +1653,7 @@ export class EditorSession {
     const write = async () => {
       for (let i = 0; i < parts.length; i++) {
         if (i > 0) {
-          await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus!.offset }], group);
+          await this.split(group);
           written = true;
         }
         const { path, offset } = this.focus!;
@@ -2436,7 +2452,7 @@ export class EditorSession {
     let written = first !== "";
     for (const [i, line] of rest.entries()) {
       try {
-        event = await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus!.offset }], comp.group);
+        event = await this.split(comp.group);
         written = true;
         const part = i + 1 < rest.length ? this.lineBefore(line, comp.path, this.focus!.offset) : line;
         if (part !== "") event = await this.write(LABELS.type, part, comp.group);

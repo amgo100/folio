@@ -756,6 +756,16 @@ assert.equal(session.text(source), original);
   assert.ok(await session.paste("x\ny\nz"));
   assert.equal(session.text(source), doc.replace("`code`", "`cox`\n\n`y`\n\n`zde`"));
   await restore();
+  // At the end of code, inside its mark, what follows goes into the new block.
+  await put("`code");
+  assert.ok(await session.paste("x\ny"));
+  assert.equal(session.text(source), doc.replace("`code` last", "`codex`\n\nylast"));
+  await restore();
+  await put("`code");
+  assert.ok(await session.splitBlock());
+  assert.ok(await session.insertText("x"));
+  assert.equal(session.text(source), doc.replace("`code` last", "`code`\n\nxlast"));
+  await restore();
   // Indented lines pasted into a block of code keep their indentation.
   {
     const text = "```\n\n```\n";
