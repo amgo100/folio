@@ -1168,7 +1168,17 @@ fn a_border_on_one_side_is_a_bar_grouped_with_its_box() {
         nested.contains("DDEEFF") && !nested.contains("<p:grpSp>"),
         "{nested}"
     );
-    let round = slide("callout { border: 1pt solid #1f5fa8; }\n", text);
+    let drawn = "callout { border-left: 4pt solid #1f5fa8; }\n\
+                 render inner { body: box(slot()); }\n\
+                 inner box { background: #ddeeff; }\n";
+    let text = "#element inner() { kind: block; body: blocks }\n\n\
+                #slide[\n= Title\n\n#callout[\nOuter.\n\n#inner[Inner.]\n]\n]\n";
+    let drawn = slides(drawn, text).remove(0);
+    assert!(drawn.contains("DDEEFF"), "{drawn}");
+    let round = slide(
+        "callout { border: 1pt solid #1f5fa8; }\n",
+        "#callout[In the box.]",
+    );
     assert!(!round.contains("<p:grpSp>"), "{round}");
 }
 

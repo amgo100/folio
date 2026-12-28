@@ -2226,14 +2226,14 @@ impl<'a> Cx<'a> {
         true
     }
 
-    /// Whether a block holds another with a box of its own.
+    /// Whether a block holds another with a box, a template's among them.
     fn holds_box(&self, block: &TextBlock) -> bool {
         block.children.iter().any(|child| match child {
             TextFlow::Block(child) => {
                 let look = self.look_of(child, self.slide.under);
                 let [_, right, _, left] = look.borders;
                 let drawn = look.fill.is_some() || right.is_some() || left.is_some();
-                drawn && child.part.is_none() || self.holds_box(child)
+                drawn || self.holds_box(child)
             }
             TextFlow::Paragraph(_) => false,
         })
