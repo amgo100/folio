@@ -792,7 +792,7 @@ assert.equal(session.text(source), original);
 }
 
 // Copies keep the markup of what the pages show: bold text, formulas and
-// references are pasted as they were, and cut (D-2027-1).
+// references are pasted as they were, and cut (D-2221-1).
 {
   const doc = "#let speed = 3\n\nThe *bold* word, _sloped_ and $x + 1$ or @eq. /* unseen */ End.\n\n- An *item*\n- and $y^2$\n\n"
     + "$ a = b $ <eq>\n\nHere. Plain words.\n\n#grid(column-tracks: 2)[\n  | cell | c |\n]\n\nIts $speed$ #footnote[A *note*.] done.\n";

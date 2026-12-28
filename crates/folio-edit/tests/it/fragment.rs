@@ -1,4 +1,4 @@
-//! Selections copied as markup and pasted (D-2027-1). A text holds the
+//! Selections copied as markup and pasted (D-2221-1). A text holds the
 //! selection between `‹` and `›`, or the caret as `‹›`.
 
 use std::ops::Range;

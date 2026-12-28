@@ -330,7 +330,7 @@ moves or renames what a section describes corrects that section.
 ## `folio-edit`
 
 - `folio-edit` holds the editable model (SPEC §12.4, #141): a `Buffer` per open file with its node ids and one undo stack, transactions of typed operations checked against element schemas (`insert_text`, `split_block`, `set_field`, `remove_field`, `set_class`, `set_hint`, `wrap_in`, `delete_node`, `move_node`, `edit_source`, `join_blocks` and `delete_range`, blocks joined as Backspace joins them and selections deleted across elements with their syntax kept balanced) made as minimal text patches with exact inverses, input-method composition as a provisional transaction outside the history (`compose`, `end_composition`)
-- copied selections (`fragment.rs`: `copy_markup`, `Transaction::insert_markup`; D-2027-1): what the pages show of a selection written as markup of its own, a line for each block, and put into another place only where it reads as it did
+- copied selections (`fragment.rs`: `copy_markup`, `Transaction::insert_markup`; D-2221-1): what the pages show of a selection written as markup of its own, a line for each block, and put into another place only where it reads as it did
 - the saving rules (revisions, autosave after one idle second on the host's clock, own writes ignored, reload or conflict on an external change)
 
 ## `folio-node`
