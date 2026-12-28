@@ -77,6 +77,9 @@ impl Builder<'_> {
                 sized.background = None;
                 sized.rules = None;
                 sized.min_height = Abs::zero();
+                // The content measured counts its own lines, and its blank
+                // leaves cost what they found.
+                sized.break_min_lines = 0;
                 if let Some(measure) = &space.measure {
                     let flow = self.measure(measure, &boxed, Bare::Keeps);
                     // The page break the content's first block asks for is
@@ -239,7 +242,9 @@ impl Builder<'_> {
             self.leaf(leaf, Origin::Empty);
             let item = self.items.last_mut().expect("a leaf was added");
             item.blank = Some(blank.item);
+            item.blank_top = blank.top;
             item.closed = blank.closed;
+            item.fewest = blank.fewest.clone();
             // The leaf asks for the master its content's leaf asks for: the
             // hidden block, innermost in its stack, names it (#854).
             if let Some(master) = &blank.master

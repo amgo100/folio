@@ -74,7 +74,7 @@ async function main(): Promise<void> {
     else if (command === "about") void showAbout();
     else if (command === "new-project") void newProject.open();
   });
-  window.studio.onProblem(show);
+  window.studio.onProblem((problem) => (running ? running.problem(problem) : show(problem)));
   window.studio.onPresentationEnded(() => running?.presentationEnded());
   const { problem } = await window.studio.status();
   if (problem) show(problem);

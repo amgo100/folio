@@ -18,6 +18,10 @@ export interface SavingHost extends WindowHost {
   readonly drawing: DrawingEditing | null;
   /** Shows the document's state; with `keep`, a message in the status bar stays. */
   showState(keep?: boolean): void;
+  /** Says a problem, which ends no conflict with the disk. */
+  problem(text: string): void;
+  /** Says a finished step's status later, unless a newer message came. */
+  statusLater(): (text: string) => void;
 }
 
 /** The buffers' state against the disk. */
@@ -78,33 +82,47 @@ export class Saving {
     });
   }
 
-  /** Saves every modified buffer: the main process writes the files. */
+  /**
+   * Saves every modified buffer: the main process writes the files, and
+   * they are said to be saved once it has.
+   */
   async save(): Promise<void> {
     const session = this.host.session;
     if (!session) return;
     await session.drained();
     const paths = this.modified();
+    const say = this.host.statusLater();
+    const sent: string[] = [];
+    const saved: string[] = [];
     const failed: string[] = [];
-    let told = false;
     for (const path of paths) {
       try {
         const times = this.unwrittenTimes.get(path);
         const state = await this.host.client.save(path);
-        // The news that the disk refused it can come before this answer: it
-        // has said why, and the file stays unsaved.
-        if (this.unwrittenTimes.get(path) !== times) {
-          told = true;
-          continue;
-        }
+        sent.push(path);
+        // The news that the disk refused it can come before this answer:
+        // the file stays unsaved.
+        if (this.unwrittenTimes.get(path) !== times) continue;
         this.saved.set(path, state.revision);
         this.unwritten.delete(path);
       } catch (e) {
         failed.push(`${path} (${e instanceof Error ? e.message : String(e)})`);
       }
     }
-    this.host.showState(told);
-    if (failed.length > 0) this.host.status(`Not saved: ${failed.join("; ")}`);
-    else if (!told) this.host.status(paths.length === 0 ? "Nothing to save." : `Saved ${paths.join(", ")}.`);
+    this.host.showState();
+    try {
+      // Those an autosave or an earlier save has on their way too.
+      for (const { path, why } of await this.host.client.saved(sent)) {
+        if (why === null) saved.push(path);
+        else failed.push(`${path} (${why})`);
+      }
+    } catch (e) {
+      failed.push(`${sent.join(", ") || "what is on its way to the disk"} (${e instanceof Error ? e.message : String(e)})`);
+    }
+    // Another project opened meanwhile.
+    if (this.host.session !== session) return;
+    if (failed.length > 0) this.host.problem(`Not saved: ${failed.join("; ")}`);
+    else say(saved.length === 0 ? "Nothing to save." : `Saved ${saved.join(", ")}.`);
   }
 
   /** Whether the window holds edits the core has not taken: calls waiting, a composition, a field being typed in. */

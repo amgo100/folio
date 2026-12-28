@@ -1479,7 +1479,9 @@ mod tests {
                     beside: EcoVec::new(),
                     clears: false,
                     blank: None,
+                    blank_top: Abs::zero(),
                     over: None,
+                    fewest: EcoVec::new(),
                     closed: false,
                 })
                 .collect(),

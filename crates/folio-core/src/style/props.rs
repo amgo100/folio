@@ -772,6 +772,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // SPEC §7.1 (#2102): what a page break inside the block costs, beside
     // the 1000 of an empty page, added up over nested blocks (D-2102-1).
     prop("break-cost", Number, Value::Int(0), Layout);
+    // SPEC §7.1 (#2216): the fewest lines of the block that a page break
+    // inside it leaves on either side (D-2216-1).
+    prop("break-min-lines", Int, Value::Int(0), Layout);
     prop(
         "break-before",
         any_of([

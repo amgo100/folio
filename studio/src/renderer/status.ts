@@ -56,6 +56,12 @@ export class StatusBar {
     element("status").textContent = text;
   }
 
+  /** Says a problem, with the disk or in the main process: a message, which ends no conflict with the disk. */
+  problem(text: string): void {
+    this.messages += 1;
+    element("status").textContent = text;
+  }
+
   /** Says a finished step's status later, unless a newer message or finished step came since this call (#1930). */
   later(): (text: string) => void {
     const at = ++this.messages;

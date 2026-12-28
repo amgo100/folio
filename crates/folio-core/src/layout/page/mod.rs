@@ -3029,6 +3029,22 @@ fn report(db: &dyn Db, out: &PageOut, overfull: &mut HashSet<(Span, Abs)>) {
                  a page",
                 "no better break was found; set more or fewer `rule-lines`",
             ),
+            Constraint::BlockWidow(span) => (
+                span,
+                codes::WIDOW,
+                "a page break leaves fewer lines of this block at the top of a page than \
+                 `break-min-lines` asks for",
+                "no better break was found; reword the text or ask for fewer lines with \
+                 `break-min-lines`",
+            ),
+            Constraint::BlockOrphan(span) => (
+                span,
+                codes::ORPHAN,
+                "a page break leaves fewer lines of this block at the foot of a page than \
+                 `break-min-lines` asks for",
+                "no better break was found; reword the text or ask for fewer lines with \
+                 `break-min-lines`",
+            ),
             Constraint::UnbreakableRow(span) => (
                 span,
                 codes::BROKEN_UNBREAKABLE,
@@ -3145,6 +3161,7 @@ mod tests {
             keep_together: false,
             keep_on_spread: false,
             break_cost: folio_component::Scalar::new(0.0),
+            break_min_lines: 0,
             breakable: true,
             break_before: crate::layout::BreakBefore::Auto,
             min_height: Abs::zero(),
