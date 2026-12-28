@@ -129,10 +129,12 @@ pub struct Candidate {
     /// The totals of the paragraph up to `offset`.
     pub start: Totals,
     /// The width added at the end of a line that ends here: an inserted
-    /// hyphen.
+    /// hyphen, and what the glyphs before it gain or lose where the break
+    /// divides a ligature.
     pub end_extra: f64,
     /// The width added at the start of the line after this break: the
-    /// hyphen that Polish repeats.
+    /// hyphen that Polish repeats, and what the glyphs after it gain or lose
+    /// where the break divides a ligature.
     pub start_extra: f64,
     /// How far the last character of a line that ends here hangs out.
     pub protrude_end: f64,
@@ -174,6 +176,19 @@ pub struct Breakable {
     /// The break opportunities, in order, ending with the mandatory break
     /// at the end of the paragraph.
     pub candidates: Vec<Candidate>,
+    /// The lines whose width is not the sum of what their two breaks say,
+    /// ordered by their breaks' offsets.
+    pub short: Vec<Short>,
+}
+
+/// A line inside one word that a break divides in a ligature, so close to
+/// its other break that both change the same glyphs.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Short {
+    /// The offsets of the break it starts after and the break it ends at.
+    pub breaks: (usize, usize),
+    /// How much wider it is than its breaks alone say.
+    pub extra: f64,
 }
 
 /// How a paragraph is broken.
@@ -203,6 +218,9 @@ const ADJ_DEMERITS: f64 = 10_000.0;
 const PRETOLERANCE: f64 = 100.0;
 /// The tolerance of the second pass, with hyphenation (`\tolerance`).
 const TOLERANCE: f64 = 200.0;
+/// The badness of the emptiest line of a ragged paragraph set a line longer
+/// ([`break_looser`]): about four ems short.
+pub const RAGGED_LOOSER: f64 = 1000.0;
 /// The badness of a line that cannot stretch far enough.
 pub const INF_BAD: f64 = 10_000.0;
 /// How much more an infinitely bad line costs for each part of it left
@@ -343,6 +361,12 @@ impl Breakable {
             start.start
         };
         let mut natural = end_totals.width - start.start.width + end.end_extra + start.start_extra;
+        if !self.short.is_empty()
+            && let breaks = (start.offset, end.offset)
+            && let Ok(i) = self.short.binary_search_by_key(&breaks, |s| s.breaks)
+        {
+            natural += self.short[i].extra;
+        }
         if line == 0 {
             natural += params.indent;
         }
@@ -440,6 +464,44 @@ pub fn break_lines(
         ends: greedy(paragraph, widths, params),
         optimal: false,
     }
+}
+
+/// Breaks a paragraph into one line more than [`break_lines`] does, as
+/// TeX's `\looseness=1`: the breaks with the least demerits of that many
+/// lines, none of them looser than total fit's second pass takes, or in a
+/// ragged paragraph, whose spaces keep their width, none of a badness above
+/// [`RAGGED_LOOSER`], and none that leave a word alone on the last line; or
+/// `None` where there are none, or where `deadline` passes.
+///
+/// # Panics
+///
+/// As [`break_lines`].
+pub fn break_looser(
+    paragraph: &Breakable,
+    widths: &[f64],
+    params: &Params,
+    deadline: Option<Deadline<'_>>,
+) -> Option<Vec<usize>> {
+    let best = break_lines(paragraph, widths, params, deadline);
+    if best.ends.is_empty() || !best.optimal {
+        return None;
+    }
+    let lines = best.ends.len() + 1;
+    let passes = [
+        (Pass::First, PRETOLERANCE),
+        (Pass::Second, TOLERANCE),
+        (Pass::Second, RAGGED_LOOSER),
+    ];
+    let passes = &passes[..if params.justify { 2 } else { 3 }];
+    passes.iter().find_map(|&(pass, tolerance)| {
+        let exactly = Some(lines);
+        match fit(
+            paragraph, widths, params, pass, tolerance, exactly, deadline,
+        ) {
+            Outcome::Found(ends, _) => Some(ends),
+            Outcome::Infeasible | Outcome::OutOfTime => None,
+        }
+    })
 }
 
 /// A pass of total fit.
@@ -546,11 +608,39 @@ pub fn total_fit(
     pass: Pass,
     deadline: Option<Deadline<'_>>,
 ) -> Outcome {
-    let tolerance = pass.tolerance();
+    fit(
+        paragraph,
+        widths,
+        params,
+        pass,
+        pass.tolerance(),
+        None,
+        deadline,
+    )
+}
+
+/// [`total_fit`] of lines whose badness is at most `tolerance`, into
+/// exactly `lines` lines where given, the last of them of more than a word.
+fn fit(
+    paragraph: &Breakable,
+    widths: &[f64],
+    params: &Params,
+    pass: Pass,
+    tolerance: f64,
+    lines: Option<usize>,
+    deadline: Option<Deadline<'_>>,
+) -> Outcome {
     let count = paragraph.candidates.len();
     // Lines past the last width all have the same width, so their nodes
-    // at a candidate differ only in their demerits.
-    let last_class = widths.len() - 1;
+    // at a candidate differ only in their demerits, unless their number is
+    // asked for: then those of more lines than that are alike.
+    let last_class = (widths.len() - 1).max(lines.map_or(0, |n| n + 1));
+    // The last place between two words: a last line that starts there or
+    // after it is a word alone.
+    let last_space = paragraph.candidates[..count - 1]
+        .iter()
+        .rposition(|c| c.kind != BreakKind::Hyphenate);
+    let alone = |at: Option<usize>| lines.is_some() && at.is_some() && at >= last_space;
     let mut nodes = vec![Node {
         at: None,
         lines: 0,
@@ -583,7 +673,7 @@ pub fn total_fit(
             } else {
                 measure.badness() <= tolerance
             };
-            if acceptable {
+            if acceptable && !(is_last && alone(node.at)) {
                 let d = node.demerits + demerits(&measure, end, start, node.fitness, is_last);
                 let fit = fitness(&measure, end);
                 let class = (node.lines + 1).min(last_class);
@@ -620,7 +710,8 @@ pub fn total_fit(
     }
 
     // The last candidate is mandatory, so the active nodes are those at it.
-    let Some(&end) = active.iter().min_by(|&&x, &&y| {
+    let asked = |&&x: &&usize| lines.is_none_or(|n| nodes[x].lines == n);
+    let Some(&end) = active.iter().filter(asked).min_by(|&&x, &&y| {
         nodes[x]
             .demerits
             .total_cmp(&nodes[y].demerits)
@@ -718,6 +809,7 @@ mod tests {
         Breakable {
             start: Candidate::paragraph_start(0.0),
             candidates,
+            short: Vec::new(),
         }
     }
 

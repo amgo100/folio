@@ -7,6 +7,9 @@ doc > title { font: "Source Sans 3"; font-size: 18pt; }
 
 // The data section at the end of the paper.
 heading { font: "Source Sans 3"; font-size: 13pt; space-before: 16pt; space-after: 6pt; }
+// Its groups of equations: bold lines of the text's own type, each kept on
+// the page of its first equation, in Word too (#1895).
+heading[level=2] { font: "STIX Two Text"; font-size: 11pt; space-before: 5.5pt; space-after: 5.5pt; }
 
 list-item { marker: "•"; }
 

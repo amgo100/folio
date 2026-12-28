@@ -212,15 +212,15 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="342900"/>
-            <a:ext cx="10972800" cy="1028700"/>
+            <a:off x="518160" y="175489"/>
+            <a:ext cx="11155680" cy="1241831"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
           </a:prstGeom>
         </p:spPr>
         <p:txBody>
-          <a:bodyPr anchor="ctr" vert="horz">
+          <a:bodyPr anchor="t" vert="horz">
             <a:normAutofit/>
           </a:bodyPr>
           <a:lstStyle/>
@@ -244,8 +244,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1508760"/>
-            <a:ext cx="10972800" cy="4800600"/>
+            <a:off x="518160" y="1036168"/>
+            <a:ext cx="11155680" cy="5318912"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -301,8 +301,11 @@
   <p:txStyles>
     <p:titleStyle>
       <a:lvl1pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="146600"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -312,8 +315,11 @@
         </a:defRPr>
       </a:lvl1pPr>
       <a:lvl2pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="146600"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -323,8 +329,11 @@
         </a:defRPr>
       </a:lvl2pPr>
       <a:lvl3pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="146600"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -334,8 +343,11 @@
         </a:defRPr>
       </a:lvl3pPr>
       <a:lvl4pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="146600"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -345,8 +357,11 @@
         </a:defRPr>
       </a:lvl4pPr>
       <a:lvl5pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="146600"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -356,8 +371,11 @@
         </a:defRPr>
       </a:lvl5pPr>
       <a:lvl6pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="146600"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -367,8 +385,11 @@
         </a:defRPr>
       </a:lvl6pPr>
       <a:lvl7pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="146600"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -378,8 +399,11 @@
         </a:defRPr>
       </a:lvl7pPr>
       <a:lvl8pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="146600"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -389,8 +413,11 @@
         </a:defRPr>
       </a:lvl8pPr>
       <a:lvl9pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="146600"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -401,9 +428,12 @@
       </a:lvl9pPr>
     </p:titleStyle>
     <p:bodyStyle>
-      <a:lvl1pPr algn="l" indent="-228600" marL="228600">
+      <a:lvl1pPr algn="l" indent="-381000" marL="762000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2300"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -416,9 +446,12 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl1pPr>
-      <a:lvl2pPr algn="l" indent="-228600" marL="685800">
+      <a:lvl2pPr algn="l" indent="-381000" marL="1524000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2300"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -431,9 +464,12 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl2pPr>
-      <a:lvl3pPr algn="l" indent="-228600" marL="1143000">
+      <a:lvl3pPr algn="l" indent="-381000" marL="2286000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2300"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -446,9 +482,12 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl3pPr>
-      <a:lvl4pPr algn="l" indent="-228600" marL="1600200">
+      <a:lvl4pPr algn="l" indent="-381000" marL="3048000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2300"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -461,9 +500,12 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl4pPr>
-      <a:lvl5pPr algn="l" indent="-228600" marL="2057400">
+      <a:lvl5pPr algn="l" indent="-381000" marL="3810000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2300"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -476,9 +518,12 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl5pPr>
-      <a:lvl6pPr algn="l" indent="-228600" marL="2514600">
+      <a:lvl6pPr algn="l" indent="-381000" marL="4572000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2300"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -491,9 +536,12 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl6pPr>
-      <a:lvl7pPr algn="l" indent="-228600" marL="2971800">
+      <a:lvl7pPr algn="l" indent="-381000" marL="5334000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2300"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -506,9 +554,12 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl7pPr>
-      <a:lvl8pPr algn="l" indent="-228600" marL="3429000">
+      <a:lvl8pPr algn="l" indent="-381000" marL="6096000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2300"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -521,9 +572,12 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl8pPr>
-      <a:lvl9pPr algn="l" indent="-228600" marL="3886200">
+      <a:lvl9pPr algn="l" indent="-381000" marL="6858000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2300"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -676,8 +730,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="342900"/>
-            <a:ext cx="10972800" cy="1028700"/>
+            <a:off x="518160" y="175489"/>
+            <a:ext cx="11155680" cy="1241831"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -703,8 +757,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1508760"/>
-            <a:ext cx="10972800" cy="4800600"/>
+            <a:off x="518160" y="1036168"/>
+            <a:ext cx="11155680" cy="5318912"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1163,14 +1217,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Projectile motion</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -1249,14 +1300,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Starter</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -1288,6 +1336,9 @@
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
+              <a:spcBef>
+                <a:spcPts val="1000"/>
+              </a:spcBef>
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -1298,6 +1349,12 @@
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
+              <a:lnSpc>
+                <a:spcPct val="158900"/>
+              </a:lnSpc>
+              <a:spcBef>
+                <a:spcPts val="1070"/>
+              </a:spcBef>
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -1564,14 +1621,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Learning objectives</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -1599,11 +1653,6 @@
             <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
-            <a:pPr>
-              <a:spcBef>
-                <a:spcPts val="1700"/>
-              </a:spcBef>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Resolve a launch velocity into its components.</a:t>
@@ -1611,11 +1660,6 @@
             <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
-            <a:pPr>
-              <a:spcBef>
-                <a:spcPts val="1700"/>
-              </a:spcBef>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Find the time of flight, the range and the greatest height.</a:t>
@@ -1623,11 +1667,6 @@
             <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
-            <a:pPr>
-              <a:spcBef>
-                <a:spcPts val="1700"/>
-              </a:spcBef>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Explain why a launch at 45° gives the greatest range on level ground.</a:t>
@@ -1908,14 +1947,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Two independent motions</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -1968,6 +2004,9 @@
               </a:p>
               <a:p>
                 <a:pPr>
+                  <a:spcBef>
+                    <a:spcPts val="1000"/>
+                  </a:spcBef>
                   <a:buAutoNum type="arabicPeriod"/>
                 </a:pPr>
                 <a:r>
@@ -1986,9 +2025,6 @@
               </a:p>
               <a:p>
                 <a:pPr>
-                  <a:spcBef>
-                    <a:spcPts val="1700"/>
-                  </a:spcBef>
                   <a:buAutoNum startAt="2" type="arabicPeriod"/>
                 </a:pPr>
                 <a:r>
@@ -2018,9 +2054,6 @@
               </a:p>
               <a:p>
                 <a:pPr>
-                  <a:spcBef>
-                    <a:spcPts val="1700"/>
-                  </a:spcBef>
                   <a:buAutoNum startAt="3" type="arabicPeriod"/>
                 </a:pPr>
                 <a:r>
@@ -2081,6 +2114,9 @@
               </a:p>
               <a:p>
                 <a:pPr>
+                  <a:spcBef>
+                    <a:spcPts val="1000"/>
+                  </a:spcBef>
                   <a:buAutoNum type="arabicPeriod"/>
                 </a:pPr>
                 <a:r>
@@ -2099,9 +2135,6 @@
               </a:p>
               <a:p>
                 <a:pPr>
-                  <a:spcBef>
-                    <a:spcPts val="1700"/>
-                  </a:spcBef>
                   <a:buAutoNum startAt="2" type="arabicPeriod"/>
                 </a:pPr>
                 <a:r>
@@ -2124,9 +2157,6 @@
               </a:p>
               <a:p>
                 <a:pPr>
-                  <a:spcBef>
-                    <a:spcPts val="1700"/>
-                  </a:spcBef>
                   <a:buAutoNum startAt="3" type="arabicPeriod"/>
                 </a:pPr>
                 <a:r>
@@ -2356,24 +2386,16 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="609600" y="342900"/>
-            <a:ext cx="10972800" cy="841756"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>The forces on the ball</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -2389,8 +2411,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="2716011"/>
-            <a:ext cx="10972800" cy="3593349"/>
+            <a:off x="518160" y="2668019"/>
+            <a:ext cx="11155680" cy="3687061"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -2411,7 +2433,7 @@
           <a:p>
             <a:pPr indent="0" marL="0">
               <a:spcBef>
-                <a:spcPts val="3300"/>
+                <a:spcPts val="2000"/>
               </a:spcBef>
               <a:buNone/>
             </a:pPr>
@@ -2446,7 +2468,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="609600" y="1184656"/>
-            <a:ext cx="10972800" cy="1461704"/>
+            <a:ext cx="10972800" cy="1568351"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -2476,7 +2498,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="609600" y="1184656"/>
-            <a:ext cx="10972800" cy="1461704"/>
+            <a:ext cx="10972800" cy="1568351"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -2677,13 +2699,13 @@
   <Relationship Id="rId5" Target="../media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-25667 bytes, sha256 2c72a3df750a6f5a1f5ee8276906f265b7efb374b4c365fbb76f677903fad536
+9800 bytes, sha256 9f5a960d5929cbc252225ae33783499a3381477f5b9cdb8cf84fe5d29c46e782
 == ppt/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-5467 bytes, sha256 2549a94c3de3e2f371735b311a4643ae03374da71e25af78d7f74e9f3c7a9193
+5470 bytes, sha256 edfe74d165f0fbb28c9c1f4686b4feb81463eb8c43ad3924f566acdac4477421
 == ppt/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-25548 bytes, sha256 7c8bcb1bac3e9b2b3bd0e1433f09e8da1e3880636066169b1f76f7059b9a82a8
+9867 bytes, sha256 1ea6e9feaf543247a44b887b43d80f889362b90229b889a7f8412528342fc4a0
 == ppt/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-5467 bytes, sha256 33e311703cddb2332cf4de83833e7bb7a38c46814fa551e8ee02e8304935876d
+5470 bytes, sha256 3281ee89520abd074cc471eed36fca3b22559450051a458aacb87c1684cef9f1
 == ppt/slides/slide6.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -2712,24 +2734,16 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="609600" y="342900"/>
-            <a:ext cx="10972800" cy="841756"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Resolving the launch velocity</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -2747,8 +2761,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="2846117"/>
-                <a:ext cx="10972800" cy="3463243"/>
+                <a:off x="518160" y="2794019"/>
+                <a:ext cx="11155680" cy="3561061"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -2769,7 +2783,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="3300"/>
+                    <a:spcPts val="2000"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -2864,6 +2878,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="860"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -2971,8 +2988,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="2846117"/>
-                <a:ext cx="10972800" cy="3463243"/>
+                <a:off x="518160" y="2794019"/>
+                <a:ext cx="11155680" cy="3561061"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -2993,7 +3010,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="3300"/>
+                    <a:spcPts val="2000"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -3021,6 +3038,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="860"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -3072,7 +3092,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="609600" y="1184656"/>
-            <a:ext cx="10972800" cy="1591810"/>
+            <a:ext cx="10972800" cy="1694351"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -3105,9 +3125,9 @@
   <Relationship Id="rId3" Target="../media/image3.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-15207 bytes, sha256 3addcbf1114e4e2a14c48f2ef84391e0e60355dc131657b6e207db41e52650cb
+4395 bytes, sha256 9110254a2b41ca662440f0fd4798bc73e24267905810273f9582310a231137e7
 == ppt/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-1608 bytes, sha256 0cacb3bf93027d87d4d75bd21fb1305d899d098fa84b1b2269493c70ae36e607
+1610 bytes, sha256 08318fcb7d2852c4aa38dcc2a56e61f7979f638f996b2279c6c19fe8d9d465cb
 == ppt/slides/slide7.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -3136,24 +3156,16 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="609600" y="342900"/>
-            <a:ext cx="10972800" cy="841756"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Resolving the launch velocity</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -3171,8 +3183,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="2867199"/>
-                <a:ext cx="10972800" cy="3442161"/>
+                <a:off x="518160" y="2806794"/>
+                <a:ext cx="11155680" cy="3548286"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -3193,7 +3205,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="3300"/>
+                    <a:spcPts val="2000"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -3294,6 +3306,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="860"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -3401,8 +3416,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="2867199"/>
-                <a:ext cx="10972800" cy="3442161"/>
+                <a:off x="518160" y="2806794"/>
+                <a:ext cx="11155680" cy="3548286"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -3423,7 +3438,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="3300"/>
+                    <a:spcPts val="2000"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -3447,6 +3462,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="860"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -3498,7 +3516,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="609600" y="1184656"/>
-            <a:ext cx="10972800" cy="1612892"/>
+            <a:ext cx="10972800" cy="1707126"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -3519,9 +3537,9 @@
   <Relationship Id="rId3" Target="../media/image4.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image4.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-19411 bytes, sha256 897e97a05757610181d248c9eaea888d3c48b83abd78e1abdd99376050db846a
+6673 bytes, sha256 ecbc713e3081c05df853184d0dda0cc1653fc7b2e9deca0b7b9fea945fd0f8e6
 == ppt/media/image4.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-4340 bytes, sha256 647bd7c5697ee90c92b5b66f246d5f56d0bb0398c3d421e3736ea7bdce5d899c
+4342 bytes, sha256 1c815e731df2cc124e9363dba649f216422edbad08bdbf5064ebe2e38edc3ef4
 == ppt/slides/slide8.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -3550,24 +3568,16 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="609600" y="342900"/>
-            <a:ext cx="10972800" cy="841756"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Resolving the launch velocity</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -3585,8 +3595,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="3134407"/>
-                <a:ext cx="10972800" cy="3174953"/>
+                <a:off x="518160" y="3168236"/>
+                <a:ext cx="11155680" cy="3186844"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -3607,7 +3617,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="3300"/>
+                    <a:spcPts val="2000"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -3708,6 +3718,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="860"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -3821,8 +3834,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="3134407"/>
-                <a:ext cx="10972800" cy="3174953"/>
+                <a:off x="518160" y="3168236"/>
+                <a:ext cx="11155680" cy="3186844"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -3843,7 +3856,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="3300"/>
+                    <a:spcPts val="2000"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -3867,6 +3880,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="860"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -3914,7 +3930,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="609600" y="1184656"/>
-            <a:ext cx="10972800" cy="1880100"/>
+            <a:ext cx="10972800" cy="2068568"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -3935,9 +3951,9 @@
   <Relationship Id="rId3" Target="../media/image5.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image5.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-24517 bytes, sha256 50200ca5f10ed3bd114c9332a6dcde49a05954347137e2c76a97f7baf9e9e826
+9989 bytes, sha256 b8fd0a873c245993b2a783a8b02985ab33e05d7288440ba028be9cfaa7d4d881
 == ppt/media/image5.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-6988 bytes, sha256 b5f71d1b465fb04b8809df695c16460370e42d715aae291c69b260fb96ff8f17
+6998 bytes, sha256 6e8f702e5eb3e634555ed6d85ec8074df9b4fbe165122305a4d10915681b0e1c
 == ppt/slides/slide9.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -3966,24 +3982,16 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="609600" y="342900"/>
-            <a:ext cx="10972800" cy="841756"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>The equations of motion</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -4001,8 +4009,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="4089963"/>
-                <a:ext cx="10972800" cy="2219397"/>
+                <a:off x="518160" y="3963518"/>
+                <a:ext cx="11155680" cy="2391562"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -4085,8 +4093,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="4089963"/>
-                <a:ext cx="10972800" cy="2219397"/>
+                <a:off x="518160" y="3963518"/>
+                <a:ext cx="11155680" cy="2391562"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -4140,7 +4148,7 @@
             </p:nvGraphicFramePr>
             <p:xfrm>
               <a:off x="609600" y="1184656"/>
-              <a:ext cx="10972800" cy="2581656"/>
+              <a:ext cx="10972800" cy="2609850"/>
             </p:xfrm>
             <a:graphic>
               <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
@@ -4160,10 +4168,13 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
-                            <a:rPr lang="en-GB" sz="2000">
+                            <a:rPr b="0" lang="en-GB" sz="2000">
                               <a:solidFill>
                                 <a:srgbClr val="000000"/>
                               </a:solidFill>
@@ -4173,7 +4184,7 @@
                             </a:rPr>
                             <a:t>Quantity</a:t>
                           </a:r>
-                          <a:endParaRPr lang="en-GB" sz="2000">
+                          <a:endParaRPr b="0" lang="en-GB" sz="2000">
                             <a:solidFill>
                               <a:srgbClr val="000000"/>
                             </a:solidFill>
@@ -4183,7 +4194,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="34392"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4191,10 +4202,13 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
-                            <a:rPr lang="en-GB" sz="2000">
+                            <a:rPr b="0" lang="en-GB" sz="2000">
                               <a:solidFill>
                                 <a:srgbClr val="000000"/>
                               </a:solidFill>
@@ -4204,7 +4218,7 @@
                             </a:rPr>
                             <a:t>Horizontal</a:t>
                           </a:r>
-                          <a:endParaRPr lang="en-GB" sz="2000">
+                          <a:endParaRPr b="0" lang="en-GB" sz="2000">
                             <a:solidFill>
                               <a:srgbClr val="000000"/>
                             </a:solidFill>
@@ -4214,7 +4228,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="34392"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4222,10 +4236,13 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
-                            <a:rPr lang="en-GB" sz="2000">
+                            <a:rPr b="0" lang="en-GB" sz="2000">
                               <a:solidFill>
                                 <a:srgbClr val="000000"/>
                               </a:solidFill>
@@ -4235,7 +4252,7 @@
                             </a:rPr>
                             <a:t>Vertical</a:t>
                           </a:r>
-                          <a:endParaRPr lang="en-GB" sz="2000">
+                          <a:endParaRPr b="0" lang="en-GB" sz="2000">
                             <a:solidFill>
                               <a:srgbClr val="000000"/>
                             </a:solidFill>
@@ -4245,7 +4262,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="34392"/>
                     </a:tc>
                   </a:tr>
                   <a:tr h="640334">
@@ -4255,6 +4272,9 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -4278,7 +4298,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="24232"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4314,7 +4334,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="0" marL="127000" marR="127000" marT="178871"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4361,16 +4381,19 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="0" marL="127000" marR="127000" marT="178871"/>
                     </a:tc>
                   </a:tr>
-                  <a:tr h="640334">
+                  <a:tr h="654431">
                     <a:tc>
                       <a:txBody>
                         <a:bodyPr/>
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -4394,7 +4417,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="24232"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4486,7 +4509,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="0" marL="127000" marR="127000" marT="178871"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4600,16 +4623,19 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="0" marL="127000" marR="127000" marT="178871"/>
                     </a:tc>
                   </a:tr>
-                  <a:tr h="650494">
+                  <a:tr h="664591">
                     <a:tc>
                       <a:txBody>
                         <a:bodyPr/>
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -4633,7 +4659,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="23660" marT="24232"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4719,7 +4745,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="0" marL="127000" marR="127000" marT="178871"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4883,7 +4909,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="0" marL="127000" marR="127000" marT="129794"/>
                     </a:tc>
                   </a:tr>
                 </a:tbl>
@@ -4902,7 +4928,7 @@
             </p:nvGraphicFramePr>
             <p:xfrm>
               <a:off x="609600" y="1184656"/>
-              <a:ext cx="10972800" cy="2581656"/>
+              <a:ext cx="10972800" cy="2609850"/>
             </p:xfrm>
             <a:graphic>
               <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
@@ -4922,10 +4948,13 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
-                            <a:rPr lang="en-GB" sz="2000">
+                            <a:rPr b="0" lang="en-GB" sz="2000">
                               <a:solidFill>
                                 <a:srgbClr val="000000"/>
                               </a:solidFill>
@@ -4935,7 +4964,7 @@
                             </a:rPr>
                             <a:t>Quantity</a:t>
                           </a:r>
-                          <a:endParaRPr lang="en-GB" sz="2000">
+                          <a:endParaRPr b="0" lang="en-GB" sz="2000">
                             <a:solidFill>
                               <a:srgbClr val="000000"/>
                             </a:solidFill>
@@ -4945,7 +4974,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="34392"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4953,10 +4982,13 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
-                            <a:rPr lang="en-GB" sz="2000">
+                            <a:rPr b="0" lang="en-GB" sz="2000">
                               <a:solidFill>
                                 <a:srgbClr val="000000"/>
                               </a:solidFill>
@@ -4966,7 +4998,7 @@
                             </a:rPr>
                             <a:t>Horizontal</a:t>
                           </a:r>
-                          <a:endParaRPr lang="en-GB" sz="2000">
+                          <a:endParaRPr b="0" lang="en-GB" sz="2000">
                             <a:solidFill>
                               <a:srgbClr val="000000"/>
                             </a:solidFill>
@@ -4976,7 +5008,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="34392"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4984,10 +5016,13 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
-                            <a:rPr lang="en-GB" sz="2000">
+                            <a:rPr b="0" lang="en-GB" sz="2000">
                               <a:solidFill>
                                 <a:srgbClr val="000000"/>
                               </a:solidFill>
@@ -4997,7 +5032,7 @@
                             </a:rPr>
                             <a:t>Vertical</a:t>
                           </a:r>
-                          <a:endParaRPr lang="en-GB" sz="2000">
+                          <a:endParaRPr b="0" lang="en-GB" sz="2000">
                             <a:solidFill>
                               <a:srgbClr val="000000"/>
                             </a:solidFill>
@@ -5007,7 +5042,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="34392"/>
                     </a:tc>
                   </a:tr>
                   <a:tr h="640334">
@@ -5017,6 +5052,9 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -5040,7 +5078,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="24232"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -5061,7 +5099,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="0" marL="127000" marR="127000" marT="178871"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -5082,16 +5120,19 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="0" marL="127000" marR="127000" marT="178871"/>
                     </a:tc>
                   </a:tr>
-                  <a:tr h="640334">
+                  <a:tr h="654431">
                     <a:tc>
                       <a:txBody>
                         <a:bodyPr/>
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -5115,7 +5156,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="24232"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -5136,7 +5177,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="0" marL="127000" marR="127000" marT="178871"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -5157,16 +5198,19 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="0" marL="127000" marR="127000" marT="178871"/>
                     </a:tc>
                   </a:tr>
-                  <a:tr h="650494">
+                  <a:tr h="664591">
                     <a:tc>
                       <a:txBody>
                         <a:bodyPr/>
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -5190,7 +5234,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="23660" marT="24232"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -5211,7 +5255,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="0" marL="127000" marR="127000" marT="178871"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -5232,7 +5276,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="0" marL="127000" marR="127000" marT="129794"/>
                     </a:tc>
                   </a:tr>
                 </a:tbl>
@@ -5370,24 +5414,16 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="609600" y="342900"/>
-            <a:ext cx="10972800" cy="847907"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Time of flight</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -5403,12 +5439,7 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr>
-              <a:xfrm>
-                <a:off x="609600" y="1190807"/>
-                <a:ext cx="10972800" cy="5118553"/>
-              </a:xfrm>
-            </p:spPr>
+            <p:spPr/>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -5457,7 +5488,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="7700"/>
+                    <a:spcPts val="6058"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -5511,12 +5542,7 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr>
-              <a:xfrm>
-                <a:off x="609600" y="1190807"/>
-                <a:ext cx="10972800" cy="5118553"/>
-              </a:xfrm>
-            </p:spPr>
+            <p:spPr/>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -5547,7 +5573,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="7700"/>
+                    <a:spcPts val="6058"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -6159,11 +6185,11 @@
   <Relationship Id="rId5" Target="../media/image7.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image6.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-8825 bytes, sha256 d6ea4cd6f7115ae465a7dfc65a6e2e57e10b37397ede2f7c46b3c686c870f748
+4277 bytes, sha256 90c2a27c6a7229e118a72a9b7efae2ce0efdaa157179c1389c5eebb438f00c6f
 == ppt/media/image6.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 5417 bytes, sha256 9839a8dfb46870f6efee9e1112336ac88a9d7c4a43c8339a04489f9365d3a8ed
 == ppt/media/image7.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-8730 bytes, sha256 abc6649df92d642067c3154ed1c29557fcd8124741e2bd6d1b0c1201110557c0
+4067 bytes, sha256 e0df3e06f556a5ef6e73a50fd11285c9a1ee6416785c9ebba378ef8ee3a8de49
 == ppt/media/image7.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 4535 bytes, sha256 4588e7625264086deb917d1e8301dce31a4c186c9e7271c08570716c6abb6dfe
 == ppt/slides/slide11.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -6194,24 +6220,16 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="609600" y="342900"/>
-            <a:ext cx="10972800" cy="847907"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>The range</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -6227,12 +6245,7 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr>
-              <a:xfrm>
-                <a:off x="609600" y="1190807"/>
-                <a:ext cx="10972800" cy="5118553"/>
-              </a:xfrm>
-            </p:spPr>
+            <p:spPr/>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -6251,7 +6264,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="8436"/>
+                    <a:spcPts val="6795"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -6313,6 +6326,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="1000"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -6426,12 +6442,7 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr>
-              <a:xfrm>
-                <a:off x="609600" y="1190807"/>
-                <a:ext cx="10972800" cy="5118553"/>
-              </a:xfrm>
-            </p:spPr>
+            <p:spPr/>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -6450,7 +6461,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="8436"/>
+                    <a:spcPts val="6795"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -6474,6 +6485,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="1000"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -7113,7 +7127,7 @@
   <Relationship Id="rId3" Target="../media/image8.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image8.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-19342 bytes, sha256 29befb079edd5ef28b996d5c4cf09a552fee45e665fc770b841bea9e2e6f1ed1
+10367 bytes, sha256 8195f8b6c63d12fa7742bc0f27c8d614f630da5d30b60e193e801077fcb25e65
 == ppt/media/image8.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 13690 bytes, sha256 296e1235ceec65ad9c2a3de6fab8d03159adad499093fef208baf4a0a2b4adb8
 == ppt/slides/slide12.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -7149,14 +7163,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Worked example</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -7175,7 +7186,7 @@
             <p:spPr/>
             <p:txBody>
               <a:bodyPr>
-                <a:normAutofit fontScale="97500" lnSpcReduction="10000"/>
+                <a:normAutofit fontScale="95000"/>
               </a:bodyPr>
               <a:lstStyle/>
               <a:p>
@@ -7203,7 +7214,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="2240"/>
+                    <a:spcPts val="950"/>
                   </a:spcBef>
                   <a:buAutoNum type="arabicPeriod"/>
                 </a:pPr>
@@ -7216,7 +7227,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="1660"/>
+                    <a:spcPts val="380"/>
                   </a:spcBef>
                   <a:buAutoNum startAt="2" type="arabicPeriod"/>
                 </a:pPr>
@@ -7229,7 +7240,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="1660"/>
+                    <a:spcPts val="380"/>
                   </a:spcBef>
                   <a:buAutoNum startAt="3" type="arabicPeriod"/>
                 </a:pPr>
@@ -7241,8 +7252,11 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="158900"/>
+                  </a:lnSpc>
                   <a:spcBef>
-                    <a:spcPts val="2240"/>
+                    <a:spcPts val="1020"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -7262,8 +7276,11 @@
               </a:p>
               <a:p>
                 <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
                   <a:spcBef>
-                    <a:spcPts val="3220"/>
+                    <a:spcPts val="3020"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -7400,8 +7417,11 @@
               </a:p>
               <a:p>
                 <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
                   <a:spcBef>
-                    <a:spcPts val="3220"/>
+                    <a:spcPts val="3480"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -7499,8 +7519,11 @@
               </a:p>
               <a:p>
                 <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
                   <a:spcBef>
-                    <a:spcPts val="3220"/>
+                    <a:spcPts val="3540"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -7673,7 +7696,7 @@
             <p:spPr/>
             <p:txBody>
               <a:bodyPr>
-                <a:normAutofit fontScale="97500" lnSpcReduction="10000"/>
+                <a:normAutofit fontScale="95000"/>
               </a:bodyPr>
               <a:lstStyle/>
               <a:p>
@@ -7701,7 +7724,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="2240"/>
+                    <a:spcPts val="950"/>
                   </a:spcBef>
                   <a:buAutoNum type="arabicPeriod"/>
                 </a:pPr>
@@ -7714,7 +7737,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="1660"/>
+                    <a:spcPts val="380"/>
                   </a:spcBef>
                   <a:buAutoNum startAt="2" type="arabicPeriod"/>
                 </a:pPr>
@@ -7727,7 +7750,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="1660"/>
+                    <a:spcPts val="380"/>
                   </a:spcBef>
                   <a:buAutoNum startAt="3" type="arabicPeriod"/>
                 </a:pPr>
@@ -7739,8 +7762,11 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="158900"/>
+                  </a:lnSpc>
                   <a:spcBef>
-                    <a:spcPts val="2240"/>
+                    <a:spcPts val="1020"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -7760,8 +7786,11 @@
               </a:p>
               <a:p>
                 <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
                   <a:spcBef>
-                    <a:spcPts val="3220"/>
+                    <a:spcPts val="3020"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -7777,8 +7806,11 @@
               </a:p>
               <a:p>
                 <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
                   <a:spcBef>
-                    <a:spcPts val="3220"/>
+                    <a:spcPts val="3480"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -7794,8 +7826,11 @@
               </a:p>
               <a:p>
                 <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
                   <a:spcBef>
-                    <a:spcPts val="3220"/>
+                    <a:spcPts val="3540"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -8242,24 +8277,16 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="609600" y="342900"/>
-            <a:ext cx="10972800" cy="778256"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>The path is a parabola</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -8277,8 +8304,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="4320967"/>
-                <a:ext cx="10972800" cy="1988393"/>
+                <a:off x="518160" y="4273058"/>
+                <a:ext cx="11155680" cy="2082022"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -8288,6 +8315,9 @@
               <a:lstStyle/>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -8546,8 +8576,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="4320967"/>
-                <a:ext cx="10972800" cy="1988393"/>
+                <a:off x="518160" y="4273058"/>
+                <a:ext cx="11155680" cy="2082022"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -8557,6 +8587,9 @@
               <a:lstStyle/>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -8974,15 +9007,15 @@
   <Relationship Id="rId7" Target="../media/image11.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image9.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-10386 bytes, sha256 de88bf6a3baedc127a8d099770b7cc9260a57129872a91d7177683ff4faec2db
+3167 bytes, sha256 08ca4344654a433a0be29cd59b5ee70c1d5bbbc964d13cb628df956a12818948
 == ppt/media/image9.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 677 bytes, sha256 08b5d3272e9f282d85c03c5ceb7dcde1d1162f6d62e23cb20077c83bb32ecc92
 == ppt/media/image10.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-729 bytes, sha256 45882feb0153b5567dc238b479ce9dd0959cca07c72e6fd6fce3d5e8abec9cc8
+502 bytes, sha256 e4a6ae3fa92b3e410687dd1b4e20cd58bff6c951399b2d0406207829664f3d08
 == ppt/media/image10.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 574 bytes, sha256 9349f96b95562dc71868273957f02913466384332cbd2c425ec75541fbdb7496
 == ppt/media/image11.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-43924 bytes, sha256 1b1b4a1da80544274a8fd7e1121c5a966fb59c7285e988f06c1dcd8def4b2632
+21956 bytes, sha256 423929032b1269f56f2beffc3ee4f7b972e325bfd6878857dd468ed1c06c00db
 == ppt/media/image11.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 19756 bytes, sha256 3ba19517566347d9c2dd11dd0a1f2a4020fb54755755e3acaa0f04784966e75f
 == ppt/slides/slide14.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -9013,24 +9046,16 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="609600" y="342900"/>
-            <a:ext cx="10972800" cy="841756"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Range and launch angle</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -9046,8 +9071,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="3758228"/>
-            <a:ext cx="10972800" cy="2551132"/>
+            <a:off x="518160" y="3603589"/>
+            <a:ext cx="11155680" cy="2751491"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -9080,7 +9105,7 @@
           <a:p>
             <a:pPr indent="0" marL="0">
               <a:spcBef>
-                <a:spcPts val="3300"/>
+                <a:spcPts val="2000"/>
               </a:spcBef>
               <a:buNone/>
             </a:pPr>
@@ -9456,11 +9481,11 @@
   <Relationship Id="rId7" Target="../media/image14.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image12.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-31226 bytes, sha256 e193246463292a850a969c8caee643b848d7fb32f3b036440ed3ba1018317b8e
+16245 bytes, sha256 04529bf5a77cbdc3df960520fd117fc5a82702f963fca3741f5561386f9514d6
 == ppt/media/image12.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 13000 bytes, sha256 c58350283d06cc81513adf93212c5fc738d1b2ed057261d19009281d8318d327
 == ppt/media/image13.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-45216 bytes, sha256 fc3d03ce0797b275c5952f3a35e68b5df9cb79854b22e86cd4af16cc5f3bc5d2
+22477 bytes, sha256 cbb4289bc71d432e829ff50997691d16ee928246633f7ebd35be6923977321f2
 == ppt/media/image13.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 14081 bytes, sha256 3a18f1656457558b3a66be0a32effb776d367b2211c670000e42e5bc59bd42e6
 == ppt/media/image14.png (Stored, 1980-01-01 00:00:00, Unix 100644)
@@ -9495,24 +9520,16 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="609600" y="342900"/>
-            <a:ext cx="10972800" cy="847907"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Measuring the range</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -9526,12 +9543,7 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="609600" y="1190807"/>
-            <a:ext cx="10972800" cy="5118553"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr>
             <a:normAutofit/>
@@ -9562,7 +9574,7 @@
           <a:p>
             <a:pPr algn="ctr" indent="0" marL="0">
               <a:spcBef>
-                <a:spcPts val="25000"/>
+                <a:spcPts val="21717"/>
               </a:spcBef>
               <a:buNone/>
             </a:pPr>
@@ -9784,13 +9796,13 @@
   <Relationship Id="rId5" Target="../media/image16.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image15.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-25934 bytes, sha256 829fc5b29572a6bc7f98250cf631128f08c459d46255286f5264b31c403a48e5
+14246 bytes, sha256 bb7038d976202459ebc20b864e7147d53ea141cc9b3c78b8a13c1c63b5d772f1
 == ppt/media/image15.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 12470 bytes, sha256 4e5cdac0f96eba68dfb4c7845e4bc9548541203db9baa35539100b67610d8dfe
 == ppt/media/image16.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-40835 bytes, sha256 97f978cc054a91c9e5aa3421d4d70e0acc4a21d3182991c1dec2187a69e99432
+20782 bytes, sha256 058db72ef7afd144208091425a785ffb68268a842b9b3fa098c68a2eb680654d
 == ppt/media/image16.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-13915 bytes, sha256 ebc8297229ec60893859092f5da4c13742d3ae652cd92233f0a45dd74084d334
+13915 bytes, sha256 5ac9d5f665211b483d8b32f504d913dc8ac0f0239a59fdf037aa04e26dbeee9a
 == ppt/slides/slide16.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -9824,14 +9836,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Explore: launch angle and speed</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -9849,8 +9858,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="1736907"/>
-                <a:ext cx="10972800" cy="4572453"/>
+                <a:off x="518160" y="1582268"/>
+                <a:ext cx="11155680" cy="4772812"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -9874,6 +9883,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="1000"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -9893,7 +9905,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="19920"/>
+                    <a:spcPts val="17937"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -9959,8 +9971,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="1736907"/>
-                <a:ext cx="10972800" cy="4572453"/>
+                <a:off x="518160" y="1582268"/>
+                <a:ext cx="11155680" cy="4772812"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -9984,6 +9996,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="1000"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -10003,7 +10018,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="19920"/>
+                    <a:spcPts val="17937"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -10082,7 +10097,7 @@
   <Relationship Id="rId4" Target="../notesSlides/notesSlide16.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide"/>
 </Relationships>
 == ppt/media/image17.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-22226 bytes, sha256 54208394e77bb4bd795c593a7f64459d3da6c239abf63c6f8f595042d248f4d5
+12020 bytes, sha256 0ab5187b4f7d761e293eae5094320007bdaca23e6317852f88e095e4c44d3051
 == ppt/media/image17.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 10862 bytes, sha256 971e126f09371d83e60b0e109ea13f9e28e8745c1011400f19ee8ec4d214de80
 == ppt/notesSlides/notesSlide16.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -10186,14 +10201,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Explore: launch angle and speed</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -10211,8 +10223,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="1736907"/>
-                <a:ext cx="10972800" cy="4572453"/>
+                <a:off x="518160" y="1582268"/>
+                <a:ext cx="11155680" cy="4772812"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -10236,6 +10248,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="1000"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -10255,7 +10270,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="19920"/>
+                    <a:spcPts val="17937"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -10321,8 +10336,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="1736907"/>
-                <a:ext cx="10972800" cy="4572453"/>
+                <a:off x="518160" y="1582268"/>
+                <a:ext cx="11155680" cy="4772812"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -10346,6 +10361,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="1000"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -10365,7 +10383,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="19920"/>
+                    <a:spcPts val="17937"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -10432,7 +10450,7 @@
   <Relationship Id="rId4" Target="../notesSlides/notesSlide17.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide"/>
 </Relationships>
 == ppt/media/image18.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-21327 bytes, sha256 97c8f46546812c4c22bf966a1174443e0819ee48fd04eb7c2db4f60c00188815
+11474 bytes, sha256 0f73a49318ec8af654d069eb7c067285cbbc76bdca84b404462f7584a2d6282b
 == ppt/media/image18.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 10862 bytes, sha256 4aac665590391ee1dcc1a5b08100ffafbb96dc5741a55a5cb75e5d4213d7bd1a
 == ppt/notesSlides/notesSlide17.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -10536,14 +10554,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Explore: launch angle and speed</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -10561,8 +10576,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="1736907"/>
-                <a:ext cx="10972800" cy="4572453"/>
+                <a:off x="518160" y="1582268"/>
+                <a:ext cx="11155680" cy="4772812"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -10586,6 +10601,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="1000"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -10605,7 +10623,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="19920"/>
+                    <a:spcPts val="17937"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -10671,8 +10689,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="1736907"/>
-                <a:ext cx="10972800" cy="4572453"/>
+                <a:off x="518160" y="1582268"/>
+                <a:ext cx="11155680" cy="4772812"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -10696,6 +10714,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="1000"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -10715,7 +10736,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="19920"/>
+                    <a:spcPts val="17937"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -10782,7 +10803,7 @@
   <Relationship Id="rId4" Target="../notesSlides/notesSlide18.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide"/>
 </Relationships>
 == ppt/media/image19.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-22654 bytes, sha256 bb8d14c0ec8b288666a7f39e9a022862b58ecfd6ace9cc1d95b99d719936301f
+12315 bytes, sha256 cf899fb91849c585ad33e6ac8a2a5e4639e1a49591d914ff412b5a57b9fe19c4
 == ppt/media/image19.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 10868 bytes, sha256 dff0f3777c776642098ebf1b3a7fb0983b3bcc66f30d61481267687c784fd2b6
 == ppt/notesSlides/notesSlide18.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -10886,14 +10907,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Air resistance</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -10924,6 +10942,11 @@
             <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
+            <a:pPr>
+              <a:spcBef>
+                <a:spcPts val="1000"/>
+              </a:spcBef>
+            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Its path is no longer symmetrical: it comes down more steeply than it went up.</a:t>
@@ -10931,11 +10954,6 @@
             <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
-            <a:pPr>
-              <a:spcBef>
-                <a:spcPts val="1700"/>
-              </a:spcBef>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Its range is shorter, and the best angle is less than 45°.</a:t>
@@ -10943,11 +10961,6 @@
             <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
-            <a:pPr>
-              <a:spcBef>
-                <a:spcPts val="1700"/>
-              </a:spcBef>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>A spinning ball can also be lifted or pushed down by the air.</a:t>
@@ -10956,6 +10969,9 @@
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
+              <a:spcBef>
+                <a:spcPts val="1000"/>
+              </a:spcBef>
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -11230,14 +11246,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Common mistakes</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -11253,10 +11266,15 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="518160" y="1100912"/>
+                <a:ext cx="11155680" cy="5254168"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
-                <a:normAutofit fontScale="77500" lnSpcReduction="20000"/>
+                <a:normAutofit fontScale="75000" lnSpcReduction="20000"/>
               </a:bodyPr>
               <a:lstStyle/>
               <a:p>
@@ -11338,7 +11356,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="1320"/>
+                    <a:spcPts val="260"/>
                   </a:spcBef>
                 </a:pPr>
                 <a:r>
@@ -11380,7 +11398,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="1320"/>
+                    <a:spcPts val="260"/>
                   </a:spcBef>
                 </a:pPr>
                 <a:r>
@@ -11442,7 +11460,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="1320"/>
+                    <a:spcPts val="260"/>
                   </a:spcBef>
                 </a:pPr>
                 <a:r>
@@ -11454,7 +11472,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="1320"/>
+                    <a:spcPts val="260"/>
                   </a:spcBef>
                 </a:pPr>
                 <a:r>
@@ -11466,7 +11484,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="1320"/>
+                    <a:spcPts val="260"/>
                   </a:spcBef>
                 </a:pPr>
                 <a:r>
@@ -11478,7 +11496,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="1320"/>
+                    <a:spcPts val="260"/>
                   </a:spcBef>
                 </a:pPr>
                 <a:r>
@@ -11501,10 +11519,15 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="518160" y="1100912"/>
+                <a:ext cx="11155680" cy="5254168"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
-                <a:normAutofit fontScale="77500" lnSpcReduction="20000"/>
+                <a:normAutofit fontScale="75000" lnSpcReduction="20000"/>
               </a:bodyPr>
               <a:lstStyle/>
               <a:p>
@@ -11541,7 +11564,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="1320"/>
+                    <a:spcPts val="260"/>
                   </a:spcBef>
                 </a:pPr>
                 <a:r>
@@ -11565,7 +11588,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="1320"/>
+                    <a:spcPts val="260"/>
                   </a:spcBef>
                 </a:pPr>
                 <a:r>
@@ -11589,7 +11612,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="1320"/>
+                    <a:spcPts val="260"/>
                   </a:spcBef>
                 </a:pPr>
                 <a:r>
@@ -11601,7 +11624,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="1320"/>
+                    <a:spcPts val="260"/>
                   </a:spcBef>
                 </a:pPr>
                 <a:r>
@@ -11613,7 +11636,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="1320"/>
+                    <a:spcPts val="260"/>
                   </a:spcBef>
                 </a:pPr>
                 <a:r>
@@ -11625,7 +11648,7 @@
               <a:p>
                 <a:pPr>
                   <a:spcBef>
-                    <a:spcPts val="1320"/>
+                    <a:spcPts val="260"/>
                   </a:spcBef>
                 </a:pPr>
                 <a:r>
@@ -11694,14 +11717,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Practice</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -11753,6 +11773,9 @@
           </a:p>
           <a:p>
             <a:pPr>
+              <a:spcBef>
+                <a:spcPts val="1000"/>
+              </a:spcBef>
               <a:buAutoNum type="arabicPeriod"/>
             </a:pPr>
             <a:r>
@@ -11763,9 +11786,6 @@
           </a:p>
           <a:p>
             <a:pPr>
-              <a:spcBef>
-                <a:spcPts val="1700"/>
-              </a:spcBef>
               <a:buAutoNum startAt="2" type="arabicPeriod"/>
             </a:pPr>
             <a:r>
@@ -11776,9 +11796,6 @@
           </a:p>
           <a:p>
             <a:pPr>
-              <a:spcBef>
-                <a:spcPts val="1700"/>
-              </a:spcBef>
               <a:buAutoNum startAt="3" type="arabicPeriod"/>
             </a:pPr>
             <a:r>
@@ -11789,6 +11806,12 @@
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
+              <a:lnSpc>
+                <a:spcPct val="158900"/>
+              </a:lnSpc>
+              <a:spcBef>
+                <a:spcPts val="1070"/>
+              </a:spcBef>
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -12107,14 +12130,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Practice: answers</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -12130,7 +12150,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="518160" y="1221486"/>
+                <a:ext cx="11155680" cy="5133594"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -12138,6 +12163,9 @@
               <a:lstStyle/>
               <a:p>
                 <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -12239,8 +12267,11 @@
               </a:p>
               <a:p>
                 <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
                   <a:spcBef>
-                    <a:spcPts val="3300"/>
+                    <a:spcPts val="3690"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -12296,8 +12327,11 @@
               </a:p>
               <a:p>
                 <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
                   <a:spcBef>
-                    <a:spcPts val="3300"/>
+                    <a:spcPts val="3640"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -12497,7 +12531,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="518160" y="1221486"/>
+                <a:ext cx="11155680" cy="5133594"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -12505,6 +12544,9 @@
               <a:lstStyle/>
               <a:p>
                 <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -12519,8 +12561,11 @@
               </a:p>
               <a:p>
                 <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
                   <a:spcBef>
-                    <a:spcPts val="3300"/>
+                    <a:spcPts val="3690"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -12536,8 +12581,11 @@
               </a:p>
               <a:p>
                 <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
                   <a:spcBef>
-                    <a:spcPts val="3300"/>
+                    <a:spcPts val="3640"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -12989,14 +13037,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Summary</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -13026,11 +13071,6 @@
                 <a:endParaRPr lang="en-GB"/>
               </a:p>
               <a:p>
-                <a:pPr>
-                  <a:spcBef>
-                    <a:spcPts val="1700"/>
-                  </a:spcBef>
-                </a:pPr>
                 <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t>Its vertical acceleration is </a:t>
@@ -13057,11 +13097,6 @@
                 <a:endParaRPr lang="en-GB"/>
               </a:p>
               <a:p>
-                <a:pPr>
-                  <a:spcBef>
-                    <a:spcPts val="1700"/>
-                  </a:spcBef>
-                </a:pPr>
                 <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t>The time of flight links the two motions.</a:t>
@@ -13069,11 +13104,6 @@
                 <a:endParaRPr lang="en-GB"/>
               </a:p>
               <a:p>
-                <a:pPr>
-                  <a:spcBef>
-                    <a:spcPts val="1700"/>
-                  </a:spcBef>
-                </a:pPr>
                 <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t>On level ground, the range is greatest at 45°.</a:t>
@@ -13082,6 +13112,12 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="158900"/>
+                  </a:lnSpc>
+                  <a:spcBef>
+                    <a:spcPts val="1070"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -13126,11 +13162,6 @@
                 <a:endParaRPr lang="en-GB"/>
               </a:p>
               <a:p>
-                <a:pPr>
-                  <a:spcBef>
-                    <a:spcPts val="1700"/>
-                  </a:spcBef>
-                </a:pPr>
                 <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t>Its vertical acceleration is </a:t>
@@ -13150,11 +13181,6 @@
                 <a:endParaRPr lang="en-GB"/>
               </a:p>
               <a:p>
-                <a:pPr>
-                  <a:spcBef>
-                    <a:spcPts val="1700"/>
-                  </a:spcBef>
-                </a:pPr>
                 <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t>The time of flight links the two motions.</a:t>
@@ -13162,11 +13188,6 @@
                 <a:endParaRPr lang="en-GB"/>
               </a:p>
               <a:p>
-                <a:pPr>
-                  <a:spcBef>
-                    <a:spcPts val="1700"/>
-                  </a:spcBef>
-                </a:pPr>
                 <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t>On level ground, the range is greatest at 45°.</a:t>
@@ -13175,6 +13196,12 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="158900"/>
+                  </a:lnSpc>
+                  <a:spcBef>
+                    <a:spcPts val="1070"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -13593,14 +13620,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Exit ticket</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -13632,6 +13656,9 @@
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
+              <a:spcBef>
+                <a:spcPts val="1000"/>
+              </a:spcBef>
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -13646,6 +13673,9 @@
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
+              <a:spcBef>
+                <a:spcPts val="1000"/>
+              </a:spcBef>
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -13656,6 +13686,9 @@
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
+              <a:spcBef>
+                <a:spcPts val="1000"/>
+              </a:spcBef>
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -13666,6 +13699,12 @@
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
+              <a:lnSpc>
+                <a:spcPct val="158900"/>
+              </a:lnSpc>
+              <a:spcBef>
+                <a:spcPts val="1070"/>
+              </a:spcBef>
               <a:buNone/>
             </a:pPr>
             <a:r>

@@ -529,6 +529,8 @@ impl Walk<'_> {
                         [(line, _)] => emu(Abs::pt(*line)) - y - top,
                         _ => 0,
                     },
+                    line: 0,
+                    stands: shapes::Stands::Beside,
                     provenance: *id,
                 })],
             });

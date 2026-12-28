@@ -1,0 +1,47 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 419.53 × 595.28, 1 page(s)
+page 1 419.53 × 595.28, 13 line(s)
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 20.82..377.29
+    box (0.00, 0.00) 334.49 × 380.81 main.fol:1:2 baselines 20.82..377.29
+      box (0.00, 0.00) 334.49 × 29.86 main.fol:1:2 baselines 20.82..20.82 keep penalty 10000
+        text (0.00, 20.82) SourceSerif4-Bold 16.80 w 179.26 19 glyph(s) "Momentum: worksheet"
+      box (0.00, 47.50) 334.49 × 333.31 main.fol:3:1 baselines 18.64..329.79
+        box (0.00, 0.00) 334.49 × 26.98 main.fol:3:1 baselines 18.64..18.64 keep penalty 10000
+          text (0.00, 18.64) SourceSerif4-Bold 14.70 w 78.47 8 glyph(s) fill #1f5fa8ff "Momentum"
+        box (0.00, 34.33) 334.49 × 21.22 main.fol:7:2 baselines 14.29..14.29
+          text (0.00, 14.29) SourceSerif4-Regular 10.50 w 115.62 16 glyph(s) "Name: …………………………"
+        box (0.00, 60.80) 334.49 × 42.44 main.fol:9:1 baselines 14.29..35.51
+          text (0.00, 14.29) SourceSerif4-Regular 10.50 w 334.49 73 glyph(s) "A trolley of mass 0.50 kg moves at 1.2 m/s and sticks to a second trolley"
+          text (0.00, 35.51) SourceSerif4-Regular 10.50 w 107.73 25 glyph(s) "of mass 0.30 kg at rest. "
+          text (107.73, 35.51) SourceSerif4-It 10.50 w 20.39 4 glyph(s) "Find"
+          text (128.12, 35.51) SourceSerif4-Regular 10.50 w 102.31 20 glyph(s) " their common speed."
+        box (0.00, 113.74) 334.49 × 68.03 main.fol:11:2 baselines 22.68..68.03
+          shape (0.00, 22.43) M(0.00, 0.00) L(334.49, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:11:2
+          shape (0.00, 45.10) M(0.00, 0.00) L(334.49, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:11:2
+          shape (0.00, 67.78) M(0.00, 0.00) L(334.49, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:11:2
+        box (0.00, 192.27) 334.49 × 21.22 main.fol:15:1 baselines 14.29..14.29
+          text (0.00, 14.29) SourceSerif4-Regular 10.50 w 52.88 10 glyph(s) "The marks:"
+        box (0.00, 223.99) 334.49 × 81.01 main.fol:17:2 baselines 17.72..70.66
+          shape (0.00, 0.00) M(0.00, 0.40) L(334.49, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:17:2
+          shape (0.00, 0.00) M(0.00, 80.61) L(334.49, 80.61) stroke #000000ff 0.80 Butt Miter main.fol:17:2
+          box (0.00, 0.80) 277.80 × 26.47 main.fol:18:5 baselines 16.92..16.92
+            box (5.25, 2.62) 267.30 × 21.22 main.fol:18:5 baselines 14.29..14.29
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 19.53 4 glyph(s) "Part"
+          box (277.80, 0.80) 56.69 × 26.47 main.fol:18:12 baselines 16.92..16.92
+            box (5.25, 2.62) 46.19 × 21.22 main.fol:18:12 baselines 14.29..14.29
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 29.07 5 glyph(s) "Marks"
+          shape (0.00, 27.07) M(0.00, 0.00) L(334.49, 0.00) stroke #000000ff 0.40 Butt Miter main.fol:17:2
+          box (0.00, 27.27) 277.80 × 26.47 main.fol:20:5 baselines 16.92..16.92
+            box (5.25, 2.62) 267.30 × 21.22 main.fol:20:5 baselines 14.29..14.29
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 42.31 8 glyph(s) "Equation"
+          box (277.80, 27.27) 56.69 × 26.47 main.fol:20:16 baselines 16.92..16.92
+            box (5.25, 2.62) 46.19 × 21.22 main.fol:20:16 baselines 14.29..14.29
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 5.25 1 glyph(s) "1"
+          box (0.00, 53.74) 277.80 × 26.47 main.fol:21:5 baselines 16.92..16.92
+            box (5.25, 2.62) 267.30 × 21.22 main.fol:21:5 baselines 14.29..14.29
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 25.98 5 glyph(s) "Value"
+          box (277.80, 53.74) 56.69 × 26.47 main.fol:21:13 baselines 16.92..16.92
+            box (5.25, 2.62) 46.19 × 21.22 main.fol:21:13 baselines 14.29..14.29
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 5.25 1 glyph(s) "1"
+        box (0.00, 315.50) 334.49 × 17.81 main.fol:32:1 baselines 14.29..14.29
+          text (0.00, 14.29) SourceSerif4-Regular 10.50 w 85.79 18 glyph(s) "Made for: student."

@@ -58,18 +58,18 @@ impl MirrorItem {
 
 impl Session {
     /// The accessible mirror of the slide shown (SPEC §10.6): every dynamic
-    /// element on it that its step does not hide, in document order, the
+    /// element on the page of it shown, in document order, the
     /// order Tab moves the focus in, with its role, name, value and states;
     /// nothing before the presentation starts. An element's value is its
     /// own, even where a hidden element's binders see its default, as a
     /// shown element is never hidden.
     pub fn mirror(&self) -> Vec<MirrorItem> {
-        let Some((slide, _)) = self.current else {
+        let Some((slide, step)) = self.current else {
             return Vec::new();
         };
         self.on_slide(slide)
             .into_iter()
-            .filter(|&id| !self.is_hidden(id))
+            .filter(|&id| self.is_on_page(id, step))
             .filter_map(|id| {
                 let signature = self.runtime.signature(id)?;
                 let view = self.runtime.view(id)?;

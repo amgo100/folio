@@ -131,9 +131,9 @@ python tests/office/measure.py <dir>
 python tests/office/measure.py <file.pdf> [<application>] [--json <out.json>]
 ```
 
-`probe-drawing.ps1` opens each `drawingml-<panel>.docx` and `decorations-<case>.docx` in Word and `drawingml.pptx` in PowerPoint, exports each to PDF, records every shape as the object model reads it (place, size, line ends, text frame, a group's children), saves a copy and reads it again. Then it makes three edits to fresh copies and exports a PDF after each: three paragraphs inserted before the D1 block (`decorations-D1-insert-before`), D1's first line lengthened to three lines (`decorations-D1-lengthen`), and two filler lines deleted before the S1 block (`decorations-S1-delete-before`). Each file runs as a job of its own, with a Word or PowerPoint of its own, for at most `-Timeout` seconds (120 by default): one that takes longer is recorded as a timeout with the step it was on (`<file>.progress.txt`), the application the job started is ended, and the next file runs. `drawing.json` is written again after each file. The Word fixtures are one document per panel and per case because the first run hung: Word, opening the seven panels in one document, did not finish its first PDF export in 15 minutes, at about a fifth of one core, with no dialog (December 2026, Word 16.0 build 20527). The second run (on f80a8514, Word 16.0.20527.20194) timed out at the export of every Word file, D0 (no shapes at all) included, while a blank document exported in 9–10 s on the same machine; PowerShell could not pass the enum argument of PowerPoint's `ExportAsFixedFormat`, so the deck now goes to PDF through `SaveAs(path, 32)`. Its output is in `probe-1142b/`.
+`probe-drawing.ps1` opens each `drawingml-<panel>.docx` and `decorations-<case>.docx` in Word and `drawingml.pptx` in PowerPoint, exports each to PDF, records every shape as the object model reads it (place, size, line ends, text frame, a group's children), saves a copy and reads it again. Then it makes three edits to fresh copies and exports a PDF after each: three paragraphs inserted before the D1 block (`decorations-D1-insert-before`), D1's first line lengthened to three lines (`decorations-D1-lengthen`), and two filler lines deleted before the S1 block (`decorations-S1-delete-before`). Each file runs as a job of its own, with a Word or PowerPoint of its own, for at most `-Timeout` seconds (120 by default): one that takes longer is recorded as a timeout with the step it was on (`<file>.progress.txt`), the application the job started is ended, and the next file runs. `drawing.json` is written again after each file. The Word fixtures are one document per panel and per case because the first run hung: Word, opening the seven panels in one document, did not finish its first PDF export in 15 minutes, at about a fifth of one core, with no dialog (December 2026, Word 16.0 build 20527). The second run (on f80a8514, Word 16.0.20527.20194) timed out at the export of every Word file, D0 (no shapes at all) included, while a blank document exported in 9–10 s on the same machine; PowerShell could not pass the enum argument of PowerPoint's `ExportAsFixedFormat`, so the deck now goes to PDF through `SaveAs(path, 32)`. The raw output of the second, third and fourth runs is no longer in the tree: `probe-1142b/`, `probe-1142c/` and `probe-1142d/` are in [commit 98552818](https://github.com/amgo100/folio/tree/985528183be827a32522ade47f1a6d26bbc27baf/tests/office).
 
-The third run (on 7cfcf960, `probe-1142c/`) timed out every Word export in the self-test, of a blank document too, by `ExportAsFixedFormat` and by `SaveAs2`, read-only and read-write, while PowerPoint exported its deck in 2.2 s and saving `selftest-minimal.docx` as PDF by hand in Word took about 2 s. Acrobat's PDFMaker add-in is loaded in that Word. So the export is Word's COM-driven export on that machine, not the files. The fourth run (on 614fd3b7, `probe-1142d/`) timed out every way of the self-test, Word's window shown and XPS included; Word refused to disconnect PDFMaker, which is installed for all users ("can only be connected or disconnected by an administrator"); PowerPoint exported in 1.9 s, and nothing was changed. As XPS and a shown window hang too, PDFMaker is not established as the cause, hence the window list and the quiet way below. The cause was found later, in the probe itself ("The Word hang was the probe" under Results): the self-test's ways are kept as a check of the machine.
+The third run (on 7cfcf960) timed out every Word export in the self-test, of a blank document too, by `ExportAsFixedFormat` and by `SaveAs2`, read-only and read-write, while PowerPoint exported its deck in 2.2 s and saving `selftest-minimal.docx` as PDF by hand in Word took about 2 s. Acrobat's PDFMaker add-in is loaded in that Word. So the export is Word's COM-driven export on that machine, not the files. The fourth run (on 614fd3b7) timed out every way of the self-test, Word's window shown and XPS included; Word refused to disconnect PDFMaker, which is installed for all users ("can only be connected or disconnected by an administrator"); PowerPoint exported in 1.9 s, and nothing was changed. As XPS and a shown window hang too, PDFMaker is not established as the cause, hence the window list and the quiet way below. The cause was found later, in the probe itself ("The Word hang was the probe" under Results): the self-test's ways are kept as a check of the machine.
 
 The probe therefore starts with a self-test (`-SelfTest` runs it alone: where every Word export times out, eight jobs of at most a minute, a few fresh Words of at most a minute each to read and put back settings, and a few seconds after each to let Office exit, about a quarter of an hour, more where Word is slow to exit; at most fifteen jobs where ways work, which then take seconds each): each in a job of its own with at most `-SelfTestTimeout` seconds (60), it exports a blank document with a line of text in seven ways, in this order: `ExportAsFixedFormat` with Word's window shown (`export-visible`) and with every argument given (`export-full`), plainly by `ExportAsFixedFormat` (`export`) and `SaveAs2` (`saveas`), which the third run timed out and which `-Force` falls back to, with Word's background saving and printing off in that Word (`export-quiet`; its options are read first and put back), with PDFMaker disconnected in that Word alone (`export-nopdfmaker`), and to XPS (`xps`): the two that change a setting for their own Word (Word's options, the add-in's state), each put back after every job that uses it, and the one whose file `measure.py` cannot read, last. Printing to Windows' *Microsoft Print to PDF* printer is left out: it sets Windows' default printer, which under "Let Windows manage my default printer" cannot be reliably put back. It exports `selftest/selftest.pptx` in PowerPoint too. Then it tries the ways that worked, in that order, on `selftest/selftest-minimal.docx`, packaged as the fixtures are, and the fixtures go the first way that wrote a file. Each job records how long the export took and whether it wrote a file; a timeout ends Word before it stops the job, so it costs the timeout and no more. What a way may change outside the probe is read first and put back after every job and at the end, whatever stops the run: PDFMaker's `LoadBehavior` under `HKCU` (in case Word stores the disconnect there; `HKLM` is only reported), and the entries Word adds to its resiliency lists (`Resiliency\DisabledItems`, `StartupItems` and `CrashingAddinList`) when an add-in fails or Word is ended while one runs, each on its own so that one failing leaves the other done; neither is touched before it has been read. A fresh Word reports whether PDFMaker is connected before the run and after it, wherever Office keeps that, and the probe says if it differs. Every Word job also turns AutoRecover off in its own Word, which is ended at a timeout and would otherwise leave the user's next Word offering to recover the probe's document; the job puts back the user's interval as read before the run (each Word job records the interval it found, `save_interval_found`) before Word quits, and leaves AutoRecover alone where that was not read. The probe checks Word's options in a fresh Word and puts them back after a quiet export, after a Word ended before its job could (a timeout, a job that wrote no results, a Word that outlived `Quit`), and at the end; in the self-test, once after each batch, so that its timeouts cost no more, each Word entry saying whether a Word had been ended since the last check (`after_killed_word`). A run killed outright within a batch, before its check, can leave AutoRecover off, and a later run cannot put it back, as its `settings_before` reads what the killed run left: compare with the killed run's `settings_before` and set the interval in Word's Options > Save. A run that finds AutoRecover off says so at the start and in `settings_before` (`autorecover_off_before`). The console and `drawing.json` (`settings_before`, `settings_restored`) say what was put back. `settings_before` also records, read-only, Word's version, `ActivePrinter`, `BackgroundSave`, `PrintBackground`, AutoRecover interval (`SaveInterval`) and COM add-ins as a fresh Word reports them (`ended_early` where that Word had to be ended after it answered, so that the values read stand but it may not have quit cleanly), and Windows' printers with their status. At each timeout, before Word is ended, the probe lists every top-level window of Word and PowerPoint, hidden or not, with the text of its controls (in the console and the file's entry, `windows`), so a dialog Word waits on shows; at the timeout of `export-visible` it also saves a screenshot of the desktop (`<file>.screen.png`) and says so, to be left out of what is sent if it shows anything private. Where no way works, the probe says so and skips the Word fixtures unless `-Force` is given, which runs them by `SaveAs2` from copies (`word_way` marked `forced`); the alternative is the user's: PDFMaker turned off by hand for the run. An XPS export is not measured: `measure.py` reads PDFs, so XPS files would need converting first. It starts only when neither Word nor PowerPoint is running, and ends every Word and PowerPoint process after each file and at the end, so neither may be used while it runs. It first deletes what an earlier run left in the output directory (`drawing.json` and its `selftest-*`, `drawingml-*` and `decorations-*` files). `measure.py` reads a directory of the probe's PDFs, or one PDF from any application (LibreOffice's from `soffice --headless --convert-to pdf`, as `check.py` runs it; the PDF's name does not matter). It needs Poppler's `pdftoppm` and `pdftotext`. It renders each panel's areas with `pdftoppm` and finds each shape by its colour, which is unique where it looks; it reads text boxes and decorated blocks from the word boxes of `pdftotext -bbox`. For each line width it matches Folio's five heads, as the same application drew them, to the closest line end of the type each would map to (`stealth`, `triangle`, `arrow` for `open`, `oval` for `dot`; DrawingML has no bar), and calls a match faithful within 10% in width and length.
 
@@ -185,6 +185,7 @@ List labels, against the expected 1. (a) (b) 2. (a) 4. (a) (c) 5. (a) 7. (a):
 - **List Z** (as Y, and Question 5 starts another instance): every label as expected. This is the encoding §11.2 now specifies.
 - Word continues numbering across instances of one abstract list: in list X, Question 5 is 5 without an override on level 0.
 - A start override gives no value to a level that has no paragraph (#1729, `runin-notes.docx` of the corpus, 22 Dec 2026): below an unnumbered heading 1.2 that is in no list, 1.2.1 with overrides 1, 2 and 1 shows 1.1.1, in the same list definition and in one of its own. It shows 1.2.1 where the unnumbered heading is an item whose level has an empty label, which adds no space before the heading and no tab to its contents entry, and where the list definition itself starts the second level at 2.
+- Lists in a frame (#1741, 22 Dec 2026, Word 16.0.20527): paragraphs with the same borders share one frame only where the edge of their first lines or indents is the same, so items indented without a hang split it, and so do items whose left border space makes up for the indent. Items that hang from the frame's edge keep one frame, with a label that starts with a tab, in a bullet level and in a number level. Word measures that tab from the start of the first line, not from the margin: with the first line 5.5 pt in, a stop at 14.25 pt sets the label 19.75 pt in, where the item's other lines start, and a stop at 19.75 pt sets it 5.5 pt too far. A tab after the label goes to the indent as usual. LibreOffice measures both from the margin, so there the label stands 5.5 pt before the other lines.
 - A question inserted after 2(a) (Enter at its end, then Shift+Tab) is 3, and Question 4 stays 4. One inserted at the start of Question 4 (Enter before its text) takes that instance's start, 4, and Question 4 becomes 5.
 
 ### OMML in `a14:m` (§8.3): confirmed in PowerPoint; LibreOffice shows the fallback; Keynote not tested
@@ -260,7 +261,7 @@ The same December run measured the other Word fixtures again, with the same resu
 
 Word 16.0 build 20527, 22 December 2026 (#1730). Lengths in points.
 
-- **Ruled lines.** Word adds a paragraph border's width and its `w:space` to a line of exact height. Lines of 22.7 with a 0.5 rule and `w:space="1"` stand 25.2 apart (R1); lines of 22.2 with `w:space="0"` stand 22.7 apart, and what follows them stands where it should, with text, hanging indents, `atLeast` lines and display formulas too (R2–R4). Without `w:between`, only the last rule is drawn (R6). LibreOffice sets the same.
+- **Ruled lines.** Word adds a paragraph border's width and its `w:space` to a line of exact height. Lines of 22.7 with a 0.5 rule and `w:space="1"` stand 25.2 apart (R1); lines of 22.2 with `w:space="0"` stand 22.7 apart, and what follows them stands where it should, with text, hanging indents, `atLeast` lines and display formulas too (R2–R4). Without `w:between`, only the last rule is drawn (R6). LibreOffice sets the same. Word joins consecutive paragraphs with the same borders and indents and draws the rule between two of them at the top of the lower one: after the space between them, and on the next page where a page ends between them, so the upper one has no rule of its own. In the trial file, another `w:space` of the `w:between` alone did not part them. Without side borders, a bottom rule reaches 1.5 past the paragraph on each side Enter at the end of a ruled line starts a paragraph of the style that follows its own (`w:next`, Normal), without the rule. (#1893, Word build 20625).
 - **Where a shape stands.** `relativeFrom="paragraph"` measures from above the paragraph's space before and above its border, and below the space after the paragraph before it. So a frame's top is as far below that point as the space before is larger than the space after above it (A1, Z1–Z9).
 - **Frames of text.** Around a line of `atLeast` height Word draws the top border just above the text, the rest of the line's height outside the frame, 7 to 9 for 11pt text (A2, Z0, Z3). In a one-cell table a shape at the cell's paragraph less the border and padding lands on the table's frame within 0.1 (T1, T2).
 - **Display formulas.** A paragraph with an `m:oMathPara` has its frame drawn past its indents, 4.5 further out on each side with a padding of 4 and a border of 0.5 (F1–F4). In a one-cell table the frame is one box (T1). LibreOffice does not show this.
@@ -278,7 +279,7 @@ LibreOffice 24.2.7 on Linux, December 2026, Writer for the DOCX files and Impres
 - **Groups.** Children land where the group's child space maps them, scaled, offset, nested at half scale and stretched to twice the width, to within 0.15pt. A group's scale changes neither line widths (1pt lines stay 1pt at 2×, ½× and 2 × 1) nor text: the first word of the label "G1 text 9pt" is 10.2pt wide in a group scaled 2×, as is "G4" in one stretched 2× across and "G0" outside any group.
 - **Decorations (Writer).** A group behind the text, anchored at a paragraph from the column and the paragraph, lands on its block to within 0.6pt: the paragraph's top for `relativeFrom="paragraph"` is above its space before. Paragraphs with shading of their own (D2) have it drawn over the group, which shows only around them, as §11.2 expects of Word. Anchored in a one-cell table's cell from the column, it lands the same with `layoutInCell` 1 or 0, and so does one anchored at the paragraph before the table; from the margin inside the cell it is 12pt to the right, the cell's margin, so Writer measures "margin" in a cell from the cell's text. A block split across pages with a decoration per part, each anchored at its part's first paragraph, is decorated on both pages. One decoration for the whole runs from the block's first line past the body's foot to the page's edge, and the next page has none. Where the lines take more room than the decoration was sized for (R1), it ends 84pt above the text's end; where the page breaks two lines earlier (R2), the first decoration reaches 23pt past the body's foot, below two lines, and the second, anchored at line 5, leaves lines 3 and 4 bare on the next page. The decoration moves with its anchor but never grows, shrinks or splits.
 
-PowerPoint 16.0 build 20527 (Microsoft 365) on Windows 11, December 2026, through `probe-drawing.ps1` at 614fd3b7 (`probe-1142d/pdfmaker-off/`, `measure.txt`), on `drawingml.pptx`:
+PowerPoint 16.0 build 20527 (Microsoft 365) on Windows 11, December 2026, through `probe-drawing.ps1` at 614fd3b7 (raw output: [`probe-1142d/pdfmaker-off/`](https://github.com/amgo100/folio/tree/985528183be827a32522ade47f1a6d26bbc27baf/tests/office/probe-1142d/pdfmaker-off) in commit 98552818), on `drawingml.pptx`:
 
 - **Geometry, fill rule, caps, joins, alpha and groups:** as in LibreOffice, to within 0.15pt: the presets and custom paths where written, even-odd filling, each `a:path` filled on its own, an open path with `fill="none"` unfilled, caps of 0, 4 and 4pt, joins of 6.6, 3.0 and 1.3pt, alpha blended exactly, and a group's child space scaling neither line widths nor text.
 - **Dashes:** every `prstDash` as ECMA-376 gives it, and `custDash` 3 2 is Folio's `dashed`. With round caps the caps are inside the dash lengths; an empty dash gives dots a width across, three widths apart, so Folio's `dotted` (two widths apart) is `sysDot` with round caps, as in LibreOffice.
@@ -317,6 +318,14 @@ The three files pass the Open XML SDK validator and open in LibreOffice 24.2 (wh
 - **A drawing anchored in the middle of a paragraph** is drawn on the page of the text it is anchored in. An offset of 0 from the margin is the top of the page's body; in a table's cell, the top of the cell's text on that page. Word repeats a cell's top and bottom margins on every page the cell goes on to.
 - **Limits.** Word sets a line a few points lower than Folio and may fit a line or two fewer on a page, so the last slice of a long block can end above its last lines, and an edit that moves lines to another page leaves the slices as they were (§16.2). LibreOffice draws no shape anchored in the part of a paragraph that goes on to a new page.
 
+### Least heights of table rows (§11.2, #1806): confirmed
+
+Folio's own output, in Word 16.0 build 20625, 23 December 2026, exported to PDF: boxes of a header and a body with a `min-height`, and grids with `row-tracks` of 40pt, 50pt and 60pt.
+
+- **Word adds to `w:trHeight` with `atLeast`** the largest top margin of the row's cells, the largest bottom one, also where the cells' differ, and the whole line below the row (0.5pt and 3pt). The table's own lines above its first row and below its last lie outside the rows.
+- **With those taken off**, boxes and rows are within 0.2pt of Folio's.
+- **Known limit**: of a 3pt rule below the first row that the table style gives (`firstRow`, from `header-rule`), Word adds only 1.1pt and draws the rest over the next row, so a first row whose least height decides comes out 1.9pt short. A thinner rule leaves less.
+
 ### Rounded blocks Word breaks across pages (§7.2, #1755): confirmed
 
 Folio's own output, in Word 16.0 build 20527, 22 December 2026, exported to PDF. The first version, a one-cell table of a low row, the text's row and a low row, each low row anchoring its rounded end:
@@ -347,11 +356,35 @@ The second version, with a header's row of three cells, a leading heading in a r
 | Cambria | 12.1 | 19.5 | 22.6 | 30.1 | 19.5 | 27.1 |
 | Times New Roman | 12.1 | 19.4 | 22.6 | 30.1 | 19.4 | 27.1 |
 
-- **An exact spacing puts the baseline three quarters of it below the line's top**, in every font. The exception is 1.2 times the font size, which is also what 100% gives: there the font's ascent and descent share the line.
+- **An exact spacing puts the baseline three quarters of it below the line's top**, in every font. The exception is 1.2 times the font size, which is also what 100% gives: there the font's own line of single spacing shares it, its line gap above the text as in Word: STIX Two Text, with a gap of 0.25em, stood 0.81 of the line down, not the 0.76 of its ascent and descent (#1969).
 - Lines are one spacing apart, and `spcBef` adds to that in full. The small run changes nothing.
+- **A percentage other than 100% puts the baseline three quarters of the line below its top too**, in every font (the 150% column; #1960: at 137.5% and 20pt the first line stood 5.4pt lower than at 100%). **Below 100% the line is cut above the text** and keeps below the baseline what single spacing has there (#2010): STIX Two Text at 20pt, with 4.57pt there, had 4.5pt at 91.7% (lines of 22.1pt) and at 83.3% (19.9pt), so the baseline was 17.5pt and 15.4pt down.
+- **In a table's cell the last line above 100% is cut below its baseline** to what single spacing has there (#1986): at 137.5% and 20pt STIX Two Text took 29.4pt for a line of 33pt, so text anchored in the middle of its row stood 1.9pt lower than whole lines would, and at its foot 3.7pt lower. The margins `marT` and `marB` and the space between paragraphs were kept to 0.3pt. Without a window PowerPoint does not draw rows again that typing makes taller.
+- **`normAutofit`'s `lnSpcReduction` is taken off the percentage** (#1960): 137.5% less 20% is 117.5%, lines 21.2pt apart at 15pt, not 80% of 137.5%. **`fontScale` gives whole sizes**: 20pt at 82.5% was set at 17pt, at 97.5% at 20pt, at 95% at 19pt; at 85%, 13, 26 and 27pt at 11, 22 and 23pt: the nearest, a half up.
+- **A line with a formula grows as a whole with the percentage** (#1960): a fraction's line of 35pt was 48.1pt tall at 137.5%, its baseline 43.5pt below the one above. **At 100% a line with a stacked fraction reaches 1.1 times the font size above its baseline** (#2010): 22.0pt at 20pt, for `s/t` and for a numerator with subscripts, in STIX Two Text, whose own line has 19.4pt; a superscript in the numerator adds its rise (27.4pt).
 - **List items.** `marL="0" indent="22pt"`: the bullet stands at 0, the first line's text at 22pt and the lines after at 0, as Folio sets a marker that does not hang. `marL="40pt" indent="-18pt"`: the bullet at 22pt and every line at 40pt. With `indent="0"` the text follows the bullet with no gap, whatever tab stops the paragraph has.
 - **Word** sets the baseline of an exactly spaced line four fifths of the spacing below its top: 36.0pt down a line of 45.0pt (Cambria), and in the discs of `tests/corpus/discs` 8.8pt down one of 11.0pt (Source Serif 4), where the text rectangle of a shape starts its line's width further in.
 - PowerPoint embedded Calibri for Source Serif 4 in the PDF but set the lines by Source Serif 4's own metrics.
+
+### Formulas in the labels of drawings on slides (§9.4, #1912): confirmed, with limits
+
+One formula per text box, starting with an x on the line's baseline, exported as PDF by PowerPoint 16.0 build 20625, December 2026. The baseline below the box's top, in points:
+
+| Size, spacing | Text | x = mg | v with both scripts | F/2 | √(l/g) | k over n | Two lines |
+|---|---|---|---|---|---|---|---|
+| 11pt, 100% | 10.3 | 10.3 | 10.7 | 13.2 | 17.7 | 10.5 | 13.8 |
+| 11pt, 17.6pt | 13.6 | 13.6 | 13.4 | 12.7 | 11.1 | 11.2 | 12.5 |
+| 11pt, 26.4pt | 19.6 | 19.6 | 19.4 | 18.7 | 17.1 | 19.3 | 18.6 |
+| 11pt, 35.2pt | 26.4 | 26.4 | 26.1 | 25.5 | 25.9 | 23.9 | 25.3 |
+| 20pt, 100% | 18.7 | 18.9 | 19.5 | 23.9 | 32.1 | 19.0 | 25.2 |
+| 20pt, 32pt | 24.1 | 24.1 | 23.8 | 22.5 | 19.5 | 19.6 | 22.3 |
+| 20pt, 48pt | 36.1 | 36.1 | 35.9 | 34.5 | 31.5 | 35.7 | 34.3 |
+| 20pt, 64pt | 48.1 | 48.1 | 47.9 | 46.5 | 47.4 | 43.5 | 46.3 |
+
+- **At 100% a formula stands lower in its box the taller it is.** An exact spacing puts text and formulas of letters and scripts three quarters of it below the line's top, and a fraction 0.04 to 0.1 of its size higher than that.
+- A root over a fraction and a limit stand up to a quarter of their size higher, not steadily: the shift jumps between spacings.
+- The numerator's baseline stands 0.59 of the size above the formula's and the denominator's 0.50 below it, where Folio's math font has 0.39 and 0.35: with the baselines level, a denominator touched the arrow under it.
+- PowerPoint cuts nothing off, and text turned by a quarter follows the same rule.
 
 ### Neighbouring frames (§11.2, #1740): confirmed
 
@@ -362,6 +395,69 @@ Word 16.0 build 20527 on Windows 11, 22 December 2026, on a hand-made document o
 - **Restyling:** a style based on a framed one that changes only `w:ind` takes the new borders and fill of the one it is based on; one that writes only some sides in `w:pBdr` takes the others from there, and keeps its own.
 - **Line spacing:** with `atLeast`, the height of the first line beyond its text stands above the frame, not in it: 7.1pt of an 18pt line of 9.5pt Arial, so neighbours stand that much further apart and a one-line rule is 10.9pt tall. With `exact` and with a multiple the frame holds the whole line, `exact` with the extra height above the text and a multiple with it below.
 - **LibreOffice differs:** it joins fills without a border whatever their indents, and does not split a box at a different `w:space`. Judge both in Word.
+
+### Side borders of frames in table cells (§11.2, #1884): confirmed
+
+Word 16.0 build 20527 on Windows 11, measured on 23 December 2026 in the PDFs Word exported on 22 and 23 December from the corpora `acceptance` and `fitted` and hand-made documents of framed paragraphs:
+
+- **Word draws a paragraph's side borders 1.5pt further out** than their `w:space` and width say: the outer edges of borders 0.25, 0.75 and 2pt wide, 2, 6 and 8pt from the text, all stand 1.4 to 1.5pt outside the indent less both.
+- **A table cell cuts them off.** In the acceptance mark scheme the cell ends at 538.6 and the answers' right border runs from 539.6 to 540.1, so it is in the PDF but not seen. A left border at the cell's edge is lost in the same way (`fitted`).
+- **What Folio writes** (D-1884-1): in a cell the sides' `w:space` is 2pt less. It is in whole points, and 1pt less would leave the border half a point past the edge; 2pt less puts it half a point inside.
+- **Folio's own files**, the same day in Word 16.0 build 20625: every box of `acceptance`, `fitted`, `practical` and a sample has its side borders. They stand 0.5 to 0.7pt inside the cell in the mark scheme and the sample, so Word still draws them 1.4 to 1.5pt further out than written, inside and outside cells.
+- **LibreOffice differs:** it draws the sides where `w:space` says, so in a cell they now stand 2pt inside Folio's box, whole and with the text in its place.
+
+### Dashed and dotted paragraph borders (§11.2, #1761): confirmed
+
+Word 16.0 build 20527 on Windows 11, 22 December 2026, on a hand-made document of paragraphs ruled below and framed, 0.5 to 6pt wide, exported as PDF and measured. In widths of the line, the same at every width and on every side:
+
+| `w:val` | Dash | Gap | Folio's |
+|---|---|---|---|
+| `dashed` | 3 | 1 | 3 and 2 |
+| `dashSmallGap` | 4 | 1 | |
+| `dotted` | 1, square | 1 | round dots, one every 2 |
+
+### Frames around deeper paragraphs and first-line indents (§11.2, #1759, #1773): confirmed
+
+Word 16.0 build 20527 on Windows 11, 22 December 2026, on hand-made documents of framed paragraphs at different indents, exported as PDF and measured.
+
+- **Word joins frames by where they start**: at the lesser of a paragraph's first line and its left indent, not at `w:left`. A paragraph at `w:left` 20pt with `w:hanging` 20pt stands in the frame of one at 0.
+- **A tab at the start of a hanging line stops at the left indent**, without a stop of its own and past the default stops, also in justified, right-aligned and centred text; centred text is centred between its indents with the tab. Later tabs and a right stop keep their places. A second tab goes on to a stop past the indent.
+- **A display formula (`m:oMathPara`) hangs without a tab**: it joins the frame, but Word leaves its indents out, so the sides beside it stand further out by their space and width (#1767).
+- **`w:firstLine` keeps the frame whole**, on the paragraph or in its style.
+- LibreOffice agrees on all but the formula, whose frame it does not move.
+- **Folio's own file** (`tests/corpus/indents`), the same day: each box in one frame but for the formula's sides, the later paragraphs of list items at the place Folio's PDF gives them within 0.2pt, and first lines 14pt in, in the text, in a box and in a list item in a box.
+
+### Numbered formulas, wide numbers and padding (§11.2, #1750, #1751, #1752): confirmed
+
+Measured in Word 16.0.20527 on 22 Dec 2026 with hand-written packages.
+
+- **A formula in a numbered paragraph is inline**, with small fractions, whatever it is written as: alone as `m:oMathPara`, between tabs, or in the `#` form of a numbered equation. `m:argSz` and `m:mathPr` do not change its size. A number in a text frame (`w:framePr`) leaves the formula a display but moves its middle, and LibreOffice drops the number.
+- **A table row without borders keeps it a display**: the numbered paragraph, empty, in a cell as wide as its gutter (`w:tblInd` at the item's place, `w:vAlign` centre, no cell margins), the formula in the next, centred in that cell. The list counts on through it.
+- **A number wider than its gutter** is followed by a tab to the next default stop, half an inch on. A paragraph tab stop where the number and its space end takes the text there, at an indent and in a frame too, where the label starts with a tab of its own.
+- **Indents in a style** (`w:ind`) move its text, frames and display formulas in. A left indent in the paragraph keeps the style's right one. A table with `w:tblInd` 600 starts 30pt in.
+
+### Formulas that nothing stands above (§11.2, #1993): confirmed
+
+Word 16.0 build 20625 on Windows 11, 24 December 2026, on hand-made documents of display formulas of 10pt, exported as PDF and measured.
+
+- **A multiple below single spacing** (`w:line` under 240, `auto`) takes 11.72pt times what it is short of 1 off the line, and what follows goes up by as much, whatever the formula. The formula goes up by a share of it:
+
+| | Share, unnumbered and numbered | Cut in a cell once up by |
+|---|---|---|
+| Text's height | 0.79 | - |
+| Root | 0.81, 0.76 | 2.1pt |
+| Matrix | 0.46 | 1.6pt |
+| Fraction, several lines | 0.43 | 1.3pt |
+| Root of a fraction | 0.33, 0.26 | 2.1pt |
+| Integral with limits | 0.19, 0.16 | 1.9pt |
+| Sum with limits | -0.09 | - |
+
+- **Only a table's cell cuts a formula off**, at the top of its content; a page's top does not at any multiple. A sum that ends its cell loses its lower limit at a multiple of 28/240.
+- **Below, a cell cuts off what a multiple has no room for** (#2057, at 11pt): Word makes the line of a formula no lower than its lowest letter, so at 181/240 the tails of `q` and `y` in a denominator go, and more of a fraction or root in one; at 240/240 every formula was whole. A fraction whose denominator holds another goes down, not up, at that multiple.
+- **A third fraction in a numerator's numerator**, or a root of a fraction in a numerator, reaches 0.3 of the font size further up than Folio's, besides the 0.24 of a fraction (#2057).
+- **A formula in a line of text** makes the line as high as it needs, a fraction 0.24 and a sum 0.455 of the font size more above the baseline than Folio's, and an `atLeast` line higher than that leaves the rest above it (#2057).
+- **A formula's own space before** moves it down twice and what follows it once, after text, after a table and first in a cell; at a page's top both move once.
+- **In a footnote** a formula with single spacing stands where one in the body does.
 
 ### Line spacing in frames (§11.2, #1763): confirmed
 
@@ -380,6 +476,38 @@ Word 16.0 build 20527 on Windows 11, 22 December 2026, on hand-made documents of
 - **Around frames:** with half the leading added above the first frame and taken off below the last, text and boxes stand 13.7 and 20.5 apart (Folio 13.7 and 20.3), and frames one after the other 8.3 and 5.0 (8 and 5).
 - **Folio's own files**, nine of them, among them the corpora `answers`, `practical`, `fitted`, `bodybox`, `callouts` and `acceptance`, open without a repair and cut nothing off. Down a page, the baselines of boxes, fills and text keep the PDF's distances to within 1pt; text beside a rule at the left stands 3.5pt higher in its frame, and in a box with 2pt of padding 2pt higher. Only exported PDFs were measured, not Word's screen. A formula on a line of its own takes no notice of its paragraph's indents, so its piece of a box is wider by the padding (known since #1730).
 - **LibreOffice differs:** it leaves the first line's extra of a multiple out of the frame. Judge frames in Word.
+
+### Points of pictures and margin boxes (§7.1, §11.2, #965): confirmed
+
+Measured from PDFs that Word 16.0 build 20527 exported of hand-written files on Windows, December 2026, with a picture 30pt high in lines of 12pt text and one 100pt wide in a column:
+
+- **A picture's run position moves it.** Lowered by 4.5, 12 and 30pt and raised by 12pt, it lands within 0.1pt, in single and in `atLeast` spacing and in the middle of a longer paragraph. The text keeps its line, and the line grows to hold the picture.
+- **A picture is lowered by its own height at most.** Asked for 40pt, it went down 30, and the line still grew by 40.
+- **An exact spacing cuts the picture off at the line,** lowered or not.
+- **An indent on one side centres a picture by any point of it:** twice the distance of the point from the picture's middle, within 0.2pt, in a column and in a margin box where it just fits. A picture too wide for that is not moved all the way.
+- **A box set off from its line** (`relativeFrom="line"` with an offset of 12pt either way) stands within 0.1pt, on the page its paragraph starts on and on the two after it.
+- LibreOffice ignores the position of a picture, so its pages do not show it.
+- **Folio's own files** (#1819), 23 December 2026: thirteen pictures in lines within 0.1pt of the PDF. Margin boxes placed by Folio's distances stood off their lines, notes 2.9pt low and figures 2.6pt high at the default leading, 3.6 low and 6.2 high at a leading of 10pt. That is what Word's lines give: in `atLeast` spacing the whole height beyond the text stands above it, a typographic line gap included, a picture alone on its line stands at the line's top, and the space before a text box's first paragraph is kept. With the distance the writer now adds, measured again in Word the same day (build 20625, 37 boxes in five files, a baseline grid, spaced and framed headings and framed notes among them), a note's text and a figure's picture stand within 0.6pt of the PDF's, and captions below pictures 1.1pt high at the default leading, 4pt at 10pt. Two kinds are further off: a note beside a line that starts its paragraph with a tall formula, 5.2pt high, as Word's formulas are taller than Folio's, and a box Word cannot set as high as it asks because Word's page breaks before its paragraph. At a leading of 0, where Word's single spacing is higher than Folio's line, a box beside a later line of its paragraph is off by what the lines before it have grown.
+- **Embedded subsets of one font seem not to be kept apart.** In files opened one after another in one Word, letters that the first file's subset lacked came out in Cambria and Calibri, though each file embeds them. Start a new Word for each file that embeds fonts.
+
+### Horizontal space (§4.2, #1345): confirmed
+
+One space whose character spacing makes it 2, 6, 18 or 60pt wide, in 12pt and 24pt Arial, measured from PDFs that Word and PowerPoint (16.0.20527, 22 Dec 2026) exported, and through COM; no repair in either.
+
+- **Width.** In lines that are not justified both draw it within 0.1pt at 12pt and 0.3pt at 24pt (0.05pt through COM), at a paragraph's start and narrower than a plain space too.
+- **Justified lines.** Word stretches or shrinks a breakable one in proportion to its width, not by as much as the other spaces: 6pt became 7.6 in a loose line, 18pt 17.0 and 60pt 56.1 in lines it shrank. A no-break one keeps its width. PowerPoint keeps both, to within 0.4pt.
+- **Line ends.** One that ends a line takes no room, right-aligned and justified lines included, and with a no-break one the words on both sides go to the next line together.
+- **LibreOffice** draws one narrower than a plain space as a plain space.
+
+### Quoted text in small parts of formulas (§8.3, #1982): confirmed
+
+Word 16.0 and PowerPoint 16.0 on Windows 11, 23 and 24 December 2026, on decks and a document of formulas with quoted text in scripts, limits, fractions and cases, exported as PDF and measured.
+
+- **PowerPoint never makes normal text (`m:nor`) smaller**: it stands at its run's `sz`, 19pt beside letters of 13.9 and 11.4, in scripts and in the fractions of a line. `m:box` with an `m:argSz` and a run without `sz` do not change that. Word makes it as small as the letters beside it.
+- **Upright letters (`m:sty` `p`) take the letters' size** at every level, and keep it when the formula is set to 40pt, where normal text in a smaller size of its own goes to 40pt beside 29.2.
+- **PowerPoint's own sizes** are 0.73 of the text in a script and 0.6 further down and in a root's index. Each fraction of an inline formula goes one step down; a display's do not, one inside another included.
+- **Characters.** A typed hyphen is a minus sign in normal text and upright letters alike, and U+2010 a hyphen in both; a straight apostrophe is a prime and U+2019 an apostrophe. In upright letters the space after a comma or a full stop is lost, a no-break one too, and U+2004 stays (4.6pt); other spaces stay (2.9pt). `:` `;` `=` `>` `+` `&` `/` `%` `#`, digits, accents, Polish letters, curly quotes and an en dash stand as in normal text; `*` is the centred ∗ in both.
+- **`m:lit`** beside `m:sty` fails the repair check: PowerPoint drops the upright style when it saves.
 
 ## Notes for the writers
 

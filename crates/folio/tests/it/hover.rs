@@ -4,8 +4,9 @@
 use folio::World;
 use folio::hover;
 
-const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en-GB\"\n";
+use super::support::manifest;
+
+const MANIFEST: &str = manifest!("[components]\nexam = {}\n\n", "lang = \"en-GB\"\n");
 
 #[test]
 fn a_label_shows_its_number_and_reference() {
@@ -58,4 +59,78 @@ fn a_token_shows_its_values() {
         "{}",
         found.text
     );
+}
+
+const SWITCHES: &str = "[switches]\naudience = [\"student\", \"teacher\"]\n\
+                        answers = [\"none\", \"appendix\"]\n\n[variants.handout]\ntargets = [\"pdf\"]\n\n\
+                        [variants.key]\ntargets = [\"pdf\"]\naudience = \"teacher\"\n";
+
+/// A switch shows its values and the variants that have each, wherever it is
+/// named (SPEC §6.1).
+#[test]
+fn a_switch_shows_its_values() {
+    let mut world = World::new(&format!("{MANIFEST}\n{SWITCHES}")).unwrap();
+    let expected = "`audience`: a switch of the project's variants\n\n\
+                    - `student`, the default: `handout`\n- `teacher`: `key`";
+    for (path, text) in [
+        ("main.fol", "#in-variant(audience: \"teacher\")[a]\n"),
+        ("main.fol", "#if switch.audience == \"teacher\" [a]\n"),
+        (
+            "main.fol",
+            "#rule @variant[audience=teacher] heading { color: red; }\n",
+        ),
+        (
+            "s.fsty",
+            "@variant[audience=teacher] { heading { color: red; } }\n",
+        ),
+    ] {
+        world.set_source(path, text).unwrap();
+        let at = text.find("audience").unwrap() + 2;
+        let found = hover::hover(&world, path, at).unwrap_or_else(|| panic!("{text}"));
+        assert_eq!(&text[found.range.clone()], "audience");
+        assert_eq!(found.text, expected, "{text}");
+    }
+    // The element's page lists the project's switches.
+    let text = "#in-variant(\"key\")[a]\n";
+    world.set_source("main.fol", text).unwrap();
+    let page = hover::hover(&world, "main.fol", 3).unwrap().text;
+    assert!(page.contains("`audience`"), "{page}");
+}
+
+/// An element's name in a `:not(..)` shows its schema, as elsewhere in a
+/// selector (#1342).
+#[test]
+fn an_element_left_out_shows_its_schema() {
+    let manifest = format!("{MANIFEST}styles = [\"s.fsty\"]\n");
+    let mut world = World::new(&manifest).unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    let sheet = "question:not(:has(part)):not(figure) { color: #111111; }\n";
+    world.set_source("s.fsty", sheet).unwrap();
+    for (name, title) in [("part", "exam.part"), ("figure", "figure")] {
+        let at = sheet.find(name).unwrap() + 2;
+        let found = hover::hover(&world, "s.fsty", at).unwrap();
+        assert!(found.text.contains(&format!("`{title}`")), "{}", found.text);
+    }
+}
+
+#[test]
+fn align_areas_shows_its_values_in_a_slide_layout() {
+    let mut world = World::new(&format!("{MANIFEST}styles = [\"s.fsty\"]\n")).unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    let sheet = "slide-layout \"L\" { align-areas: center; body: area(5%, 5%, 40%, 90%); }\n\
+                 p { align-areas: center; }\n";
+    world.set_source("s.fsty", sheet).unwrap();
+    let at = sheet.find("align-areas").unwrap() + 2;
+    let found = hover::hover(&world, "s.fsty", at).unwrap();
+    assert_eq!(&sheet[found.range.clone()], "align-areas");
+    assert!(
+        found
+            .text
+            .starts_with("`align-areas`: `auto`, `start`, `center`, `end`"),
+        "{}",
+        found.text
+    );
+    // It is no property of a rule.
+    let at = sheet.rfind("align-areas").unwrap() + 2;
+    assert!(hover::hover(&world, "s.fsty", at).is_none());
 }

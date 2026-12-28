@@ -327,7 +327,7 @@ impl Builder<'_> {
             }
         }
         for pseudo in compound.pseudos.make_mut() {
-            if let Pseudo::Has(inner) = pseudo {
+            if let Pseudo::Has(inner) | Pseudo::Not(inner) = pseudo {
                 keep &= self.resolve(host, inner);
             }
         }
@@ -535,7 +535,10 @@ fn rule_call(blocks: &[Block], rule: &Rule, props: &Properties) -> String {
     for d in &rule.declarations {
         let name = props.get(d.prop).name.to_string();
         match &d.value {
-            DeclValue::Value(value) => decls.push(format!("({name:?}, {})", declared(value))),
+            // The sheets compiled ahead of time draw nothing in furniture.
+            DeclValue::Value(value) | DeclValue::Drawn(value, _) => {
+                decls.push(format!("({name:?}, {})", declared(value)));
+            }
             DeclValue::Template(node) => {
                 templates.push(format!("({name:?}, {:?})", node.full_text().as_str()));
             }
@@ -626,7 +629,10 @@ fn compound_code(compound: &Compound) -> String {
             Pseudo::Last => "Pseudo::Last".to_string(),
             Pseudo::Nth(n) => format!("Pseudo::Nth({n})"),
             Pseudo::NthCol(n) => format!("Pseudo::NthCol({n})"),
+            Pseudo::NthRow(n) => format!("Pseudo::NthRow({n})"),
+            Pseudo::Header => "Pseudo::Header".to_owned(),
             Pseudo::Has(inner) => format!("Pseudo::Has(Box::new({}))", compound_code(inner)),
+            Pseudo::Not(inner) => format!("Pseudo::Not(Box::new({}))", compound_code(inner)),
             Pseudo::Left => "Pseudo::Left".to_string(),
             Pseudo::Right => "Pseudo::Right".to_string(),
         })

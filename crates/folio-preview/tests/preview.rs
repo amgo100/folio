@@ -15,7 +15,7 @@ use common::{
 use crossbeam_channel::{Receiver, unbounded};
 use folio_preview::{Event, Options, Outputs, Preview, Update};
 use folio_render::wire;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{self, Message, WebSocket};
@@ -1170,6 +1170,41 @@ fn a_font_change_sends_every_page_again() {
     );
 }
 
+/// So does one in a package's fonts (#2045), also where the file keeps its
+/// names and its length, which leaves the pages' hashes as they were.
+#[test]
+fn a_package_font_change_sends_every_page_again() {
+    let dir = project("exam");
+    let manifest = dir.path().join("folio.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let declared = format!("{text}\n[components]\n\"@school/theme\" = {{ path = \"theme\" }}\n");
+    std::fs::write(&manifest, declared).unwrap();
+    let theme = dir.path().join("theme");
+    std::fs::create_dir_all(theme.join("fonts")).unwrap();
+    std::fs::write(
+        theme.join("folio-package.toml"),
+        "[package]\nname = \"@school/theme\"\nversion = \"1.0.0\"\nfolio-component = \"1\"\n\
+         edition = \"2027\"\n",
+    )
+    .unwrap();
+    std::fs::write(theme.join("lib.fol"), "").unwrap();
+    let mut font = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../folio-fonts/bundled/NewCM10-Regular.otf"),
+    )
+    .unwrap();
+    font.push(0);
+    let file = theme.join("fonts/Regular.otf");
+    std::fs::write(&file, &font).unwrap();
+
+    let (preview, events) = start(dir.path(), |o| o.watch(false));
+    let first = updated(&events, |u| u.pages > 0);
+    *font.last_mut().unwrap() = 1;
+    std::fs::write(&file, &font).unwrap();
+    preview.changed([&file]);
+    let next = updated(&events, |u| u.revision > first.revision);
+    assert_eq!(next.lists, (0..next.pages).collect::<Vec<_>>());
+}
+
 /// Reads text messages until one of `kind`, skipping revisions.
 fn message_of(ws: &mut WebSocket<TcpStream>, kind: &str) -> Value {
     loop {
@@ -1381,7 +1416,7 @@ fn long_project(sections: usize) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("folio.toml"),
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.7\"\n\
          lang = \"en\"\n",
     )
     .unwrap();
@@ -1952,7 +1987,7 @@ fn versioned_project() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("folio.toml"),
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.7\"\n\
          lang = \"en\"\nversions = [\"A\", \"B\"]\n",
     )
     .unwrap();
@@ -1994,6 +2029,57 @@ fn the_first_version_is_previewed_with_every_versions_diagnostics() {
         "{:?}",
         failed.banner
     );
+    preview.stop();
+}
+
+#[test]
+fn a_strict_project_previews_a_missing_image_and_writes_no_file() {
+    let dir = project("exam");
+    let main = dir.path().join("main.fol");
+    let mut text = std::fs::read_to_string(&main).unwrap();
+    text.push_str("\n#image(\"nowhere.png\", alt: \"A ball\")\n");
+    std::fs::write(&main, text).unwrap();
+    let manifest = dir.path().join("folio.toml");
+    let mut text = std::fs::read_to_string(&manifest).unwrap();
+    assert!(!text.contains("[formatting]"));
+    text.push_str("\n[formatting]\nmode = \"strict\"\n");
+    std::fs::write(&manifest, text).unwrap();
+    // Whether each build handed over has errors, which leave it unwritten.
+    let handed: Arc<Mutex<Vec<bool>>> = Arc::default();
+    let sink = handed.clone();
+    let (preview, events) = start(dir.path(), |o| {
+        o.watch(false)
+            .idle(Duration::from_millis(200))
+            .on_outputs(move |outputs: &Outputs| {
+                let mut sink = sink.lock().unwrap();
+                sink.extend(
+                    outputs
+                        .outputs
+                        .iter()
+                        .map(|(o, _)| o.result.as_ref().unwrap().has_errors()),
+                );
+            })
+    });
+    let nowhere = |update: &Update| -> Vec<folio::Severity> {
+        update
+            .diagnostics
+            .iter()
+            .filter(|d| d.message.contains("nowhere"))
+            .map(|d| d.severity)
+            .collect()
+    };
+    let first = updated(&events, |u| u.pages > 0);
+    assert_eq!(nowhere(&first), [folio::Severity::Warning], "{first:?}");
+    // The files are refused, and the preview says why.
+    let second = updated(&events, |u| u.revision == first.revision);
+    assert_eq!(
+        nowhere(&second),
+        [folio::Severity::Warning, folio::Severity::Error],
+        "{second:?}"
+    );
+    let handed = handed.lock().unwrap();
+    assert!(!handed.is_empty());
+    assert!(handed.iter().all(|errors| *errors), "{handed:?}");
     preview.stop();
 }
 
@@ -2066,7 +2152,7 @@ fn svg_text_project() -> tempfile::TempDir {
     let root = dir.path();
     std::fs::write(
         root.join("folio.toml"),
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.7\"\n\
          lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n",
     )
     .unwrap();
@@ -2159,7 +2245,7 @@ fn the_preview_leaves_out_the_layout_details_plain_check_leaves_out() {
     // SPEC §7.9, §12.2: the preview shows the diagnostics of plain `folio
     // check`, without underfull lines, in the previewed version and in the
     // variant's other versions, whose diagnostics are merged with them.
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.7\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\nversions = [\"A\", \"B\"]\n";
     let style = "page { page-size: A6; }\n\
                  doc { font: \"Source Serif 4\"; justify: true; }\n\
@@ -2240,7 +2326,7 @@ fn a_changed_grid_is_sent_without_pages() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("folio.toml"),
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.7\"\n\
          lang = \"en\"\nstyles = [\"main.fsty\"]\n",
     )
     .unwrap();
@@ -2392,7 +2478,7 @@ fn a_presentation_sends_its_slides_ahead() {
     let mut ws = present_socket(&presenter);
     let (mut slides, mut lists) = (Vec::new(), 0);
     let deck = present_message(&mut ws, "deck", &mut slides, &mut lists);
-    assert_eq!(deck["protocol"], 3);
+    assert_eq!(deck["protocol"], 4);
     assert_eq!(deck["variant"], "slides");
     assert_eq!(deck["steps"].as_array().unwrap().len(), 20);
     // The first slide and the next, before the place shown.
@@ -2424,6 +2510,70 @@ fn a_presentation_sends_its_slides_ahead() {
         .unwrap();
     let last = present_message(&mut other, "state", &mut seen, &mut count);
     assert_eq!(last["slide"], 19);
+    presenter.stop();
+}
+
+#[test]
+fn a_presentation_shows_every_page_of_a_long_slide() {
+    // `tests/corpus/longslides` (#2044, D-2044-1).
+    let presenter = present_corpus("longslides");
+    let mut ws = present_socket(&presenter);
+    let (mut slides, mut lists) = (Vec::new(), 0);
+    present_message(&mut ws, "state", &mut slides, &mut lists);
+    let mut go = |to: Value, slide: u64, step: u64, part: u64| {
+        ws.send(Message::text(to.to_string())).unwrap();
+        loop {
+            let state = present_message(&mut ws, "state", &mut slides, &mut lists);
+            if (&state["slide"], &state["step"], &state["part"])
+                == (&json!(slide), &json!(step), &json!(part))
+            {
+                return;
+            }
+        }
+    };
+    // A page of a step, the last place of a step for a page past it, also
+    // of a slide not laid out yet, and the first without a page.
+    go(
+        json!({"type": "go", "slide": 1, "step": 2, "part": 1}),
+        1,
+        2,
+        1,
+    );
+    go(
+        json!({"type": "go", "slide": 3, "step": 1, "part": u32::MAX}),
+        3,
+        1,
+        1,
+    );
+    go(json!({"type": "go", "slide": 2, "step": 1}), 2, 1, 0);
+    // The slider is out of sight on the first page, and on the second.
+    let (views, _) = views_until(&mut ws, |v| v["slide"] == 2 && v["part"] == 0);
+    assert_eq!(views["elements"][0]["hidden"], true);
+    assert_eq!(views["mirror"], json!([]));
+    assert_eq!(views["regions"], json!([]));
+    ws.send(Message::text(
+        json!({"type": "go", "slide": 2, "step": 1, "part": 1}).to_string(),
+    ))
+    .unwrap();
+    let (views, _) = views_until(&mut ws, |v| v["slide"] == 2 && v["part"] == 1);
+    assert_eq!(views["elements"][0]["hidden"], false);
+    assert_eq!(views["regions"].as_array().unwrap().len(), 1);
+    presenter.stop();
+}
+
+#[test]
+fn a_presentation_turns_the_pages_of_a_long_slide_in_chromium() {
+    // The audience and presenter views in Chromium (`tests/present.cjs
+    // pages`). Needs Node.js with Playwright and its Chromium.
+    if !playwright() {
+        eprintln!("skipped: Node.js with Playwright is not installed");
+        return;
+    }
+    let presenter = present_corpus("longslides");
+    node(
+        "present.cjs",
+        &["pages", &presenter.url(), &presenter.presenter_url()],
+    );
     presenter.stop();
 }
 
@@ -2604,7 +2754,7 @@ fn controls_project() -> tempfile::TempDir {
     std::fs::write(
         dir.path().join("folio.toml"),
         "[components]\ninputs = {}\n\"@school/clock\" = { path = \"clock\" }\n\n\
-         [project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         [project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.7\"\n\
          lang = \"en-GB\"\n\n[variants.slides]\ntargets = [\"pdf\"]\n",
     )
     .unwrap();
@@ -2732,7 +2882,9 @@ fn a_presentation_runs_its_controls_by_mouse_and_keyboard() {
     let send = |ws: &mut WebSocket<TcpStream>, text: &str| ws.send(Message::text(text)).unwrap();
     // Every control of the first slide is placed, and named in the mirror.
     let (first, page) = views_until(&mut ws, |v| v["slide"] == 0);
-    assert!(page.is_none(), "the controls start at their defaults");
+    // At their defaults, they paint the slider's track alone.
+    let page = page.expect("the slider's track");
+    assert!(page_paths(&page).len() >= 2);
     let elements = first["elements"].as_array().unwrap();
     assert_eq!(elements.len(), 6);
     let roles: Vec<&str> = first["mirror"]
@@ -2780,10 +2932,10 @@ fn a_presentation_runs_its_controls_by_mouse_and_keyboard() {
     assert!(page.is_some(), "the slider's new value is painted");
     assert_eq!(mirror_item(&dragged, "slider", 0)["text"], "80 deg");
 
-    // The keyboard: Tab to the slider, the left arrow; Tab to the stepper,
+    // The keyboard: the slider kept the focus, though the drag ended past
+    // its box (#2120), and takes the left arrow; Tab to the stepper,
     // the up arrow; Tab to the toggle, Space; Tab to the choice, the right
     // arrow; Tab to the button, Enter, which starts the countdown.
-    send(&mut ws, r#"{"type":"tab","back":false}"#);
     send(&mut ws, r#"{"type":"key","key":"ArrowLeft"}"#);
     let (v, _) = views_until(&mut ws, |v| mirror_item(v, "slider", 0)["now"] == 79.0);
     assert_eq!(mirror_item(&v, "slider", 0)["focused"], true);
@@ -2929,6 +3081,16 @@ fn a_presentation_repaints_its_live_region_as_a_slider_moves() {
     // The angle slider, moved by the keyboard, a degree at a time: each
     // move repaints the graph.
     send(&mut ws, r#"{"type":"tab","back":false}"#);
+    // The region's drawing alone: the sliders' tracks, above it, move at
+    // once.
+    let region_paths = |page: &[u8]| -> Vec<folio_render::PathShape> {
+        let mut paths = page_paths(page);
+        paths.retain(|p| match p.segments.first() {
+            Some(folio_render::Segment::MoveTo(at)) => f64::from(at.y) >= rect[1],
+            _ => true,
+        });
+        paths
+    };
     // A move soon after the last rendering waits out its frame, and the
     // page that shows it follows.
     let mut paths: Vec<Vec<folio_render::PathShape>> = Vec::new();
@@ -2937,7 +3099,7 @@ fn a_presentation_repaints_its_live_region_as_a_slider_moves() {
         loop {
             let (_, page) = views_until(&mut ws, |v| mirror_item(v, "slider", 0)["now"] == angle);
             let Some(page) = page else { continue };
-            let now = page_paths(&page);
+            let now = region_paths(&page);
             if paths.last() != Some(&now) {
                 paths.push(now);
                 break;
@@ -2949,7 +3111,7 @@ fn a_presentation_repaints_its_live_region_as_a_slider_moves() {
     // Back to a value it showed: the same page, from the region's cache.
     send(&mut ws, r#"{"type":"key","key":"ArrowRight"}"#);
     let (_, page) = views_until(&mut ws, |v| mirror_item(v, "slider", 0)["now"] == 43.0);
-    assert_eq!(page_paths(&page.unwrap()), paths[1]);
+    assert_eq!(region_paths(&page.unwrap()), paths[1]);
     presenter.stop();
 }
 
@@ -2996,7 +3158,7 @@ fn a_presentation_clips_a_live_region_that_outgrows_its_box_and_warns() {
     std::fs::write(
         dir.path().join("folio.toml"),
         "[components]\ninputs = {}\n\n\
-         [project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         [project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.7\"\n\
          lang = \"en-GB\"\n\n[variants.slides]\ntargets = [\"pdf\"]\n",
     )
     .unwrap();
@@ -3070,7 +3232,7 @@ fn a_presentation_sends_its_animation_once_and_then_events() {
     ws.send(Message::text(r#"{"type":"go","slide":2,"step":1,"seq":1}"#))
         .unwrap();
     // The table: 60 frames a second of its 4 s, the drawing's place in the
-    // slide's one step, and a binary message per frame but the last, the
+    // one page of the slide's one step, and a binary message per frame but the last, the
     // final state, which the layout draws.
     let mut frames = std::collections::BTreeSet::new();
     let table = loop {
@@ -3092,7 +3254,7 @@ fn a_presentation_sends_its_animation_once_and_then_events() {
     assert_eq!(animation["duration"], 4_000_000);
     assert_eq!(animation["start"], 1);
     assert_eq!(animation["frames"], 240);
-    let place = animation["steps"][0][0].as_array().expect("a place");
+    let place = animation["steps"][0][0][0].as_array().expect("a place");
     assert_eq!(place.len(), 4);
     let id = animation["id"].clone();
     while frames.len() < 240 {
@@ -3129,7 +3291,7 @@ fn a_presentation_sends_its_animation_once_and_then_events() {
     assert_eq!(views["page"], false);
     let running = &views["animations"][0];
     assert_eq!(running["id"], id);
-    assert_eq!(running["places"][0], animation["steps"][0][0]);
+    assert_eq!(running["places"][0], animation["steps"][0][0][0]);
     assert!(views["now"].as_u64().unwrap() >= views["clock"].as_u64().unwrap());
     assert!(running["elapsed"].as_u64().unwrap() < 1_000_000);
     // While it runs, no views and no painted page are sent, only the
@@ -3240,6 +3402,31 @@ fn a_presentation_acknowledges_each_window_s_messages() {
         (Some(true), Some(2))
     );
     presenter.stop();
+}
+
+#[test]
+fn a_strict_deck_with_a_missing_image_is_not_presented() {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.1.0-alpha.7\"\n\n[variants.deck]\ntargets = [\"live\"]\n";
+    let deck = "#slide[\n= Balls\n\n#image(\"nowhere.png\", alt: \"A ball\")\n]\n";
+    std::fs::write(dir.path().join("main.fol"), deck).unwrap();
+    let start = |manifest: &str| {
+        std::fs::write(dir.path().join("folio.toml"), manifest).unwrap();
+        let options = folio_preview::present::PresentOptions::new(dir.path());
+        folio_preview::present::Presenter::start(options)
+    };
+    // A draft is presented with the box.
+    start(manifest).unwrap().stop();
+    let strict = format!("{manifest}\n[formatting]\nmode = \"strict\"\n");
+    let error = start(&strict).err().unwrap();
+    let missing: Vec<_> = error
+        .diagnostics
+        .iter()
+        .filter(|d| d.message.contains("nowhere"))
+        .map(|d| d.severity)
+        .collect();
+    assert_eq!(missing, [folio::Severity::Error]);
 }
 
 #[test]

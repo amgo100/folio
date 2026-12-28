@@ -8,7 +8,7 @@
   "main": "dist/main/main.js",
   "scripts": {
     "build": "npm run typecheck && node --disable-warning=ExperimentalWarning scripts/build.mjs",
-    "check": "npm run build && node --test test/*.test.mjs",
+    "check": "npm run build && node --import ./test/lib.mjs --test test/*.test.mjs",
     "start": "electron .",
     "smoke": "node scripts/smoke.mjs",
     "e2e": "node --test --test-concurrency=1 e2e/*.test.mjs",

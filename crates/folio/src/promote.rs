@@ -420,18 +420,17 @@ fn promote_found(
             if !folio_component::is_ident(name) {
                 return Err(PromoteError::BadClass(name.clone()));
             }
-            let styles = &manifest.project.styles;
+            let mut styles = folio_core::package::own_styles(manifest, &manifest.project.styles);
             let sheet: EcoString = match sheet {
                 Some(path) => {
-                    if !styles.iter().any(|s| s.v.as_str() == path.as_str()) {
+                    if !styles.any(|s| s.as_str() == path.as_str()) {
                         return Err(PromoteError::NoSheet(Some(path.clone())));
                     }
                     path.clone()
                 }
                 None => styles
-                    .first()
+                    .next()
                     .ok_or(PromoteError::NoSheet(None))?
-                    .v
                     .as_str()
                     .into(),
             };
@@ -774,13 +773,7 @@ fn scoped_rule(node: &LinkedNode<'_>) -> Moved {
         .get()
         .cast::<ast::ScopedRule<'_>>()
         .expect("a scoped rule");
-    let scopes: Vec<EcoString> = rule
-        .scopes()
-        .map(|scope| {
-            let names: Vec<&str> = scope.names().map(|n| n.get().as_str()).collect();
-            eco_format!("{} {}", scope.kind(), names.join(", "))
-        })
-        .collect();
+    let scopes: Vec<EcoString> = rule.scopes().map(ast::RuleScope::text).collect();
     // Several scopes nest, one block each.
     let scope = (!scopes.is_empty()).then(|| scopes.join(";").into());
     let selectors: Vec<EcoString> = rule
@@ -1281,8 +1274,7 @@ fn write_rules(moved: &Moved, selector: Option<&str>) -> EcoString {
         let depth = scopes.len();
         let mut rule = EcoString::new();
         for (i, scope) in scopes.iter().enumerate() {
-            let (kind, names) = scope.split_once(' ').unwrap_or((scope, ""));
-            rule.push_str(&eco_format!("{}@{kind} {names} {{\n", indent(i)));
+            rule.push_str(&eco_format!("{}@{scope} {{\n", indent(i)));
         }
         rule.push_str(&eco_format!(
             "{}{} {{\n",

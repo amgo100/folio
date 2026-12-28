@@ -19,14 +19,18 @@
 //! the project again (its outline, thumbnails, fonts and painted pages)
 //! with an error that asks for the deck to be opened again.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 
-use folio::live::{Animations, Dynamics, LiveSlide, Outline, Presentation, Regions};
-use folio::{
-    Abs, BuildKey, Diagnostic, FontFile, FontOrigin, Name, Point, Target, World, WorldBuilder,
+use folio::live::{
+    Animations, Dynamics, LiveSlide, Outline, Position, Presentation, Regions, SlideEffects,
 };
-use folio_component::{Key, PointerKind, SessionTime, Value, View};
-use folio_render::DisplayList;
+use folio::{
+    Abs, BuildKey, Diagnostic, Failed, FileKind, FileRead, FontFile, FontOrigin, Name, Point,
+    ProjectPath, Target, World, WorldBuilder,
+};
+use folio_component::{Image, SessionTime, Value, View};
+use folio_render::{Command, DisplayList};
 use folio_runtime::Session;
 use serde::Serialize;
 
@@ -124,6 +128,35 @@ pub struct Built {
     /// document's `export` writes them (`docs/diagnostics-json.md`);
     /// `None` for other targets and for a build with errors.
     pub report: Option<String>,
+    /// Every file the build read, or tried to read, for a host that must
+    /// not write an output over one ([`Host::files_read`] has those of the
+    /// other builds; #1826).
+    pub files: Vec<ReadFile>,
+}
+
+/// A file of the project a build read, or tried to read.
+#[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize)]
+pub struct ReadFile {
+    /// Its path in the project.
+    pub path: String,
+    /// What it was read as: `content`, `stylesheet`, `data`, `image` or
+    /// `template`, a Word or PowerPoint template.
+    pub kind: &'static str,
+}
+
+impl From<&FileRead> for ReadFile {
+    fn from(read: &FileRead) -> Self {
+        Self {
+            path: read.path.as_str().to_owned(),
+            kind: match read.kind {
+                FileKind::Content => "content",
+                FileKind::Stylesheet => "stylesheet",
+                FileKind::Data => "data",
+                FileKind::Image => "image",
+                FileKind::Template => "template",
+            },
+        }
+    }
 }
 
 impl Host {
@@ -202,6 +235,27 @@ impl Host {
     pub fn set_manifest(&mut self, text: &str) -> HostResult<()> {
         self.release_decks();
         self.world.set_manifest(text).map_err(project_errors)
+    }
+
+    /// Builds another content file of the project than the one its
+    /// `folio.toml` names as `project.entry`, or that one again with `None`
+    /// ([`World::set_entry`]): one document of a project that holds several.
+    /// It stays chosen when the manifest is replaced. Fails, changing
+    /// nothing, for a path that is not a content file's, and where the
+    /// output path does not keep the documents' outputs apart.
+    pub fn set_entry(&mut self, path: Option<&str>) -> HostResult<()> {
+        let entry = path
+            .map(ProjectPath::content_file)
+            .transpose()
+            .map_err(|e| error(e.to_string()))?;
+        self.release_decks();
+        self.world.set_entry(entry).map_err(project_errors)
+    }
+
+    /// The content file the project's builds start from: the one chosen
+    /// with [`Host::set_entry`], or the one `folio.toml` names.
+    pub fn entry(&self) -> &str {
+        self.world.manifest().project.entry.v.as_str()
     }
 
     /// Replaces the lockfile, or removes it with `None`.
@@ -287,6 +341,7 @@ impl Host {
             &key,
             compiled.output.map(|b| b.to_vec()),
             &compiled.diagnostics,
+            &compiled.files,
         ))
     }
 
@@ -316,9 +371,52 @@ impl Host {
                     &out.build,
                     compiled.output.map(|b| b.to_vec()),
                     &compiled.diagnostics,
+                    &compiled.files,
                 ))
             })
             .collect()
+    }
+
+    /// The files that evaluating any build the manifest declares reads, or
+    /// tries to read, each once: the sources, and the data files and
+    /// images its content names ([`folio::sources_read`]), with the
+    /// overrides sheet. A host exports one build at a time, and its output
+    /// must not replace what only another build reads, as `folio build`
+    /// refuses it (#1826). The images and Office templates that only a
+    /// stylesheet names are not among them, as finding them takes a whole
+    /// compile: a build's own [`Built::files`] has them.
+    pub fn files_read(&self) -> HostResult<Vec<ReadFile>> {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        // Evaluation does not depend on the target.
+        let mut evaluated = HashSet::new();
+        for build in self.world.versioned_builds() {
+            if !evaluated.insert((build.variant.clone(), build.version.clone())) {
+                continue;
+            }
+            let files = match folio::sources_read(&self.world, &build) {
+                Ok((files, _)) => files,
+                // A build that fails inside the compiler writes nothing and
+                // must not keep the others from being exported.
+                Err(Failed::Internal(_)) => continue,
+                Err(Failed::Cancelled) => return Err(cancelled()),
+            };
+            for file in files.iter().map(ReadFile::from) {
+                if seen.insert(file.path.clone()) {
+                    out.push(file);
+                }
+            }
+        }
+        if let Some(sheet) = &self.world.manifest().formatting.overrides_sheet {
+            let path = sheet.v.as_str().to_owned();
+            if seen.insert(path.clone()) {
+                out.push(ReadFile {
+                    path,
+                    kind: "stylesheet",
+                });
+            }
+        }
+        Ok(out)
     }
 
     /// The deck of a variant for the live target, at the project as it
@@ -375,6 +473,7 @@ pub(crate) fn built(
     key: &BuildKey,
     output: Option<Vec<u8>>,
     diagnostics: &[Diagnostic],
+    files: &[FileRead],
 ) -> Built {
     let has_errors = diagnostics.iter().any(Diagnostic::is_error);
     // The report comes from the write that made the output, so it costs
@@ -399,6 +498,7 @@ pub(crate) fn built(
             &crate::version::with_pin_warning(world, diagnostics),
         ),
         report,
+        files: files.iter().map(ReadFile::from).collect(),
     }
 }
 
@@ -440,11 +540,11 @@ fn project_errors(errors: Vec<folio::ProjectError>) -> HostError {
     error(lines.join("\n"))
 }
 
-pub(crate) fn failed(failed: folio::Failed) -> HostError {
+pub(crate) fn failed(failed: Failed) -> HostError {
     match failed {
         // One error for a cancellation, whatever stage it stopped, so that
         // a host can tell it from a failure ([`crate::jobs::is_cancelled`]).
-        folio::Failed::Cancelled => cancelled(),
+        Failed::Cancelled => cancelled(),
         failed => error(failed.to_string()),
     }
 }
@@ -502,7 +602,8 @@ pub struct ElementView {
     pub label: Option<String>,
     /// Its reserved box on the slide in points: x, y, width, height.
     pub rect: [f64; 4],
-    /// Whether the step shown hides it.
+    /// Whether it is out of sight: the step shown hides it, or it stands on
+    /// another page of the step than the one shown.
     pub hidden: bool,
     /// Whether it has the focus.
     pub focused: bool,
@@ -524,6 +625,8 @@ pub struct Views {
     pub slide: usize,
     /// Its step, counted from 1.
     pub step: u32,
+    /// The page of the step on screen, counted from 0.
+    pub part: usize,
     /// The session's time in microseconds.
     pub now: u64,
     /// Its dynamic elements, in document order.
@@ -562,6 +665,45 @@ pub struct Deck {
     /// The `#animate` timelines, which the session is given again when
     /// the deck is opened again.
     timelines: Vec<(folio_runtime::ElementId, folio_runtime::Timeline)>,
+    /// The pictures that lists encoded by [`Naming::Named`] name.
+    pictures: Pictures,
+}
+
+/// Whether an encoded display list holds its pictures' files.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum Naming {
+    /// It does, each time it draws one.
+    Whole,
+    /// It names them by content hash, and [`Deck::picture`] gives the
+    /// files: for a host that sends its windows each picture once (#2121).
+    Named,
+}
+
+impl Naming {
+    /// [`Naming::Named`] where a caller asks for it.
+    pub fn named(named: bool) -> Self {
+        if named { Self::Named } else { Self::Whole }
+    }
+}
+
+/// The pictures a deck's lists have named, by picture id.
+#[derive(Debug, Default)]
+struct Pictures(HashMap<String, Image>);
+
+impl Pictures {
+    /// Encodes a list, keeping the pictures it names.
+    fn encode(&mut self, list: &DisplayList, naming: Naming) -> Vec<u8> {
+        if naming == Naming::Whole {
+            return folio_render::wire::encode(list);
+        }
+        for item in &list.items {
+            if let Command::Image(item) = &item.command {
+                let id = folio_render::wire::picture_id(&item.image);
+                self.0.entry(id).or_insert_with(|| item.image.clone());
+            }
+        }
+        folio_render::wire::encode_with(list, |_| true)
+    }
 }
 
 impl Deck {
@@ -605,12 +747,13 @@ impl Deck {
         presentation
             .prepare(&world, 0)
             .map_err(|mut slides| failed(slides.remove(0).1))?;
+        let first = presentation.at_slide(0);
+        session.go_to_part(first.slide, first.step, first.part);
         // The fonts the lists name, read now so that a deck an edit made
         // stale still draws what it holds.
         let fonts = std::sync::OnceLock::new();
         let _ = fonts.set(font_table(&world, presentation.variant())?);
-        let mut seen: std::collections::HashMap<folio::NodeId, usize> =
-            std::collections::HashMap::new();
+        let mut seen: HashMap<folio::NodeId, usize> = HashMap::new();
         let nodes = presentation
             .slides()
             .slides
@@ -635,6 +778,7 @@ impl Deck {
             fonts,
             nodes,
             timelines,
+            pictures: Pictures::default(),
         }))
     }
 
@@ -674,9 +818,14 @@ impl Deck {
         session.set_timelines(self.timelines.clone());
         self.session = session;
         self.follow();
+        // The edit may have moved what the page shown held to another.
+        if let Some(at) = self.position() {
+            let at = self.presentation.settled(at);
+            self.session.go_to_part(at.slide, at.step, at.part);
+        }
     }
 
-    /// Moves the session to the first step of the slide a label names: a
+    /// Moves the session to the first place of the slide a label names: a
     /// `#slide` with the label or holding the element that has it, or the
     /// heading of a deck section, whose header slide or first slide it
     /// moves to (`folio::live::labelled_slide`, #1383); whether it moved.
@@ -689,7 +838,7 @@ impl Deck {
             folio::live::labelled_slide(world, variant.as_ref(), label).map_err(failed)
         })?;
         match slide {
-            Some(slide) => Ok(self.go_to(slide, 1)),
+            Some(slide) => Ok(self.go_to(slide, 1, 0)),
             None => Err(error(format!(
                 "no slide or deck section of the deck has the label <{}>",
                 label.trim_start_matches('<').trim_end_matches('>')
@@ -775,9 +924,12 @@ impl Deck {
     /// where they are not laid out yet, and lets go of the others: what
     /// the session moving asks for. A stale deck keeps what it holds.
     fn follow(&mut self) {
-        let Some((slide, _)) = self.session.current() else {
-            return;
-        };
+        if let Some((slide, _)) = self.session.current() {
+            self.lay_out_around(slide);
+        }
+    }
+
+    fn lay_out_around(&mut self, slide: usize) {
         let slot = self.world.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(world) = &slot.world {
             // A slide that cannot be laid out stays without its layouts,
@@ -800,6 +952,11 @@ impl Deck {
     /// The display lists of a step of a slide (slides counted from 0,
     /// steps from 1), as the live target lays it out.
     pub fn step(&mut self, slide: usize, step: u32) -> HostResult<StepLists> {
+        self.step_with(slide, step, Naming::Whole)
+    }
+
+    /// [`Self::step`], its lists with their pictures' files or naming them.
+    pub fn step_with(&mut self, slide: usize, step: u32, naming: Naming) -> HostResult<StepLists> {
         let laid = self.laid(slide)?;
         self.check_step(&laid, step)?;
         let layout = laid.at(step);
@@ -813,22 +970,35 @@ impl Deck {
             lists: layout
                 .lists
                 .iter()
-                .map(|l| folio_render::wire::encode(l))
+                .map(|l| self.pictures.encode(l, naming))
                 .collect(),
         })
     }
 
-    /// A PNG of the first page of a step, `width` pixels wide (at most
-    /// [`MAX_THUMBNAIL`]), on white: a thumbnail of the step as the live
+    /// The effects of a slide's step changes and its transition, which a
+    /// host's windows play (SPEC §11.4, #2119): they name the items of the
+    /// slide's display lists as [`Self::step`] gives them.
+    pub fn effects(&mut self, slide: usize) -> HostResult<SlideEffects> {
+        Ok(SlideEffects::of(&*self.laid(slide)?))
+    }
+
+    /// A PNG of a page of a step, counted from 0, `width` pixels wide (at
+    /// most [`MAX_THUMBNAIL`]), on white: a thumbnail of the page as the live
     /// target lays it out.
-    pub fn thumbnail(&mut self, slide: usize, step: u32, width: u32) -> HostResult<Vec<u8>> {
+    pub fn thumbnail(
+        &mut self,
+        slide: usize,
+        step: u32,
+        part: usize,
+        width: u32,
+    ) -> HostResult<Vec<u8>> {
         let laid = self.laid(slide)?;
         self.check_step(&laid, step)?;
         let list = laid
             .at(step)
             .lists
-            .first()
-            .ok_or_else(|| error("the step has no page"))?;
+            .get(part)
+            .ok_or_else(|| error(format!("the step has no page {part}")))?;
         self.png(list, width)
     }
 
@@ -895,13 +1065,21 @@ impl Deck {
         self.presentation.variant()
     }
 
-    /// How many steps a slide has, at least 1; `None` past the last.
-    pub(crate) fn steps_of(&self, slide: usize) -> Option<u32> {
-        self.presentation
-            .slides()
-            .slides
-            .get(slide)
-            .map(|s| s.steps.max(1))
+    /// Where the session stands: the slide, step and page shown.
+    pub(crate) fn position(&self) -> Option<Position> {
+        let (slide, step) = self.session.current()?;
+        Some(Position {
+            slide,
+            step,
+            part: self.session.part(),
+        })
+    }
+
+    /// The place the next press shows, or `None` at the deck's last.
+    pub(crate) fn next(&self) -> Option<Position> {
+        let at = self.position()?;
+        let next = self.presentation.forward(at);
+        (next != self.presentation.settled(at)).then_some(next)
     }
 
     /// The size of a slide's pages in points.
@@ -913,25 +1091,54 @@ impl Deck {
 
     // ---- The session (SPEC §10.5) ----
 
-    /// Moves the session to a step of a slide; whether it moved.
-    pub fn go_to(&mut self, slide: usize, step: u32) -> bool {
-        let moved = self.session.go_to(slide, step);
-        self.follow();
-        moved
+    /// Moves the session to a page of a step of a slide, the pages of a step
+    /// counted from 0; whether it moved. A page that the presentation does
+    /// not stop at on that step gives the last place before that shows it
+    /// ([`LiveSlide::showing`]); without a page, the step's first place.
+    pub fn go_to(&mut self, slide: usize, step: u32, part: impl Into<Option<usize>>) -> bool {
+        let slides = self.presentation.slides();
+        let steps = slides.slides.get(slide).map(|s| s.steps.max(1));
+        if !steps.is_some_and(|steps| (1..=steps).contains(&step)) {
+            return false;
+        }
+        self.lay_out_around(slide);
+        let part = part.into();
+        let at = part.and_then(|part| Some(self.presentation.slide(slide)?.showing(step, part)));
+        self.move_to(at.unwrap_or(Position {
+            slide,
+            step,
+            part: part.unwrap_or(0),
+        }))
     }
 
-    /// The next step; whether it moved.
+    /// The next place (SPEC §11.4, D-2044-1): the next step, or the next page
+    /// of a slide longer than its page; whether it moved.
     pub fn forward(&mut self) -> bool {
-        let moved = self.session.forward();
-        self.follow();
-        moved
+        match self.position() {
+            Some(at) => self.move_to(self.presentation.forward(at)),
+            None => false,
+        }
     }
 
-    /// The step before; whether it moved.
+    /// The place before; whether it moved.
     pub fn back(&mut self) -> bool {
-        let moved = self.session.back();
-        self.follow();
-        moved
+        match self.position() {
+            Some(at) => self.move_to(self.presentation.back(at)),
+            None => false,
+        }
+    }
+
+    /// Lays out the slides around the one moved to, which says where on it
+    /// the presentation stops, and moves there.
+    fn move_to(&mut self, at: Position) -> bool {
+        self.lay_out_around(at.slide);
+        let at = self.presentation.settled(at);
+        // A slide that cannot be laid out shows its first page, if any.
+        let part = match self.presentation.slide(at.slide) {
+            Some(_) => at.part,
+            None => 0,
+        };
+        self.session.go_to_part(at.slide, at.step, part)
     }
 
     /// Moves the session clock on to a time in microseconds since the
@@ -944,7 +1151,7 @@ impl Deck {
     /// Pointer input at a point of the slide shown, in points: `kind` is
     /// `down`, `move`, `up` or `click`.
     pub fn pointer(&mut self, kind: &str, x: f64, y: f64) -> HostResult<()> {
-        let kind = pointer_kind(kind)
+        let kind = folio_runtime::pointer_named(kind)
             .ok_or_else(|| error(format!("`{kind}` is not down, move, up or click")))?;
         self.session
             .pointer(kind, Point::new(Abs::pt(x), Abs::pt(y)));
@@ -954,7 +1161,8 @@ impl Deck {
     /// A key for the focused element, named as the DOM's
     /// `KeyboardEvent.key` names it (`Enter`, `ArrowLeft`, `a`, …).
     pub fn key(&mut self, name: &str) -> HostResult<()> {
-        let key = key(name).ok_or_else(|| error(format!("`{name}` is not a key Folio takes")))?;
+        let key = folio_runtime::key_named(name)
+            .ok_or_else(|| error(format!("`{name}` is not a key Folio takes")))?;
         self.session.key(key);
         Ok(())
     }
@@ -983,14 +1191,19 @@ impl Deck {
     /// Where the session stands and the views of the dynamic elements on
     /// the slide shown.
     pub fn views(&self) -> Option<Views> {
-        let (slide, step) = self.session.current()?;
+        let Position { slide, step, part } = self.position()?;
         let runtime = self.session.runtime();
         let elements = self
             .dynamics
             .on_slide(slide)
             .map(|d| {
                 let view = runtime.view(d.id);
-                let rect = d.placement.rect;
+                let on = d.placement.on_page(step, part);
+                let rect = on.unwrap_or_else(|| {
+                    d.placement
+                        .on_step(step)
+                        .map_or(d.placement.rect, |(_, rect)| rect)
+                });
                 ElementView {
                     id: d.id.0.to_string(),
                     label: d.label().map(ToString::to_string),
@@ -1000,7 +1213,7 @@ impl Deck {
                         rect.size.width.to_pt(),
                         rect.size.height.to_pt(),
                     ],
-                    hidden: d.placement.is_hidden_on(step),
+                    hidden: on.is_none(),
                     focused: self.session.focus() == Some(d.id),
                     states: view
                         .as_ref()
@@ -1016,12 +1229,13 @@ impl Deck {
         Some(Views {
             slide,
             step,
+            part,
             now: runtime.now().as_micros(),
             elements,
         })
     }
 
-    /// The display list of the slide shown, painted for what changes on
+    /// The display list of the page shown, painted for what changes on
     /// it at the session's time, encoded: its dynamic elements' views (their
     /// states and published values in their reserved boxes), its `#animate`
     /// drawings where their timelines stand (SPEC §10.3), and its live
@@ -1034,20 +1248,34 @@ impl Deck {
     /// [`Deck::regions_due`] says when a change it holds back is due, and
     /// the host paints again then.
     pub fn painted(&mut self) -> HostResult<Option<Vec<u8>>> {
-        let Some((slide, step)) = self.session.current() else {
+        self.painted_with(Naming::Whole)
+    }
+
+    /// The file of a picture that a list given with [`Naming::Named`]
+    /// names, by picture id (`folio_render::wire::picture_id`); `None` for
+    /// one no list of the deck has named.
+    pub fn picture(&self, id: &str) -> Option<&[u8]> {
+        self.pictures.0.get(id).map(|image| &**image.bytes())
+    }
+
+    /// [`Self::painted`], its list with its pictures' files or naming them.
+    pub fn painted_with(&mut self, naming: Naming) -> HostResult<Option<Vec<u8>>> {
+        let Some(at) = self.position() else {
             return Ok(None);
         };
-        let laid = self.laid(slide)?;
-        let Some(page) = laid.at(step).pages.first() else {
+        let laid = self.laid(at.slide)?;
+        let Some(page) = laid.at(at.step).pages.get(at.part) else {
             return Ok(None);
         };
         let slot = self.world.lock().unwrap_or_else(|e| e.into_inner());
         let world = slot.world.as_ref().ok_or_else(stale)?;
         let painted = self
             .paint
-            .paint(world, &self.dynamics, &self.session, page, slide, step)?;
-        Ok(painted
-            .map(|page| folio_render::wire::encode(&DisplayList::from_fragment(&page.fragment))))
+            .paint(world, &self.dynamics, &self.session, page, at)?;
+        Ok(painted.map(|page| {
+            let list = DisplayList::from_fragment(&page.fragment);
+            self.pictures.encode(&list, naming)
+        }))
     }
 
     /// When a live region of the slide shown holds back a change that is
@@ -1067,19 +1295,19 @@ impl Deck {
             .unwrap_or_default()
     }
 
-    /// The step shown with one of its slide's animations drawn at each of
+    /// The page shown with one of its slide's animations drawn at each of
     /// `times` (microseconds of the animation's own time, from its `from`
-    /// to its `to`), each the step's page as an encoded display list: a
+    /// to its `to`), each the page as an encoded display list: a
     /// table of frames a host samples once and draws itself as its clock
     /// runs, as `folio present`'s windows do. At most
     /// [`crate::paint::MAX_FRAMES`] times. The dynamic elements and live
     /// regions are as laid out in each frame.
     pub fn animation_frames(&mut self, id: &str, times: &[u64]) -> HostResult<Vec<Vec<u8>>> {
-        let Some((slide, step)) = self.session.current() else {
+        let Some(Position { slide, step, part }) = self.position() else {
             return Ok(Vec::new());
         };
         let laid = self.laid(slide)?;
-        let Some(page) = laid.at(step).pages.first() else {
+        let Some(page) = laid.at(step).pages.get(part) else {
             return Ok(Vec::new());
         };
         let id = crate::paint::element_id(id)?;
@@ -1122,7 +1350,7 @@ fn lay_out(
     presentation: &mut Presentation,
     world: &World,
     i: usize,
-) -> Result<Option<Arc<LiveSlide>>, folio::Failed> {
+) -> Result<Option<Arc<LiveSlide>>, Failed> {
     presentation.prepare_one(world, i)?;
     Ok(presentation.slide(i).cloned())
 }
@@ -1154,42 +1382,6 @@ fn values(view: &View) -> serde_json::Map<String, serde_json::Value> {
             Some((name.to_string(), json))
         })
         .collect()
-}
-
-/// A key named as the DOM names it (`KeyboardEvent.key`).
-fn key(name: &str) -> Option<Key> {
-    Some(match name {
-        "Enter" => Key::Enter,
-        "Escape" => Key::Escape,
-        "Backspace" => Key::Backspace,
-        "Delete" => Key::Delete,
-        "ArrowLeft" => Key::Left,
-        "ArrowRight" => Key::Right,
-        "ArrowUp" => Key::Up,
-        "ArrowDown" => Key::Down,
-        "Home" => Key::Home,
-        "End" => Key::End,
-        "PageUp" => Key::PageUp,
-        "PageDown" => Key::PageDown,
-        _ => {
-            let mut chars = name.chars();
-            let c = chars.next()?;
-            if chars.next().is_some() {
-                return None;
-            }
-            Key::Char(c)
-        }
-    })
-}
-
-fn pointer_kind(name: &str) -> Option<PointerKind> {
-    Some(match name {
-        "down" => PointerKind::Down,
-        "move" => PointerKind::Move,
-        "up" => PointerKind::Up,
-        "click" => PointerKind::Click,
-        _ => return None,
-    })
 }
 
 /// The fonts a build's display lists name, read on first use.

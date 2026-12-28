@@ -7,7 +7,7 @@ use strict_num::NonZeroPositiveF32;
 use svgtypes::Length;
 use tiny_skia_path::Point;
 
-use super::converter;
+use super::{converter, folio_work};
 use super::svgtree::{AId, EId, SvgNode};
 use crate::{
     ApproxEqUlps, ApproxZeroUlps, ClipPath, Fill, Group, Node, NonZeroRect, Path, Size, Transform,
@@ -66,6 +66,11 @@ pub(crate) fn convert(
                 log::warn!("Recursive marker detected: {}", marker.element_id());
                 continue;
             }
+
+            // Folio: within limits (#1814).
+            let Some(_inside) = folio_work::inside(folio_work::LINK) else {
+                return;
+            };
 
             resolve(node, path, marker, *kind, state, cache, parent);
         }
@@ -164,6 +169,11 @@ fn resolve(
     }
 
     let draw_marker = |p: tiny_skia_path::Point, idx: usize| {
+        // Folio: a marker that draws nothing takes time too (#1814).
+        if !folio_work::step(8) {
+            return;
+        }
+
         let mut ts = Transform::from_translate(p.x, p.y);
 
         let angle = match convert_orientation(marker_node) {

@@ -5,7 +5,7 @@ use folio_syntax::{DiagSpan, DiagSpanKind, FileId};
 
 use crate::diag::Fix;
 
-use super::de::{Cx, Invalid, Table, Value, list, suggest};
+use super::de::{Cx, Invalid, Table, Value, list};
 use super::values::{
     ComponentName, Date, Edition, FIRST_PARTY_COMPONENTS, Lang, Name, PathPattern, ProjectPath,
     QualifiedName, RelativePath, Target, is_first_party, parse_component_name, parse_name,
@@ -13,6 +13,8 @@ use super::values::{
 };
 use super::{ProjectError, Spanned};
 use crate::diag::Diagnostic;
+use crate::variants::condition;
+use folio_component::{UNIVERSAL_FIELDS, suggest};
 
 /// A parsed `folio.toml`: the project's entry point, pinned versions,
 /// components, variants, numbering groups, formatting mode, output naming
@@ -23,6 +25,8 @@ pub struct Manifest {
     pub project: Project,
     /// `[components]`.
     pub components: Components,
+    /// `[switches]`, in declaration order.
+    pub switches: Vec<Switch>,
     /// `[variants.*]`, in declaration order.
     pub variants: Vec<Variant>,
     /// `[numbering-groups.*]`, in declaration order.
@@ -38,7 +42,9 @@ pub struct Manifest {
 /// `[project]`: the entry point, pinned versions, language and stylesheets.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Project {
-    /// The content file that compilation starts from.
+    /// The content file that compilation starts from: the one `folio.toml`
+    /// names, or the one chosen in its place, without a source location
+    /// ([`Manifest::parse_for`]).
     pub entry: Spanned<ProjectPath>,
     /// The language edition (SPEC §2.4).
     pub edition: Spanned<Edition>,
@@ -213,6 +219,18 @@ pub enum ComponentSource {
     Version(Spanned<semver::VersionReq>),
 }
 
+/// A switch of `[switches]`: something that differs between variants, such
+/// as who a copy is for, with the values it can have (SPEC §6.1, D-1329-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Switch {
+    /// The switch's name, as `@variant[audience=teacher]`,
+    /// `#in-variant(audience: ..)` and `switch.audience` write it.
+    pub name: Spanned<Name>,
+    /// Its values; at least one. The first is the value of a variant that
+    /// gives none.
+    pub values: Vec<Spanned<Name>>,
+}
+
 /// `[variants.<name>]`: a named output of the document (SPEC §6.1).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Variant {
@@ -227,6 +245,12 @@ pub struct Variant {
     /// the PDF, each named by the package's namespace and the output's
     /// name: `scan.marking` (D-1645-1).
     pub outputs: Vec<Spanned<QualifiedName>>,
+    /// `office`: how its DOCX and PPTX outputs are written, in place of
+    /// `[output] office` ([`Manifest::office`]).
+    pub office: Option<Spanned<OfficeMode>>,
+    /// The switches it gives a value, each with that value: `audience =
+    /// "teacher"`. [`Manifest::switch_value`] adds the defaults.
+    pub switches: Vec<(Name, Spanned<Name>)>,
 }
 
 /// `[numbering-groups.<name>]`: variants that agree on numbering (SPEC §6.1).
@@ -302,13 +326,84 @@ pub struct Leaks {
 /// `[output]`: where outputs are written (SPEC §6.4).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Output {
-    /// The path of each output file. `out/{stem}-{variant}.{ext}` when not
-    /// given.
+    /// The path of each output file.
+    /// `out/{dir}/{stem}-{variant}-{version}.{ext}` when not given.
     pub path: Spanned<OutputPattern>,
-    /// `embed-fonts`: whether DOCX and PPTX outputs embed subsets of the
+    /// `embed-fonts`: whether DOCX and PPTX outputs embed the
     /// fonts they use, where the fonts' licences allow (SPEC §2.5,
-    /// D-113-1). `false` when not given.
+    /// D-113-1, D-1885-1). `false` when not given.
     pub embed_fonts: Spanned<bool>,
+    /// `pdf-standard`: the accessibility standard PDF outputs are written
+    /// for (SPEC §11.1, D-162-1). PDF/UA-1 when not given.
+    pub pdf_standard: Spanned<PdfStandard>,
+    /// `office`: how DOCX and PPTX outputs are written (SPEC §11.5,
+    /// D-2031-1), where a variant does not say ([`Manifest::office`]). To
+    /// match the PDF when not given.
+    pub office: Spanned<OfficeMode>,
+}
+
+/// How DOCX and PPTX outputs are written (SPEC §11.5, D-2031-1).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub enum OfficeMode {
+    /// With Office's standard formatting, to be edited in Word and
+    /// PowerPoint.
+    #[default]
+    Editable,
+    /// As close to the PDF as Office allows.
+    MatchPdf,
+}
+
+impl OfficeMode {
+    /// The key of `[output]` and `[variants.<name>]` that chooses it.
+    pub const KEY: &str = "office";
+
+    /// The mode of a name, as `folio.toml` and `--office` write it.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "editable" => Some(Self::Editable),
+            "match-pdf" => Some(Self::MatchPdf),
+            _ => None,
+        }
+    }
+
+    /// Its name, as `folio.toml` writes it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Editable => "editable",
+            Self::MatchPdf => "match-pdf",
+        }
+    }
+
+    fn parse(text: &str) -> Result<Self, Invalid> {
+        Self::from_name(text).ok_or_else(|| {
+            Invalid::new(eco_format!("unknown Office mode `{text}`"))
+                .with_hint("the modes are `editable` and `match-pdf`")
+        })
+    }
+}
+
+/// The accessibility standard of PDF outputs (SPEC §11.1).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub enum PdfStandard {
+    /// PDF/UA-1, as PDF 1.7.
+    #[default]
+    Ua1,
+    /// PDF/UA-2, as PDF 2.0, with formulas as MathML.
+    Ua2,
+}
+
+impl PdfStandard {
+    /// The key of `[output]` that chooses it.
+    pub const KEY: &str = "pdf-standard";
+
+    fn parse(text: &str) -> Result<Self, Invalid> {
+        match text {
+            "ua-1" => Ok(Self::Ua1),
+            "ua-2" => Ok(Self::Ua2),
+            _ => Err(Invalid::new(eco_format!("unknown PDF standard `{text}`"))
+                .with_hint("the standards are `ua-1` and `ua-2`")),
+        }
+    }
 }
 
 impl Default for Output {
@@ -316,18 +411,21 @@ impl Default for Output {
         Self {
             path: Spanned::detached(OutputPattern::default()),
             embed_fonts: Spanned::detached(false),
+            pdf_standard: Spanned::detached(PdfStandard::default()),
+            office: Spanned::detached(OfficeMode::default()),
         }
     }
 }
 
 /// The path of an output file, relative to the project, with the
-/// placeholders `{stem}` (the entry file's name without extension),
-/// `{variant}`, `{version}` and `{ext}` (the target's file extension).
+/// placeholders `{dir}` (the entry file's directory in the project),
+/// `{stem}` (its name without extension), `{variant}`, `{version}` and
+/// `{ext}` (the target's file extension).
 #[derive(Clone, Eq, PartialEq, Hash)]
 pub struct OutputPattern(EcoString);
 
 impl OutputPattern {
-    const PLACEHOLDERS: &[&str] = &["stem", "variant", "version", "ext"];
+    const PLACEHOLDERS: &[&str] = &["dir", "stem", "variant", "version", "ext"];
 
     /// The pattern as written, normalised.
     pub fn as_str(&self) -> &str {
@@ -346,15 +444,20 @@ impl OutputPattern {
     /// a file name without a stem, `{variant}` becomes `{stem}`. So
     /// `out/{stem}-{variant}.{ext}` gives `out/main.pdf`. `version` is
     /// `None` for a project without versions, which leaves `{version}` out
-    /// in the same way, before `{variant}`.
+    /// in the same way, before `{variant}`. So is `{dir}`, first of all, for
+    /// an `entry` at the top of the project.
     pub fn resolve(
         &self,
-        stem: &str,
+        entry: &ProjectPath,
         variant: Option<&str>,
         version: Option<&str>,
         ext: &str,
     ) -> EcoString {
+        let (dir, stem) = (entry.directory(), entry.stem());
         let mut pattern = self.0.clone();
+        if dir.is_empty() {
+            pattern = without(&pattern, "{dir}");
+        }
         if version.is_none() {
             pattern = without(&pattern, "{version}");
         }
@@ -368,6 +471,7 @@ impl OutputPattern {
             out.push_str(&rest[..open]);
             let close = rest[open..].find('}').map_or(rest.len(), |c| open + c);
             out.push_str(match &rest[open + 1..close] {
+                "dir" => dir,
                 "stem" => stem,
                 "variant" => variant.unwrap_or_default(),
                 "version" => version.unwrap_or_default(),
@@ -419,7 +523,7 @@ impl OutputPattern {
     }
 }
 
-/// An output pattern with every `placeholder` (`{variant}` or `{version}`)
+/// An output pattern with every `placeholder` (`{dir}`, `{variant}` or `{version}`)
 /// left out, with the separator after it when it starts a path segment, or
 /// the one before it otherwise. One that would leave a file name without a
 /// stem, as in `out/{variant}.{ext}`, becomes `{stem}` instead.
@@ -450,7 +554,7 @@ fn without(pattern: &str, placeholder: &str) -> EcoString {
 
 impl Default for OutputPattern {
     fn default() -> Self {
-        Self("out/{stem}-{variant}-{version}.{ext}".into())
+        Self("out/{dir}/{stem}-{variant}-{version}.{ext}".into())
     }
 }
 
@@ -489,6 +593,20 @@ impl Manifest {
     ///
     /// Returns every error found, in source order.
     pub fn parse(text: &str, file: FileId) -> Result<Self, Vec<ProjectError>> {
+        Self::parse_for(text, file, None)
+    }
+
+    /// [`Manifest::parse`], with another content file of the project as the
+    /// entry where `entry` is given, in place of the one `project.entry`
+    /// names: a project that holds several documents, such as one per
+    /// lesson, is built for the one chosen (SPEC §4.1, D-2097-1). The
+    /// output path is checked for that entry, and must keep its outputs
+    /// apart from the other documents'.
+    pub fn parse_for(
+        text: &str,
+        file: FileId,
+        entry: Option<&ProjectPath>,
+    ) -> Result<Self, Vec<ProjectError>> {
         let mut cx = Cx::new(file);
         let doc = cx.parse(text);
         let root = Table::root(&doc);
@@ -497,6 +615,7 @@ impl Manifest {
             &[
                 "project",
                 "components",
+                "switches",
                 "variants",
                 "numbering-groups",
                 "formatting",
@@ -505,7 +624,7 @@ impl Manifest {
             ],
         );
 
-        let project = match root.get("project") {
+        let mut project = match root.get("project") {
             Some(value) => value
                 .table(&mut cx, "`[project]`".into())
                 .and_then(|table| read_project(&mut cx, &table)),
@@ -518,6 +637,13 @@ impl Manifest {
             }
         };
 
+        // The entry `folio.toml` names, where another is built.
+        let mut declared = None;
+        if let (Some(project), Some(entry)) = (&mut project, entry) {
+            let chosen = Spanned::detached(entry.clone());
+            declared = Some(std::mem::replace(&mut project.entry, chosen).v);
+        }
+
         let components = root
             .get("components")
             .and_then(|v| v.table(&mut cx, "`[components]`".into()))
@@ -528,10 +654,16 @@ impl Manifest {
             ..components
         };
 
+        let switches = root
+            .get("switches")
+            .and_then(|v| v.table(&mut cx, "`[switches]`".into()))
+            .map(|table| read_switches(&mut cx, &table))
+            .unwrap_or_default();
+
         let variants = root
             .get("variants")
             .and_then(|v| v.table(&mut cx, "`[variants]`".into()))
-            .map(|table| read_variants(&mut cx, &table))
+            .map(|table| read_variants(&mut cx, &table, &switches))
             .unwrap_or_default();
 
         let numbering_groups = root
@@ -552,7 +684,15 @@ impl Manifest {
             .map(|table| {
                 let entry = project.as_ref().map(|p| &p.entry.v);
                 let versions = project.as_ref().map_or(&[][..], |p| &p.versions[..]);
-                read_output(&mut cx, &table, &variants, versions, entry, &components)
+                read_output(
+                    &mut cx,
+                    &table,
+                    &variants,
+                    versions,
+                    entry,
+                    declared.as_ref(),
+                    &components,
+                )
             })
             .unwrap_or_default();
 
@@ -591,6 +731,7 @@ impl Manifest {
         let manifest = project.map(|project| Self {
             project,
             components,
+            switches,
             variants,
             numbering_groups,
             formatting,
@@ -627,6 +768,38 @@ impl Manifest {
         self.variants.iter().find(|v| v.name.v.as_str() == name)
     }
 
+    /// The value of a switch in a variant, or in the only build of a project
+    /// without variants: what the variant gives it, or else the first of its
+    /// values. `None` for a switch the project does not declare.
+    pub fn switch_value(&self, variant: Option<&Name>, switch: &str) -> Option<&Name> {
+        let declared = self.switches.iter().find(|s| s.name.v.as_str() == switch)?;
+        variant
+            .and_then(|v| self.variant(v.as_str()))
+            .and_then(|v| v.switches.iter().find(|(name, _)| name.as_str() == switch))
+            .map(|(_, value)| &value.v)
+            .or_else(|| declared.values.first().map(|v| &v.v))
+    }
+
+    /// The value of every switch in a variant, in the order the project
+    /// declares them ([`Manifest::switch_value`]).
+    pub fn switch_values(&self, variant: Option<&Name>) -> Vec<(Name, Name)> {
+        self.switches
+            .iter()
+            .filter_map(|switch| {
+                let value = self.switch_value(variant, switch.name.v.as_str())?;
+                Some((switch.name.v.clone(), value.clone()))
+            })
+            .collect()
+    }
+
+    /// How the DOCX and PPTX outputs of a variant are written: as it says,
+    /// or else as `[output]` does (D-2031-1).
+    pub fn office(&self, variant: Option<&Name>) -> Spanned<OfficeMode> {
+        variant
+            .and_then(|v| self.variant(v.as_str())?.office)
+            .unwrap_or(self.output.office)
+    }
+
     /// The numbering group a variant belongs to, if any.
     pub fn numbering_group(&self, variant: &str) -> Option<&NumberingGroup> {
         self.numbering_groups
@@ -659,10 +832,14 @@ impl Manifest {
         target: Target,
     ) -> Option<EcoString> {
         let ext = target.extension()?;
-        let stem = self.project.entry.v.stem();
         let variant = variant.map(Name::as_str);
         let version = version.map(Name::as_str);
-        Some(self.output.path.v.resolve(stem, variant, version, ext))
+        Some(
+            self.output
+                .path
+                .v
+                .resolve(&self.project.entry.v, variant, version, ext),
+        )
     }
 
     /// The versions every variant is built in: each declared version, or
@@ -886,20 +1063,72 @@ fn parse_version_req(text: &str) -> Result<semver::VersionReq, Invalid> {
     })
 }
 
-fn read_variants(cx: &mut Cx, table: &Table<'_>) -> Vec<Variant> {
+/// The keys of `[variants.<name>]` that are not switches.
+const VARIANT_KEYS: &[&str] = &["targets", "styles", "outputs", OfficeMode::KEY];
+
+/// Whether a switch cannot have a name: a variant's own keys, which
+/// `[variants.<name>]` reads, and the fields that `#in-variant` has beside
+/// switches.
+fn is_reserved_switch(name: &str) -> bool {
+    VARIANT_KEYS.contains(&name)
+        || [
+            condition::VARIANT,
+            condition::VARIANTS,
+            condition::SWITCHES,
+            "body",
+        ]
+        .contains(&name)
+        || UNIVERSAL_FIELDS.contains(&name)
+}
+
+fn read_switches(cx: &mut Cx, table: &Table<'_>) -> Vec<Switch> {
+    let mut switches = Vec::new();
+    for (key, value) in table.entries() {
+        let Some(name) = key.parse(cx, parse_name) else {
+            continue;
+        };
+        if is_reserved_switch(key.name) {
+            let error = cx.error(
+                key.span.clone(),
+                eco_format!("a switch cannot be called `{}`", key.name),
+            );
+            error.hint(if VARIANT_KEYS.contains(&key.name) {
+                eco_format!(
+                    "`{}` in `[variants.<name>]` has a meaning already",
+                    key.name
+                )
+            } else {
+                eco_format!("`#in-variant({}: ..)` has a meaning already", key.name)
+            });
+        }
+        let values = value.parse_list(cx, parse_name);
+        if values.is_empty() && value.is_empty_array() {
+            cx.error(
+                value.span.clone(),
+                eco_format!("switch `{}` has no values", key.name),
+            )
+            .hint("list its values, the usual one first: `[\"student\", \"teacher\"]`");
+        }
+        switches.push(Switch { name, values });
+    }
+    switches
+}
+
+fn read_variants(cx: &mut Cx, table: &Table<'_>, switches: &[Switch]) -> Vec<Variant> {
+    let keys: Vec<&str> = VARIANT_KEYS
+        .iter()
+        .copied()
+        .chain(switches.iter().map(|s| s.name.v.as_str()))
+        .collect();
     let mut variants = Vec::new();
     for (key, value) in table.entries() {
-        let name = match parse_name(key.name) {
-            Ok(name) => cx.spanned(name, key.span.clone()),
-            Err(invalid) => {
-                cx.invalid(key.span.clone(), invalid);
-                continue;
-            }
+        let Some(name) = key.parse(cx, parse_name) else {
+            continue;
         };
         let Some(entry) = value.table(cx, eco_format!("`[variants.{}]`", key.name)) else {
             continue;
         };
-        entry.check_keys(cx, &["targets", "styles", "outputs"]);
+        entry.check_keys(cx, &keys);
         let targets = match entry.require(cx, "targets") {
             Some(v) => {
                 let targets = v.parse_list(cx, parse_target);
@@ -922,11 +1151,48 @@ fn read_variants(cx: &mut Cx, table: &Table<'_>) -> Vec<Variant> {
             .get("outputs")
             .map(|v| v.parse_list(cx, parse_qualified_name))
             .unwrap_or_default();
+        let office = entry
+            .get(OfficeMode::KEY)
+            .and_then(|v| v.parse(cx, OfficeMode::parse));
+        let mut given = Vec::new();
+        for switch in switches {
+            let name = &switch.name.v;
+            if is_reserved_switch(name.as_str()) {
+                continue;
+            }
+            let value = entry.get(name.as_str());
+            let Some(value) = value.and_then(|v| v.parse(cx, parse_name)) else {
+                continue;
+            };
+            if !switch.values.iter().any(|v| v.v == value.v) {
+                let values: Vec<&str> = switch.values.iter().map(|v| v.v.as_str()).collect();
+                // A switch without values has an error of its own.
+                if !values.is_empty() {
+                    let text = value.v.as_str();
+                    let range = match value.span.get() {
+                        DiagSpanKind::Range { range, .. } => range,
+                        _ => 0..0,
+                    };
+                    let error = cx.error(
+                        range,
+                        eco_format!("the switch `{name}` has no value `{text}`"),
+                    );
+                    error.hint(match suggest(text, &values) {
+                        Some(close) => eco_format!("did you mean `{close}`?"),
+                        None => eco_format!("expected {}", list(&values)),
+                    });
+                }
+                continue;
+            }
+            given.push((name.clone(), value));
+        }
         variants.push(Variant {
             name,
             targets,
             styles,
             outputs,
+            office,
+            switches: given,
         });
     }
     variants
@@ -940,12 +1206,8 @@ fn read_numbering_groups(
     let declared: Vec<&str> = variants.iter().map(|v| v.name.v.as_str()).collect();
     let mut groups: Vec<NumberingGroup> = Vec::new();
     for (key, value) in table.entries() {
-        let name = match parse_name(key.name) {
-            Ok(name) => cx.spanned(name, key.span.clone()),
-            Err(invalid) => {
-                cx.invalid(key.span.clone(), invalid);
-                continue;
-            }
+        let Some(name) = key.parse(cx, parse_name) else {
+            continue;
         };
         let Some(entry) = value.table(cx, eco_format!("`[numbering-groups.{}]`", key.name)) else {
             continue;
@@ -1089,15 +1351,29 @@ fn read_output(
     variants: &[Variant],
     versions: &[Spanned<Name>],
     entry: Option<&ProjectPath>,
+    declared: Option<&ProjectPath>,
     components: &Components,
 ) -> Output {
-    table.check_keys(cx, &["embed-fonts", "path"]);
+    table.check_keys(
+        cx,
+        &["embed-fonts", OfficeMode::KEY, "path", PdfStandard::KEY],
+    );
     let embed_fonts = table
         .get("embed-fonts")
         .and_then(|v| v.bool(cx).map(|b| cx.spanned(b, v.span.clone())))
         .unwrap_or_else(|| Spanned::detached(false));
+    let pdf_standard = table
+        .get(PdfStandard::KEY)
+        .and_then(|v| v.parse(cx, PdfStandard::parse))
+        .unwrap_or_else(|| Spanned::detached(PdfStandard::default()));
+    let office = table
+        .get(OfficeMode::KEY)
+        .and_then(|v| v.parse(cx, OfficeMode::parse))
+        .unwrap_or_else(|| Spanned::detached(OfficeMode::default()));
     let fallback = || Output {
         embed_fonts,
+        pdf_standard,
+        office,
         ..Output::default()
     };
     let Some(path) = table
@@ -1160,13 +1436,56 @@ fn read_output(
         }
         if !shared && let Some((file, _)) = same_file(&files) {
             cx.error(
-                range,
+                range.clone(),
                 eco_format!("two outputs would be written to `{file}`"),
             )
             .hint("rename a variant or version, or separate them in the path with `/`");
         }
+        // Another document of the project is built with the same path: a
+        // file of another name beside the one chosen, or, where the two
+        // stand in different directories, one of the same name.
+        if let Some(declared) = declared
+            && declared != entry
+        {
+            let meets = |other: Option<ProjectPath>| {
+                other.is_some_and(|other| {
+                    let others = output_files(&path.v, variants, versions, &other);
+                    files
+                        .iter()
+                        .any(|(file, _)| others.iter().any(|(other, _)| other == file))
+                })
+            };
+            let (dir, stem) = (entry.directory(), entry.stem());
+            let beside =
+                ProjectPath::new(format!("{dir}/other-{stem}.fol").trim_start_matches('/'));
+            let elsewhere = (declared.directory() != dir)
+                .then(|| ProjectPath::new(&format!("other/{dir}/{stem}.fol").replace("//", "/")))
+                .flatten();
+            let missing = if meets(beside) {
+                Some("{stem}")
+            } else if meets(elsewhere) {
+                Some("{dir}")
+            } else {
+                None
+            };
+            if let Some(placeholder) = missing {
+                cx.error(
+                    range,
+                    eco_format!(
+                        "`{}` and other documents of the project would write to the same file",
+                        entry.as_str()
+                    ),
+                )
+                .hint(eco_format!("add `{placeholder}` to the path"));
+            }
+        }
     }
-    Output { path, embed_fonts }
+    Output {
+        path,
+        embed_fonts,
+        pdf_standard,
+        office,
+    }
 }
 
 /// The file every build writes with an output pattern, with the version
@@ -1196,7 +1515,7 @@ fn output_files<'a>(
             builds.iter().filter_map(move |(variant, target)| {
                 let ext = target.extension()?;
                 let name = version.map(|v| v.v.as_str());
-                Some((pattern.resolve(entry.stem(), *variant, name, ext), *version))
+                Some((pattern.resolve(entry, *variant, name, ext), *version))
             })
         })
         .collect()

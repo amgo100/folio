@@ -52,6 +52,19 @@ test("a rule's declaration is edited through the session, one undo step", async 
   assert.equal(editor.error, null);
 });
 
+test("edits asked for together are made one after another, each rule where it is by then (#1880)", async () => {
+  const { session, editing, styles, editor } = await setup();
+  const rule = editor.element.rules[0];
+  // The rule moved by an edit above it, and two edits as a field left for
+  // a button makes them: the second on the text the first left.
+  await session.edit("main.fsty", "Comment", [{ op: "insertText", at: 0, text: "strong, " }]);
+  await editor.refresh();
+  const made = await Promise.all([editor.setProperty(rule, "space-before", "12pt"), editor.setProperty(rule, "font-weight", "bold")]);
+  assert.deepEqual(made, [true, true]);
+  assert.equal(editing.files.get("main.fsty"), "strong, question {\n  space-before: 12pt;\n  font-weight: bold;\n}\n");
+  assert.deepEqual(styles.calls.filter((c) => c[0] === "setDeclaration").map((c) => c[1].start), [8, 8]);
+});
+
 test("a refusal is kept as the editor's error", async () => {
   const { editing, editor } = await setup();
   assert.equal(await editor.setProperty(editor.element.rules[0], "colour", "red"), false);
@@ -89,6 +102,18 @@ test("the master editor lists masters and writes a new one", async () => {
   assert.equal(await masters.addPageMaster("landscape"), true);
   assert.match(editing.files.get("main.fsty"), /page\.landscape \{\n {2}page-size: A4 landscape;\n\}/u);
   assert.equal(await masters.addPageMaster("bad name"), false);
+  // A package's slide master is shown and not changed; its page rules
+  // stand before the project's.
+  const ours = styles.masters;
+  const rule = (kind, selector, extra = {}) => ({ path: "@school/theme/slides.fsty", package: "@school/theme",
+    range: { start: 0, end: 1 }, kind, selector, master: null, scopes: [], declarations: [], ...extra });
+  styles.masters = () => ({ ...ours.call(styles), slides: [{ name: "Lesson", rules: [rule("slide-master", "Lesson")], placeholders: [] }],
+    pages: [{ master: { kind: "default", selector: "page" }, rules: [rule("style", "page")], header: [], footer: [] }] });
+  await masters.refresh();
+  assert.deepEqual(masters.entries().map((e) => [e.title, e.readOnly]),
+    [["page", false], ["page header", false], ["page footer", false], ['slide-master "Lesson"', true]]);
+  assert.equal(await masters.setRuleProperty(rule("slide-master", "Lesson"), "slide-size", "4:3"), false);
+  assert.match(masters.error, /package `@school\/theme`/);
   masters.dispose();
 });
 

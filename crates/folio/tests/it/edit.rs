@@ -6,19 +6,12 @@
 use folio::edit::{EditError, Editor, EditorError};
 use folio::{Target, World};
 
-const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en-GB\"\n";
+use super::support::{self, manifest, pdf_text};
 
-fn pdf_text(world: &World) -> String {
-    let compiled = folio::compile(world, Target::Pdf, None).unwrap();
-    let pdf = compiled.output.expect("a PDF");
-    folio_pdf::extract_text(&pdf).unwrap().pages.join(" ")
-}
+const MANIFEST: &str = manifest!("[components]\nexam = {}\n\n", "lang = \"en-GB\"\n");
 
 fn world(main: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fol", main)])
 }
 
 #[test]
@@ -238,4 +231,30 @@ fn a_stylesheet_buffer_restyles_the_build() {
     editor.undo(&mut world, "house.fsty").unwrap().unwrap();
     assert_eq!(world.source("house.fsty").unwrap().text(), sheet);
     assert_eq!(size(&world), before);
+}
+
+#[test]
+fn copied_markup_needs_a_wildcard_import_only_for_names_folio_lacks() {
+    let main =
+        "#import \"defs.fol\": *\n\n$sin alpha$ #question(marks: 1)[*b*] #calc.pi $speed$ #alpha\n";
+    let world = support::world(
+        MANIFEST,
+        &[("main.fol", main), ("defs.fol", "#let speed = 3\n")],
+    );
+    let mut editor = Editor::new();
+    editor.open(&world, "main.fol").unwrap();
+    let names = |text: &str| {
+        let start = main.find(text).unwrap();
+        let range = start..start + text.len();
+        let shown = std::slice::from_ref(&range);
+        editor
+            .copy_markup(&world, "main.fol", range.clone(), shown)
+            .unwrap()
+            .names
+    };
+    assert!(names("$sin alpha$").is_empty());
+    assert!(names("#calc.pi").is_empty());
+    // Script code has no names of maths.
+    assert_eq!(names("#alpha"), ["\"defs.fol\""]);
+    assert_eq!(names("$speed$"), ["\"defs.fol\""]);
 }

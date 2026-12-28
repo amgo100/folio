@@ -15,6 +15,10 @@ under the pointer and turns drags into edits of the source:
   edited first, so a sheet the host cannot edit leaves the drawing's file
   as it was); a free `label`'s point is dragged instead, and a click on a
   label that does not move it only selects its part;
+- the drawing's own centre (a cross) and baseline (a line with a grip at its
+  left end) dragged, or placed by the tools `center` and `baseline`, write
+  `center: (x, y)` and `baseline: y` on the `#draw` call (API 0.2.54). A
+  part under the pointer goes before a centre the call does not give;
 - arrow keys nudge the selected part by one grid step.
 
 Each drag is one undo step. In strict mode a label drag writes two files;
@@ -30,11 +34,11 @@ the drawing that declares one in its editor affordances, else a tenth of
 the drawing's unit.
 
 - `GraphicEditor`: `open(at)`, `sourceChanged(event)` (every editing
-  event of the buffer, so the drawing's place follows edits made elsewhere;
-  `mapOffset` is the mapping), `refresh()`, `select(part)`,
-  `pointerDown(page, point)`, `pointerMove(point)`, `pointerUp(point)`,
-  `nudge(dx, dy)`, `state` and `subscribe`.
-- `toPage`, `fromPage`, `snap`, `partAt`, `pointAt`, `hitsPart`: the
+  event of the buffer, so the drawing's place follows edits made elsewhere),
+  `refresh()`, `select(part)`, `pointerDown(page, point)`,
+  `pointerMove(point)`, `pointerUp(point)`, `nudge(dx, dy)`, `state` and
+  `subscribe`.
+- `toPage`, `fromPage`, `snap`, `partAt`, `pointAt`, `ownAt`, `hitsPart`: the
   geometry as data.
 - `addonGraphicCore(project, editor, build)` is the core on `folio-node`
   (API 0.2.18: `Project.graphic`, `Project.graphicLabel`,

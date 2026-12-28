@@ -151,9 +151,9 @@
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>
             <w:tcMar>
-              <w:top w:type="dxa" w:w="170"/>
+              <w:top w:type="dxa" w:w="105"/>
               <w:left w:type="dxa" w:w="267"/>
-              <w:bottom w:type="dxa" w:w="170"/>
+              <w:bottom w:type="dxa" w:w="235"/>
               <w:right w:type="dxa" w:w="227"/>
             </w:tcMar>
           </w:tcPr>
@@ -171,7 +171,7 @@
                         <wp:posOffset>-169400</wp:posOffset>
                       </wp:positionH>
                       <wp:positionV relativeFrom="paragraph">
-                        <wp:posOffset>-108000</wp:posOffset>
+                        <wp:posOffset>-66725</wp:posOffset>
                       </wp:positionV>
                       <wp:extent cx="4248000" cy="830934"/>
                       <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -304,7 +304,7 @@
                         <wp:posOffset>-169400</wp:posOffset>
                       </wp:positionH>
                       <wp:positionV relativeFrom="paragraph">
-                        <wp:posOffset>-108000</wp:posOffset>
+                        <wp:posOffset>-66725</wp:posOffset>
                       </wp:positionV>
                       <wp:extent cx="4248000" cy="830934"/>
                       <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -565,7 +565,7 @@
                 <wp:positionV relativeFrom="paragraph">
                   <wp:posOffset>50800</wp:posOffset>
                 </wp:positionV>
-                <wp:extent cx="4248000" cy="1008226"/>
+                <wp:extent cx="4248000" cy="1087601"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
                 <wp:wrapTopAndBottom/>
                 <wp:docPr descr="" id="7" name="project.example"/>
@@ -577,7 +577,7 @@
                       <wps:spPr>
                         <a:xfrm>
                           <a:off x="0" y="0"/>
-                          <a:ext cx="4248000" cy="1008226"/>
+                          <a:ext cx="4248000" cy="1087601"/>
                         </a:xfrm>
                         <a:custGeom>
                           <a:avLst/>
@@ -586,7 +586,7 @@
                           <a:cxnLst/>
                           <a:rect b="b" l="l" r="r" t="t"/>
                           <a:pathLst>
-                            <a:path h="1008226" w="4248000">
+                            <a:path h="1087601" w="4248000">
                               <a:moveTo>
                                 <a:pt x="0" y="0"/>
                               </a:moveTo>
@@ -595,11 +595,11 @@
                               </a:lnTo>
                               <a:arcTo hR="76200" stAng="16200000" swAng="5400000" wR="76200"/>
                               <a:lnTo>
-                                <a:pt x="4248000" y="932026"/>
+                                <a:pt x="4248000" y="1011401"/>
                               </a:lnTo>
                               <a:arcTo hR="76200" stAng="0" swAng="5400000" wR="76200"/>
                               <a:lnTo>
-                                <a:pt x="76200" y="1008226"/>
+                                <a:pt x="76200" y="1087601"/>
                               </a:lnTo>
                               <a:arcTo hR="76200" stAng="5400000" swAng="5400000" wR="76200"/>
                               <a:lnTo>
@@ -758,6 +758,12 @@
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="526"/>
             <w:shd w:color="auto" w:fill="E8EEF7" w:val="clear"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="80"/>
+              <w:bottom w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="22"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -768,6 +774,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="3070"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="80"/>
+              <w:bottom w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="80"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -778,6 +790,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="3094"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="80"/>
+              <w:bottom w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="80"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -794,6 +812,12 @@
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="526"/>
             <w:shd w:color="auto" w:fill="E8EEF7" w:val="clear"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="80"/>
+              <w:bottom w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="80"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -804,6 +828,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="3070"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="80"/>
+              <w:bottom w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="80"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -814,6 +844,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="3094"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="80"/>
+              <w:bottom w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="80"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -830,6 +866,12 @@
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="526"/>
             <w:shd w:color="auto" w:fill="E8EEF7" w:val="clear"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="80"/>
+              <w:bottom w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="80"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -840,6 +882,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="3070"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="80"/>
+              <w:bottom w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="80"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -850,6 +898,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="3094"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="80"/>
+              <w:bottom w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="80"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -866,6 +920,12 @@
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="526"/>
             <w:shd w:color="auto" w:fill="E8EEF7" w:val="clear"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="80"/>
+              <w:bottom w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="80"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -876,6 +936,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="3070"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="80"/>
+              <w:bottom w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="80"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -886,6 +952,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="3094"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="80"/>
+              <w:bottom w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="80"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -1496,6 +1568,7 @@
     <w:name w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens/>
       <w:jc w:val="left"/>
     </w:pPr>
   </w:style>
@@ -1512,6 +1585,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="320" w:line="569" w:lineRule="atLeast"/>
       <w:jc w:val="both"/>
     </w:pPr>
@@ -1538,6 +1612,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="120" w:before="160" w:line="486" w:lineRule="atLeast"/>
       <w:jc w:val="both"/>
       <w:outlineLvl w:val="0"/>
@@ -1555,6 +1630,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="60" w:before="100"/>
       <w:jc w:val="both"/>
     </w:pPr>
@@ -1565,6 +1641,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="60" w:before="100"/>
       <w:jc w:val="both"/>
     </w:pPr>
@@ -1578,7 +1655,9 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="80"/>
+      <w:ind w:left="170" w:right="170"/>
       <w:jc w:val="both"/>
     </w:pPr>
     <w:rPr>
@@ -1801,14 +1880,14 @@
   </a:themeElements>
 </a:theme>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-3087 bytes, sha256 6d4426e4ae5ddc0a7512f8e53c5672f8edce452f8c4b7fd8d4897a27c5c9bc84
+1638 bytes, sha256 532829d94f3419b7b3fe9752f23bb049835860b40850c810844cc6cd9c860908
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 448 bytes, sha256 a2abff769689e3e1ff8e61cbc2ce036ba052f898bf70e403088c46f52e37acd9
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-1398 bytes, sha256 806b5fd336f629d47bf9a884039f8a265dea9175c33f81f0468038bbaf2d3cc4
+772 bytes, sha256 d188416b6e9e4b53181056f92233ee56c06ce90c1a8b47eccf265cbf0d76a2e8
 == word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 556 bytes, sha256 f815733a26d61110cf20a6047c29db13dd7126ec151217007a00d023af2f69c3
 == word/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-1371 bytes, sha256 575106a08eeff0b560c7184a67f1a8a8e514914b0ee40ee31956aff3b59eda22
+797 bytes, sha256 c9a2f2d2428e8d141cc1edce2a873ac4cfcc3a9ea287011e69090c7c98cfb696
 == word/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 578 bytes, sha256 a64d913764fa41c913c602f2b72e326e965932a81d7ffdea25b6d23788bc3ba4

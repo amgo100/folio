@@ -5,6 +5,7 @@
 
 use roxmltree::Error;
 
+use super::super::folio_work;
 use super::{AId, Document, EId, NodeId, NodeKind, SvgNode};
 
 const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
@@ -13,6 +14,7 @@ pub(crate) fn parse_svg_text_element<'input>(
     parent: roxmltree::Node<'_, 'input>,
     parent_id: NodeId,
     style_sheet: &simplecss::StyleSheet,
+    used: bool, // Folio: shown by `use` (#1851).
     doc: &mut Document<'input>,
 ) -> Result<(), Error> {
     debug_assert_eq!(parent.tag_name().name(), "text");
@@ -20,18 +22,15 @@ pub(crate) fn parse_svg_text_element<'input>(
     let space = if doc.get(parent_id).has_attribute(AId::Space) {
         get_xmlspace(doc, parent_id, XmlSpace::Default)
     } else {
-        if let Some(node) = doc
-            .get(parent_id)
-            .ancestors()
-            .find(|n| n.has_attribute(AId::Space))
-        {
-            get_xmlspace(doc, node.id, XmlSpace::Default)
+        // Folio: within limits (#1851).
+        if let Some(id) = super::parse::nearest(doc, parent_id, AId::Space) {
+            get_xmlspace(doc, id, XmlSpace::Default)
         } else {
             XmlSpace::Default
         }
     };
 
-    parse_svg_text_element_impl(parent, parent_id, style_sheet, space, doc)?;
+    parse_svg_text_element_impl(parent, parent_id, style_sheet, used, space, doc)?;
 
     trim_text_nodes(parent_id, space, doc);
     Ok(())
@@ -41,12 +40,22 @@ fn parse_svg_text_element_impl<'input>(
     parent: roxmltree::Node<'_, 'input>,
     parent_id: NodeId,
     style_sheet: &simplecss::StyleSheet,
+    used: bool, // Folio: shown by `use` (#1851).
     space: XmlSpace,
     doc: &mut Document<'input>,
 ) -> Result<(), Error> {
-    for node in parent.children() {
+    // Folio: within limits, as each level takes stack (#1851).
+    let Some(_inside) = folio_work::inside(folio_work::LINK) else {
+        return Ok(());
+    };
+    for node in parent.children().take_while(|_| folio_work::step(1)) {
         if node.is_text() {
-            let text = trim_text(node.text().unwrap(), space);
+            let text = node.text().unwrap();
+            // Folio: each `use` copies the text (#1851).
+            if used && !folio_work::take(text.len() as u64 / 4) {
+                break;
+            }
+            let text = trim_text(text, space);
             doc.append(parent_id, NodeKind::Text(text));
             continue;
         }
@@ -93,7 +102,7 @@ fn parse_svg_text_element_impl<'input>(
                 }
             }
         } else {
-            parse_svg_text_element_impl(node, node_id, style_sheet, space, doc)?;
+            parse_svg_text_element_impl(node, node_id, style_sheet, used, space, doc)?;
         }
     }
 
@@ -104,7 +113,11 @@ fn resolve_tref_text(xml: &roxmltree::Document, href: &str) -> Option<String> {
     let id = svgtypes::IRI::from_str(href).ok()?.0;
 
     // Find linked element in the original tree.
-    let node = xml.descendants().find(|n| n.attribute("id") == Some(id))?;
+    // Folio: within limits, as each `tref` searches again (#1851).
+    let node = xml
+        .descendants()
+        .take_while(|n| folio_work::step(1 + (n.attributes().len() + id.len()) as u64 / 8))
+        .find(|n| n.attribute("id") == Some(id))?;
 
     // `tref` should be linked to an SVG element.
     super::parse::parse_tag_name(node)?;
@@ -118,8 +131,11 @@ fn resolve_tref_text(xml: &roxmltree::Document, href: &str) -> Option<String> {
     // for text nodes in element children therefore we will get duplicates.
     let text: String = node
         .descendants()
+        .take_while(|_| folio_work::step(1))
         .filter(|n| n.is_text())
         .filter_map(|n| n.text())
+        // Folio: each `tref` copies the text (#1851).
+        .take_while(|text| folio_work::take(text.len() as u64 / 4))
         .collect();
     if text.is_empty() { None } else { Some(text) }
 }
@@ -316,7 +332,9 @@ fn trim_text_nodes(text_elem_id: NodeId, xmlspace: XmlSpace, doc: &mut Document)
                 }
             }
 
-            if !doc.get(node1_id).text().trim().is_empty() {
+            // Folio: a text once found not empty stays so, and a long one is not
+            // read again for each empty text after it (#1851).
+            if last_non_empty != Some(node1_id) && !doc.get(node1_id).text().trim().is_empty() {
                 last_non_empty = Some(node1_id);
             }
 

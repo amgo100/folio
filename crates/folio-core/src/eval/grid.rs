@@ -20,6 +20,15 @@ use crate::text::MAX_TRACKS;
 /// The field a `|---|` line sets.
 const HEADER_ROWS: &str = "header-rows";
 
+/// The field evaluation gives a `grid` that holds rows, of pipes or of
+/// data (SPEC §7.4): `true`. Without it, and without header rows, a grid
+/// lays its cells out and is no table to Office (§11.5, D-2201-1).
+pub const HAS_ROWS: &str = "has-rows";
+
+/// The name of the argument that says a grid's body holds pipe rows, under
+/// a name no field has.
+const PIPES: &str = "|";
+
 /// The name of the argument that carries a `|---|` line's header rows to
 /// instantiation ([`separator_arg`]): no identifier is spelled so.
 const SEPARATOR: &str = "|---|";
@@ -60,22 +69,25 @@ fn lone_cell(content: &Content) -> Option<usize> {
 impl Vm<'_> {
     /// Evaluates the content block of a grid call, its body: the one
     /// markup where pipe rows make cells. Returns the body, and the number
-    /// of header rows a `|---|` line in it marks, with the line's span.
+    /// of header rows a `|---|` line in it marks, with the line's span, and
+    /// whether pipe rows made any of its cells.
     pub(super) fn grid_body(
         &mut self,
         block: ast::ContentBlock<'_>,
-    ) -> EvalResult<(Content, Option<(i64, Span)>)> {
+    ) -> EvalResult<(Content, BodyRows)> {
         let header = separator(block.body())?;
         self.enter();
         self.rows = true;
         let line = std::mem::replace(&mut self.header_line, header.map(|(_, span)| span));
         let nested = std::mem::replace(&mut self.nested_rows, false);
+        let around = std::mem::replace(&mut self.made_rows, false);
         let result = self.markup(block.body());
+        let made = std::mem::replace(&mut self.made_rows, around);
         self.nested_rows = nested;
         self.header_line = line;
         self.rows = false;
         self.exit();
-        Ok((result?, header))
+        Ok((result?, BodyRows { header, made }))
     }
 
     /// The cells of a run of pipe rows on consecutive lines of a grid's
@@ -83,6 +95,7 @@ impl Vm<'_> {
     /// row of the grid, as wide as the run's widest, and a shorter one ends
     /// in empty cells. Separator lines make no row.
     pub(super) fn row_run(&mut self, rows: &[ast::TableRow<'_>]) -> EvalResult<Content> {
+        self.made_rows = true;
         let mut data = Vec::with_capacity(rows.len());
         for &row in rows {
             if self.header_line == Some(row.span()) {
@@ -204,23 +217,25 @@ impl Vm<'_> {
     /// them, or makes the data's first row the header row (`auto`). Each
     /// cell is given its place, so a row that is shorter than the others
     /// does not pull the next one up; the places a row leaves free get empty
-    /// cells.
-    pub(super) fn grid_rows(&mut self, args: Args, span: Span) -> EvalResult<Args> {
+    /// cells. Returns whether the grid holds rows too ([`HAS_ROWS`]).
+    pub(super) fn grid_rows(&mut self, args: Args, span: Span) -> EvalResult<(Args, bool)> {
         let args_span = args.span;
         let named =
             |arg: &Arg, name: &str| arg.name.as_deref() == Some(name) && arg.scope.is_none();
         if !args
             .items
             .iter()
-            .any(|arg| named(arg, "rows") || named(arg, "header") || named(arg, SEPARATOR))
+            .any(|arg| arg.scope.is_none() && arg.name.as_deref().is_some_and(is_rows_arg))
         {
-            return Ok(args);
+            return Ok((args, false));
         }
+        // A grid made again from another's fields has its rows as cells.
+        let (pipes, items): (Vec<Arg>, Vec<Arg>) = args.items.into_iter().partition(|arg| {
+            named(arg, PIPES) || (named(arg, HAS_ROWS) && matches!(arg.value, Value::Bool(true)))
+        });
         // A `|---|` line's header rows, checked against all the arguments.
-        let (separators, mut items): (Vec<Arg>, Vec<Arg>) = args
-            .items
-            .into_iter()
-            .partition(|arg| named(arg, SEPARATOR));
+        let (separators, mut items): (Vec<Arg>, Vec<Arg>) =
+            items.into_iter().partition(|arg| named(arg, SEPARATOR));
         for separator in separators {
             if let Value::Int(rows) = separator.value {
                 add_header_rows(&mut items, rows, separator.span)?;
@@ -322,11 +337,12 @@ impl Vm<'_> {
             }
         }
 
+        let has_rows = !pipes.is_empty() || !data.is_empty();
         let cells = self.data_cells(data)?;
         if !cells.is_empty() {
             prepend_to_body(&mut items, cells, span);
         }
-        Ok(Args::new(args_span, items.into_iter().collect()))
+        Ok((Args::new(args_span, items.into_iter().collect()), has_rows))
     }
 
     /// The cells of rows of data or of a run of pipe rows: each row starts
@@ -554,9 +570,39 @@ fn separator(body: ast::Markup<'_>) -> EvalResult<Option<(i64, Span)>> {
     Ok(found)
 }
 
+/// What the pipe rows of a grid's body say of the grid.
+pub(super) struct BodyRows {
+    /// The header rows a `|---|` line marks, with the line's span.
+    header: Option<(i64, Span)>,
+    /// Whether pipe rows made any of its cells.
+    made: bool,
+}
+
+impl BodyRows {
+    /// The arguments that carry it to the grid's instantiation, which
+    /// checks the header rows against the grid's other arguments, those
+    /// applied with `.with` included.
+    pub(super) fn args(&self, span: Span) -> impl Iterator<Item = Arg> {
+        let made = self.made.then(|| Arg {
+            span,
+            name: Some(PIPES.into()),
+            scope: None,
+            value: Value::Bool(true),
+            spelling: None,
+        });
+        let header = self.header.map(|(rows, at)| separator_arg(rows, at));
+        header.into_iter().chain(made)
+    }
+}
+
+/// Whether an argument of a grid's gives it rows.
+fn is_rows_arg(name: &str) -> bool {
+    matches!(name, "rows" | "header" | SEPARATOR | PIPES | HAS_ROWS)
+}
+
 /// The argument that carries the header rows a `|---|` line marks from a
 /// grid's body to its instantiation, under a name no field has.
-pub(super) fn separator_arg(rows: i64, span: Span) -> Arg {
+fn separator_arg(rows: i64, span: Span) -> Arg {
     Arg {
         span,
         name: Some(SEPARATOR.into()),

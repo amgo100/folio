@@ -3,6 +3,7 @@ use std::num::{NonZeroU16, NonZeroU32};
 
 use smallvec::SmallVec;
 
+use crate::configure::PdfVersion;
 use crate::geom::Rect;
 use crate::surface::Location;
 
@@ -202,6 +203,15 @@ impl TagId {
 pub enum ListNumbering {
     /// No numbering.
     None,
+    /// Folio: an unordered list with unspecified bullets. PDF 2.0; no
+    /// numbering in versions before it.
+    Unordered,
+    /// Folio: an ordered list with unspecified numbering. PDF 2.0; no
+    /// numbering in versions before it.
+    Ordered,
+    /// Folio: a list of terms and their descriptions. PDF 2.0; no numbering
+    /// in versions before it.
+    Description,
     /// Solid circular bullets.
     Disc,
     /// Open circular bullets.
@@ -221,9 +231,17 @@ pub enum ListNumbering {
 }
 
 impl ListNumbering {
-    pub(crate) fn to_pdf(self) -> pdf_writer::types::ListNumbering {
+    pub(crate) fn to_pdf(self, version: PdfVersion) -> pdf_writer::types::ListNumbering {
         match self {
             ListNumbering::None => pdf_writer::types::ListNumbering::None,
+            ListNumbering::Unordered | ListNumbering::Ordered | ListNumbering::Description
+                if version < PdfVersion::Pdf20 =>
+            {
+                pdf_writer::types::ListNumbering::None
+            }
+            ListNumbering::Unordered => pdf_writer::types::ListNumbering::Unordered,
+            ListNumbering::Ordered => pdf_writer::types::ListNumbering::Ordered,
+            ListNumbering::Description => pdf_writer::types::ListNumbering::Description,
             ListNumbering::Disc => pdf_writer::types::ListNumbering::Disc,
             ListNumbering::Circle => pdf_writer::types::ListNumbering::Circle,
             ListNumbering::Square => pdf_writer::types::ListNumbering::Square,
@@ -232,6 +250,27 @@ impl ListNumbering {
             ListNumbering::UpperRoman => pdf_writer::types::ListNumbering::UpperRoman,
             ListNumbering::LowerAlpha => pdf_writer::types::ListNumbering::LowerAlpha,
             ListNumbering::UpperAlpha => pdf_writer::types::ListNumbering::UpperAlpha,
+        }
+    }
+}
+
+/// Folio: the type of a foot- or endnote.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum NoteType {
+    /// A footnote.
+    Footnote,
+    /// An endnote.
+    Endnote,
+    /// Another note, such as one in the margin.
+    None,
+}
+
+impl NoteType {
+    pub(crate) fn to_pdf(self) -> pdf_writer::types::NoteType {
+        match self {
+            NoteType::Footnote => pdf_writer::types::NoteType::Footnote,
+            NoteType::Endnote => pdf_writer::types::NoteType::Endnote,
+            NoteType::None => pdf_writer::types::NoteType::None,
         }
     }
 }

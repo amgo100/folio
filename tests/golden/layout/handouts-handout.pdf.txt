@@ -11,13 +11,13 @@ page 1 595.28 × 841.89, 5 line(s)
       box (0.00, 98.84) 481.89 × 280.41 main.fol:5:2 baselines 274.64..274.64
         box (0.00, 3.58) 481.89 × 271.06 main.fol:5:2
           box (0.00, 0.00) 481.89 × 271.06 main.fol:5:2
-            box (24.09, 13.55) 433.70 × 235.82 main.fol:1:2 baselines 36.39..65.76
-              box (0.00, 18.07) 433.70 × 51.05 main.fol:1:2 baselines 18.32..47.69
-                box (0.00, 0.00) 433.70 × 51.05 main.fol:5:2 baselines 18.32..47.69
-                  box (0.00, 0.00) 433.70 × 51.05 main.fol:6:3 baselines 18.32..47.69
-                    box (0.00, 0.00) 433.70 × 26.49 main.fol:6:3 baselines 18.32..18.32 keep penalty 10000
-                      text (0.00, 18.32) SourceSans3-Bold 15.06 w 42.90 6 glyph(s) fill #1f5fa8ff "Forces"
-                    box (0.00, 34.02) 433.70 × 17.03 main.fol:8:3 baselines 13.66..13.66
+            box (24.09, 13.55) 433.70 × 235.82 main.fol:1:2 baselines 15.06..44.42
+              box (0.00, 0.00) 433.70 × 47.79 main.fol:1:2 baselines 15.06..44.42
+                box (0.00, 0.00) 433.70 × 47.79 main.fol:5:2 baselines 15.06..44.42
+                  box (0.00, 0.00) 433.70 × 47.79 main.fol:6:3 baselines 15.06..44.42
+                    box (0.00, 0.00) 433.70 × 23.23 main.fol:6:3 baselines 15.06..15.06 keep penalty 10000
+                      text (0.00, 15.06) SourceSans3-Bold 15.06 w 42.90 6 glyph(s) fill #1f5fa8ff "Forces"
+                    box (0.00, 30.76) 433.70 × 17.03 main.fol:8:3 baselines 13.66..13.66
                       text (0.00, 13.66) SourceSerif4-Regular 10.04 w 103.74 24 glyph(s) "Year 9 physics: lesson 3"
             shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
       box (0.00, 384.75) 481.89 × 18.66 main.fol:11:1 baselines 14.97..14.97
@@ -42,13 +42,13 @@ page 2 595.28 × 841.89, 7 line(s)
                           text (0.00, 15.06) SourceSans3-Bold 15.06 w 104.22 15 glyph(s) fill #1f5fa8ff "Balanced forces"
                         box (0.00, 30.76) 433.70 × 42.59 main.fol:20:3 baselines 13.66..35.96
                           box (15.06, 0.00) 418.64 × 20.29 main.fol:20:3 baselines 13.66..13.66
-                            box (0.00, 0.00) 418.64 × 20.29 main.fol:20:5 baselines 13.66..13.66
-                              text (0.00, 13.66) SourceSerif4-Regular 10.04 w 5.40 2 glyph(s) "•\u{a0}"
-                              text (5.40, 13.66) SourceSerif4-Regular 10.04 w 153.40 34 glyph(s) "The forces on the book cancel out."
+                            box (15.06, 0.00) 403.58 × 20.29 main.fol:20:5 baselines 13.66..13.66
+                              text (-15.06, 13.66) SourceSerif4-Regular 10.04 w 5.40 2 glyph(s) "•\u{a0}"
+                              text (0.00, 13.66) SourceSerif4-Regular 10.04 w 153.40 34 glyph(s) "The forces on the book cancel out."
                           box (15.06, 22.30) 418.64 × 20.29 main.fol:21:3 baselines 13.66..13.66
-                            box (0.00, 0.00) 418.64 × 20.29 main.fol:21:5 baselines 13.66..13.66
-                              text (0.00, 13.66) SourceSerif4-Regular 10.04 w 5.40 2 glyph(s) "•\u{a0}"
-                              text (5.40, 13.66) SourceSerif4-Regular 10.04 w 180.39 42 glyph(s) "Its speed and its direction stay the same."
+                            box (15.06, 0.00) 403.58 × 20.29 main.fol:21:5 baselines 13.66..13.66
+                              text (-15.06, 13.66) SourceSerif4-Regular 10.04 w 5.40 2 glyph(s) "•\u{a0}"
+                              text (0.00, 13.66) SourceSerif4-Regular 10.04 w 180.39 42 glyph(s) "Its speed and its direction stay the same."
                         box (0.00, 78.37) 433.70 × 0.00 main.fol:23:4
                         box (0.00, 83.39) 433.70 × 20.29 main.fol:25:4 baselines 13.66..13.66
                           text (0.00, 13.66) SourceSerif4-Regular 10.04 w 250.50 56 glyph(s) "Weight and the push of the table are equal and opposite."
@@ -148,11 +148,11 @@ page 5 595.28 × 841.89, 1 line(s)
                           text (0.00, 15.06) SourceSans3-Bold 15.06 w 66.59 9 glyph(s) fill #1f5fa8ff "Questions"
                         box (0.00, 30.76) 433.70 × 39.32 main.fol:69:3 baselines 13.66..35.96
                           box (15.06, 0.00) 418.64 × 20.29 main.fol:69:3 baselines 13.66..13.66
-                            box (0.00, 0.00) 418.64 × 20.29 main.fol:69:5 baselines 13.66..13.66
-                              text (0.00, 13.66) SourceSerif4-Regular 10.04 w 10.37 3 glyph(s) "1.\u{a0}"
-                              text (10.37, 13.66) SourceSerif4-Regular 10.04 w 366.45 86 glyph(s) "A lift is pulled up with 9000 N, and its weight is 8000 N. What is the resultant force?"
+                            box (15.06, 0.00) 403.58 × 20.29 main.fol:69:5 baselines 13.66..13.66
+                              text (-15.06, 13.66) SourceSerif4-Regular 10.04 w 10.37 3 glyph(s) "1.\u{a0}"
+                              text (0.00, 13.66) SourceSerif4-Regular 10.04 w 366.45 86 glyph(s) "A lift is pulled up with 9000 N, and its weight is 8000 N. What is the resultant force?"
                           box (15.06, 22.30) 418.64 × 17.03 main.fol:70:3 baselines 13.66..13.66
-                            box (0.00, 0.00) 418.64 × 17.03 main.fol:70:5 baselines 13.66..13.66
-                              text (0.00, 13.66) SourceSerif4-Regular 10.04 w 10.37 3 glyph(s) "2.\u{a0}"
-                              text (10.37, 13.66) SourceSerif4-Regular 10.04 w 202.26 44 glyph(s) "Why does a parachutist reach a steady speed?"
+                            box (15.06, 0.00) 403.58 × 17.03 main.fol:70:5 baselines 13.66..13.66
+                              text (-15.06, 13.66) SourceSerif4-Regular 10.04 w 10.37 3 glyph(s) "2.\u{a0}"
+                              text (0.00, 13.66) SourceSerif4-Regular 10.04 w 202.26 44 glyph(s) "Why does a parachutist reach a steady speed?"
               shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter

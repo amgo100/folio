@@ -46,7 +46,7 @@ impl GroupId {
     pub const SLIDES: Self = Self(10);
     /// `export-name`, `export-as`, `docx-*`, `pptx-*`.
     pub const EXPORT: Self = Self(11);
-    /// `math-font`, `math-style`, `decimal-marker`.
+    /// `math-font`, `math-display`, `math-weight`, `math-style`, `decimal-marker`.
     pub const MATH: Self = Self(12);
     /// `extend` (SPEC §7.1).
     pub const EXTENT: Self = Self(13);
@@ -121,6 +121,8 @@ pub struct ColumnProps {
     pub rule: Option<PropId>,
     /// `all` spans the columns.
     pub span: Option<PropId>,
+    /// The property and its keyword that fill the columns in order.
+    pub in_order: Option<(PropId, Name)>,
     /// A property and its keyword the writers cannot express.
     pub unexpressed: Vec<(PropId, Name)>,
 }
@@ -230,6 +232,8 @@ impl Properties {
                     gap: columns.gap.as_ref().and_then(find),
                     rule: columns.rule.as_ref().and_then(find),
                     span: columns.span.as_ref().and_then(find),
+                    in_order: (columns.in_order.as_ref())
+                        .and_then(|(property, keyword)| Some((find(property)?, keyword.clone()))),
                     unexpressed: columns
                         .unexpressed
                         .iter()
@@ -272,14 +276,20 @@ impl Properties {
             .map(|i| self.by_name[i].1)
     }
 
-    /// A built-in property by its name. Panics if there is none: for
-    /// names the code knows.
+    /// A built-in property by its name, through the table every registry
+    /// shares (`style::builtin`): the Office writers ask for
+    /// properties by name for every block and paragraph, as layout does.
+    /// Panics if there is none: for names the code knows.
     pub fn builtin(&self, name: &str) -> PropId {
+        super::builtin::builtin(self, name)
+    }
+
+    /// The built-in property of a name, searched for in this registry.
+    /// Panics if there is none.
+    pub(super) fn search_builtin(&self, name: &str) -> PropId {
         // Unqualified names sort first (`None` before `Some`), by their
         // text, so this finds the property without making a `Name` of
-        // `name`: layout asks for built-in properties by name for every
-        // block and paragraph it lays out, and the check that a `Name` is
-        // an identifier cost a quarter of a typing edit's work (#409).
+        // `name`, whose check that it is an identifier costs more (#409).
         self.by_name
             .binary_search_by(|(n, _)| match n.namespace {
                 Some(_) => std::cmp::Ordering::Greater,
@@ -348,10 +358,9 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
     }
     Some(match property.name.name.as_str() {
         // SPEC §7.7: text wraps around a rectangle until contour wrap, on
-        // one side, beside the top of the anchor's paragraph.
+        // one side.
         "wrap-shape" => "text that wraps around a figure's outline",
         "wrap-sides" => "text on both sides of a figure",
-        "wrap-align" => "figures level with their anchor's line",
         _ => return by_group(property),
     })
 }
@@ -546,6 +555,10 @@ fn content_type(functions: &[Name]) -> PropertyType {
         // A deck section's number and the deck's count of them (#1638).
         n("section-number"),
         n("section-count"),
+        // A word in the language of the text (D-2127-1).
+        n(folio_component::WORD_FURNITURE),
+        // A graphic primitive (D-2058-1).
+        n(folio_component::DRAWING_FURNITURE),
     ]);
     names.extend(functions.iter().cloned());
     let piece = any_of([PropertyType::Str, PropertyType::Call(names)]);
@@ -650,6 +663,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     let mut prop =
         |name: &str, ty, initial, effect| add(name, ty, initial, effect, group, inherited);
     prop("leading", Length, Value::Em(Em::new(0.65)), Layout);
+    // SPEC §7.2 (D-2052-1): the distance between baselines, in place of the
+    // font's ascent and descent and `leading`; a number is a multiple of the
+    // font size and inherits as that.
+    prop(
+        "line-height",
+        any_of([Auto, Number, Length]),
+        Value::Auto,
+        Layout,
+    );
     prop("indent", Length, pt(0.0), Layout);
     prop(
         "align",
@@ -695,8 +717,11 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         word("below"),
         Layout,
     );
-    prop("space-before", Length, pt(0.0), Layout);
-    prop("space-after", Length, pt(0.0), Layout);
+    // `auto` is no space, but between two displays in a row, which stand
+    // apart as paragraphs do (D-1981-1).
+    for side in ["space-before", "space-after"] {
+        prop(side, any_of([Auto, Length]), pt(0.0), Layout);
+    }
     prop("padding", any_of([Length, list(Length)]), pt(0.0), Layout);
     // The start and end sides by the block's direction (D-733-1, D-733-3):
     // `auto` takes the side from `padding`, and a `padding` declaration
@@ -740,6 +765,16 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     );
     prop("keep-with-next", Bool, Value::Bool(false), Layout);
     prop("keep-together", Bool, Value::Bool(false), Layout);
+    // SPEC §7.1 (#1340): in a two-sided document, a page break that parts
+    // two spreads avoids the block, and one that falls in it is a warning
+    // (D-1340-1).
+    prop("keep-on-spread", Bool, Value::Bool(false), Layout);
+    // SPEC §7.1 (#2102): what a page break inside the block costs, beside
+    // the 1000 of an empty page, added up over nested blocks (D-2102-1).
+    prop("break-cost", Number, Value::Int(0), Layout);
+    // SPEC §7.1 (#2216): the fewest lines of the block that a page break
+    // inside it leaves on either side (D-2216-1).
+    prop("break-min-lines", Int, Value::Int(0), Layout);
     prop(
         "break-before",
         any_of([
@@ -757,10 +792,11 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop("running-mark", any_of([Auto, Bool]), Value::Auto, Layout);
     prop("trailer", Template, Value::None, Layout);
     // `margin`: the trailer hangs past the end of its line, outside the
-    // width the text is set in (D-1343-1).
+    // width the text is set in (D-1343-1). `below`: it is a block of its
+    // own after the element's content (D-2054-1).
     prop(
         "trailer-position",
-        kw(&["inside", "margin"]),
+        kw(&["inside", "margin", "below"]),
         word("inside"),
         Layout,
     );
@@ -838,9 +874,18 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop("rule-breakable", Bool, Value::Bool(false), Layout);
     // SPEC §6.3: the height of `display: space` without
     // `rule-lines`: a length, or `auto` for the answer's own height, as a
-    // discarded layout measures it, times `space-scale`.
+    // discarded layout measures it, times `space-allowance`, the room
+    // handwriting takes beyond print. `space-scale` scales the whole space,
+    // `rule-lines`, in whole lines, among it (D-1336-1).
     prop("space-height", any_of([Auto, Length]), Value::Auto, Layout);
-    prop("space-scale", Number, Value::Number(1.0.into()), Layout);
+    for name in ["space-allowance", "space-scale"] {
+        prop(
+            name,
+            any_of([Ratio, Number]),
+            Value::Number(1.0.into()),
+            Layout,
+        );
+    }
     // SPEC §6.3, D-340-2: answer space stays whole unless it fits on no
     // page; `space-breakable: true` lets a page break divide it.
     prop("space-breakable", Bool, Value::Bool(false), Layout);
@@ -928,6 +973,14 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("show-only", Any, Value::None, Layout);
+    // SPEC §6.2, D-1335-1: the collection a shown block moves to, which
+    // `#collected` of that name prints.
+    prop(
+        "collect",
+        any_of([PropertyType::None, Str]),
+        Value::None,
+        Layout,
+    );
     // SPEC §6.3, D-1712-1: whether an element, with all it holds, is seen.
     // Its space is the same either way, so a component's state may show or
     // hide it.
@@ -1010,6 +1063,21 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("note-min-width", Length, mm(20.0), Layout);
+    // SPEC §7.1: the point of a margin note or `wrap` float that is level
+    // with the line it stands beside: an edge, the middle, its first
+    // baseline or that of a part (`baseline(caption)`). `auto`: the first
+    // baseline, or the top of a margin figure that starts with a picture
+    // and of a `wrap` float (D-965-1, D-965-2, D-1778-1).
+    prop(
+        "align-point",
+        any_of([
+            Auto,
+            kw(&["top", "center", "bottom", "baseline"]),
+            PropertyType::Call(EcoVec::from([n("baseline")])),
+        ]),
+        Value::Auto,
+        Layout,
+    );
     // How far a margin figure anchored at the start of a paragraph reaches
     // into the body (`bleed: body 20mm`), the text beside it wrapping
     // around it (SPEC §7.6, D-82-4).
@@ -1018,9 +1086,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // gives (`auto`: the outer side) and text takes the free side beside
     // it, the wider unless `wrap-sides: both`, `wrap-gap` from it, where
     // that is at least `wrap-min-line` of the body. Blocks that meet it are
-    // set below it unless `wrap-clear: none`. It stands level with the top
-    // of its anchor's paragraph, or with `wrap-align: anchor-line` its
-    // anchor's line.
+    // set below it unless `wrap-clear: none`. It stands level with the
+    // first line of its paragraph, or with `wrap-align: anchor-line` its
+    // anchor's line, by the point `align-point` names (D-1778-1).
     prop(
         "wrap-sides",
         any_of([Auto, kw(&["both"])]),
@@ -1083,6 +1151,22 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // Pads the document with pages of the `blank` master to a multiple of
     // 2 or 4 pages.
     prop("page-count-multiple", Int, Value::Int(1), Layout);
+    // How the pages of a master are numbered (SPEC §7.1, D-881-1): each
+    // numbering counts its own pages. In a deck the slides' numbers count.
+    prop(
+        "page-numbering",
+        any_of([PropertyType::None, Str]),
+        Value::Str("1".into()),
+        Layout,
+    );
+    // How the pages of a master are broken (SPEC §7.1, D-2103-1): by
+    // looking at the pages after them, or each alone.
+    prop(
+        "page-breaks",
+        kw(&["look-ahead", "forward"]),
+        word("look-ahead"),
+        Layout,
+    );
     // Graphic primitives drawn on every page of a master behind all it
     // shows (SPEC §7.1, D-1637-1).
     prop("backdrop", Template, Value::None, Paint);
@@ -1181,9 +1265,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         word("miter"),
         Paint,
     );
+    // `fill: palette` is the primitive's entry of the `palette`.
     prop(
         "fill",
-        any_of([PropertyType::None, Auto, PropertyType::Color]),
+        any_of([
+            PropertyType::None,
+            Auto,
+            kw(&["palette"]),
+            PropertyType::Color,
+        ]),
         Value::Auto,
         Paint,
     );
@@ -1529,6 +1619,24 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::Array(EcoVec::from([Value::Str(
             "New Computer Modern Math".into(),
         )])),
+        Layout,
+    );
+    // The style inline formulas are set in (SPEC §8.2, D-1333-1): `inline`
+    // is TeX's text style, `display` that of displays, whose fractions keep
+    // the size of the text.
+    prop(
+        "math-display",
+        kw(&["inline", "display"]),
+        Value::Keyword(n("inline")),
+        Layout,
+    );
+    // The weight formulas are set in (SPEC §8.2, D-2056-1): `auto` is that
+    // of the text around them; `regular` leaves formulas in bold text
+    // light, but for a quantity alone, which is text.
+    prop(
+        "math-weight",
+        any_of([Auto, kw(&["regular", "bold"])]),
+        Value::Auto,
         Layout,
     );
     // How a vector is set: `math.vector { math-style: bold-upright; }`.

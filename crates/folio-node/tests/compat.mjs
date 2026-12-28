@@ -84,7 +84,7 @@ if (root) {
       project.setFile(path, readFileSync(disk));
     }
   }
-  assert.deepEqual(project.pin(), { pinned: other, compiler, matches: false });
+  assert.deepEqual(project.pin(), { pinned: other, compiler, matches: false, movable: false });
   const [build] = project.builds();
   const built = project.compile(build.target, build.variant, build.version);
   assert.equal(built.hasErrors, false, built.diagnostics);
@@ -92,6 +92,15 @@ if (root) {
   const pinned = JSON.parse(built.diagnostics).filter((d) => d.code === "compiler-pin");
   assert.equal(pinned.length, 1, built.diagnostics);
   assert.equal(pinned[0].severity, "warning");
+
+  const entry = project.entry();
+  assert.throws(() => project.setEntry("folio.toml"));
+  assert.equal(project.entry(), entry);
+  project.setSource("lessons/one.fol", "= One\n");
+  project.setEntry("lessons/one.fol");
+  assert.equal(project.entry(), "lessons/one.fol");
+  project.setEntry(null);
+  assert.equal(project.entry(), entry);
 
   project.setManifest(manifest);
   assert.equal(project.pin().matches, compiler === project.pin().pinned);

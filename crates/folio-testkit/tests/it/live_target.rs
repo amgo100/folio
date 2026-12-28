@@ -104,53 +104,58 @@ fn a_presentation_prepares_the_current_next_and_previous_slide() {
 }
 
 #[test]
-fn positions_move_through_steps_and_slides() {
+fn positions_move_through_steps_pages_and_slides() {
     let (world, slides) = lesson();
-    let outline = folio::slides(&world, Target::Live, Some(&slides))
+    let mut presentation = Presentation::new(&world, Some(&slides))
         .unwrap()
         .expect("the lesson has slides");
-    // Forward through every step reaches the end, and back returns.
-    let mut at = Position::START;
+    presentation.prepare_all(&world).unwrap();
+    // Forward through every place reaches the end, and back returns.
+    let mut at = presentation.at_slide(0);
+    assert_eq!(at, Position::START);
     let mut path = vec![at];
     loop {
-        let next = at.forward(&outline);
+        let next = presentation.forward(at);
         if next == at {
             break;
         }
         at = next;
         path.push(at);
     }
-    let total: u32 = outline.slides.iter().map(|slide| slide.steps.max(1)).sum();
-    assert_eq!(path.len(), total as usize);
-    assert_eq!(at, Position::START.last(&outline));
+    assert_eq!(at, presentation.last());
     for expected in path.iter().rev().skip(1) {
-        at = at.back(&outline);
+        at = presentation.back(at);
         assert_eq!(at, *expected);
     }
-    assert_eq!(at.back(&outline), Position::START);
-    // Slide jumps land on first steps.
-    let stepped = outline
-        .slides
-        .iter()
-        .position(|slide| slide.steps > 1)
-        .expect("a slide with steps");
-    let mid = Position {
-        slide: stepped,
-        step: 2,
-    };
-    assert_eq!(mid.previous_slide(), Position::at_slide(stepped));
+    assert_eq!(presentation.back(at), Position::START);
+    // Every step is on the way once, and slide 16, which is longer than its
+    // page, at each of its two pages (#2044).
+    let outline = presentation.slides();
+    let steps: u32 = outline.slides.iter().map(|slide| slide.steps.max(1)).sum();
+    assert_eq!(path.len(), steps as usize + 1);
+    let long: Vec<_> = path.iter().filter(|at| at.slide == 15).collect();
     assert_eq!(
-        Position::at_slide(stepped).previous_slide(),
-        Position::at_slide(stepped.saturating_sub(1))
+        long,
+        [
+            &Position::new(15, 1),
+            &Position {
+                slide: 15,
+                step: 1,
+                part: 1
+            }
+        ]
     );
-    assert_eq!(mid.next_slide(&outline), Position::at_slide(stepped + 1));
+    // A jump lands on a slide's first place, and a step or page past the
+    // last on the last.
+    assert_eq!(presentation.at_slide(15), Position::new(15, 1));
+    let past = Position {
+        slide: 999,
+        step: 999,
+        part: 999,
+    };
     assert_eq!(
-        Position {
-            slide: 999,
-            step: 999
-        }
-        .clamped(&outline),
-        Position::START.last(&outline)
+        presentation.settled(past.clamped(outline)),
+        presentation.last()
     );
 }
 
@@ -220,4 +225,22 @@ fn the_outline_has_the_deck_sections() {
         .count();
     assert_eq!(noted, 4);
     assert!(outline.slides.iter().any(|slide| slide.title.is_some()));
+}
+#[test]
+fn a_slide_longer_than_its_page_is_shown_page_by_page() {
+    // `tests/corpus/longslides` (#2044, D-2044-1).
+    let world = project("longslides");
+    let slides = Name::new("slides").unwrap();
+    let laid = |i| {
+        live::slide(&world, Some(&slides), i)
+            .unwrap()
+            .expect("the slide lays out")
+    };
+    assert_eq!(laid(0).places, [(1, 0)]);
+    // The alert on the first page comes before the second page.
+    assert_eq!(laid(1).places, [(1, 0), (2, 0), (2, 1)]);
+    // The second page is shown before the step that adds text to it.
+    assert_eq!(laid(2).places, [(1, 0), (1, 1), (2, 1)]);
+    // The animation's page is shown on the step that starts it.
+    assert_eq!(laid(3).places, [(1, 0), (1, 1)]);
 }

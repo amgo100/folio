@@ -10,6 +10,7 @@
 import { decode, type Mark, type Overlay, type Rect } from "@folio/viewer";
 import type { EditorCore, FloatTarget, InstanceRef, NoteCaret, NoteRect, StyleChange, TableColumns } from "./core.ts";
 import type { EditorSession } from "./session.ts";
+import { writtenAt } from "./text.ts";
 
 /** The label of the transaction a drop makes, which undo and redo show. */
 export const MOVE_LABEL = "Move block";
@@ -24,8 +25,12 @@ export const RESIZE_COLUMN_LABEL = "Resize column";
 /** The narrowest a dragged column becomes, in points, as `folio::table_columns` keeps it. */
 const MIN_COLUMN = 6;
 
-/** The elements whose handle anchors them again: margin notes (SPEC §7.6). */
-const NOTES = new Set(["sidenote", "marginfigure"]);
+/**
+ * The built-in elements whose handle anchors them again: margin notes
+ * (SPEC §7.6). A core with `marginNotes` lists the notes a component or
+ * the project declares too (#1614).
+ */
+const NOTES: ReadonlySet<string> = new Set(["sidenote", "marginfigure"]);
 
 /** A handle's mark: a snap target's, or a block's grip. */
 export type SnapMark = Extract<Mark, { kind: "handle" }>;
@@ -87,6 +92,8 @@ export class BlockHandles {
   private adding = false;
   // Each page's margin column, with the list it was asked for.
   private readonly margins = new Map<number, { list: unknown; rect: NoteRect | null }>();
+  /** The margin notes on the pages laid out last, by their lists. */
+  private noted: { lists: unknown; notes: ReadonlySet<string> } | null = null;
 
   constructor(session: EditorSession) {
     this.session = session;
@@ -122,12 +129,13 @@ export class BlockHandles {
     this.resizable = null;
     this.note = null;
     this.columns = null;
-    const overlay = await this.overlay(page, { block: element, dragged: null });
+    const [overlay, notes] = await Promise.all([
+      this.overlay(page, { block: element, dragged: null }),
+      this.notesShown(),
+    ]);
     if (seq !== this.seq || this.dragged !== null) return;
     this.overlays.clear();
     if (overlay) this.overlays.set(page, overlay);
-    // The block, or the nearest element around it, that is a float: an
-    // image or a caption inside a figure drags the figure's placement.
     const handles = (overlay?.marks ?? []).filter((m): m is SnapMark => m.kind === "handle");
     const own = handles.find((m) => m.handle === "block");
     this.resizable = own && RESIZABLE.has(own.element) && this.core.resizeObject
@@ -137,7 +145,7 @@ export class BlockHandles {
     // The block, or the nearest element around it, that is a margin note:
     // a paragraph inside a note drags the note onto the body, and among
     // the note's blocks while in the margin.
-    const noted = own ? [own, ...around].find((m) => NOTES.has(m.element)) : undefined;
+    const noted = own ? [own, ...around].find((m) => NOTES.has(m.element) || notes.has(`${m.span.source}:${m.span.instance}`)) : undefined;
     this.note = noted && this.core.moveNote ? { page, ref: noted.span, own: noted === own } : null;
     if (this.core.tableColumns && this.core.resizeColumn) {
       let table: TableColumns | null = null;
@@ -149,6 +157,8 @@ export class BlockHandles {
       if (seq !== this.seq || this.dragged !== null) return;
       this.columns = table && table.edges.length > 2 ? { page, table } : null;
     }
+    // The block, or the nearest element around it, that is a float: an
+    // image or a caption inside a figure drags the figure's placement.
     if (own && this.core.floatTargets) {
       for (const [i, m] of [own, ...around].entries()) {
         let targets: FloatTarget[] = [];
@@ -481,10 +491,30 @@ export class BlockHandles {
     const placed = at as { path: string; offset: number } | null;
     if (placed) {
       // Inside its brackets: `#sidenote[` is ASCII, a byte a character.
-      const inside = placed.offset + "#sidenote[".length;
+      const head = "#sidenote[";
+      const inside = (writtenAt(event.changes, head) ?? placed.offset) + head.length;
       await this.session.select(placed.path, inside, inside);
     }
     return true;
+  }
+
+  /**
+   * The margin notes on the pages shown, by their instances (#1614), asked
+   * for once per layout: an answer that lists none, as before the core has
+   * pages, is asked for again.
+   */
+  private async notesShown(): Promise<ReadonlySet<string>> {
+    const lists = this.session.view().lists;
+    if (this.noted?.lists === lists) return this.noted.notes;
+    let listed: string[];
+    try {
+      listed = (await this.core.marginNotes?.()) ?? [];
+    } catch {
+      listed = [];
+    }
+    const notes = new Set(listed);
+    if (notes.size > 0) this.noted = { lists, notes };
+    return notes;
   }
 
   /** Asks for page `page`'s margin column where it is not known for the list shown. */
@@ -575,7 +605,7 @@ export class BlockHandles {
   private async overlay(page: number, request: { block: number | null; dragged: number | null }): Promise<Overlay | null> {
     try {
       const message = decode(await this.core.handles!(page, request));
-      return message.kind === "overlay" ? message.overlay : null;
+      return message.kind === "overlay" ? gripsBeside(message.overlay) : null;
     } catch {
       return null;
     }
@@ -587,6 +617,20 @@ export function gripRect(r: Rect): Rect {
   const GRIP = 6; // As `drawOverlay` and `folio_render::overlay` draw it.
   const height = Math.min(r.height, 2 * GRIP);
   return { x: r.x - GRIP - 2, y: r.y + Math.max(0, r.height - 2 * GRIP) / 2, width: GRIP, height };
+}
+
+/**
+ * The overlay without the grips that would stand on their own element: an
+ * inline formula has a box for each piece a line may break at, and the grip
+ * of `b` in `a + b` would take the presses on its plus.
+ */
+function gripsBeside(overlay: Overlay): Overlay {
+  const own = overlay.marks.filter((m): m is SnapMark => m.kind === "handle" && m.handle === "block");
+  const covers = (g: Rect, m: SnapMark, r: SnapMark) => m.span.source === r.span.source && m.span.instance === r.span.instance
+    && g.x < r.rect.x + r.rect.width && g.x + g.width > r.rect.x
+    && g.y < r.rect.y + r.rect.height && g.y + g.height > r.rect.y;
+  return { marks: overlay.marks.filter((m) => m.kind !== "handle" || m.handle !== "drag"
+    || !own.some((r) => covers(gripRect(m.rect), m, r))) };
 }
 
 /** The elements that read `width`, which a resize grip widens. */

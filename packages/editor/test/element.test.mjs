@@ -12,19 +12,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
-import { existsSync, readFileSync } from "node:fs";
-import { createRequire, stripTypeScriptTypes } from "node:module";
-import { join, normalize } from "node:path";
+import { join } from "node:path";
 
-const require = createRequire(import.meta.url);
-let chromium = null;
-try {
-  const playwright = require("playwright");
-  if (existsSync(playwright.chromium.executablePath())) chromium = playwright.chromium;
-} catch {
-  // No Playwright: skipped.
-}
+import { chromium, serve } from "../../test/browser.mjs";
 
 const here = import.meta.dirname;
 const roots = {
@@ -77,33 +67,8 @@ const page = `<!doctype html>
   window.ready = el.edit(new EditorCoreClient(channel.port1), "main.fol").then(() => el.usesEditContext);
 </script>`;
 
-function serveFiles() {
-  return createServer((req, res) => {
-    const url = new URL(req.url, "http://localhost");
-    if (url.pathname === "/") {
-      res.writeHead(200, { "content-type": "text/html" });
-      res.end(page);
-      return;
-    }
-    const [, root, ...rest] = url.pathname.split("/");
-    const base = roots[root];
-    const path = base && normalize(join(base, ...rest));
-    if (!path || !path.startsWith(base) || !existsSync(path)) {
-      res.writeHead(404);
-      res.end();
-      return;
-    }
-    let text = readFileSync(path, "utf8");
-    if (path.endsWith(".ts")) text = stripTypeScriptTypes(text);
-    for (const [from, to] of bare) text = text.replaceAll(`from ${from}`, `from ${to}`);
-    res.writeHead(200, { "content-type": "text/javascript" });
-    res.end(text);
-  });
-}
-
 test("typing English, Polish and pinyin through EditContext reaches the core", { skip: !chromium }, async () => {
-  const server = serveFiles();
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const server = await serve(page, roots, { bare });
   const browser = await chromium.launch();
   try {
     const tab = await browser.newPage();
@@ -234,6 +199,131 @@ test("typing English, Polish and pinyin through EditContext reaches the core", {
     assert.notEqual(await tab.evaluate(() => document.activeElement?.id), "e");
     await check("Folio is \\*fast\\* ąęąó 你\n\nNew\n\nLasts\n\n- item\n");
     assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
+test("a double click selects the word, and the browser selects nothing (#2118)", { skip: !chromium }, async () => {
+  const server = await serve(page, roots, { bare });
+  const browser = await chromium.launch();
+  try {
+    const tab = await browser.newPage();
+    await tab.goto(`http://127.0.0.1:${server.address().port}/`);
+    // Text around the editor, which a selection of the browser's would take in.
+    await tab.evaluate(async () => {
+      await window.ready;
+      document.getElementById("e").before("Before");
+      document.getElementById("e").after("After");
+    });
+    await tab.evaluate(() => window.settled());
+    const box = await tab.locator("#e").boundingBox();
+    // The page is drawn 2 px a point: a column of the second line, "Second line".
+    const at = (column) => [box.x + 2 * (10 + 6 * column), box.y + 2 * 31];
+    const state = () => tab.evaluate(async () => {
+      const { core } = await window.settled();
+      const native = getSelection();
+      return { core, selected: document.getElementById("e").session.selectedText(),
+        native: native.isCollapsed ? "" : native.toString() || native.type, focused: document.activeElement?.id };
+    });
+    await tab.mouse.dblclick(...at(2.5));
+    assert.deepEqual(await state(), { core: "Folio\n\nSecond line\n", selected: "Second", native: "", focused: "e" });
+    // The hand moves a little before the button is let go, then on to the next word.
+    await tab.mouse.move(...at(8.5));
+    await tab.mouse.click(...at(8.5));
+    await tab.mouse.down({ clickCount: 2 });
+    await tab.mouse.move(at(8.5)[0] + 2, at(8.5)[1] + 1);
+    assert.equal((await state()).selected, "line");
+    await tab.mouse.move(...at(3), { steps: 3 });
+    assert.equal((await state()).selected, "Second line");
+    await tab.mouse.move(...at(9), { steps: 3 });
+    await tab.mouse.up();
+    assert.equal((await state()).selected, "line");
+    await tab.keyboard.type("word");
+    assert.equal((await state()).core, "Folio\n\nSecond word\n");
+    // A third press keeps the word; a click alone places the caret.
+    await tab.mouse.click(...at(2.5), { clickCount: 3 });
+    assert.equal((await state()).selected, "Second");
+    assert.equal((await state()).native, "");
+    await tab.mouse.click(...at(9));
+    assert.equal((await state()).selected, "");
+    await tab.mouse.down();
+    await tab.mouse.move(...at(11), { steps: 3 });
+    await tab.mouse.up();
+    assert.equal((await state()).selected, "rd", "a plain drag selects by letters");
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
+test("a layout leaves the caret's line where it stands in a window that scrolls as a whole (#2103)", { skip: !chromium }, async () => {
+  const server = await serve(page, roots, { bare });
+  const browser = await chromium.launch();
+  try {
+    const tab = await browser.newPage({ viewport: { width: 700, height: 200 } });
+    await tab.goto(`http://127.0.0.1:${server.address().port}/`);
+    await tab.evaluate(() => window.ready);
+    // At the end of the second line, 24 pt down the page.
+    const box = await tab.locator("#e").boundingBox();
+    await tab.mouse.click(box.x + 2 * 100, box.y + 2 * 31);
+    const line = () => tab.evaluate(async () => {
+      await window.settled();
+      return document.getElementById("e").shadowRoot.querySelector(".caret").getBoundingClientRect().top;
+    });
+    const scrolled = () => tab.evaluate(() => document.scrollingElement.scrollTop);
+    const scrollTo = (top) => tab.evaluate((to) => { document.scrollingElement.scrollTop = to; }, top);
+    // Text above the caret's line, and a letter at the caret before the
+    // pages are drawn again.
+    const above = (text, letter) => tab.evaluate(async ([text, letter]) => {
+      const { session } = document.getElementById("e");
+      await session.edit("main.fol", "Above", [{ op: "editSource", range: { start: 0, end: 0 }, text }]);
+      if (letter) await session.insertText(letter);
+    }, [text, letter]);
+    const step = 2 * 14;
+    const stood = await line();
+    await above("One\n\nTwo\n\n", "");
+    assert.ok(Math.abs(await line() - stood) < 1, `the line stays at ${stood}: ${await line()}`);
+    assert.equal(await scrolled(), 2 * step);
+    await above("Three\n\n", "s");
+    assert.ok(Math.abs(await line() - stood) < 1, `the line stays at ${stood}: ${await line()}`);
+    assert.equal(await scrolled(), 3 * step);
+    // Pages that come between the two presses of a double click leave the
+    // line pressed under the pointer.
+    const at = [box.x + 2 * 100, await line() + 6];
+    const pressed = () => tab.evaluate(async () => {
+      await window.settled();
+      const { session } = document.getElementById("e");
+      const { text, focus } = { text: session.text("main.fol"), focus: session.focus };
+      return text.slice(text.lastIndexOf("\n", focus.offset - 1) + 1).split("\n")[0];
+    });
+    await tab.mouse.click(...at);
+    const first = await pressed();
+    await above("Half\n\n", "");
+    await line();
+    await tab.mouse.click(...at);
+    assert.equal(await pressed(), first);
+    // A caret the host put elsewhere (on the line above) before new pages
+    // are drawn is no line to hold: the host scrolls by the new pages, as
+    // Studio's keyboard test does before its double click.
+    const left = await tab.evaluate(async () => {
+      const { session } = document.getElementById("e");
+      const top = document.scrollingElement.scrollTop;
+      await session.edit("main.fol", "Above", [{ op: "editSource", range: { start: 0, end: 0 }, text: "Zero\n\n" }]);
+      await session.settled();
+      const line = session.text("main.fol").lastIndexOf("\n\n", session.focus.offset - 1);
+      await session.select("main.fol", line, line);
+      await window.settled();
+      return document.scrollingElement.scrollTop - top;
+    });
+    assert.equal(left, 0);
+    // The pages do not move for a line that is out of view.
+    await scrollTo(500);
+    assert.ok(await line() < 0);
+    await above("Four\n\n", "");
+    await line();
+    assert.equal(await scrolled(), 500);
   } finally {
     await browser.close();
     server.close();

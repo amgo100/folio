@@ -1,4 +1,4 @@
-use crate::function::{Clamper, Values};
+use crate::function::{Clamper, MAX_DEPTH, Values};
 use hayro_syntax::content;
 use hayro_syntax::object::Number;
 use hayro_syntax::object::Stream;
@@ -13,6 +13,8 @@ use std::ops::Rem;
 pub(crate) struct Type4 {
     program: Vec<PostScriptOp>,
     clamper: Clamper,
+    // Folio: the steps an evaluation takes.
+    cost: u64,
 }
 
 impl Type4 {
@@ -20,11 +22,27 @@ impl Type4 {
     pub(crate) fn new(stream: &Stream<'_>) -> Option<Self> {
         let dict = stream.dict().clone();
         let clamper = Clamper::new(&dict)?;
+        let program = stream.decoded().ok()?;
+
+        // Folio: each operator is charged for, at the two bytes or more it
+        // is written in.
+        if !dict.charge((program.len() / 2 * size_of::<PostScriptOp>()) as u64) {
+            return None;
+        }
+
+        let ops = parse_procedure(&program)?;
 
         Some(Self {
             clamper,
-            program: parse_procedure(&stream.decoded().ok()?)?,
+            cost: 4 + program.len() as u64 / 8 + powers(&ops),
+            program: ops,
         })
+    }
+
+    /// What an evaluation costs: a program has no loops, so it runs each
+    /// operator at most once (Folio).
+    pub(super) fn cost(&self) -> u64 {
+        self.cost
     }
 
     /// Evaluate the function with the given input.
@@ -416,12 +434,37 @@ fn eval_inner(procedure: &[PostScriptOp], arg_stack: &mut InterpreterStack) -> O
     Some(())
 }
 
-fn parse_procedure(data: &[u8]) -> Option<Vec<PostScriptOp>> {
-    let mut r = Reader::new(data);
-    parse_procedure_inner(&mut r)
+/// The steps that a program's powers, logarithms and angles take besides
+/// what each operator does (Folio).
+fn powers(ops: &[PostScriptOp]) -> u64 {
+    ops.iter()
+        .map(|op| match op {
+            PostScriptOp::Atan
+            | PostScriptOp::Cos
+            | PostScriptOp::Exp
+            | PostScriptOp::Ln
+            | PostScriptOp::Log
+            | PostScriptOp::Sin => 3,
+            PostScriptOp::If(then) => powers(then),
+            PostScriptOp::IfElse(then, other) => powers(then) + powers(other),
+            _ => 0,
+        })
+        .sum()
 }
 
-fn parse_procedure_inner(r: &mut Reader<'_>) -> Option<Vec<PostScriptOp>> {
+fn parse_procedure(data: &[u8]) -> Option<Vec<PostScriptOp>> {
+    let mut r = Reader::new(data);
+    parse_procedure_inner(&mut r, 0)
+}
+
+fn parse_procedure_inner(r: &mut Reader<'_>, depth: u32) -> Option<Vec<PostScriptOp>> {
+    // Folio: procedures nested more deeply than `MAX_DEPTH` are not read.
+    if depth > MAX_DEPTH {
+        warn!("procedures are nested too deeply");
+
+        return None;
+    }
+
     let mut stack = ParseStack::new();
 
     let mut ops = vec![];
@@ -436,7 +479,7 @@ fn parse_procedure_inner(r: &mut Reader<'_>) -> Option<Vec<PostScriptOp>> {
 
             break;
         } else if r.peek_byte()? == b'{' {
-            stack.push(parse_procedure_inner(r)?);
+            stack.push(parse_procedure_inner(r, depth + 1)?);
         } else {
             let op = PostScriptOp::from_reader(r, &mut stack)?;
             ops.push(op);
@@ -566,6 +609,7 @@ mod tests {
     use std::f32::consts::LN_10;
     use std::sync::Arc;
 
+    use hayro_syntax::Limits;
     use hayro_syntax::object::Number;
     use smallvec::smallvec;
 
@@ -608,6 +652,7 @@ mod tests {
         let procedure = parse_procedure(procedure.as_bytes()).unwrap();
 
         let type4 = Type4 {
+            cost: 4,
             program: procedure,
             clamper: Clamper {
                 domain: TupleVec::default(),
@@ -896,13 +941,17 @@ mod tests {
     fn domain() {
         let procedure = parse_procedure(b"{  }").unwrap();
 
-        let type4 = Function(Arc::new(FunctionType::Type4(Type4 {
-            program: procedure,
-            clamper: Clamper {
-                domain: smallvec![(-5.0, 5.0), (-5.0, 5.0), (-5.0, 5.0)],
-                range: None,
-            },
-        })));
+        let type4 = Function(
+            Arc::new(FunctionType::Type4(Type4 {
+                cost: 4,
+                program: procedure,
+                clamper: Clamper {
+                    domain: smallvec![(-5.0, 5.0), (-5.0, 5.0), (-5.0, 5.0)],
+                    range: None,
+                },
+            })),
+            Limits::default(),
+        );
 
         let input = smallvec![-10.0, -2.0, 6.0];
         let res = type4.eval(input).unwrap();

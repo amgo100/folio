@@ -76,7 +76,6 @@ pub mod fmt;
 pub mod remark;
 
 mod file;
-mod highlight;
 mod identity;
 mod kind;
 mod lexer;
@@ -90,12 +89,11 @@ mod span;
 mod utils;
 
 pub use self::file::FileId;
-pub use self::highlight::{Tag, highlight, highlight_html};
 pub use self::identity::{NodeId, NodeIds};
 pub use self::kind::SyntaxKind;
 pub use self::lexer::{
-    is_id_continue, is_id_start, is_ident, is_newline, is_valid_label_literal_id, link_prefix,
-    split_newlines,
+    is_id_continue, is_id_start, is_ident, is_in_word, is_newline, is_valid_label_literal_id,
+    link_prefix, split_newlines,
 };
 pub use self::lines::Lines;
 pub use self::node::{Diagnosis, LinkedChildren, LinkedNode, Side, SyntaxDiagnostic, SyntaxNode};
@@ -106,7 +104,10 @@ pub use self::span::{
 };
 
 use self::lexer::Lexer;
-use self::parser::{reparse_block, reparse_markup, reparse_style_block, reparse_stylesheet_items};
+use self::parser::{
+    reparse_block, reparse_markup, reparse_paragraphs, reparse_style_block,
+    reparse_stylesheet_items,
+};
 
 /// The syntax mode of a portion of Folio source.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]

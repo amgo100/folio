@@ -95,7 +95,8 @@ fn init(mut seed: i32) -> (Vec<usize>, Vec<Vec<Vec<f64>>>) {
     let mut gradient = vec![vec![vec![0.0; 2]; B_LEN]; 4];
 
     if seed <= 0 {
-        seed = -seed % (RAND_M - 1) + 1;
+        // Folio: the least integer has no opposite; its remainder does (#377).
+        seed = -(seed % (RAND_M - 1)) + 1;
     }
 
     if seed > RAND_M - 1 {
@@ -198,7 +199,9 @@ fn turbulence(
     x *= base_freq_x;
     y *= base_freq_y;
     let mut ratio = 1.0;
-    for _ in 0..num_octaves {
+    // Folio: no octave too weak to show, so that a figure cannot ask for four
+    // billion of them (#377).
+    for _ in 0..num_octaves.min(crate::work::MAX_OCTAVES) {
         if fractal_sum {
             sum += noise2(color_channel, x, y, lattice_selector, gradient, stitch) / ratio;
         } else {
@@ -211,10 +214,10 @@ fn turbulence(
         if let Some(ref mut stitch) = stitch {
             // Update stitch values. Subtracting PerlinN before the multiplication and
             // adding it afterward simplifies to subtracting it once.
-            stitch.width *= 2;
-            stitch.wrap_x = 2 * stitch.wrap_x - PERLIN_N;
-            stitch.height *= 2;
-            stitch.wrap_y = 2 * stitch.wrap_y - PERLIN_N;
+            stitch.width = stitch.width.wrapping_mul(2);
+            stitch.wrap_x = stitch.wrap_x.wrapping_mul(2).wrapping_sub(PERLIN_N);
+            stitch.height = stitch.height.wrapping_mul(2);
+            stitch.wrap_y = stitch.wrap_y.wrapping_mul(2).wrapping_sub(PERLIN_N);
         }
     }
 
@@ -231,31 +234,33 @@ fn noise2(
 ) -> f64 {
     let t = x + PERLIN_N as f64;
     let mut bx0 = t as i32;
-    let mut bx1 = bx0 + 1;
+    // Folio: wrapping here and in the stitching below, as a frequency can
+    // take these past the range of an integer (#377).
+    let mut bx1 = bx0.wrapping_add(1);
     let rx0 = t - t as i64 as f64;
     let rx1 = rx0 - 1.0;
     let t = y + PERLIN_N as f64;
     let mut by0 = t as i32;
-    let mut by1 = by0 + 1;
+    let mut by1 = by0.wrapping_add(1);
     let ry0 = t - t as i64 as f64;
     let ry1 = ry0 - 1.0;
 
     // If stitching, adjust lattice points accordingly.
     if let Some(info) = stitch_info {
         if bx0 >= info.wrap_x {
-            bx0 -= info.width;
+            bx0 = bx0.wrapping_sub(info.width);
         }
 
         if bx1 >= info.wrap_x {
-            bx1 -= info.width;
+            bx1 = bx1.wrapping_sub(info.width);
         }
 
         if by0 >= info.wrap_y {
-            by0 -= info.height;
+            by0 = by0.wrapping_sub(info.height);
         }
 
         if by1 >= info.wrap_y {
-            by1 -= info.height;
+            by1 = by1.wrapping_sub(info.height);
         }
     }
 

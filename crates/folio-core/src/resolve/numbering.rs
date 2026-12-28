@@ -15,6 +15,7 @@
 //! shown as it is.
 
 use ecow::{EcoString, eco_format};
+use folio_component::roman;
 
 /// A parsed numbering pattern.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -87,49 +88,13 @@ fn latin(mut n: u64, a: u8) -> EcoString {
     letters.iter().rev().copied().collect()
 }
 
-/// `n` in roman numerals, up to 3999; larger numbers in arabic numerals.
-fn roman(mut n: u64) -> EcoString {
-    if n >= 4000 {
-        return eco_format!("{n}");
-    }
-    const TABLE: [(u64, &str); 13] = [
-        (1000, "M"),
-        (900, "CM"),
-        (500, "D"),
-        (400, "CD"),
-        (100, "C"),
-        (90, "XC"),
-        (50, "L"),
-        (40, "XL"),
-        (10, "X"),
-        (9, "IX"),
-        (5, "V"),
-        (4, "IV"),
-        (1, "I"),
-    ];
-    let mut out = EcoString::new();
-    for (value, letters) in TABLE {
-        while n >= value {
-            out.push_str(letters);
-            n -= value;
-        }
-    }
-    out
-}
-
 impl Pattern {
     /// Parses a pattern. Every string is a pattern.
     pub fn parse(text: &str) -> Self {
         let mut pieces = Vec::new();
         let mut current = EcoString::new();
-        let chars: Vec<char> = text.chars().collect();
-        for (i, &c) in chars.iter().enumerate() {
-            let letter = |j: Option<usize>| {
-                j.and_then(|j| chars.get(j))
-                    .is_some_and(|c| c.is_alphabetic())
-            };
-            let in_word = c.is_alphabetic() && (letter(i.checked_sub(1)) || letter(Some(i + 1)));
-            match Symbol::of(c).filter(|_| !in_word) {
+        for (_, c, symbol) in symbols(text) {
+            match symbol {
                 Some(symbol) => pieces.push((std::mem::take(&mut current), symbol)),
                 None => current.push(c),
             }
@@ -187,6 +152,56 @@ impl Pattern {
     }
 }
 
+/// Each character of a pattern, with where it starts, and the counting
+/// symbol it is, if it is one.
+fn symbols(text: &str) -> impl Iterator<Item = (usize, char, Option<Symbol>)> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    (0..chars.len()).map(move |i| {
+        let letter = |j: Option<usize>| {
+            j.and_then(|j| chars.get(j))
+                .is_some_and(|(_, c)| c.is_alphabetic())
+        };
+        let (at, c) = chars[i];
+        let in_word = c.is_alphabetic() && (letter(i.checked_sub(1)) || letter(Some(i + 1)));
+        (at, c, Symbol::of(c).filter(|_| !in_word))
+    })
+}
+
+/// A pattern for one value (`page-numbering`, SPEC §7.1, D-881-1): its last
+/// counting symbol counts, and everything around it is text, so that
+/// `"A-1"` gives A-1, A-2.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct PagePattern<'a> {
+    /// The text before the number.
+    pub prefix: &'a str,
+    /// The counting symbol: `1`, `a`, `A`, `i`, `I` or `*`.
+    pub symbol: char,
+    /// The text after the number.
+    pub suffix: &'a str,
+}
+
+impl<'a> PagePattern<'a> {
+    /// Parses a pattern; `None` for one without a counting symbol.
+    pub fn parse(text: &'a str) -> Option<Self> {
+        let (at, symbol, _) = symbols(text).filter(|(.., s)| s.is_some()).last()?;
+        Some(Self {
+            prefix: &text[..at],
+            symbol,
+            suffix: &text[at + symbol.len_utf8()..],
+        })
+    }
+
+    /// The number of the page counted `n`.
+    pub fn format(&self, n: u64) -> EcoString {
+        eco_format!("{}{}{}", self.prefix, self.number(n), self.suffix)
+    }
+
+    /// The number alone, without the text around it.
+    pub fn number(&self, n: u64) -> EcoString {
+        Symbol::of(self.symbol).map_or_else(EcoString::new, |s| s.format(n))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,6 +247,17 @@ mod tests {
         assert_eq!(trimmed("(1)", &[4]), "4");
         assert_eq!(trimmed("1.1", &[1, 2]), "1.2");
         assert_eq!(trimmed("(1)", &[2, 1]), "2.1");
+    }
+
+    #[test]
+    fn page_patterns_count_with_their_last_symbol() {
+        let page = |pattern, n| PagePattern::parse(pattern).map(|p| p.format(n).to_string());
+        assert_eq!(page("i", 4).as_deref(), Some("iv"));
+        assert_eq!(page("A-1", 4).as_deref(), Some("A-4"));
+        assert_eq!(page("(a)", 2).as_deref(), Some("(b)"));
+        assert_eq!(page("Załącznik 1", 3).as_deref(), Some("Załącznik 3"));
+        assert_eq!(page("Cover", 1), None);
+        assert_eq!(page("", 1), None);
     }
 
     #[test]

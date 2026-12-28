@@ -18,7 +18,7 @@ use crate::Name;
 /// The names a state cannot take: the structural and step pseudo-classes
 /// of the stylesheet language (SPEC §5.1), and `not`, which it reserves.
 pub const RESERVED_STATES: &[&str] = &[
-    "first", "last", "nth", "nth-col", "has", "step", "left", "right", "not",
+    "first", "last", "nth", "nth-col", "nth-row", "header", "has", "step", "left", "right", "not",
 ];
 
 /// The named states of one of a component's elements (SPEC §3.2), such as

@@ -7,6 +7,8 @@
 // caret (`mathCaretAt`) and feeds keys; this model keeps the buffer's text
 // in step with the core's editing events.
 
+import { mapThrough } from "@folio/editor/text";
+
 import { exit, next, nextSlot, prev, prevSlot, slotOf, stopAt, up, down } from "./navigate.ts";
 import type { MathCore } from "./core.ts";
 import type { ByteRange, EditEvent, MathCaret, MathEdit, MathFormula, MathOp, MathStructure, Replacement } from "./types.ts";
@@ -51,22 +53,8 @@ export function applyChanges(text: string, changes: Replacement[][]): string {
   return decoder.decode(buffer);
 }
 
-/** Where byte `at` goes through an editing event's changes: after text inserted at it. */
-export function mapOffset(at: number, changes: Replacement[][]): number {
-  for (const edit of changes) {
-    let shift = 0;
-    for (const r of edit) {
-      if (at >= r.end) shift += bytes(r.text) - (r.end - r.start);
-      else if (at > r.start) {
-        at = r.start + shift + bytes(r.text);
-        shift = 0;
-        break;
-      }
-    }
-    at += shift;
-  }
-  return at;
-}
+/** Where byte `at` goes through an editing event's changes: after text inserted at it, and to the end of text replaced around it. */
+const mapPlace = (at: number, changes: Replacement[][]) => mapThrough(at, changes, "insertion", "end");
 
 /** The structural math editor of one formula at a time in one buffer. */
 export class MathEditor {
@@ -149,8 +137,8 @@ export class MathEditor {
       const edit = await this.#core.edit(this.#path, "Tidy formula", { op: "tidy", caret }, this.#group);
       if (edit.event.changes.length > 0) {
         this.#text = applyChanges(this.#text, edit.event.changes);
-        const at = mapOffset(target.at, edit.event.changes);
-        const slot = { start: mapOffset(target.slot.start, edit.event.changes), end: mapOffset(target.slot.end, edit.event.changes) };
+        const at = mapPlace(target.at, edit.event.changes);
+        const slot = { start: mapPlace(target.slot.start, edit.event.changes), end: mapPlace(target.slot.end, edit.event.changes) };
         await this.#reload({ slot, at });
         this.#newGroup();
         return true;
@@ -375,7 +363,7 @@ export class MathEditor {
   }
 
   #mapCaret(caret: MathCaret, event: EditEvent): MathCaret {
-    const m = (at: number) => mapOffset(at, event.changes);
+    const m = (at: number) => mapPlace(at, event.changes);
     return { slot: { start: m(caret.slot.start), end: m(caret.slot.end) }, at: m(caret.at) };
   }
 

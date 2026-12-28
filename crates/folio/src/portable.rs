@@ -62,7 +62,13 @@ pub const MAX_BYTES: u64 = 1 << 30;
 /// environment variable `FOLIO_COMMIT`, as a host's build of `folio-node`
 /// does: an agent builds the command line from the same commit while no
 /// releases are published (SPEC §2.4).
-pub const COMMIT: Option<&str> = option_env!("FOLIO_COMMIT");
+///
+/// An empty variable names none: a PowerShell from 7.5 on sets one where it
+/// is given `""`, which older ones take away.
+pub const COMMIT: Option<&str> = match option_env!("FOLIO_COMMIT") {
+    Some(commit) if !commit.is_empty() => Some(commit),
+    _ => None,
+};
 
 /// A project in portable form: its files by project path, the
 /// [`MARKER`] among them.
@@ -86,6 +92,27 @@ pub struct Exported {
     /// The packages whose declarations the export rewrote.
     #[serde(default)]
     pub packages: Vec<MovedPackage>,
+    /// The entry the export wrote, where the host builds another document
+    /// than its `folio.toml` names ([`World::set_entry`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<MovedEntry>,
+    /// The project's files the copy lacks, by path, where it holds one
+    /// document of a project that holds several; empty for a copy of the
+    /// whole project. The import refuses a copy with a file at one of
+    /// these paths, which would replace another document's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<String>,
+}
+
+/// The `project.entry` an export rewrote to the document it copied.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct MovedEntry {
+    /// The document the copy holds, which its `folio.toml` names.
+    pub entry: String,
+    /// The value the project's `folio.toml` has, quotes included, which the
+    /// import puts back.
+    pub written: String,
 }
 
 /// A package whose declaration the export rewrote to a path in the copy.
@@ -555,16 +582,40 @@ pub struct Export {
 /// declarations of served packages and packages outside the project
 /// rewritten to their roots in the copy. The outputs of its builds are left
 /// out.
+///
+/// Where a document was chosen for the world to build
+/// ([`World::set_entry`]), the copy is of that document alone: its
+/// `folio.toml` names it as the entry, and of the project's sources, data
+/// files and images it holds those that the document's builds read. Every
+/// build is checked to find them; when one has errors, what it would read
+/// is not known, and the copy holds every file. [`Exported::left_out`]
+/// names the files the copy lacks.
 pub fn export(world: &World) -> Export {
     let mut notes = Vec::new();
     let manifest = world.manifest();
     let text = world.manifest_text();
     let outputs = loader::output_builds(world);
     let mut files = BTreeMap::new();
+    let read = world.entry().and_then(|entry| {
+        let read = document_files(world);
+        if read.is_none() {
+            notes.push(format!(
+                "a build of `{}` has errors, so the files it reads are not known: the copy \
+                 holds every file of the project",
+                entry.as_str()
+            ));
+        }
+        read
+    });
+    let mut left_out = Vec::new();
     for path in world.paths_under("") {
         // A first-party component's files come with the compiler that
         // imports the copy (D-1588-1).
         if outputs.contains_key(&path) || world.is_bundled(&path) {
+            continue;
+        }
+        if read.as_ref().is_some_and(|read| !read.holds(&path)) {
+            left_out.push(path);
             continue;
         }
         if let Some(source) = world.source(&path) {
@@ -580,6 +631,15 @@ pub fn export(world: &World) -> Export {
         } else {
             notes.push(format!("`{path}` cannot be read and is left out"));
         }
+    }
+    if let Some(entry) = world.entry()
+        && !left_out.is_empty()
+    {
+        notes.push(format!(
+            "the copy holds the document `{}` alone: {} file(s) it does not read are left out",
+            entry.as_str(),
+            left_out.len()
+        ));
     }
     for font in world.font_files().iter() {
         if let FontOrigin::Project(path) = font.origin() {
@@ -598,6 +658,20 @@ pub fn export(world: &World) -> Export {
         ));
     }
     let mut edits = Vec::new();
+    let mut entry = None;
+    if let Some(chosen) = world.entry()
+        && let Ok(own) = Manifest::parse(text, World::MANIFEST)
+        && own.project.entry.v != *chosen
+        && let Some(at) = range(&own.project.entry)
+        && let Some(written) = text.get(at.clone())
+    {
+        entry = Some(MovedEntry {
+            entry: chosen.as_str().to_owned(),
+            written: written.to_owned(),
+        });
+        edits.push((at, quoted(chosen.as_str())));
+    }
+    left_out.sort();
     let mut packages = Vec::new();
     for decl in &manifest.components.declared {
         let name = decl.name.v.as_str();
@@ -679,6 +753,8 @@ pub fn export(world: &World) -> Export {
         commit: COMMIT.map(str::to_owned),
         pinned: manifest.project.compiler.v.to_string(),
         packages,
+        entry,
+        left_out,
     };
     files.insert(
         MARKER.to_owned(),
@@ -689,6 +765,52 @@ pub fn export(world: &World) -> Export {
         exported,
         notes,
     }
+}
+
+/// The files a copy of one document holds.
+struct DocumentFiles {
+    /// Those its builds read.
+    read: BTreeSet<String>,
+    /// The directories of the packages the project declares, each held
+    /// whole, since `folio.lock` has the hash of its files.
+    packages: Vec<String>,
+}
+
+impl DocumentFiles {
+    fn holds(&self, path: &str) -> bool {
+        self.read.contains(path)
+            || self.packages.iter().any(|root| {
+                path.strip_prefix(root.as_str())
+                    .is_some_and(|rest| rest.starts_with('/'))
+            })
+    }
+}
+
+/// The files the builds of the world's document read, or `None` when a
+/// build has errors, which can hide files it would read.
+fn document_files(world: &World) -> Option<DocumentFiles> {
+    let manifest = world.manifest();
+    let mut read = BTreeSet::new();
+    // The cascade reads it without listing it among a build's files.
+    if let Some(sheet) = &manifest.formatting.overrides_sheet {
+        read.insert(sheet.v.as_str().to_owned());
+    }
+    for checked in crate::check_versioned_builds(world, world.versioned_builds()) {
+        let checked = checked.result.ok().filter(|c| !c.has_errors())?;
+        read.extend(checked.files.iter().map(|f| f.path.as_str().to_owned()));
+    }
+    let packages = manifest
+        .components
+        .declared
+        .iter()
+        .filter_map(|decl| match &decl.source {
+            ComponentSource::Path(path) if !leaves_project(&path.v) => {
+                Some(path.v.as_str().to_owned())
+            }
+            _ => served_root(&decl.name.v).map(|root| root.as_str().to_owned()),
+        })
+        .collect();
+    Some(DocumentFiles { read, packages })
 }
 
 /// The files of a package the host serves, as an [`Import`] hands them
@@ -744,7 +866,9 @@ pub struct Import {
     /// declarations the export rewrote put back, `folio.lock`, the sources,
     /// data files, fonts and the files of packages by path outside the
     /// project under their roots; without the [`MARKER`], the outputs and
-    /// the served packages' files.
+    /// the served packages' files. Of a copy that holds one document,
+    /// that document's files alone: those of [`Exported::left_out`] are
+    /// still the project's.
     pub files: MemoryStore,
     /// The packages the host serves, with their files.
     pub packages: Vec<ImportedPackage>,
@@ -878,10 +1002,17 @@ fn unchecked(message: &str) -> Diagnostic {
 /// with `builder` from the project's files with those packages served, and
 /// every build in every version is compiled and checked for leaks
 /// ([`crate::check_leaks`]), whatever `[leaks] check` says.
+///
+/// A copy of one document of the project is built for that document, with
+/// the project's own `project.entry` put back in its `folio.toml` where the
+/// agent left the export's ([`Exported::entry`]). A file in it at the path
+/// of one the export left out ([`Exported::left_out`]) is an error, since
+/// taking it would replace a file of another document that nobody was
+/// shown.
 pub fn import(
     portable: &Portable,
     record: Option<&Exported>,
-    builder: WorldBuilder,
+    mut builder: WorldBuilder,
 ) -> Result<Import, PortableError> {
     let mut notes = Vec::new();
     // The copy's marker is the agent's to change: what the export did is
@@ -985,6 +1116,19 @@ pub fn import(
                 )),
             }
         }
+        if let Some(moved) = exported.as_ref().and_then(|e| e.entry.as_ref()) {
+            let entry = &manifest.project.entry;
+            match range(entry).filter(|_| entry.v.as_str() == moved.entry) {
+                Some(at) => {
+                    edits.push((at, moved.written.clone()));
+                    builder = builder.entry(Some(entry.v.clone()));
+                }
+                None => notes.push(format!(
+                    "the copy's entry is no longer `{}`; it stays as the copy has it",
+                    moved.entry
+                )),
+            }
+        }
         files.insert(MANIFEST.to_owned(), replace(text, edits).into_bytes());
     }
 
@@ -1063,12 +1207,24 @@ pub fn import(
         }
     }
 
+    let replaced = exported
+        .iter()
+        .flat_map(|e| &e.left_out)
+        .filter(|path| files.contains_key(*path))
+        .map(|path| {
+            unchecked(&format!(
+                "`{path}` is another file of the project, which the export left out: give the \
+                 copy's file another name"
+            ))
+        })
+        .collect();
+
     let mut store = MemoryStore::from_files(files);
     let mut import = Import {
         files: MemoryStore::new(),
         packages,
         builds: Vec::new(),
-        project_errors: Vec::new(),
+        project_errors: replaced,
         notes,
         exported,
         world: None,
@@ -1077,7 +1233,7 @@ pub fn import(
     let mut world = match store::world(&mut store, builder) {
         Ok(world) => world,
         Err(LoadError::Project(errors)) => {
-            import.project_errors = errors.diagnostics;
+            import.project_errors.extend(errors.diagnostics);
             import.project_files = errors.files;
             import.files = store;
             return Ok(import);

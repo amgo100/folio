@@ -8,6 +8,8 @@ use folio::{
     World,
 };
 
+use super::support;
+
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                         lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                         [variants.notes]\ntargets = [\"pdf\", \"docx\", \"pptx\"]\n";
@@ -16,15 +18,16 @@ const TEXT: &str = "#doc(title: [Forces])\n\n= Newton's laws\n\nOne.\n\n\
                     #figure(override: (break-before: \"page\"))[Two.]\n\nThree.\n";
 
 fn world() -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world
-        .set_source(
-            "styles/main.fsty",
-            "doc { font: \"Source Serif 4\"; font-size: 10pt; }\n",
-        )
-        .unwrap();
-    world.set_source("main.fol", TEXT).unwrap();
-    world
+    support::match_pdf_world(
+        MANIFEST,
+        &[
+            (
+                "styles/main.fsty",
+                "doc { font: \"Source Serif 4\"; font-size: 10pt; }\n",
+            ),
+            ("main.fol", TEXT),
+        ],
+    )
 }
 
 fn key(target: Target) -> BuildKey {
@@ -190,6 +193,7 @@ fn lesson_coverage_with(
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/lesson");
     let mut loader = folio::loader::Loader::new(&dir).unwrap();
     let mut w = loader.world(World::builder()).unwrap();
+    w.set_office_mode(folio::OfficeMode::MatchPdf);
     let mut warnings = Vec::new();
     loader.load(&mut w, &mut warnings).unwrap();
     if !rules.is_empty() {

@@ -5,12 +5,14 @@
 use std::sync::{Arc, Mutex};
 
 use ecow::EcoVec;
-use folio::style::{NodeName, Styled, StyledNode};
-use folio::{Event, Name, Registry, Target, World};
+use folio::style::Styled;
+use folio::{Event, Registry, Target, World};
 use folio_component::{
     Abs, Body, Color, Component, ComponentManifest, ComponentName, ContentKind, Declarations,
     ElementKind, ElementSchema, FieldDecl, FieldType, PropertyDecl, PropertyType, SlotDecl, Value,
 };
+
+use super::support::{all, first, get, name, pt};
 
 const MANIFEST: &str = r#"
 [components]
@@ -33,10 +35,6 @@ styles = ["styles/markscheme.fsty"]
 [formatting]
 overrides-sheet = "styles/overrides.fsty"
 "#;
-
-fn name(text: &str) -> Name {
-    Name::new(text).unwrap()
-}
 
 /// A stand-in for the exam component: an element with slots, and a
 /// property of its own.
@@ -115,37 +113,8 @@ fn messages(world: &World) -> Vec<String> {
         .collect()
 }
 
-/// The nodes with a name, in document order.
-fn all<'a>(styled: &'a Styled, element: &str) -> Vec<&'a StyledNode> {
-    styled
-        .nodes()
-        .into_iter()
-        .filter(|n| match &n.name {
-            NodeName::Element(qualified) => qualified.to_string() == element,
-            NodeName::Part(part) => part.as_str() == element,
-            NodeName::Page => element == "page",
-        })
-        .collect()
-}
-
-#[track_caller]
-fn first<'a>(styled: &'a Styled, element: &str) -> &'a StyledNode {
-    all(styled, element)
-        .into_iter()
-        .next()
-        .unwrap_or_else(|| panic!("no `{element}`"))
-}
-
-fn pt(value: f64) -> Value {
-    Value::Length(Abs::pt(value))
-}
-
 fn kw(word: &str) -> Value {
     Value::Keyword(name(word))
-}
-
-fn get(styled: &Styled, node: &StyledNode, property: &str) -> Value {
-    styled.value(node, property).cloned().unwrap_or(Value::None)
 }
 
 #[test]
@@ -334,6 +303,47 @@ fn selectors() {
     // Slots are parts that selectors name.
     assert_eq!(get(&styled, first(&styled, "solution"), "indent"), pt(6.0));
     assert_eq!(get(&styled, first(&styled, "statement"), "indent"), pt(7.0));
+}
+
+/// `:not(..)` leaves out what its compound matches, with its compound's
+/// specificity (D-1342-1).
+#[test]
+fn negated_selectors() {
+    let world = world(
+        "One.\n\nTwo *b*.\n\nThree.\n\n\
+         #exam.question(marks: 3)[Q #exam.example[#statement[S] #solution[T]]] \
+         #exam.question(marks: 2)[R]\n",
+        &[(
+            "styles/main.fsty",
+            "paragraph { space-before: 0pt; space-after: 0pt; }\n\
+             paragraph:not(:first) { indent: 1pt; }\n\
+             paragraph:not(:has(strong)):not(:first) { tracking: 1pt; }\n\
+             question:not(:has(example)) { indent: 5pt; }\n\
+             question:not([marks>2]) { space-after: 2pt; }\n\
+             :not(paragraph):not(doc):not(section) { leading: 3pt; }\n\
+             // `:not(.x)` counts as a class: it wins over the plain name.\n\
+             paragraph:not(.x) { space-before: 4pt; }\n\
+             paragraph { space-before: 6pt; }\n",
+        )],
+    );
+    let styled = styled(&world, "exam", Target::Pdf);
+    let ps = all(&styled, "paragraph");
+    assert_eq!(get(&styled, ps[0], "indent"), pt(0.0));
+    assert_eq!(get(&styled, ps[1], "indent"), pt(1.0));
+    assert_eq!(get(&styled, ps[2], "indent"), pt(1.0));
+    assert_eq!(get(&styled, ps[1], "tracking"), pt(0.0));
+    assert_eq!(get(&styled, ps[2], "tracking"), pt(1.0));
+    assert_eq!(get(&styled, ps[0], "space-before"), pt(4.0));
+    let questions = all(&styled, "exam.question");
+    assert_eq!(get(&styled, questions[0], "indent"), pt(0.0));
+    assert_eq!(get(&styled, questions[1], "indent"), pt(5.0));
+    assert_eq!(get(&styled, questions[0], "space-after"), pt(0.0));
+    assert_eq!(get(&styled, questions[1], "space-after"), pt(2.0));
+    assert_eq!(get(&styled, questions[0], "leading"), pt(3.0));
+    assert_eq!(
+        get(&styled, ps[0], "leading"),
+        get(&styled, first(&styled, "doc"), "leading")
+    );
 }
 
 #[test]
@@ -730,7 +740,7 @@ fn errors() {
             "unknown property `colour`",
             "unknown token `$acent`",
             "unknown pseudo-class `:frist`; the rule is ignored",
-            "wrong value for `space-before`: expected length, found int; add a unit, such as `12pt`, `1em` or `5mm`",
+            "wrong value for `space-before`: expected auto | length, found int; add a unit, such as `12pt`, `1em` or `5mm`",
             "wrong value for `font-size`: expected length, found a list (length, length)",
             "wrong value for `display`: expected auto | none | block | inline | run-in | hidden | space | overlay | placeholder(..), found keyword `blok`",
             // Stylesheets write keywords bare.
@@ -757,7 +767,9 @@ fn override_errors_name_their_field() {
     let world = world("#figure(override: (space-before: \"wide\"))[]\n", &[]);
     assert_eq!(
         messages(&world),
-        ["wrong value for `space-before` in `override`: expected length, found string"]
+        [
+            "wrong value for `space-before` in `override`: expected auto | length, found \"wide\", which is not one of its keywords"
+        ]
     );
 }
 
@@ -963,6 +975,105 @@ fn nth_col_styles_grid_columns() {
         "{:?}",
         messages(&world)
     );
+}
+
+/// Whether each cell of a grid, in order, has the indent 7pt that `selector`
+/// sets, with the exam's stylesheet and `more` rules.
+fn cells_styled(selector: &str, more: &str, text: &str) -> Vec<bool> {
+    let sheet = format!("{selector} {{ indent: 7pt; }}\n{more}");
+    let world = world(text, &[("styles/main.fsty", &sheet)]);
+    let exam = styled(&world, "exam", Target::Pdf);
+    (all(&exam, "cell").iter())
+        .map(|cell| get(&exam, cell, "indent") == pt(7.0))
+        .collect()
+}
+
+/// `:nth-row(n)` styles the cells that start in row n, and `:header` those
+/// of the header rows, as layout counts both (D-2049-1).
+#[test]
+fn rows_and_header_rows_style_their_cells() {
+    let (y, n) = (true, false);
+    // The rows a table writes: its first is the header.
+    let written = "#grid(column-tracks: 2)[\n| A | B |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n]\n";
+    assert_eq!(cells_styled("cell:header", "", written), [y, y, n, n, n, n]);
+    assert_eq!(
+        cells_styled("cell:nth-row(1)", "", written),
+        [y, y, n, n, n, n]
+    );
+    assert_eq!(
+        cells_styled("cell:nth-row(2)", "", written),
+        [n, n, y, y, n, n]
+    );
+    assert_eq!(
+        cells_styled("cell:not(:header):nth-col(1)", "", written),
+        [n, n, y, n, y, n]
+    );
+    // Without a header line there is no header row.
+    let plain = "#grid(column-tracks: 2)[\n| A | B |\n| 1 | 2 |\n]\n";
+    assert_eq!(cells_styled("cell:header", "", plain), [n; 4]);
+    assert_eq!(cells_styled("cell:not(:header)", "", plain), [y; 4]);
+    // A is in rows 1 and 2, so C starts in row 2, column 2, and the span
+    // makes row 2 a header row too.
+    let spans = "#grid(column-tracks: 2, header-rows: 1)[\n  #cell(rowspan: 2)[A] #cell[B]\n  \
+                 #cell[C]\n  #cell[D] #cell[E]\n]\n";
+    assert_eq!(cells_styled("cell:nth-row(2)", "", spans), [n, n, y, n, n]);
+    assert_eq!(cells_styled("cell:header", "", spans), [y, y, y, n, n]);
+    // A hidden cell takes no place: those after it move up.
+    let hidden = "#grid(column-tracks: 2, header-rows: 1)[\n  #cell(class: \"gone\")[A] #cell[B]\n  \
+                  #cell[C]\n  #cell[D] #cell[E]\n]\n";
+    let gone = "cell.gone { display: none; }\n";
+    assert_eq!(cells_styled("cell:header", gone, hidden), [n, y, y, n, n]);
+    assert_eq!(
+        cells_styled("cell:nth-row(2)", gone, hidden),
+        [n, n, n, y, y]
+    );
+    // What a header cell holds.
+    let world = world(
+        &format!("Outside.\n\n{written}"),
+        &[(
+            "styles/main.fsty",
+            "cell:header > paragraph { indent: 7pt; }\nparagraph:not(:header) { indent: 9pt; }\n",
+        )],
+    );
+    let exam = styled(&world, "exam", Target::Pdf);
+    let outside = all(&exam, "paragraph")[0];
+    assert_eq!(get(&exam, outside, "indent"), pt(0.0));
+}
+
+/// `:not(:nth-col(n))` tests the column a cell has: a rule that hides the
+/// others leaves column n in place, and what is in no table has none
+/// (D-1342-1).
+#[test]
+fn a_negated_column_leaves_its_cells() {
+    let world = world(
+        "#grid(column-tracks: 3)[\n  #cell[A] #cell[B] #cell[C]\n  #cell[D] #cell[E] #cell[F]\n]\n\nPlain.\n",
+        &[
+            (
+                "styles/main.fsty",
+                "cell:not(:nth-col(2)) { indent: 7pt; }\nparagraph:not(:nth-col(1)) { indent: 9pt; }\n",
+            ),
+            (
+                "styles/markscheme.fsty",
+                "cell:not(:nth-col(2)) { display: none; }\n",
+            ),
+        ],
+    );
+    let exam = styled(&world, "exam", Target::Pdf);
+    let indents: Vec<Value> = all(&exam, "cell")
+        .iter()
+        .map(|cell| get(&exam, cell, "indent"))
+        .collect();
+    let (zero, seven) = (pt(0.0), pt(7.0));
+    let row = [seven.clone(), zero, seven];
+    assert_eq!(indents, [row.clone(), row].concat());
+    let plain = *all(&exam, "paragraph").last().unwrap();
+    assert_eq!(get(&exam, plain, "indent"), pt(0.0));
+    let marks = styled(&world, "markscheme", Target::Pdf);
+    let hidden: Vec<bool> = all(&marks, "cell")
+        .iter()
+        .map(|cell| get(&marks, cell, "display") == Value::None)
+        .collect();
+    assert_eq!(hidden, [true, false, true, true, false, true]);
 }
 
 /// A block a variant hides with `display: none` takes no column, as layout

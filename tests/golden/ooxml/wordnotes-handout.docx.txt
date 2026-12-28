@@ -93,7 +93,7 @@
                   <wp:posOffset>5076000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>38026</wp:posOffset>
+                  <wp:posOffset>2705</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="415412"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -153,7 +153,7 @@
                   <wp:posOffset>5076000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>542846</wp:posOffset>
+                  <wp:posOffset>507525</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="189545"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -215,7 +215,7 @@
                   <wp:posOffset>5076000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>180932</wp:posOffset>
+                  <wp:posOffset>218448</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="1185349"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -748,7 +748,7 @@
   </a:themeElements>
 </a:theme>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-4882 bytes, sha256 c178f43e075cb13507a6674ec8d2ee71774766040528613bc157411877ea4028
+2445 bytes, sha256 cb18acb739e0d943275f2608ce8250fbde54c9812b91ac496ded95a5b97d42e0
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 6597 bytes, sha256 78a3cea0a7ca21b252303bbc63bc8c3766011d323d87f17eb5295785c6385b8f
 == word/footnotes.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -757,9 +757,17 @@
   <w:footnote w:id="-1" w:type="separator">
     <w:p>
       <w:pPr>
-        <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
+        <w:bidi w:val="0"/>
+        <w:spacing w:after="0" w:before="76" w:line="20" w:lineRule="exact"/>
+        <w:ind w:firstLine="0" w:left="0" w:right="5103"/>
+        <w:jc w:val="left"/>
       </w:pPr>
       <w:r>
+        <w:rPr>
+          <w:position w:val="-8"/>
+          <w:sz w:val="20"/>
+          <w:szCs w:val="20"/>
+        </w:rPr>
         <w:separator/>
       </w:r>
     </w:p>
@@ -767,9 +775,17 @@
   <w:footnote w:id="0" w:type="continuationSeparator">
     <w:p>
       <w:pPr>
-        <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
+        <w:bidi w:val="0"/>
+        <w:spacing w:after="0" w:before="76" w:line="20" w:lineRule="exact"/>
+        <w:ind w:firstLine="0" w:left="0" w:right="5103"/>
+        <w:jc w:val="left"/>
       </w:pPr>
       <w:r>
+        <w:rPr>
+          <w:position w:val="-8"/>
+          <w:sz w:val="20"/>
+          <w:szCs w:val="20"/>
+        </w:rPr>
         <w:continuationSeparator/>
       </w:r>
     </w:p>

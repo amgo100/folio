@@ -1,0 +1,12 @@
+page { page-size: A4; }
+doc { font: "Source Serif 4"; font-size: 11pt; }
+
+// The number in a gutter, and the total on a line of its own.
+question {
+  template: none;
+  marker-position: hanging 10mm;
+  trailer: "(Total for Question " counter() " = " field(total) " marks)";
+  trailer-position: below;
+}
+question > marker { font-size: 12pt; font-weight: bold; }
+question > trailer { align: end; font-weight: bold; space-before: 6pt; }

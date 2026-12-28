@@ -18,8 +18,8 @@ static IDS: LazyLock<HashMap<String, PropId, BuildHasherDefault<Fx>>> = LazyLock
         .collect()
 });
 
-/// The id of a built-in property, as [`Properties::builtin`] finds it, from
-/// a table made once. Every registry registers the built-in properties
+/// The id of a built-in property ([`Properties::builtin`]), from a table
+/// made once. Every registry registers the built-in properties
 /// first and in one order, so their ids are the same in all of them; an id
 /// whose property in `props` has another name is looked up in `props`
 /// instead. Layout, the text stage and font
@@ -47,7 +47,7 @@ pub(crate) fn builtin(props: &Properties, name: &str) -> PropId {
     // Every registry holds every built-in property, so `id` is in range.
     let id = match IDS.get(name) {
         Some(&id) if is_named(props.get(id), name) => id,
-        _ => props.builtin(name),
+        _ => props.search_builtin(name),
     };
     let _ = RECENT.try_with(|recent| recent[slot(key)].set(Some((key.0, key.1, id))));
     id
@@ -119,7 +119,7 @@ mod tests {
         for (id, property) in plain.iter() {
             let name = property.name.name.as_str();
             assert_eq!(builtin(&props, name), id, "{name}");
-            assert_eq!(props.builtin(name), id, "{name}");
+            assert_eq!(props.search_builtin(name), id, "{name}");
         }
     }
 
@@ -137,7 +137,7 @@ mod tests {
             for (id, property) in Properties::new(None, std::iter::empty()).iter() {
                 let name = property.name.name.as_str();
                 assert_eq!(id_of(name), id, "{name}");
-                assert_eq!(id_of(name), props.builtin(name), "{name}");
+                assert_eq!(id_of(name), props.search_builtin(name), "{name}");
             }
             for _ in 0..2 {
                 assert_eq!(builtin_id!("display"), props.builtin("display"));

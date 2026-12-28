@@ -41,6 +41,11 @@ const TARGETS: &[(&str, &str)] = &[
     ("aarch64-apple-darwin", "folio-aarch64-macos"),
 ];
 
+/// The target of a pre-release for Windows
+/// (`scripts/release/build-windows.ps1`), built on Windows itself: it has
+/// licences and no binary on the channel.
+const PRERELEASE_TARGET: &str = "x86_64-pc-windows-msvc";
+
 /// The first line of a private key file, which names its format.
 const KEY_HEADER: &str = "folio release key 1";
 
@@ -222,6 +227,7 @@ fn run(command: Command) -> Result<(), String> {
             package,
         } => {
             match package.as_str() {
+                licences::BINARY_PACKAGE if target == PRERELEASE_TARGET => {}
                 licences::BINARY_PACKAGE => {
                     asset_name(&target)?;
                 }

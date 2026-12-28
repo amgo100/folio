@@ -12,18 +12,16 @@
 // drawing's box. The protocol is documented in `folio-preview`'s
 // `present` module.
 //
-// It reads what `present.js` declares (`shownPage`, `at`, `socket`) and what
-// `render.js` declares (`decode`, `draw`), and, where they are loaded,
-// `runtimeListAt` (`runtime.js`) and `playing` (`effects.js`).
+// It reads what `present.js` declares (`shownPage`, `at`), `nav.js`
+// (`socket`) and `render.js` (`decode`, `draw`), and, where they are loaded,
+// `runtimeListAt` (`runtime.js`), and `effectPlayer` and `followPage`
+// (`effects.js`).
 "use strict";
-
-// The layout index of a frame's binary message.
-const ANIMATION = 0xfffffffe;
 
 // The tables, by slide: { animations: [{ id, from, to, duration, start,
 // frames, steps, lists }] }, times in milliseconds; `steps` gives, for
-// each step from the first, where each drawing stands in its layout as
-// [index of its box, items after it, x, y] or null, and `lists` each
+// each step from the first and each of its pages, where each drawing stands
+// in the page as [index of its box, items after it, x, y] or null, and `lists` each
 // drawing's frames' items, null until they arrive or where a frame is the
 // final state, which the layout draws.
 const animationTables = new Map();
@@ -34,7 +32,7 @@ const animationTables = new Map();
 const timelineRuns = new Map();
 
 // Where the drawings stand in the page the views' place shows, by
-// animation: { slide, step, places: Map } or null.
+// animation: { slide, step, part, places: Map } or null.
 let viewPlaces = null;
 
 // What the view drew last for its animations: the list it composed, the
@@ -53,7 +51,7 @@ function animationConnected() {
 // A slide's table.
 function animationTable(message) {
   const animations = (message.animations || []).map((a) => {
-    const draws = a.steps.length ? a.steps[0].length : 0;
+    const draws = Math.max(0, ...a.steps.flat().map((page) => page.length));
     return {
       id: a.id,
       from: a.from / 1000,
@@ -70,7 +68,7 @@ function animationTable(message) {
   animationKick();
 }
 
-// A frame: the slide, ANIMATION, the animation's index in its slide's
+// A frame: the slide, `FRAME`, the animation's index in its slide's
 // table, the drawing's and the frame's, each four bytes, then the list.
 function animationFrame(data) {
   if (data.byteLength < 20) return;
@@ -101,7 +99,7 @@ function animationViews(message) {
     timelineRuns.set(entry.id, { run: entry.run, elapsed, at: now });
     places.set(entry.id, entry.places);
   }
-  viewPlaces = { slide: message.slide, step: message.step, places };
+  viewPlaces = { slide: message.slide, step: message.step, part: message.part, places };
   animationKick();
 }
 
@@ -132,10 +130,11 @@ function frameOf(animation) {
 function placesIn(animation, list, place) {
   const painted = typeof runtimeListAt === "function" ? runtimeListAt(place) : null;
   if (painted && painted === list) {
-    if (!viewPlaces || viewPlaces.slide !== place.slide || viewPlaces.step !== place.step) return null;
+    if (!viewPlaces || !samePlace(viewPlaces, place)) return null;
     return viewPlaces.places.get(animation.id) || null;
   }
-  return animation.steps[Math.min(place.step, animation.steps.length) - 1] || null;
+  const pages = animation.steps[Math.min(place.step, animation.steps.length) - 1];
+  return (pages && pages[place.part]) || null;
 }
 
 // The list a place shows with its animations at the frames their
@@ -200,9 +199,9 @@ function animationKick() {
 
 function animationTick(now) {
   animationFrameAsked = false;
-  // The effects of a step change draw over the canvas while they play:
-  // the animation is drawn again once they end.
-  if (typeof playing !== "undefined" && playing) {
+  // The effects of a step change cover the page while they play: the
+  // animation is drawn again once they end.
+  if (typeof effectPlayer !== "undefined" && effectPlayer.running) {
     animationKick();
     return;
   }
@@ -214,14 +213,31 @@ function animationTick(now) {
   shownPage.list = list;
   shownPage.drawn = 0;
   const exact = draw(shownPage);
-  if (typeof window.folioAnimated === "function") {
-    window.folioAnimated({
-      slide: at.slide,
-      step: at.step,
-      at: now,
-      ms: performance.now() - t0,
-      exact,
-      frames: (animationTables.get(at.slide) || { animations: [] }).animations.map(frameOf),
-    });
-  }
+  // What an effect holds at its end is drawn over the animation, and the
+  // next slide's transition starts from this frame.
+  if (typeof followPage === "function") followPage();
+  reportAnimated(now, performance.now() - t0, exact);
+}
+
+// The frame last told to a test (`reportAnimated`).
+let lastAnimated = null;
+
+// Tells a test that drives the view (`folioAnimated`) of an animation's
+// frame that a display frame drew.
+function reportAnimated(now, ms, exact) {
+  if (typeof window.folioAnimated !== "function") return;
+  const { slide, step, part } = at;
+  const frames = (animationTables.get(slide) || { animations: [] }).animations.map(frameOf);
+  lastAnimated = { slide, step, part, frames };
+  window.folioAnimated({ slide, step, part, at: now, ms, exact, frames });
+}
+
+// Tells the test too where `show()` (`present.js`), which a message of the
+// server calls, drew a later frame than the display frames before it: it may
+// be the last one, which no display frame then draws.
+function animationShown(now, ms, exact) {
+  if (!lastAnimated || !samePlace(lastAnimated, at)) return;
+  const table = animationTables.get(at.slide);
+  const before = lastAnimated.frames;
+  if (table && table.animations.some((a, i) => frameOf(a) > before[i])) reportAnimated(now, ms, exact);
 }

@@ -1,9 +1,10 @@
 //! The lockfile, `folio.lock` (SPEC §2.4, §3.6).
 
 use ecow::{EcoString, eco_format};
+use folio_component::suggest;
 use folio_syntax::FileId;
 
-use super::de::{Cx, Invalid, Table, suggest};
+use super::de::{Cx, Invalid, Table};
 use super::values::{ComponentName, Name, Sha256, parse_component_name, parse_name};
 use super::{ProjectError, Spanned};
 
@@ -458,12 +459,8 @@ fn read_bindings(cx: &mut Cx, table: &Table<'_>, components: &[LockedPackage]) -
         };
         let mut out = Vec::new();
         for (key, value) in table.entries() {
-            let name = match parse_name(key.name) {
-                Ok(name) => cx.spanned(name, key.span.clone()),
-                Err(invalid) => {
-                    cx.invalid(key.span.clone(), invalid);
-                    continue;
-                }
+            let Some(name) = key.parse(cx, parse_name) else {
+                continue;
             };
             let Some(component) = value.parse(cx, parse_component_name) else {
                 continue;

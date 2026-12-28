@@ -15,8 +15,15 @@ use folio_draw::{
     Vec2,
 };
 
+mod compose;
+mod item;
+mod refit;
 pub mod resolved;
 
+pub use self::refit::{Refit, refitted};
+
+use self::compose::{diagonals, edges, resolve, resolve_in};
+use self::item::{Kind, Worked, draw_item, kurbo_bounds, line_of, symbols};
 use self::resolved::{
     MarkRole, Provenance, ResolvedDrawing, ResolvedGeometry, ResolvedHatch, ResolvedHead,
     ResolvedItem, ResolvedKind, ResolvedLabel, ResolvedStroke, ResolvedStyle, ResolvedSymbol,
@@ -25,7 +32,8 @@ use self::resolved::{
 
 use std::sync::Arc;
 
-use super::{Images, LaidImage, LaidMath, Maths};
+use super::super::Cache;
+use super::{Images, LaidImage, LaidMath, LineFit, Maths, Places, drawing_place};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
 use crate::fonts::fonts;
@@ -34,10 +42,10 @@ use crate::layout::flow::{Alone, set_alone};
 use crate::layout::paragraph::ObjectMetrics;
 use crate::pipeline::step_styled;
 use crate::span_map::source_ref;
-use crate::style::{BoxGeometry, BoxLen, BoxPoint};
+use crate::style::{BoxGeometry, BoxLen, BoxPoint, Properties};
 use crate::text::{
     BackdropItem, Collected, DrawItem, DrawKind, DrawLabel, DrawLegend, HeadSpec, LabelAt,
-    LegendCorner, Look, Text, TextBackdrop, TextDrawing, TextParagraph,
+    LegendCorner, Look, PicturePoints, Text, TextBackdrop, TextDrawing, TextParagraph,
 };
 
 /// The drawings of a build's paragraphs laid out, by the location of their
@@ -51,12 +59,12 @@ pub(super) fn drawings(
     images: &Images,
 ) -> Images {
     let mut out = HashMap::new();
-    let found: Vec<(usize, Location, &TextDrawing)> = collected
+    let found: Vec<(usize, Location, &Arc<TextDrawing>)> = collected
         .paragraphs
         .iter()
         .enumerate()
         .flat_map(|(i, p)| p.objects.iter().map(move |o| (i, o)))
-        .filter_map(|(i, o)| Some((i, o.location, o.drawing.as_deref()?)))
+        .filter_map(|(i, o)| Some((i, o.location, o.drawing.as_ref()?)))
         .collect();
     if found.is_empty() {
         return Images(out);
@@ -87,45 +95,21 @@ pub(super) fn drawings(
             collected.paragraphs.len(),
             &collected.maths,
             &collected.pictures,
-            &super::super::Containers::new(host.as_ref(), styled),
+            &super::super::Containers::new(host.as_ref(), styled, build.target(db)),
         )
         .0
     });
-    /// How a drawing whose `width` is a part of its line is sized.
-    enum Fit {
-        /// Its whole box that wide.
-        Part(Abs),
-        /// At a generated drawing's own width, where it has no line.
-        Default,
-    }
-    let wanted: Vec<(Location, &TextDrawing, Option<Fit>)> = found
+    // Each with the width of its line, where its width is a part of it.
+    let wanted: Vec<(Location, &Arc<TextDrawing>, Option<Abs>)> = found
         .into_iter()
         .map(|(i, location, drawing)| {
             let line = slots.as_ref().and_then(|s| s.get(i)).map(|s| s.width);
-            let target = drawing.fraction.map(|fraction| match line {
-                Some(line) => Fit::Part(
-                    (line * fraction.of_line.get())
-                        .max(Abs::zero())
-                        .min(Abs::pt(MAX_SIDE)),
-                ),
-                // No line to take a part of: a generated drawing at its own
-                // width, as one without `width` is (SPEC §13.3).
-                None => Fit::Default,
-            });
-            (location, drawing, target)
+            (location, drawing, line)
         })
         .collect();
-    // The drawing with its geometry `width` wide, its height by its shape.
-    let sized = |drawing: &TextDrawing, width: Abs| {
-        let mut sized = drawing.clone();
-        sized.width = Some(width.max(Abs::zero()));
-        if let Some(h) = drawing.fraction.and_then(|f| f.height) {
-            sized.height = Some(drawing.height.unwrap_or(width.max(Abs::zero()) * h.get()));
-        }
-        sized
-    };
     let fonts = fonts(db, build.project(db));
     let mut metrics = FaceMetrics::new(fonts);
+    let places = Places::new(collected);
     let maths = Maths {
         formulas: formulas.clone(),
         images: images.clone(),
@@ -133,84 +117,172 @@ pub(super) fn drawings(
     };
     let cache = db.layout_cache();
     for (location, drawing, target) in &wanted {
-        let (location, drawing) = (*location, *drawing);
+        let location = *location;
         db.unwind_if_revision_cancelled();
-        // Its labels set, whose lines come from the line-break cache; the
-        // drawing is laid out again only where they or it changed (SPEC
-        // §9.4).
-        // An animation's state sets the labels of its other states too,
-        // which its box holds (SPEC §10.3).
-        let labels: Vec<(usize, Option<Alone>)> = drawing_labels(drawing)
-            .chain(
-                drawing
-                    .states
-                    .iter()
-                    .flat_map(|state| drawing_labels(state)),
-            )
-            .map(|index| {
-                let paragraph: Option<&TextParagraph> = text.paragraphs.get(index);
-                let alone = paragraph.and_then(|p| {
-                    let alone = set_alone(p, props, &mut metrics, &maths, cache)?;
-                    Some(boxed(alone, p.location))
-                });
-                (index, alone)
-            })
-            .collect();
-        let lay = |drawing: &TextDrawing| {
-            cache.drawing(drawing, labels.clone(), || {
-                let set: HashMap<usize, Option<Alone>> = labels.iter().cloned().collect();
-                let mut label = |index: usize| set.get(&index).cloned().flatten();
-                lay_out(drawing, &mut label)
-            })
-        };
-        let (laid, problems) = match target {
-            None => lay(drawing),
-            Some(Fit::Default) => lay(&sized(drawing, Abs::cm(crate::text::GENERATED_WIDTH_CM))),
-            // Its geometry as wide as the part, then narrowed by what its
-            // labels and lines add, which scaling leaves about the same;
-            // never to nothing.
-            Some(Fit::Part(target)) => {
-                let target = *target;
-                let least = (target * 0.1).max(Abs::pt(1.0));
-                let mut geometry = target;
-                let mut laid = lay(&sized(drawing, geometry));
-                for _ in 0..3 {
-                    let over = laid.0.metrics.width - target;
-                    if over.to_pt().abs() < 0.01 {
-                        break;
-                    }
-                    let next = (geometry - over).max(least);
-                    if (next - geometry).to_pt().abs() < 0.01 {
-                        break;
-                    }
-                    geometry = next;
-                    laid = lay(&sized(drawing, geometry));
-                }
-                let (laid, mut problems) = laid;
-                if laid.metrics.width - target > Abs::pt(0.5) {
-                    let span = drawing
-                        .items
-                        .first()
-                        .map_or(folio_syntax::Span::detached(), |i| i.span);
-                    problems.push(Diagnostic::warning(
-                        span,
-                        eco_format!(
-                            "this drawing is {:.1}pt wider than the part of its line its \
-                             `width` gives it: its labels and lines leave its geometry too \
-                             little room",
-                            (laid.metrics.width - target).to_pt()
-                        ),
-                    ));
-                }
-                (laid, problems)
+        // The drawing is laid out again only where its labels or it changed
+        // (SPEC §9.4).
+        let labels = set_labels(drawing, text, props, &mut metrics, &maths, cache);
+        let fit = drawing.fraction.is_some().then(|| DrawingFit {
+            drawing: Arc::clone(drawing),
+            labels: labels.clone(),
+            points: places.points(location),
+        });
+        let (laid, problems) = match (&fit, target) {
+            (Some(fit), Some(line)) => fit.at(*line, cache),
+            // No line to take a part of: a generated drawing at its own
+            // width, as one without `width` is (SPEC §13.3).
+            (Some(_), None) => {
+                let width = Abs::cm(crate::text::GENERATED_WIDTH_CM);
+                lay_cached(&geometry_wide(drawing, width), &labels, cache)
             }
+            (None, _) => lay_cached(drawing, &labels, cache),
         };
-        for problem in problems {
-            diag::report(db, problem);
+        // Those of a drawing sized by its line are reported at the size its
+        // page has it in ([`super::super::check_fitted`]).
+        if fit.is_none() || target.is_none() {
+            for problem in problems {
+                diag::report(db, problem);
+            }
         }
-        out.insert(location, laid);
+        let place =
+            (laid.drawing.as_deref()).and_then(|resolved| places.drawing(location, resolved));
+        out.insert(
+            location,
+            LaidImage {
+                metrics: laid.metrics.placed(place),
+                fit: fit.map(|fit| Arc::new(LineFit::Drawing(fit))),
+                ..laid
+            },
+        );
     }
     Images(out)
+}
+
+/// A drawing whose `width` is a part of its line's (D-1141-1), with its
+/// labels set: what lays it out in lines of any width (SPEC §7.2,
+/// D-1866-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(in crate::layout) struct DrawingFit {
+    drawing: Arc<TextDrawing>,
+    labels: Vec<(usize, Option<Alone>)>,
+    /// Its own points, where it has any (SPEC §7.1).
+    points: Option<PicturePoints>,
+}
+
+impl DrawingFit {
+    /// The part of its line's width it takes.
+    pub(in crate::layout) fn of_line(&self) -> f64 {
+        self.drawing.fraction.map_or(0.0, |f| f.of_line.get())
+    }
+
+    /// The drawing in a line `line` wide, from the world's cache where it
+    /// was laid out before, with the warnings its layout gives: its whole
+    /// box as wide as its part, its geometry narrowed by what its labels
+    /// and lines add, which scaling leaves about the same; never to
+    /// nothing.
+    pub(in crate::layout) fn at(&self, line: Abs, cache: &Cache) -> (LaidImage, Vec<Diagnostic>) {
+        let lay = |width| lay_cached(&geometry_wide(&self.drawing, width), &self.labels, cache);
+        let target = (line * self.of_line())
+            .max(Abs::zero())
+            .min(Abs::pt(MAX_SIDE));
+        let least = (target * 0.1).max(Abs::pt(1.0));
+        let mut geometry = target;
+        let mut laid = lay(geometry);
+        for _ in 0..3 {
+            let over = laid.0.metrics.width - target;
+            if over.to_pt().abs() < 0.01 {
+                break;
+            }
+            let next = (geometry - over).max(least);
+            if (next - geometry).to_pt().abs() < 0.01 {
+                break;
+            }
+            geometry = next;
+            laid = lay(geometry);
+        }
+        let (mut laid, mut problems) = laid;
+        if laid.metrics.width - target > Abs::pt(0.5) {
+            let first = self.drawing.items.first();
+            problems.push(Diagnostic::warning(
+                first.map_or(folio_syntax::Span::detached(), |i| i.span),
+                eco_format!(
+                    "this drawing is {:.1}pt wider than the part of its line its `width` gives \
+                     it: its labels and lines leave its geometry too little room",
+                    (laid.metrics.width - target).to_pt()
+                ),
+            ));
+        }
+        let place = (self.points.zip(laid.drawing.as_deref()))
+            .map(|(points, resolved)| drawing_place(points, resolved));
+        laid.metrics = laid.metrics.placed(place);
+        (laid, problems)
+    }
+}
+
+/// `drawing` with its geometry `width` wide, its height by its shape.
+fn geometry_wide(drawing: &TextDrawing, width: Abs) -> TextDrawing {
+    let mut sized = drawing.clone();
+    let width = width.max(Abs::zero());
+    sized.width = Some(width);
+    if let Some(h) = drawing.fraction.and_then(|f| f.height) {
+        sized.height = Some(drawing.height.unwrap_or(width * h.get()));
+    }
+    sized
+}
+
+/// The labels of a drawing by their paragraphs, set, whose lines come from
+/// the line-break cache. An animation's state sets the labels of its other
+/// states too, which its box holds (SPEC §10.3).
+fn set_labels(
+    drawing: &TextDrawing,
+    text: &Text,
+    props: &Properties,
+    metrics: &mut FaceMetrics<'_>,
+    maths: &Maths,
+    cache: &Cache,
+) -> Vec<(usize, Option<Alone>)> {
+    let states = drawing.states.iter();
+    drawing_labels(drawing)
+        .chain(states.flat_map(|state| drawing_labels(state)))
+        .map(|index| {
+            let paragraph: Option<&TextParagraph> = text.paragraphs.get(index);
+            let alone = paragraph.and_then(|p| {
+                let alone = set_alone(p, props, metrics, maths, cache)?;
+                Some(boxed(alone, p.location))
+            });
+            (index, alone)
+        })
+        .collect()
+}
+
+/// The drawing that `text` holds, set apart from the build's flow, laid out
+/// (D-2058-1): a drawing of page furniture, with the warnings about it.
+pub(in crate::layout) fn drawn_alone(
+    text: &Text,
+    props: &Properties,
+    fonts: &crate::fonts::Fonts,
+    cache: &Cache,
+) -> Option<(LaidImage, Vec<Diagnostic>)> {
+    let drawing = (text.paragraphs.iter())
+        .flat_map(|p| &p.objects)
+        .find_map(|object| object.drawing.as_ref())?;
+    let mut metrics = FaceMetrics::new(fonts);
+    let labels = set_labels(drawing, text, props, &mut metrics, &Maths::default(), cache);
+    Some(lay_cached(drawing, &labels, cache))
+}
+
+/// A drawing laid out with its labels set, from the world's cache where it
+/// was before.
+fn lay_cached(
+    drawing: &TextDrawing,
+    labels: &[(usize, Option<Alone>)],
+    cache: &Cache,
+) -> (LaidImage, Vec<Diagnostic>) {
+    cache.drawing(drawing, labels.to_vec(), || {
+        let set: HashMap<usize, Option<Alone>> = labels.iter().cloned().collect();
+        let mut label = |index: usize| set.get(&index).cloned().flatten();
+        lay_out(drawing, &mut label)
+    })
 }
 
 /// A label set on its own lines in one box of its paragraph's instance,
@@ -220,15 +292,7 @@ pub(super) fn drawings(
 fn boxed(mut alone: Alone, location: Location) -> Alone {
     let mut own = Fragment::new(alone.size).with_location(location);
     own.first_baseline = alone.baseline;
-    // Its last line's baseline: that of the last run of text it holds.
-    fn last_run(items: &EcoVec<(Point, FragmentItem)>) -> Option<Abs> {
-        items.iter().rev().find_map(|(at, item)| match item {
-            FragmentItem::Text(_) => Some(at.y),
-            FragmentItem::Group(inner) => last_run(&inner.items).map(|y| at.y + y),
-            _ => None,
-        })
-    }
-    own.last_baseline = last_run(&alone.items).unwrap_or(alone.baseline);
+    own.last_baseline = alone.last_baseline;
     own.items = std::mem::take(&mut alone.items);
     alone.items = EcoVec::from([(Point::zero(), FragmentItem::Group(own))]);
     alone
@@ -316,6 +380,7 @@ pub(in crate::layout) fn resolve_placed<'i>(
                 states: EcoVec::new(),
                 held_back: false,
                 nth: None,
+                on_top: false,
             })
         })
         .collect();
@@ -808,15 +873,17 @@ pub(in crate::layout) fn from_bez(path: &BezPath) -> Path {
     out
 }
 
-/// The paragraphs of the labels of a build's drawings, by index: they are
-/// set on lines of their own, so the lines the `lines` query breaks them
-/// into at the body's width are not reported.
+/// The paragraphs of the labels of a build's drawings, by index, and of the
+/// boxes that stand for missing images: they are set on lines of their own,
+/// so the lines the `lines` query breaks them into at the body's width are
+/// not reported.
 pub(in crate::layout) fn label_paragraphs(text: &Text) -> HashSet<usize> {
-    text.paragraphs
-        .iter()
-        .flat_map(|p| p.objects.iter().filter_map(|o| o.drawing.as_deref()))
+    let objects = || text.paragraphs.iter().flat_map(|p| &p.objects);
+    objects()
+        .filter_map(|o| o.drawing.as_deref())
         .flat_map(|d| std::iter::once(d).chain(d.states.iter().map(|s| &**s)))
         .flat_map(drawing_labels)
+        .chain(objects().filter_map(|o| Some(o.placeholder.as_ref()?.paragraph)))
         .collect()
 }
 
@@ -834,17 +901,6 @@ fn drawing_labels(drawing: &TextDrawing) -> impl Iterator<Item = usize> + '_ {
             .into_iter()
             .chain(ticks)
     })
-}
-
-/// A label set, waiting for its place: its primitive, as an index into
-/// the drawing's items, and the tick whose number it is, if it is one.
-struct Pending {
-    request: LabelRequest,
-    alone: Alone,
-    span: folio_syntax::Span,
-    item: usize,
-    tick: Option<usize>,
-    paragraph: usize,
 }
 
 /// The largest side of a drawing, in points: a drawing larger than this
@@ -1044,6 +1100,7 @@ fn resolve_changed(
             let alone = Alone {
                 size,
                 baseline: Abs::zero(),
+                last_baseline: Abs::zero(),
                 items,
             };
             (label.paragraph, alone)
@@ -1186,475 +1243,16 @@ pub(in crate::layout) fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
         shift: Abs::zero(),
         binds: false,
         after: None,
+        place: None,
     };
     LaidImage {
         metrics,
         items,
+        placeholder: None,
         drawing: Some(Arc::new(resolved)),
         states: EcoVec::new(),
+        fit: None,
     }
-}
-
-/// A primitive as [`draw_item`] works it out, on the page before the
-/// drawing's box is known.
-struct Worked {
-    kind: Kind,
-    style: ResolvedStyle,
-    /// Its marks, each with whether labels avoid it and what it draws.
-    marks: Vec<(Mark, bool, MarkRole)>,
-}
-
-/// What a primitive is, with its geometry on the page.
-enum Kind {
-    Shape(PageGeometry),
-    Path {
-        points: Vec<folio_draw::Point>,
-        closed: bool,
-        smooth: bool,
-    },
-    Arrow(Vec<folio_draw::Point>),
-    Label(folio_draw::Point),
-    Axis {
-        from: folio_draw::Point,
-        to: folio_draw::Point,
-        ticks: Vec<MarkedTick>,
-    },
-    GridPaper(folio_draw::Point, folio_draw::Point),
-}
-
-/// A tick of an axis on the page.
-struct MarkedTick {
-    at: folio_draw::Point,
-    value: folio_component::Scalar,
-    minor: bool,
-    length: f64,
-    stroke: Option<ResolvedStroke>,
-}
-
-/// A shape's geometry on the page.
-enum PageGeometry {
-    Rect(folio_draw::Point, folio_draw::Point),
-    Circle(folio_draw::Point, f64),
-    Ellipse(folio_draw::Point, f64, f64),
-    Polygon(Vec<folio_draw::Point>),
-    Polyline(Vec<folio_draw::Point>),
-}
-
-/// Resolves a drawing (SPEC §9.4): each primitive's geometry on the page,
-/// its style, its marks, its labels set and placed, and its provenance,
-/// in the drawing's own box; and the warnings about it.
-pub(super) fn resolve(
-    drawing: &TextDrawing,
-    label: &mut dyn FnMut(usize) -> Option<Alone>,
-) -> (ResolvedDrawing, Vec<Diagnostic>) {
-    resolve_in(drawing, label, None, &HashMap::new())
-}
-
-/// [`resolve`], with the drawing's box grown to hold `within` too, a
-/// rectangle on the page in the drawing's geometry (SPEC §10.3: the box
-/// of the union of an animation's states), and with the labels of the
-/// paragraphs in `sides` on those sides.
-fn resolve_in(
-    drawing: &TextDrawing,
-    label: &mut dyn FnMut(usize) -> Option<Alone>,
-    within: Option<folio_draw::Rect>,
-    sides: &HashMap<usize, Side>,
-) -> (ResolvedDrawing, Vec<Diagnostic>) {
-    let frame = frame(drawing);
-    let mut worked: Vec<Option<Worked>> = Vec::with_capacity(drawing.items.len());
-    let mut labels: Vec<Pending> = Vec::new();
-    let mut problems: Vec<Diagnostic> = Vec::new();
-    for (index, item) in drawing.items.iter().enumerate() {
-        // A legend's primitives are set in its block, once the rest of
-        // the drawing is known (SPEC §9.3).
-        if item.legend.is_some() {
-            worked.push(None);
-            continue;
-        }
-        worked.push(Some(draw_item(
-            item,
-            index,
-            &frame,
-            &mut labels,
-            &mut problems,
-            label,
-        )));
-    }
-    // What is held back for another state of a dynamic element (SPEC §10.5)
-    // is out of the way of what is shown, as a hidden primitive is.
-    let away = |item: &DrawItem| item.hidden || item.held_back;
-    // Labels avoid the drawing's lines (not its fills or hatching) and
-    // each other (SPEC §9.3); a hidden primitive keeps its place, so its
-    // marks count for the drawing's size but not as obstacles (§6.3).
-    let marks_of = |worked: &[Option<Worked>], hidden: bool| {
-        drawing
-            .items
-            .iter()
-            .zip(worked)
-            .filter(move |(item, _)| away(item) == hidden)
-            .filter_map(|(_, w)| w.as_ref())
-            .flat_map(|w| w.marks.iter())
-            .cloned()
-            .collect::<Vec<_>>()
-    };
-    let mut obstacles: Vec<(folio_draw::Point, folio_draw::Point, f64)> = marks_of(&worked, false)
-        .iter()
-        .filter(|(_, avoid, _)| *avoid)
-        .flat_map(|(mark, _, _)| mark.obstacles())
-        .collect();
-    // Legends stand in a corner of the box the drawing's axes enclose,
-    // clear of the axes and their ticks, where it has axes along the
-    // edges of one and the legend fits in it; else of the area the
-    // drawing's marks cover (SPEC §9.3, D-1138-2). The labels placed after
-    // them avoid them.
-    let marks_area = marks_of(&worked, false)
-        .iter()
-        .filter_map(|(mark, _, _)| mark.bounds())
-        .reduce(|a, b| a.union(b))
-        .unwrap_or(folio_draw::Rect::ZERO);
-    let area = Areas {
-        axes: axes_box(drawing, &worked),
-        marks: marks_area,
-    };
-    let legends = legends(drawing, area, &obstacles, &mut worked, label);
-    let mut around_legends: Vec<(folio_draw::Point, folio_draw::Point, f64)> = Vec::new();
-    for legend in &legends {
-        let r = legend.rect;
-        let corners = [
-            folio_draw::Point::new(r.x0, r.y0),
-            folio_draw::Point::new(r.x1, r.y0),
-            folio_draw::Point::new(r.x1, r.y1),
-            folio_draw::Point::new(r.x0, r.y1),
-        ];
-        for k in 0..4 {
-            around_legends.push((corners[k], corners[(k + 1) % 4], 0.0));
-        }
-        around_legends.push((corners[0], corners[2], 0.0));
-        around_legends.push((corners[1], corners[3], 0.0));
-    }
-    obstacles.extend_from_slice(&around_legends);
-    let worked: Vec<Worked> = worked
-        .into_iter()
-        .map(|w| w.expect("every primitive worked out"))
-        .collect();
-    let visible = || {
-        drawing
-            .items
-            .iter()
-            .zip(&worked)
-            .filter(|(item, _)| !away(item))
-            .flat_map(|(_, w)| w.marks.iter())
-    };
-    // The labels of what is shown avoid its lines and each other. Those
-    // held back are placed state by state, each avoiding what its state
-    // shows; a label of several states keeps the place of the first.
-    let mut place: Vec<Option<folio_draw::Placed>> = vec![None; labels.len()];
-    if !sides.is_empty() {
-        // A drawing drawn again: each label on the side it had.
-        for (l, place) in labels.iter().zip(&mut place) {
-            let mut request = l.request.clone();
-            if let Some(side) = sides.get(&l.paragraph) {
-                request.sides = vec![*side];
-            }
-            *place = folio_draw::place_labels(&[request], &[]).pop();
-        }
-    }
-    let mut states: Vec<Option<&EcoString>> = vec![None];
-    for item in drawing.items.iter().filter(|item| item.held_back) {
-        for state in &item.states {
-            if !states.contains(&Some(state)) {
-                states.push(Some(state));
-            }
-        }
-    }
-    for state in states {
-        let shows = |item: &DrawItem| match state {
-            None => !item.held_back,
-            Some(state) => item.states.is_empty() || item.states.contains(state),
-        };
-        let mine: Vec<usize> = (0..labels.len())
-            .filter(|&i| shows(&drawing.items[labels[i].item]))
-            .collect();
-        if mine.iter().all(|&i| place[i].is_some()) {
-            continue;
-        }
-        let lines: Vec<_> = match state {
-            None => Vec::new(),
-            Some(_) => drawing
-                .items
-                .iter()
-                .zip(&worked)
-                .filter(|(item, _)| !item.hidden && shows(item))
-                .flat_map(|(_, w)| w.marks.iter())
-                .filter(|(_, avoid, _)| *avoid)
-                .flat_map(|(mark, _, _)| mark.obstacles())
-                .chain(around_legends.iter().copied())
-                .collect(),
-        };
-        let obstacles = if state.is_none() { &obstacles } else { &lines };
-        // Those placed already first, where they stand.
-        let (fixed, new): (Vec<usize>, Vec<usize>) =
-            mine.into_iter().partition(|&i| place[i].is_some());
-        let requests: Vec<LabelRequest> = fixed
-            .iter()
-            .chain(&new)
-            .map(|&i| {
-                let mut request = labels[i].request.clone();
-                if let Some(placed) = place[i] {
-                    request.sides = vec![placed.side];
-                }
-                request
-            })
-            .collect();
-        let placed = folio_draw::place_labels(&requests, obstacles);
-        for (i, placed) in new.into_iter().zip(placed.into_iter().skip(fixed.len())) {
-            place[i] = Some(placed);
-        }
-    }
-    // One held back in no state by name stands on the side it prefers.
-    let placed: Vec<folio_draw::Placed> = labels
-        .iter()
-        .zip(place)
-        .flat_map(|(l, place)| {
-            place.or_else(|| folio_draw::place_labels(std::slice::from_ref(&l.request), &[]).pop())
-        })
-        .collect();
-    let mut bounds: Option<folio_draw::Rect> = None;
-    let mut grow = |r: folio_draw::Rect| bounds = Some(bounds.map_or(r, |b| b.union(r)));
-    for legend in &legends {
-        grow(legend.rect);
-        for (mark, _, _) in &legend.frame.marks {
-            if let Some(r) = mark.bounds() {
-                grow(r);
-            }
-        }
-        for text in &legend.texts {
-            grow(text.rect);
-        }
-    }
-    let hidden = drawing
-        .items
-        .iter()
-        .zip(&worked)
-        .filter(|(item, _)| away(item))
-        .flat_map(|(_, w)| w.marks.iter());
-    for (mark, _, _) in visible().chain(hidden) {
-        if let Some(r) = mark.bounds() {
-            grow(r);
-        }
-    }
-    for (pending, place) in labels.iter().zip(&placed) {
-        grow(place.rect);
-        if !place.free {
-            problems.push(
-                Diagnostic::warning(
-                    pending.span,
-                    "this label overlaps the drawing or another label: no position around \
-                     its anchor is free",
-                )
-                .with_hint("move it with `label-side` or `label-position`, or make room for it"),
-            );
-        }
-    }
-    if let Some(within) = within {
-        grow(within);
-    }
-    let bounds = bounds.unwrap_or(folio_draw::Rect::ZERO);
-    let finite = [bounds.x0, bounds.y0, bounds.x1, bounds.y1]
-        .iter()
-        .all(|v| v.is_finite());
-    if !finite || bounds.width() > MAX_SIDE || bounds.height() > MAX_SIDE {
-        let span = drawing
-            .items
-            .first()
-            .map_or(folio_syntax::Span::detached(), |i| i.span);
-        problems.push(Diagnostic::warning(
-            span,
-            eco_format!(
-                "this drawing would be more than {}pt across, so it is left out; make its \
-                 `unit` smaller",
-                MAX_SIDE
-            ),
-        ));
-        let empty = ResolvedDrawing {
-            size: folio_component::Size::zero(),
-            offset: Point::zero(),
-            unit: [
-                folio_component::Scalar::new(frame.unit_x),
-                folio_component::Scalar::new(frame.unit_y),
-            ],
-            items: EcoVec::new(),
-            labels: EcoVec::new(),
-            alt: drawing.alt.clone(),
-            decorative: drawing.decorative,
-        };
-        return (empty, problems);
-    }
-    let (dx, dy) = (-bounds.x0, -bounds.y1);
-    let at = |p: folio_draw::Point| Point::new(Abs::pt(p.x + dx), Abs::pt(p.y + dy));
-    let resolve_item = |w: Worked,
-                        hidden: bool,
-                        groups: EcoVec<Location>,
-                        provenance: Provenance|
-     -> ResolvedItem {
-        let points = |ps: &[folio_draw::Point]| ps.iter().map(|p| at(*p)).collect();
-        let kind = match w.kind {
-            Kind::Shape(geometry) => ResolvedKind::Shape {
-                geometry: match geometry {
-                    PageGeometry::Rect(a, b) => ResolvedGeometry::Rect(at(a), at(b)),
-                    PageGeometry::Circle(c, r) => ResolvedGeometry::Circle(at(c), Abs::pt(r)),
-                    PageGeometry::Ellipse(c, rx, ry) => {
-                        ResolvedGeometry::Ellipse(at(c), Abs::pt(rx), Abs::pt(ry))
-                    }
-                    PageGeometry::Polygon(ps) => ResolvedGeometry::Polygon(points(&ps)),
-                    PageGeometry::Polyline(ps) => ResolvedGeometry::Polyline(points(&ps)),
-                },
-            },
-            Kind::Path {
-                points: ps,
-                closed,
-                smooth,
-            } => ResolvedKind::Path {
-                points: points(&ps),
-                closed,
-                smooth,
-            },
-            Kind::Arrow(ps) => ResolvedKind::Arrow {
-                points: points(&ps),
-            },
-            Kind::Label(p) => ResolvedKind::Label { at: at(p) },
-            Kind::GridPaper(from, to) => ResolvedKind::GridPaper {
-                from: at(from),
-                to: at(to),
-            },
-            Kind::Axis { from, to, ticks } => ResolvedKind::Axis {
-                from: at(from),
-                to: at(to),
-                ticks: ticks
-                    .into_iter()
-                    .map(|tick| ResolvedTick {
-                        at: at(tick.at),
-                        value: tick.value,
-                        minor: tick.minor,
-                        length: Abs::pt(tick.length),
-                        stroke: tick.stroke,
-                        label: None,
-                    })
-                    .collect(),
-            },
-        };
-        let (marks, roles) = if hidden {
-            (EcoVec::new(), EcoVec::new())
-        } else {
-            w.marks
-                .iter()
-                .filter_map(|(mark, _, role)| Some((lower(mark, dx, dy)?, *role)))
-                .unzip()
-        };
-        ResolvedItem {
-            kind,
-            style: w.style,
-            marks,
-            roles,
-            label: None,
-            groups,
-            provenance,
-            hidden,
-        }
-    };
-    // A legend's frame stands before its first primitive, so that it is
-    // drawn below its entries; `index` maps each primitive of the drawing
-    // to its place among the resolved items.
-    let mut frames: Vec<Option<(usize, Worked, Arc<DrawLegend>)>> = Vec::new();
-    let mut texts: Vec<LegendText> = Vec::new();
-    for legend in legends {
-        // A legend whose group draws no line or fill has no frame.
-        if !legend.frame.marks.is_empty() {
-            frames.push(Some((legend.first, legend.frame, legend.legend)));
-        }
-        texts.extend(legend.texts);
-    }
-    let mut items: Vec<ResolvedItem> = Vec::with_capacity(drawing.items.len() + frames.len());
-    let mut index = Vec::with_capacity(drawing.items.len());
-    for (i, (item, w)) in drawing.items.iter().zip(worked).enumerate() {
-        for slot in frames.iter_mut() {
-            if slot.as_ref().is_some_and(|(first, _, _)| *first == i)
-                && let Some((_, frame, legend)) = slot.take()
-            {
-                items.push(resolve_item(
-                    frame,
-                    legend.hidden,
-                    legend.groups.clone(),
-                    Provenance {
-                        location: legend.location,
-                        span: legend.span,
-                        element: folio_component::QualifiedName::new("group").expect("a name"),
-                        classes: EcoVec::new(),
-                    },
-                ));
-            }
-        }
-        index.push(items.len());
-        items.push(resolve_item(
-            w,
-            away(item),
-            item.groups.clone(),
-            Provenance {
-                location: item.location,
-                span: item.span,
-                element: item.element.clone(),
-                classes: item.classes.clone(),
-            },
-        ));
-    }
-    let mut resolved_labels = EcoVec::new();
-    for (n, (pending, place)) in labels.into_iter().zip(&placed).enumerate() {
-        let owner = &mut items[index[pending.item]];
-        match (pending.tick, &mut owner.kind) {
-            (Some(t), ResolvedKind::Axis { ticks, .. }) => {
-                if let Some(tick) = ticks.make_mut().get_mut(t) {
-                    tick.label = Some(n);
-                }
-            }
-            _ => owner.label = Some(n),
-        }
-        resolved_labels.push(ResolvedLabel {
-            item: index[pending.item],
-            paragraph: pending.paragraph,
-            origin: Point::new(Abs::pt(place.rect.x0 + dx), Abs::pt(place.rect.y0 + dy)),
-            size: folio_component::Size::new(pending.alone.size.width, pending.alone.size.height),
-            side: place.side,
-            free: place.free,
-            items: pending.alone.items,
-        });
-    }
-    // A legend's texts stand where its block sets them.
-    for text in texts {
-        let n = resolved_labels.len();
-        items[index[text.item]].label = Some(n);
-        resolved_labels.push(ResolvedLabel {
-            item: index[text.item],
-            paragraph: text.paragraph,
-            origin: Point::new(Abs::pt(text.rect.x0 + dx), Abs::pt(text.rect.y0 + dy)),
-            size: folio_component::Size::new(text.alone.size.width, text.alone.size.height),
-            side: Side::Center,
-            free: true,
-            items: text.alone.items,
-        });
-    }
-    let resolved = ResolvedDrawing {
-        size: folio_component::Size::new(Abs::pt(bounds.width()), Abs::pt(bounds.height())),
-        offset: Point::new(Abs::pt(dx), Abs::pt(dy)),
-        unit: [
-            folio_component::Scalar::new(frame.unit_x),
-            folio_component::Scalar::new(frame.unit_y),
-        ],
-        items: items.into_iter().collect(),
-        labels: resolved_labels,
-        alt: drawing.alt.clone(),
-        decorative: drawing.decorative,
-    };
-    (resolved, problems)
 }
 
 /// A legend laid out (SPEC §9.3): its block on the page, its frame, the
@@ -1824,10 +1422,8 @@ fn legends(
         // Inside the axes where it fits there, else in a corner of the
         // marks' area, as a legend larger than the axes' box would stand
         // over an axis.
-        let area = areas
-            .axes
-            .filter(|a| w <= a.width() && h <= a.height())
-            .unwrap_or(areas.marks);
+        let axes = areas.axes.filter(|a| w <= a.width() && h <= a.height());
+        let area = axes.unwrap_or(areas.marks);
         let corner = |c: LegendCorner| {
             let (x, y) = match c {
                 LegendCorner::TopLeft => (area.x0, area.y0),
@@ -1871,6 +1467,7 @@ fn legends(
             states: of.states.clone(),
             held_back: of.held_back,
             nth: None,
+            on_top: of.on_top,
         };
         let pt = |x: f64, y: f64| {
             (
@@ -1959,14 +1556,13 @@ fn legends(
                     let mut look = item.look.clone();
                     look.symbol = Some(kind);
                     let line = line_of(&look);
-                    let mut push = |role, mark, avoid| w.marks.push((mark, avoid, role));
                     symbols(
                         &[pt((x0 + x1) / 2.0, mid)],
                         &unit,
                         &look,
                         line.as_ref(),
                         &mut w.style,
-                        &mut push,
+                        &mut w.marks,
                     );
                 }
                 worked[index] = Some(w);
@@ -2021,17 +1617,8 @@ fn legends(
                 });
             }
         }
-        let corners = [
-            folio_draw::Point::new(rect.x0, rect.y0),
-            folio_draw::Point::new(rect.x1, rect.y0),
-            folio_draw::Point::new(rect.x1, rect.y1),
-            folio_draw::Point::new(rect.x0, rect.y1),
-        ];
-        for k in 0..4 {
-            obstacles.push((corners[k], corners[(k + 1) % 4], 0.0));
-        }
-        obstacles.push((corners[0], corners[2], 0.0));
-        obstacles.push((corners[1], corners[3], 0.0));
+        obstacles.extend(edges(rect));
+        obstacles.extend(diagonals(rect));
         laid.push(LaidLegend {
             legend,
             rect,
@@ -2187,669 +1774,6 @@ fn extent(drawing: &TextDrawing, ratio: f64) -> (f64, f64) {
     (x1 - x0, y1 - y0)
 }
 
-/// The marks, style and geometry of a primitive, the `index`th of its
-/// drawing, and its labels.
-fn draw_item(
-    item: &DrawItem,
-    index: usize,
-    frame: &Frame,
-    labels: &mut Vec<Pending>,
-    problems: &mut Vec<Diagnostic>,
-    label: &mut dyn FnMut(usize) -> Option<Alone>,
-) -> Worked {
-    let look = &item.look;
-    let line = line_of(look);
-    let mut style = ResolvedStyle {
-        stroke: stroke_of(look),
-        fill: None,
-        hatch: None,
-        head: None,
-        tail: None,
-        symbol: None,
-    };
-    let to_points = |points: &[(folio_component::Scalar, folio_component::Scalar)]| {
-        points
-            .iter()
-            .map(|(x, y)| folio_draw::Point::new(x.get(), y.get()))
-            .collect::<Vec<_>>()
-    };
-    let on_page = |points: &[folio_draw::Point]| {
-        points
-            .iter()
-            .map(|p| frame.point(p.x, p.y))
-            .collect::<Vec<_>>()
-    };
-    let mut marks: Vec<(Mark, bool, MarkRole)> = Vec::new();
-    let mut push = |role: MarkRole, mark: Mark, avoid: bool| marks.push((mark, avoid, role));
-    // The outline the label is placed along, and its own anchor rule.
-    let (outline, kind_side, default_at, kind): (BezPath, Option<Side>, f64, Kind) =
-        match &item.kind {
-            DrawKind::Shape {
-                geometry,
-                points,
-                radii,
-            } => {
-                let pts = to_points(points);
-                let geometry = match (geometry.as_str(), pts.as_slice()) {
-                    ("rect", [a, b]) => Geometry::Rect(*a, *b),
-                    ("rounded-rect", [a, b]) => Geometry::RoundedRect(*a, *b, radii.0.get()),
-                    ("circle", [c]) => Geometry::Circle(*c, radii.0.get()),
-                    ("ellipse", [c]) => Geometry::Ellipse(*c, radii.0.get(), radii.1.get()),
-                    ("polygon", _) => Geometry::Polygon(pts),
-                    _ => Geometry::Polyline(pts),
-                };
-                let page = match &geometry {
-                    Geometry::Rect(a, b) => {
-                        PageGeometry::Rect(frame.point(a.x, a.y), frame.point(b.x, b.y))
-                    }
-                    // Its corners: what draws it as a shape of its own takes
-                    // the outline (`office_shapes`), which has them round.
-                    Geometry::RoundedRect(a, b, _) => PageGeometry::Polygon(on_page(&[
-                        *a,
-                        folio_draw::Point::new(b.x, a.y),
-                        *b,
-                        folio_draw::Point::new(a.x, b.y),
-                    ])),
-                    Geometry::Circle(c, r) => {
-                        PageGeometry::Circle(frame.point(c.x, c.y), r * frame.unit_x)
-                    }
-                    Geometry::Ellipse(c, rx, ry) => PageGeometry::Ellipse(
-                        frame.point(c.x, c.y),
-                        rx * frame.unit_x,
-                        ry * frame.unit_y,
-                    ),
-                    Geometry::Polygon(ps) => PageGeometry::Polygon(on_page(ps)),
-                    Geometry::Polyline(ps) | Geometry::Path { points: ps, .. } => {
-                        PageGeometry::Polyline(on_page(ps))
-                    }
-                };
-                let outline = geometry.outline(frame);
-                let closed = geometry.is_closed();
-                if closed && let Some(fill) = look.fill {
-                    style.fill = Some(fill);
-                    push(
-                        MarkRole::Fill,
-                        Mark {
-                            path: outline.clone(),
-                            fill: Some(rgba(fill)),
-                            line: None,
-                        },
-                        false,
-                    );
-                }
-                if closed && let Some((angle, spacing, color)) = look.hatch {
-                    let width = look.stroke.map_or(Abs::pt(0.4), |(_, w)| w);
-                    let width = width.to_pt().min(0.5);
-                    match folio_draw::hatch(&outline, angle.get(), spacing.to_pt()) {
-                        Some(lines) => {
-                            style.hatch = Some(ResolvedHatch {
-                                angle,
-                                spacing,
-                                color,
-                                width: Abs::pt(width),
-                            });
-                            push(
-                                MarkRole::Hatch,
-                                Mark {
-                                    path: lines,
-                                    fill: None,
-                                    line: Some(Line::solid(rgba(color), width)),
-                                },
-                                false,
-                            )
-                        }
-                        None => problems.push(Diagnostic::warning(
-                            item.span,
-                            eco_format!(
-                                "this hatching would take more than {} lines, so it is left \
-                                 out; make its distance larger",
-                                folio_draw::MAX_HATCH_LINES
-                            ),
-                        )),
-                    }
-                }
-                stroke_with_heads(&outline, line.as_ref(), look, false, &mut style, &mut push);
-                (outline, None, -1.0, Kind::Shape(page))
-            }
-            DrawKind::Path {
-                points,
-                closed,
-                smooth,
-            } => {
-                let pts = to_points(points);
-                let page = on_page(&pts);
-                let outline = Geometry::Path {
-                    points: pts,
-                    closed: *closed,
-                    smooth: *smooth,
-                }
-                .outline(frame);
-                if *closed && let Some(fill) = look.fill {
-                    style.fill = Some(fill);
-                    push(
-                        MarkRole::Fill,
-                        Mark {
-                            path: outline.clone(),
-                            fill: Some(rgba(fill)),
-                            line: None,
-                        },
-                        false,
-                    );
-                }
-                stroke_with_heads(&outline, line.as_ref(), look, false, &mut style, &mut push);
-                symbols(points, frame, look, line.as_ref(), &mut style, &mut push);
-                let kind = Kind::Path {
-                    points: page,
-                    closed: *closed,
-                    smooth: *smooth,
-                };
-                (outline, None, 1.0, kind)
-            }
-            DrawKind::Arrow { points } => {
-                let pts = to_points(points);
-                let page = on_page(&pts);
-                let outline = Geometry::Polyline(pts).outline(frame);
-                stroke_with_heads(&outline, line.as_ref(), look, true, &mut style, &mut push);
-                symbols(points, frame, look, line.as_ref(), &mut style, &mut push);
-                (outline, None, 1.0, Kind::Arrow(page))
-            }
-            DrawKind::Label { at } => {
-                let point = frame.point(at.0.get(), at.1.get());
-                let mut outline = BezPath::new();
-                outline.move_to(point);
-                (outline, Some(Side::Center), 0.0, Kind::Label(point))
-            }
-            DrawKind::Axis {
-                points,
-                range,
-                ticks,
-                minor,
-                tick,
-                reach,
-                minor_tick,
-            } => {
-                let pts = to_points(points);
-                let page = on_page(&pts);
-                let outline = Geometry::Polyline(pts).outline(frame);
-                stroke_with_heads(&outline, line.as_ref(), look, false, &mut style, &mut push);
-                let ends: Vec<folio_draw::Point> = outline
-                    .elements()
-                    .iter()
-                    .filter_map(|el| match el {
-                        PathEl::MoveTo(p) | PathEl::LineTo(p) => Some(*p),
-                        _ => None,
-                    })
-                    .collect();
-                let mut marked = Vec::new();
-                if let [a, b] = ends.as_slice() {
-                    let d = *b - *a;
-                    let len = (d.x * d.x + d.y * d.y).sqrt();
-                    let dir = if len > 1e-9 {
-                        d / len
-                    } else {
-                        Vec2::new(1.0, 0.0)
-                    };
-                    let normal = Vec2::new(-dir.y, dir.x);
-                    let horizontal = dir.x.abs() >= dir.y.abs();
-                    let tick_side = if horizontal { Side::Below } else { Side::Left };
-                    let (lo, hi) = (range.0.get(), range.1.get());
-                    let along = |value: f64| {
-                        let t = if (hi - lo).abs() > 1e-12 {
-                            (value - lo) / (hi - lo)
-                        } else {
-                            0.0
-                        };
-                        *a + d * t
-                    };
-                    // Each kind of tick has the line its part's style
-                    // gives, solid (SPEC §9.1).
-                    let tick_line = tick.as_deref().and_then(line_of);
-                    let minor_line = minor_tick.as_deref().and_then(line_of);
-                    let major = reach.to_pt();
-                    let mut tick_path = BezPath::new();
-                    for (t_index, (value, paragraph)) in ticks.iter().enumerate() {
-                        let p = along(value.get());
-                        marked.push(MarkedTick {
-                            at: p,
-                            value: *value,
-                            minor: false,
-                            length: major,
-                            stroke: tick.as_deref().and_then(solid_stroke),
-                        });
-                        tick_path.move_to(p + normal * major);
-                        tick_path.line_to(p - normal * major);
-                        if let Some(paragraph) = paragraph
-                            && let Some(alone) = label(*paragraph)
-                        {
-                            labels.push(Pending {
-                                request: LabelRequest {
-                                    anchor: folio_draw::Rect::from_points(p, p),
-                                    size: Size::new(
-                                        alone.size.width.to_pt(),
-                                        alone.size.height.to_pt(),
-                                    ),
-                                    sides: vec![tick_side],
-                                    gap: major.max(0.0) + 1.5,
-                                },
-                                alone,
-                                span: item.span,
-                                item: index,
-                                tick: Some(t_index),
-                                paragraph: *paragraph,
-                            });
-                        }
-                    }
-                    if let Some(line) = &tick_line {
-                        push(
-                            MarkRole::Ticks,
-                            Mark {
-                                path: tick_path,
-                                fill: None,
-                                line: Some(Line {
-                                    dash: Vec::new(),
-                                    ..line.clone()
-                                }),
-                            },
-                            true,
-                        );
-                    }
-                    // Minor ticks, shorter and without numbers, where their
-                    // part shows them.
-                    if let Some(minor_look) = minor_tick.as_deref() {
-                        let length = minor_look.tick_length.to_pt();
-                        let mut minor_path = BezPath::new();
-                        for value in minor {
-                            let p = along(value.get());
-                            marked.push(MarkedTick {
-                                at: p,
-                                value: *value,
-                                minor: true,
-                                length,
-                                stroke: solid_stroke(minor_look),
-                            });
-                            minor_path.move_to(p + normal * length);
-                            minor_path.line_to(p - normal * length);
-                        }
-                        if let Some(line) = &minor_line {
-                            push(
-                                MarkRole::Ticks,
-                                Mark {
-                                    path: minor_path,
-                                    fill: None,
-                                    line: Some(Line {
-                                        dash: Vec::new(),
-                                        ..line.clone()
-                                    }),
-                                },
-                                true,
-                            );
-                        }
-                    }
-                }
-                let (from, to) = match page.as_slice() {
-                    [from, .., to] => (*from, *to),
-                    [only] => (*only, *only),
-                    [] => (folio_draw::Point::ZERO, folio_draw::Point::ZERO),
-                };
-                let kind = Kind::Axis {
-                    from,
-                    to,
-                    ticks: marked,
-                };
-                (outline, None, 1.0, kind)
-            }
-            DrawKind::GridPaper {
-                points,
-                levels,
-                fill,
-            } => {
-                let pts = to_points(points);
-                let (a, b) = match pts.as_slice() {
-                    [a, .., b] => (*a, *b),
-                    _ => (folio_draw::Point::ZERO, folio_draw::Point::ZERO),
-                };
-                let (from, to) = (frame.point(a.x, a.y), frame.point(b.x, b.y));
-                let paper = folio_draw::GridPaper {
-                    from,
-                    to,
-                    spacings: levels.iter().map(|l| l.spacing.to_pt()).collect(),
-                    fill: *fill,
-                };
-                match paper.lines() {
-                    Some(paths) => {
-                        if !levels.is_empty() && paths.iter().all(|p| p.elements().is_empty()) {
-                            problems.push(Diagnostic::warning(
-                                item.span,
-                                "this graph paper is smaller than one of its squares, so \
-                                 nothing of it is drawn",
-                            ));
-                        }
-                        for (i, (path, level)) in paths.into_iter().zip(levels).enumerate() {
-                            if !path.elements().is_empty() {
-                                push(
-                                    MarkRole::Grid(i + 1),
-                                    Mark {
-                                        path,
-                                        fill: None,
-                                        line: line_of(&level.look),
-                                    },
-                                    true,
-                                );
-                            }
-                        }
-                    }
-                    None => problems.push(Diagnostic::warning(
-                        item.span,
-                        eco_format!(
-                            "this graph paper would take more than {} lines, so it is left out; \
-                             make its squares larger",
-                            folio_draw::MAX_GRID_LINES
-                        ),
-                    )),
-                }
-                // The paper's own `stroke` is what its levels take theirs from.
-                style.stroke = None;
-                let outline = Geometry::Rect(a, b).outline(frame);
-                (outline, None, -1.0, Kind::GridPaper(from, to))
-            }
-        };
-    // Labels keep clear of none of a primitive's lines where it says they
-    // may stand on them, as on graph paper (`label-avoid`, SPEC §9.3).
-    if !look.avoid {
-        for (_, avoid, _) in &mut marks {
-            *avoid = false;
-        }
-    }
-    let worked = |marks| Worked { kind, style, marks };
-    let Some(DrawLabel {
-        paragraph,
-        position,
-        side,
-        gap,
-    }) = &item.label
-    else {
-        return worked(marks);
-    };
-    let Some(alone) = label(*paragraph) else {
-        return worked(marks);
-    };
-    let point = |(p, d): (folio_draw::Point, Vec2)| (folio_draw::Rect::from_points(p, p), d);
-    let (anchor, direction) = match position {
-        LabelAt::Along(t) => point(folio_draw::point_at(&outline, t.get())),
-        // A shape's label stands in its middle, or beside it.
-        LabelAt::Auto if default_at < 0.0 => (kurbo_bounds(&outline), Vec2::new(1.0, 0.0)),
-        LabelAt::Auto => point(folio_draw::point_at(&outline, default_at)),
-    };
-    let preferred = side
-        .or(kind_side)
-        .unwrap_or_else(|| match (&item.kind, default_at) {
-            (DrawKind::Shape { .. } | DrawKind::GridPaper { .. }, _) => Side::Center,
-            // An axis's label stands beyond its end.
-            (DrawKind::Axis { .. }, _) => beyond(direction),
-            _ => beside(direction),
-        });
-    labels.push(Pending {
-        request: LabelRequest {
-            anchor,
-            size: Size::new(alone.size.width.to_pt(), alone.size.height.to_pt()),
-            sides: preferred.candidates(),
-            // A centred label ignores the gap; the positions around it
-            // keep it.
-            gap: gap.to_pt(),
-        },
-        alone,
-        span: item.span,
-        item: index,
-        tick: None,
-        paragraph: *paragraph,
-    });
-    worked(marks)
-}
-
-/// The side beside a line heading `d`: above a line that runs across, to
-/// the right of one that runs up or down.
-fn beside(d: Vec2) -> Side {
-    if d.x.abs() >= d.y.abs() {
-        Side::Above
-    } else {
-        Side::Right
-    }
-}
-
-/// The side beyond the end of a line heading `d`.
-fn beyond(d: Vec2) -> Side {
-    if d.x.abs() >= d.y.abs() {
-        if d.x >= 0.0 { Side::Right } else { Side::Left }
-    } else if d.y <= 0.0 {
-        Side::Above
-    } else {
-        Side::Below
-    }
-}
-
-fn kurbo_bounds(path: &BezPath) -> folio_draw::Rect {
-    let mark = Mark {
-        path: path.clone(),
-        fill: None,
-        line: None,
-    };
-    mark.bounds().unwrap_or(folio_draw::Rect::ZERO)
-}
-
-/// The line of an outline, with its head and tail.
-fn stroke_with_heads(
-    outline: &BezPath,
-    line: Option<&Line>,
-    look: &Look,
-    arrow: bool,
-    style: &mut ResolvedStyle,
-    push: &mut dyn FnMut(MarkRole, Mark, bool),
-) {
-    let Some(line) = line else {
-        return;
-    };
-    let default_size = 4.0 + 1.5 * line.width;
-    let head = |spec: HeadSpec, auto: bool| match spec {
-        HeadSpec::Auto(size) if auto => Some(Head {
-            kind: HeadKind::Stealth,
-            size: size.map_or(default_size, |s| s.to_pt()),
-        }),
-        HeadSpec::Auto(_) | HeadSpec::None => None,
-        HeadSpec::Kind(kind, size) => Some(Head {
-            kind,
-            size: size.map_or(default_size, |s| s.to_pt()),
-        }),
-    };
-    let resolved = |h: Option<Head>| {
-        h.map(|h| ResolvedHead {
-            kind: h.kind,
-            size: Abs::pt(h.size),
-        })
-    };
-    style.head = resolved(head(look.head, arrow));
-    style.tail = resolved(head(look.tail, false));
-    let (path, heads) = folio_draw::arrow_heads(
-        outline,
-        line,
-        head(look.head, arrow),
-        head(look.tail, false),
-    );
-    push(
-        MarkRole::Line,
-        Mark {
-            path,
-            fill: None,
-            line: Some(line.clone()),
-        },
-        true,
-    );
-    // `arrow_heads` gives the head's mark, then the tail's, of those drawn.
-    let ends = [
-        head(look.head, arrow).map(|_| MarkRole::Head),
-        head(look.tail, false).map(|_| MarkRole::Tail),
-    ];
-    for (mark, role) in heads.into_iter().zip(ends.into_iter().flatten()) {
-        push(role, mark, true);
-    }
-}
-
-/// The symbols at the points of a line.
-fn symbols(
-    points: &[(folio_component::Scalar, folio_component::Scalar)],
-    frame: &Frame,
-    look: &Look,
-    line: Option<&Line>,
-    style: &mut ResolvedStyle,
-    push: &mut dyn FnMut(MarkRole, Mark, bool),
-) {
-    let Some(kind) = look.symbol else {
-        return;
-    };
-    let color = line
-        .map(|l| l.color)
-        .or(look.fill.map(rgba))
-        .unwrap_or(rgba(look.color));
-    style.symbol = Some(ResolvedSymbol {
-        kind,
-        size: look.symbol_size,
-        color: if kind.filled() {
-            look.fill.unwrap_or(self::color(color))
-        } else {
-            self::color(color)
-        },
-        filled: kind.filled(),
-    });
-    for (x, y) in points {
-        let at = frame.point(x.get(), y.get());
-        let path = folio_draw::symbol(kind, at, look.symbol_size.to_pt());
-        let mark = if kind.filled() {
-            Mark {
-                path,
-                fill: Some(look.fill.map(rgba).unwrap_or(color)),
-                line: None,
-            }
-        } else {
-            Mark {
-                path,
-                fill: None,
-                line: Some(Line::solid(color, line.map_or(0.6, |l| l.width))),
-            }
-        };
-        push(MarkRole::Symbol, mark, true);
-    }
-}
-
-/// The line a look draws, if any.
-fn line_of(look: &Look) -> Option<Line> {
-    look.stroke.map(|(color, width)| Line {
-        color: rgba(color),
-        width: width.to_pt(),
-        dash: look.dash.iter().map(|d| d.to_pt()).collect(),
-        cap: match look.cap {
-            LineCap::Butt => folio_draw::Cap::Butt,
-            LineCap::Round => folio_draw::Cap::Round,
-            LineCap::Square => folio_draw::Cap::Square,
-        },
-        join: match look.join {
-            LineJoin::Miter => folio_draw::Join::Miter,
-            LineJoin::Round => folio_draw::Join::Round,
-            LineJoin::Bevel => folio_draw::Join::Bevel,
-        },
-    })
-}
-
-/// A look's line, resolved and solid, as a tick's mark draws it.
-fn solid_stroke(look: &Look) -> Option<ResolvedStroke> {
-    stroke_of(look).map(|stroke| ResolvedStroke {
-        dash: EcoVec::new(),
-        ..stroke
-    })
-}
-
-/// A look's line, resolved.
-fn stroke_of(look: &Look) -> Option<ResolvedStroke> {
-    look.stroke.map(|(color, width)| ResolvedStroke {
-        color,
-        width,
-        dash: look.dash.clone(),
-        cap: look.cap,
-        join: look.join,
-    })
-}
-
-fn rgba(color: Color) -> Rgba {
-    Rgba {
-        r: color.r,
-        g: color.g,
-        b: color.b,
-        a: color.a,
-    }
-}
-
-fn color(rgba: Rgba) -> Color {
-    Color::rgba(rgba.r, rgba.g, rgba.b, rgba.a)
-}
-
-/// A mark as a fragment's shape, moved by `(dx, dy)`; `None` for one that
-/// draws nothing.
-fn lower(mark: &Mark, dx: f64, dy: f64) -> Option<Shape> {
-    if mark.path.elements().is_empty() || (mark.fill.is_none() && mark.line.is_none()) {
-        return None;
-    }
-    let at = |p: folio_draw::Point| Point::new(Abs::pt(p.x + dx), Abs::pt(p.y + dy));
-    let mut path = Path::new();
-    let mut last = folio_draw::Point::ZERO;
-    for el in mark.path.elements() {
-        match *el {
-            PathEl::MoveTo(p) => {
-                path.move_to(at(p));
-                last = p;
-            }
-            PathEl::LineTo(p) => {
-                path.line_to(at(p));
-                last = p;
-            }
-            PathEl::QuadTo(c, p) => {
-                let c1 = last + (c - last) * (2.0 / 3.0);
-                let c2 = p + (c - p) * (2.0 / 3.0);
-                path.cubic_to(at(c1), at(c2), at(p));
-                last = p;
-            }
-            PathEl::CurveTo(a, b, p) => {
-                path.cubic_to(at(a), at(b), at(p));
-                last = p;
-            }
-            PathEl::ClosePath => path.close_path(),
-        }
-    }
-    let stroke = mark.line.as_ref().map(|line| Stroke {
-        paint: Paint::Solid(color(line.color)),
-        thickness: Abs::pt(line.width),
-        cap: match line.cap {
-            folio_draw::Cap::Butt => LineCap::Butt,
-            folio_draw::Cap::Round => LineCap::Round,
-            folio_draw::Cap::Square => LineCap::Square,
-        },
-        join: match line.join {
-            folio_draw::Join::Miter => LineJoin::Miter,
-            folio_draw::Join::Round => LineJoin::Round,
-            folio_draw::Join::Bevel => LineJoin::Bevel,
-        },
-        miter_limit: Ratio::new(4.0),
-        dash: (!line.dash.is_empty()).then(|| Dash {
-            array: line.dash.iter().map(|d| Abs::pt(*d)).collect(),
-            phase: Abs::zero(),
-        }),
-    });
-    Some(Shape {
-        path,
-        fill: mark.fill.map(|c| Paint::Solid(color(c))),
-        // As hatching fills: by the even-odd rule.
-        fill_rule: FillRule::EvenOdd,
-        stroke,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2893,6 +1817,7 @@ mod tests {
             states: EcoVec::new(),
             held_back: false,
             nth: None,
+            on_top: false,
         }
     }
 

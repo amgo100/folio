@@ -1,0 +1,5 @@
+page { page-size: A5; margin-inner: 18mm; margin-outer: 18mm; margin-top: 18mm; margin-bottom: 18mm; }
+doc { font: "Source Serif 4", "STIX Two Math"; font-size: 10pt; }
+
+given { background: #eef2f8; padding: 6pt 8pt; space-before: 0.8em; space-after: 0.8em; justify: false; }
+term { background: #fff0c2; padding: 0pt 3pt; }

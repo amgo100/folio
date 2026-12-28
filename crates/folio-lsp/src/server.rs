@@ -94,7 +94,11 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
         definition_provider: Some(lsp::OneOf::Left(true)),
         hover_provider: Some(lsp::HoverProviderCapability::Simple(true)),
         completion_provider: Some(lsp::CompletionOptions {
-            trigger_characters: Some(["#", "@", ".", "$", "{", "("].map(String::from).to_vec()),
+            trigger_characters: Some(
+                ["#", "@", ".", "$", "{", "(", "[", "=", "\""]
+                    .map(String::from)
+                    .to_vec(),
+            ),
             ..lsp::CompletionOptions::default()
         }),
         // Rename options only for a client that prepares renames.
@@ -1109,8 +1113,10 @@ impl Server<'_> {
             .map(|(path, source)| (path.as_str(), LineIndex::new(source.text())))
             .collect();
         let located: HashMap<folio::Span, _> = locations.into_iter().collect();
-        // A span's file, range and text, where it is in a file of the
-        // project: the base and components' sheets are in none.
+        // A span's file, range and text, where it is in a file: the base
+        // sheet and native components' are in none, and a bundled
+        // package's (D-1588-4) is the compiler's, with a text and no place
+        // to open.
         let locate = |span: folio::Span| {
             let location = located.get(&span)?;
             let uri = uris.get(&location.path)?;
@@ -1119,7 +1125,8 @@ impl Server<'_> {
             let range = indexes
                 .get(location.path.as_str())?
                 .range(location.bytes.clone(), encoding);
-            Some((uri, range, text))
+            let place = (!world.is_bundled(&location.path)).then_some((uri, range));
+            Some((place, text))
         };
         let declaration = |decl: &folio::explain::Declaration| {
             let at = locate(decl.span);
@@ -1127,14 +1134,16 @@ impl Server<'_> {
             let selector = decl
                 .selector
                 .and_then(&locate)
-                .map(|(_, _, text)| text)
+                .map(|(_, text)| text)
                 .or_else(|| decl.selector_text.as_ref().map(|t| t.to_string()));
+            let (place, text) = at.unzip();
+            let (uri, range) = place.flatten().unzip();
             serde_json::json!({
-                "uri": at.as_ref().map(|(uri, _, _)| uri),
-                "range": at.as_ref().map(|(_, range, _)| range),
-                "text": at.as_ref().map(|(_, _, text)| text),
+                "uri": uri,
+                "range": range,
+                "text": text,
                 "selector": selector,
-                "origin": origin_name(decl.origin),
+                "origin": decl.origin.name(),
                 "specificity": decl.specificity.map(|s| [s.0, s.1, s.2]),
                 "override": decl.is_override(),
                 "fits": decl.fits,
@@ -1147,7 +1156,8 @@ impl Server<'_> {
             .map(|entry| {
                 let prop = props.get(entry.property);
                 let value = match &entry.value {
-                    folio::style::Computed::Value(value) => folio::explain::value_text(value),
+                    folio::style::Computed::Value(value)
+                    | folio::style::Computed::Drawn(value, _) => folio::explain::value_text(value),
                     folio::style::Computed::Template(_) => "render { .. }".into(),
                 };
                 serde_json::json!({
@@ -1597,9 +1607,14 @@ impl Server<'_> {
         if pin == folio::VERSION || !self.noticed.insert(pin.to_owned()) {
             return;
         }
+        // Any version builds a project that pins a pre-release (D-2029-1).
+        let what = if semver::Version::parse(pin).is_ok_and(|pin| folio::pin::is_prerelease(&pin)) {
+            "the output may differ from that of the version it pins"
+        } else {
+            "its diagnostics may differ from those of `folio build`"
+        };
         let message = format!(
-            "This project pins Folio {pin}, but the language server is Folio {}: \
-             its diagnostics may differ from those of `folio build`.",
+            "This project pins Folio {pin}, but the language server is Folio {}: {what}.",
             folio::VERSION
         );
         // Also in the log, where it stays when the editor hides notices.
@@ -2082,22 +2097,6 @@ fn completion_item(item: folio::complete::Item, range: lsp::Range) -> lsp::Compl
             item.insert.to_string(),
         ))),
         ..lsp::CompletionItem::default()
-    }
-}
-
-/// The name of a cascade origin in `folio/styles` (SPEC §5.1).
-fn origin_name(origin: folio::style::Origin) -> &'static str {
-    use folio::style::Origin as O;
-    match origin {
-        O::Default => "default",
-        O::Base => "base",
-        O::ComponentDefault => "component",
-        O::Theme => "theme",
-        O::Project => "project",
-        O::Variant => "variant",
-        O::Target => "target",
-        O::Overrides => "overrides",
-        O::Local => "local",
     }
 }
 

@@ -25,10 +25,10 @@ use super::builtin_id;
 use super::computed::ComputedStyle;
 use super::props::{PropId, Properties};
 use super::rules::{StateRule, cascade};
-use super::selector::{Asked, Needs, NodeName, NodeView, Role};
+use super::selector::{Asked, CellPlace, Needs, NodeName, NodeView, Role};
 use super::tree::{
-    Child, StyledNode, cell_columns, plain_children, plain_previous, plain_view, styled_with_steps,
-    styles,
+    Child, StyledNode, cell_places, holding, plain_children, plain_previous, plain_view,
+    styled_with_steps, styles,
 };
 use crate::db::{Build, Db};
 use crate::diag::{Diagnostic, report};
@@ -321,8 +321,7 @@ pub fn state_style(
     }
     let base = styles(db, build).as_ref()?;
     let targets: HashSet<Location> = decls.keys().copied().collect();
-    let mut affected = HashSet::new();
-    holding(&base.root, &targets, &mut Vec::new(), &mut affected);
+    let affected = holding(&base.root, &targets);
     // The elements as the step's rules style them, and with the states'
     // over them.
     let stepped = step
@@ -515,10 +514,10 @@ fn match_rules(
     for rule in rules {
         needs.add(&rule.rule.selector);
     }
-    // The columns of grids' cells, as the cascade places them, where a
+    // The places of grids' cells, as the cascade places them, where a
     // rule tests one (`:nth-col(n)`).
-    let columns: HashMap<Location, u32> = if needs.any_column() {
-        cell_columns(db, build).iter().copied().collect()
+    let cells: HashMap<Location, CellPlace> = if needs.any_cell() {
+        cell_places(db, build).iter().copied().collect()
     } else {
         HashMap::new()
     };
@@ -528,7 +527,7 @@ fn match_rules(
             .map(|&rule| (rule, rule.states.iter().map(|(asked, _)| *asked).collect()))
             .collect(),
         needs: &needs,
-        columns: &columns,
+        cells: &cells,
         owners,
         chain: Vec::new(),
         out: HashMap::new(),
@@ -544,8 +543,8 @@ struct MatchCx<'a, 'r> {
     /// The rules, each with the compounds that name states.
     rules: Vec<(&'r StateRule, Vec<Asked>)>,
     needs: &'a Needs,
-    /// The column of each grid cell, by location (`:nth-col(n)`).
-    columns: &'a HashMap<Location, u32>,
+    /// The place of each grid cell, by location (`:nth-col(n)`).
+    cells: &'a HashMap<Location, CellPlace>,
     /// The dynamic element of each part ([`owners`]).
     owners: &'a HashMap<Location, Location>,
     /// The context views of the ancestors, outermost first, each with where
@@ -585,7 +584,7 @@ fn places(siblings: &[Child<'_>], i: usize, view: &NodeView) -> Vec<Place> {
 /// Matches the rules against child `i` of `siblings` and what it holds.
 fn walk(siblings: &[Child<'_>], i: usize, cx: &mut MatchCx<'_, '_>) {
     let child = siblings[i];
-    let view = |role, cx: &MatchCx<'_, '_>| plain_view(siblings, i, role, cx.needs, cx.columns);
+    let view = |role, cx: &MatchCx<'_, '_>| plain_view(siblings, i, role, cx.needs, cx.cells);
     if let Child::Element(element) = child {
         let subject = view(Role::Subject, cx);
         let views: Vec<&NodeView> = std::iter::once(&subject)
@@ -685,41 +684,6 @@ fn walk_changed(
     }
     for child in &node.children {
         walk_changed(child, after, seen, out);
-    }
-}
-
-/// Finds the elements of a styled tree that `targets` holds, and those
-/// that hold them: what a set of states styles again.
-pub(super) fn holding(
-    node: &StyledNode,
-    targets: &HashSet<Location>,
-    path: &mut Vec<Location>,
-    out: &mut HashSet<Location>,
-) {
-    let element = matches!(node.name, NodeName::Element(_));
-    if element && targets.contains(&node.location) {
-        out.extend(path.iter().copied());
-        mark_all(node, out);
-        return;
-    }
-    if element {
-        path.push(node.location);
-    }
-    for child in &node.children {
-        holding(child, targets, path, out);
-    }
-    if element {
-        path.pop();
-    }
-}
-
-/// Records every element `node` holds, and itself.
-fn mark_all(node: &StyledNode, out: &mut HashSet<Location>) {
-    if matches!(node.name, NodeName::Element(_)) {
-        out.insert(node.location);
-    }
-    for child in &node.children {
-        mark_all(child, out);
     }
 }
 

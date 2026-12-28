@@ -5,7 +5,7 @@
 //! A [`Present`] wraps a [`Deck`] with what a host's windows need beyond
 //! the deck's own calls:
 //!
-//! - navigation that answers with where the session stands, and the step
+//! - navigation that answers with where the session stands, and the place
 //!   after it, which a presenter window shows beside the current one;
 //! - the clock as the host's ticks, so that a simulated clock works as
 //!   well as a real one ([`Present::tick`]);
@@ -19,7 +19,7 @@
 //!   only what the audience sees (no source labels, no speaker notes, no
 //!   values of elements the step hides), and [`PresenterState`], which adds
 //!   the next step, the elements waiting for the start key, whether the
-//!   slide is held and the missed frames;
+//!   slide is held, the missed frames and the cascades cut short;
 //! - the leak check of the live build (SPEC §6.4, #138) through
 //!   [`folio::check_leaks`], which a host runs before it opens an audience
 //!   window: what the audience state and the step lists carry is what that
@@ -30,6 +30,7 @@
 
 use std::time::Duration;
 
+use folio::live::Position;
 use folio::{Diagnostic, Target};
 use folio_runtime::Frames;
 use serde::Serialize;
@@ -84,13 +85,23 @@ impl Viewport {
     }
 }
 
-/// A step of a slide: slides counted from 0, steps from 1.
+/// A place in a deck: a page of a step of a slide (SPEC §11.4, D-2044-1),
+/// slides counted from 0, steps from 1 and the pages of a step from 0.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Serialize)]
 pub struct Place {
     /// The slide.
     pub slide: usize,
     /// The step.
     pub step: u32,
+    /// The page of the step: 0 but on a slide longer than its page.
+    pub part: usize,
+}
+
+impl From<Position> for Place {
+    fn from(at: Position) -> Self {
+        let Position { slide, step, part } = at;
+        Self { slide, step, part }
+    }
 }
 
 /// A dynamic element as the audience sees it.
@@ -100,8 +111,8 @@ pub struct AudienceElement {
     pub id: String,
     /// Its reserved box on the slide in points: x, y, width, height.
     pub rect: [f64; 4],
-    /// Whether the step shown hides it; a hidden element carries no
-    /// states and no values.
+    /// Whether the step shown hides it, or it stands on another page than
+    /// the one shown; a hidden element carries no states and no values.
     pub hidden: bool,
     /// Whether it has the focus.
     pub focused: bool,
@@ -137,7 +148,7 @@ impl From<&ElementView> for AudienceElement {
 /// elements' views, nothing the audience does not see.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AudienceState {
-    /// The step shown.
+    /// The place shown.
     pub place: Place,
     /// The session's time in microseconds.
     pub now: u64,
@@ -159,9 +170,10 @@ pub struct MissedFrame {
 /// the presenter sees.
 #[derive(Debug, Clone, Serialize)]
 pub struct PresenterState {
-    /// The step shown.
+    /// The place shown.
     pub place: Place,
-    /// The step after it, or `None` at the deck's last.
+    /// The place after it, which the next press shows, or `None` at the
+    /// deck's last.
     pub next: Option<Place>,
     /// The session's time in microseconds.
     pub now: u64,
@@ -174,10 +186,17 @@ pub struct PresenterState {
     /// Whether the slide is held: paused by the presenter, or still with
     /// something on it paused.
     pub held: bool,
+    /// Whether the pause key does anything: not once everything on the
+    /// slide has ended, where a host offers no pause button.
+    pub pausable: bool,
     /// How many paints have missed the one-frame budget in all.
     pub missed_count: u64,
     /// The latest of them.
     pub missed: Vec<MissedFrame>,
+    /// How many times elements that bind each other's values set each other
+    /// off without an end and were stopped, which a presenter window warns
+    /// of ([`folio_runtime::Session::cut_cascades`]).
+    pub cut_cascades: u64,
 }
 
 /// A presentation session that a host drives (the module's documentation).
@@ -208,35 +227,23 @@ impl Present {
         &mut self.deck
     }
 
-    /// The step the session shows.
+    /// The place the session shows.
     pub fn place(&self) -> Option<Place> {
-        self.deck
-            .session()
-            .current()
-            .map(|(slide, step)| Place { slide, step })
+        self.deck.position().map(Place::from)
     }
 
-    /// The step after the one shown, or `None` at the deck's last.
+    /// The place the next press shows, or `None` at the deck's last.
     pub fn next(&self) -> Option<Place> {
-        let Place { slide, step } = self.place()?;
-        if step < self.deck.steps_of(slide)? {
-            return Some(Place {
-                slide,
-                step: step + 1,
-            });
-        }
-        self.deck.steps_of(slide + 1).map(|_| Place {
-            slide: slide + 1,
-            step: 1,
-        })
+        self.deck.next().map(Place::from)
     }
 
-    /// Moves to a step of a slide; whether it moved.
-    pub fn go_to(&mut self, slide: usize, step: u32) -> bool {
-        self.deck.go_to(slide, step)
+    /// Moves to a page of a step of a slide ([`Deck::go_to`]); whether it
+    /// moved.
+    pub fn go_to(&mut self, slide: usize, step: u32, part: impl Into<Option<usize>>) -> bool {
+        self.deck.go_to(slide, step, part)
     }
 
-    /// Moves to the first step of the slide a label names: a `#slide`
+    /// Moves to the first place of the slide a label names: a `#slide`
     /// with the label or holding the element that has it, or the heading
     /// of a deck section, whose header slide or first slide it moves to
     /// (`folio::live::labelled_slide`, #1383); whether it moved. A host
@@ -257,12 +264,13 @@ impl Present {
         host.reopen(&mut self.deck)
     }
 
-    /// The next step; whether it moved.
+    /// The next place: the next step, or the next page of a slide longer
+    /// than its page; whether it moved.
     pub fn next_step(&mut self) -> bool {
         self.deck.forward()
     }
 
-    /// The step before; whether it moved.
+    /// The place before; whether it moved.
     pub fn previous_step(&mut self) -> bool {
         self.deck.back()
     }
@@ -331,11 +339,12 @@ impl Present {
         let Views {
             slide,
             step,
+            part,
             now,
             elements,
         } = self.deck.views()?;
         Some(AudienceState {
-            place: Place { slide, step },
+            place: Place { slide, step, part },
             now,
             elements: elements.iter().map(AudienceElement::from).collect(),
         })
@@ -347,12 +356,13 @@ impl Present {
         let Views {
             slide,
             step,
+            part,
             now,
             elements,
         } = self.deck.views()?;
         let session = self.deck.session();
         Some(PresenterState {
-            place: Place { slide, step },
+            place: Place { slide, step, part },
             next: self.next(),
             now,
             elements,
@@ -362,6 +372,7 @@ impl Present {
                 .map(|id| id.0.to_string())
                 .collect(),
             held: session.is_held(slide),
+            pausable: session.is_pausable(slide),
             missed_count: self.frames.missed_count(),
             missed: self
                 .frames
@@ -372,6 +383,7 @@ impl Present {
                     took: m.took.map(duration_micros),
                 })
                 .collect(),
+            cut_cascades: session.cut_cascades(),
         })
     }
 
@@ -393,4 +405,37 @@ impl Present {
 
 fn duration_micros(d: Duration) -> u64 {
     u64::try_from(d.as_micros()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::Host;
+
+    #[test]
+    fn a_long_session_keeps_no_record_of_its_ticks() {
+        let manifest = format!(
+            "[components]\ninputs = {{}}\n\n[project]\nentry = \"main.fol\"\n\
+             edition = \"2027\"\ncompiler = \"{}\"\nlang = \"en-GB\"\n",
+            folio::VERSION
+        );
+        let mut host = Host::new(&manifest, None).expect("the manifest reads");
+        let source = "#slide[#slider(\"n\", label: [N], min: 1, max: 9, step: 1, value: 5)]\n";
+        host.set_source("main.fol", source).expect("a source path");
+        let mut present = Present::new(host.deck(None).expect("lays out").expect("a deck"));
+        let size = present.deck_mut().slide_size(0).expect("a size");
+        let slide = Viewport::new(0.0, 0.0, size.0.into(), size.1.into()).expect("a viewport");
+        let [x, y, w, h] = present.presenter().expect("started").elements[0].rect;
+        // Ten minutes at 20 ticks a second, with the pointer moving.
+        for tick in 0..12_000_u32 {
+            present.tick(u64::from(tick) * 50_000);
+            let along = x + w * f64::from(tick % 100) / 100.0;
+            let moved = present.pointer("move", along, y + h / 2.0, slide);
+            moved.expect("a move");
+        }
+        let session = present.deck().session();
+        assert_eq!(session.runtime().now().as_micros(), 11_999 * 50_000);
+        assert!(session.deliveries().is_empty());
+        assert!(session.log().inputs.is_empty());
+    }
 }

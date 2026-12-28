@@ -98,7 +98,7 @@ fn definition_at(world: &World, path: &str, byte: usize) -> Vec<Target> {
 /// and its reference word. `None` where the project has no such element.
 pub fn schema_text(world: &World, name: &str) -> Option<String> {
     let name = QualifiedName::new(name)?;
-    let schema = folio_core::model::schema(world.db(), world.project(), &name)?;
+    let schema = folio_core::model::editing_schema(world.db(), world.project(), &name)?;
     let mut out = format!("# `{name}`\n\n");
     let kind = match schema.kind {
         ElementKind::Block => "A block element",
@@ -289,41 +289,6 @@ pub(crate) fn files_read(world: &World) -> std::collections::BTreeSet<EcoString>
         );
     }
     read
-}
-
-/// Where a source of the world is on disk, relative to the project
-/// directory: its project path, except for a file of a package outside the
-/// project, whose files the world holds under the package's name
-/// (`@school/house/lib.fol`) and the disk under the directory
-/// `[components]` names (`../house/lib.fol`).
-pub fn disk_path(world: &World, path: &str) -> EcoString {
-    let packages = packages(world.db(), world.project());
-    let Some(project_path) = folio_core::project::ProjectPath::new(path) else {
-        return path.into();
-    };
-    let Some(package) = package_of(packages, &project_path) else {
-        return path.into();
-    };
-    let declared = world
-        .manifest()
-        .components
-        .declared
-        .iter()
-        .find_map(|decl| match &decl.source {
-            folio_core::project::ComponentSource::Path(dir)
-                if decl.name.v == *package.registered.name() =>
-            {
-                Some(dir.v.as_str().to_owned())
-            }
-            _ => None,
-        });
-    match declared {
-        Some(dir) => {
-            let rest = &path[package.root.as_str().len()..];
-            eco_format!("{}{rest}", dir.trim_end_matches('/'))
-        }
-        None => path.into(),
-    }
 }
 
 /// The element a leaf names, as written: its namespace, if qualified, and

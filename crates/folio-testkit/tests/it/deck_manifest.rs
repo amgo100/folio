@@ -144,10 +144,10 @@ fn the_lesson_manifest_lines_up_with_its_live_steps() {
     let outline = folio::slides(&world, Target::Live, Some(&slides))
         .unwrap()
         .unwrap();
-    // Every live position shows the PDF's step pages of it, in order.
-    let mut at = Position::START;
+    // Every step of every slide shows the PDF's step pages of it, in order.
     let mut shown = 0;
-    loop {
+    let steps = outline.slides.iter().enumerate();
+    for at in steps.flat_map(|(i, s)| (1..=s.steps.max(1)).map(move |k| Position::new(i, k))) {
         let laid = live::slide(&world, Some(&slides), at.slide)
             .unwrap()
             .unwrap();
@@ -160,7 +160,8 @@ fn the_lesson_manifest_lines_up_with_its_live_steps() {
         assert_eq!(pdf.page_of(at), pages.first().copied(), "{at:?}");
         for (part, (page, list)) in pages.iter().zip(&layout.lists).enumerate() {
             assert_eq!(page.part, part);
-            assert_eq!(page.position(), at);
+            assert_eq!(page.position(), Position { part, ..at });
+            assert_eq!(pdf.page_of(page.position()), Some(*page));
             assert!(
                 **list == DisplayList::from_fragment(&deck.pages[page.index].fragment),
                 "{at:?} differs from page {}",
@@ -168,11 +169,6 @@ fn the_lesson_manifest_lines_up_with_its_live_steps() {
             );
         }
         shown += pages.len();
-        let next = at.forward(&outline);
-        if next == at {
-            break;
-        }
-        at = next;
     }
     // The rest are the PDF's own: frame and sample pages.
     let own = pdf

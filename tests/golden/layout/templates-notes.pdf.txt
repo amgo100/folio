@@ -1,11 +1,11 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 419.53 × 595.28, 2 page(s)
 page 1 419.53 × 595.28, 18 line(s)
-  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 19.83..501.00
-    box (0.00, 0.00) 334.49 × 504.35 main.fol:1:2 baselines 19.83..501.00
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 19.83..501.21
+    box (0.00, 0.00) 334.49 × 504.56 main.fol:1:2 baselines 19.83..501.21
       box (0.00, 0.00) 334.49 × 28.44 main.fol:1:2 baselines 19.83..19.83 keep penalty 10000
         text (0.00, 19.83) SourceSerif4-Bold 16.00 w 216.16 28 glyph(s) "Projectiles: worked examples"
-      box (0.00, 44.44) 334.49 × 459.92 main.fol:25:1 baselines 16.72..456.57
+      box (0.00, 44.44) 334.49 × 460.12 main.fol:25:1 baselines 16.72..456.77
         box (0.00, 0.00) 334.49 × 24.32 main.fol:25:1 baselines 16.72..16.72 keep penalty 10000
           text (0.00, 16.72) SourceSerif4-Bold 13.00 w 64.08 11 glyph(s) "Projectiles"
         box (0.00, 29.32) 334.49 × 60.63 main.fol:27:1 baselines 13.61..54.03
@@ -16,20 +16,20 @@ page 1 419.53 × 595.28, 18 line(s)
           text (136.38, 33.82) SourceSerif4-Bold 10.00 w 54.69 10 glyph(s) " downwards"
           text (191.08, 33.82) SourceSerif4-Regular 10.00 w 143.41 33 glyph(s) ". Resolve every motion into these"
           text (0.00, 54.03) SourceSerif4-Regular 10.00 w 252.80 54 glyph(s) "two components before you use the equations of motion."
-        box (0.00, 97.95) 334.49 × 138.64 main.fol:29:2 baselines 22.11..119.00
-          shape (0.00, 0.00) M(0.00, 0.00) L(334.49, 0.00) L(334.49, 138.64) L(0.00, 138.64) Z fill #e8eef7ff NonZero main.fol:29:2
-          shape (0.00, 0.00) M(0.75, 0.00) L(0.75, 138.64) stroke #1f5fa8ff 1.50 Butt Miter main.fol:29:2
-          box (12.84, 8.50) 310.31 × 20.85 main.fol:29:2 baselines 13.61..13.41
-            box (0.00, 0.00) 310.31 × 20.85 main.fol:29:2 baselines 13.61..13.41
-              box (0.00, 0.00) 265.42 × 20.85 main.fol:29:2 baselines 13.61..13.61
+        box (0.00, 97.95) 334.49 × 138.84 main.fol:29:2 baselines 22.11..119.20
+          shape (0.00, 0.00) M(0.00, 0.00) L(334.49, 0.00) L(334.49, 138.84) L(0.00, 138.84) Z fill #e8eef7ff NonZero main.fol:29:2
+          shape (0.00, 0.00) M(0.75, 0.00) L(0.75, 138.84) stroke #1f5fa8ff 1.50 Butt Miter main.fol:29:2
+          box (12.84, 8.50) 310.31 × 21.06 main.fol:29:2 baselines 13.61..13.61
+            box (0.00, 0.00) 310.31 × 21.06 main.fol:29:2 baselines 13.61..13.61
+              box (0.00, 0.00) 265.42 × 21.06 main.fol:29:2 baselines 13.61..13.61
                 text (0.00, 13.61) SourceSerif4-Bold 10.00 w 154.13 34 glyph(s) "Example 1.1: Projectile on a slope"
-              box (265.42, 0.00) 44.89 × 20.85 main.fol:29:2 baselines 13.41..13.41
+              box (265.42, 0.00) 44.89 × 21.06 main.fol:29:2 baselines 13.61..13.61
                 shape (0.00, 0.00) M(0.00, 0.25) L(44.89, 0.25) stroke #1f5fa8ff 0.50 Butt Miter main.fol:29:2
-                shape (0.00, 0.00) M(0.00, 20.60) L(44.89, 20.60) stroke #1f5fa8ff 0.50 Butt Miter main.fol:29:2
-                shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 20.85) stroke #1f5fa8ff 0.50 Butt Miter main.fol:29:2
-                shape (0.00, 0.00) M(44.64, 0.00) L(44.64, 20.85) stroke #1f5fa8ff 0.50 Butt Miter main.fol:29:2
-                text (3.90, 13.41) SourceSerif4-Regular 8.50 w 37.09 9 glyph(s) fill #1f5fa8ff "extension"
-          box (12.84, 34.36) 310.31 × 40.42 main.fol:29:2 baselines 13.61..33.82
+                shape (0.00, 0.00) M(0.00, 20.81) L(44.89, 20.81) stroke #1f5fa8ff 0.50 Butt Miter main.fol:29:2
+                shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 21.06) stroke #1f5fa8ff 0.50 Butt Miter main.fol:29:2
+                shape (0.00, 0.00) M(44.64, 0.00) L(44.64, 21.06) stroke #1f5fa8ff 0.50 Butt Miter main.fol:29:2
+                text (3.90, 13.61) SourceSerif4-Regular 8.50 w 37.09 9 glyph(s) fill #1f5fa8ff "extension"
+          box (12.84, 34.56) 310.31 × 40.42 main.fol:29:2 baselines 13.61..33.82
             box (0.00, 0.00) 310.31 × 40.42 main.fol:30:14 baselines 13.61..33.82
               text (0.00, 13.61) SourceSerif4-Regular 10.00 w 201.11 47 glyph(s) "A particle is projected up a plane inclined at "
               box (201.11, 9.19) 6.40 × 4.53 main.fol:30:61
@@ -42,10 +42,10 @@ page 1 419.53 × 595.28, 18 line(s)
               box (87.01, 26.77) 4.83 × 7.16 main.fol:30:115
                 text (0.00, 7.05) NewCMMath-Regular 10.00 w 4.83 1 glyph(s) "𝜃"
               text (91.84, 33.82) SourceSerif4-Regular 10.00 w 159.86 38 glyph(s) " to the plane. Find the time of flight."
-          box (12.84, 79.78) 310.31 × 0.40 main.fol:29:2
+          box (12.84, 79.98) 310.31 × 0.40 main.fol:29:2
             shape (0.00, 0.00) M(0.00, 0.20) L(310.31, 0.20) stroke #000000ff 0.40 Butt Miter main.fol:29:2
-          box (12.84, 85.18) 310.31 × 41.96 main.fol:29:2 baselines 13.61..33.82
-            box (0.00, 0.00) 310.31 × 41.96 main.fol:31:13 baselines 13.61..33.82
+          box (12.84, 85.38) 310.31 × 41.95 main.fol:29:2 baselines 13.61..33.82
+            box (0.00, 0.00) 310.31 × 41.95 main.fol:31:13 baselines 13.61..33.82
               text (0.00, 13.61) SourceSerif4-Regular 10.00 w 310.31 69 glyph(s) "Resolve along and perpendicular to the plane. Perpendicular to it the"
               text (0.00, 33.82) SourceSerif4-Regular 10.00 w 66.90 16 glyph(s) "acceleration is "
               box (66.90, 29.34) 28.13 × 6.53 main.fol:31:99
@@ -56,7 +56,7 @@ page 1 419.53 × 595.28, 18 line(s)
               box (215.42, 27.56) 16.95 × 6.37 main.fol:31:142
                 text (0.00, 6.26) NewCMMath-Regular 10.00 w 3.61 1 glyph(s) "𝑡"
                 text (6.39, 6.26) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "="
-              box (232.37, 24.95) 23.86 × 13.76 main.fol:31:142
+              box (232.37, 24.94) 23.86 × 13.76 main.fol:31:142
                 text (1.00, 4.93) NewCMMath-Regular 7.00 w 3.50 1 glyph(s) "2"
                 text (4.50, 4.93) NewCMMath-Regular 7.00 w 4.00 1 glyph(s) "𝑢"
                 text (9.67, 4.93) NewCMMath-Regular 7.00 w 8.65 3 glyph(s) "sin"
@@ -66,7 +66,7 @@ page 1 419.53 × 595.28, 18 line(s)
                 text (17.30, 12.32) NewCMMath-Regular 7.00 w 4.48 1 glyph(s) "𝛼"
                 shape (1.00, 6.17) M(0.00, 0.00) L(21.86, 0.00) L(21.86, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:31:147
               text (256.23, 33.82) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
-        box (0.00, 244.59) 334.49 × 116.94 main.fol:34:2 baselines 22.11..98.17
+        box (0.00, 244.79) 334.49 × 116.94 main.fol:34:2 baselines 22.11..98.17
           shape (0.00, 0.00) M(0.00, 0.00) L(334.49, 0.00) L(334.49, 116.94) L(0.00, 116.94) Z fill #e8eef7ff NonZero main.fol:34:2
           shape (0.00, 0.00) M(0.75, 0.00) L(0.75, 116.94) stroke #1f5fa8ff 1.50 Butt Miter main.fol:34:2
           box (12.84, 8.50) 310.31 × 20.21 main.fol:34:2 baselines 13.61..13.61
@@ -114,7 +114,7 @@ page 1 419.53 × 595.28, 18 line(s)
                 text (0.00, 6.77) NewCMMath-Regular 10.00 w 17.78 4 glyph(s) "36.4"
                 text (21.11, 6.77) NewCMMath-Regular 10.00 w 8.41 1 glyph(s) "m"
               text (236.29, 13.64) SourceSerif4-Regular 10.00 w 64.04 15 glyph(s) " from the foot."
-        box (0.00, 369.53) 334.49 × 65.43 main.fol:39:2 baselines 27.11..47.32
+        box (0.00, 369.73) 334.49 × 65.43 main.fol:39:2 baselines 27.11..47.32
           shape (0.00, 0.00) M(0.00, 0.00) L(334.49, 0.00) L(334.49, 65.43) L(0.00, 65.43) Z fill #e8eef7ff NonZero main.fol:39:2
           shape (0.00, 0.00) M(0.75, 0.00) L(0.75, 65.43) stroke #1f5fa8ff 1.50 Butt Miter main.fol:39:2
           box (12.84, 13.50) 310.31 × 40.42 main.fol:39:2 baselines 13.61..33.82
@@ -122,18 +122,18 @@ page 1 419.53 × 595.28, 18 line(s)
               text (0.00, 13.61) SourceSerif4-Regular 10.00 w 307.19 70 glyph(s) "A stone is dropped from rest. How far does it fall in the first two sec"
               text (307.19, 13.61) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
               text (0.00, 33.82) SourceSerif4-Regular 10.00 w 25.72 5 glyph(s) "onds?"
-        box (0.00, 442.96) 334.49 × 16.96 main.fol:44:1 baselines 13.61..13.61
+        box (0.00, 443.16) 334.49 × 16.96 main.fol:44:1 baselines 13.61..13.61
           text (0.00, 13.61) SourceSerif4-Regular 10.00 w 67.70 14 glyph(s) "The method of "
           text (67.70, 13.61) SourceSerif4-Regular 10.00 w 54.19 11 glyph(s) "Example\u{a0}1.1"
           text (121.89, 13.61) SourceSerif4-Regular 10.00 w 131.65 30 glyph(s) " works for any inclined plane."
 page 2 419.53 × 595.28, 2 line(s)
-  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 16.11..50.53
-    box (0.00, 0.00) 334.49 × 61.94 main.fol:1:2 baselines 16.11..50.53
-      box (0.00, 0.00) 334.49 × 61.94 main.fol:25:1 baselines 16.11..50.53
-        box (0.00, 0.00) 334.49 × 28.97 main.fol:46:2 baselines 16.11..17.56
-          box (0.00, 0.00) 334.49 × 28.97 main.fol:46:2 baselines 16.11..17.56
-            box (0.00, 0.00) 113.39 × 28.97 main.fol:46:2 baselines 16.11..16.11
-              text (5.00, 16.11) SourceSerif4-It 10.00 w 92.10 21 glyph(s) "Range on level ground"
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 17.56..50.53
+    box (0.00, 0.00) 334.49 × 61.94 main.fol:1:2 baselines 17.56..50.53
+      box (0.00, 0.00) 334.49 × 61.94 main.fol:25:1 baselines 17.56..50.53
+        box (0.00, 0.00) 334.49 × 28.97 main.fol:46:2 baselines 17.56..17.56
+          box (0.00, 0.00) 334.49 × 28.97 main.fol:46:2 baselines 17.56..17.56
+            box (0.00, 0.00) 113.39 × 28.97 main.fol:46:2 baselines 17.56..17.56
+              text (5.00, 17.56) SourceSerif4-It 10.00 w 92.10 21 glyph(s) "Range on level ground"
             box (113.39, 0.00) 221.10 × 28.97 main.fol:46:2 baselines 17.56..17.56
               box (5.00, 2.50) 211.10 × 23.97 main.fol:47:3 baselines 15.06..15.06
                 text (76.32, 15.06) NewCMMath-Regular 10.00 w 7.83 1 glyph(s) "𝑅"
@@ -145,10 +145,10 @@ page 2 419.53 × 595.28, 2 line(s)
                 text (128.95, 8.29) NewCMMath-Regular 10.00 w 4.83 1 glyph(s) "𝜃"
                 text (113.62, 21.92) NewCMMath-Regular 10.00 w 5.02 1 glyph(s) "𝑔"
                 shape (98.49, 12.36) M(0.00, 0.00) L(35.29, 0.00) L(35.29, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:47:9
-        box (0.00, 32.97) 334.49 × 28.97 main.fol:50:2 baselines 16.11..17.56
-          box (0.00, 0.00) 334.49 × 28.97 main.fol:50:2 baselines 16.11..17.56
-            box (0.00, 0.00) 113.39 × 28.97 main.fol:50:2 baselines 16.11..16.11
-              text (5.00, 16.11) SourceSerif4-It 10.00 w 62.08 15 glyph(s) "Greatest height"
+        box (0.00, 32.97) 334.49 × 28.97 main.fol:50:2 baselines 17.56..17.56
+          box (0.00, 0.00) 334.49 × 28.97 main.fol:50:2 baselines 17.56..17.56
+            box (0.00, 0.00) 113.39 × 28.97 main.fol:50:2 baselines 17.56..17.56
+              text (5.00, 17.56) SourceSerif4-It 10.00 w 62.08 15 glyph(s) "Greatest height"
             box (113.39, 0.00) 221.10 × 28.97 main.fol:50:2 baselines 17.56..17.56
               box (5.00, 2.50) 211.10 × 23.97 main.fol:51:3 baselines 15.06..15.06
                 text (76.16, 15.06) NewCMMath-Regular 10.00 w 9.09 1 glyph(s) "𝐻"

@@ -7,7 +7,7 @@ use std::io;
 use std::num::NonZeroU16;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use ecow::{EcoString, EcoVec};
@@ -17,7 +17,7 @@ use folio_core::db::{
 };
 use folio_core::eval::Limits;
 use folio_core::project::{
-    Date, FormattingMode, Lockfile, Manifest, ProjectError, ProjectPath, Spanned,
+    Date, FormattingMode, Lockfile, Manifest, OfficeMode, ProjectError, ProjectPath, Spanned,
 };
 use folio_fonts::{FontCache, FontFile, FontHash, FontSettings, SystemFont};
 use folio_syntax::{FileId, Lines, NodeId, NodeIds, Source, Span};
@@ -57,11 +57,17 @@ pub struct World {
     db: Database,
     project: Project,
     ids: Arc<FileIds>,
-    nodes: Arc<NodeIds>,
+    /// The identities of the sources' nodes: made the first time a host
+    /// asks for one, and kept up by every edit from then on, so that a world
+    /// nobody asks, as in a one-shot build, pays nothing for them (#358).
+    nodes: Arc<OnceLock<NodeIds>>,
     /// The text of `folio.toml` and of `folio.lock`, which diagnostics
     /// point into.
     manifest_text: Lines<String>,
     lockfile_text: Option<Lines<String>>,
+    /// The content file built in place of `project.entry`, if one was
+    /// chosen ([`World::set_entry`]).
+    entry: Option<ProjectPath>,
     /// The bytes before the text of each source read from disk that start
     /// with some: a byte order mark, which the loader leaves out of the
     /// text ([`Files::text_start`]). A data file's mark is not kept here:
@@ -208,6 +214,10 @@ pub enum Event {
     /// An edit has asked the queries still running on other handles to
     /// stop.
     Cancel,
+    /// A query is about to wait for one that another handle is running, on
+    /// the thread that calls the hook. The hook must not use the world: the
+    /// query database is locked until it returns.
+    Block,
 }
 
 type Hook = Arc<dyn Fn(&Event) + Send + Sync>;
@@ -222,6 +232,7 @@ pub struct WorldBuilder {
     hook: Option<Hook>,
     long_lived: bool,
     font_settings: Option<FontSettings>,
+    entry: Option<ProjectPath>,
     bundled: Vec<crate::bundled::BundledPackage>,
 }
 
@@ -238,6 +249,7 @@ impl Default for WorldBuilder {
             hook: None,
             long_lived: false,
             font_settings: None,
+            entry: None,
             bundled: crate::bundled::PACKAGES.to_vec(),
         }
     }
@@ -381,6 +393,13 @@ impl WorldBuilder {
         self
     }
 
+    /// Builds another content file of the project than the one
+    /// `project.entry` names, if one is given ([`World::set_entry`]).
+    pub fn entry(mut self, entry: Option<ProjectPath>) -> Self {
+        self.entry = entry;
+        self
+    }
+
     /// Builds the world from the text of `folio.toml` and of `folio.lock`,
     /// if the project has one. Fails with every error in either file.
     ///
@@ -389,7 +408,7 @@ impl WorldBuilder {
     /// holds both texts under [`World::MANIFEST`] and [`World::LOCKFILE`].
     pub fn build(self, manifest: &str, lockfile: Option<&str>) -> Result<World, Vec<ProjectError>> {
         let (manifest_text, lockfile_text) = (manifest, lockfile);
-        let manifest = Manifest::parse(manifest, World::MANIFEST);
+        let manifest = Manifest::parse_for(manifest, World::MANIFEST, self.entry.as_ref());
         let lockfile = parse_lockfile(lockfile);
         let (manifest, lockfile) = match (manifest, lockfile) {
             (Ok(m), Ok(l)) => (m, l),
@@ -438,6 +457,7 @@ impl WorldBuilder {
             nodes: Arc::default(),
             manifest_text: Lines::new(manifest_text.to_owned()),
             lockfile_text: lockfile_text.map(|text| Lines::new(text.to_owned())),
+            entry: self.entry,
             text_starts: Arc::default(),
             kept: self.long_lived.then(Arc::default),
             strict_a11y: false,
@@ -478,6 +498,7 @@ impl Debug for WorldBuilder {
             .field("hook", &self.hook.is_some())
             .field("long_lived", &self.long_lived)
             .field("font_settings", &self.font_settings)
+            .field("entry", &self.entry)
             .field("bundled", &self.bundled)
             .finish()
     }
@@ -626,14 +647,15 @@ impl World {
 
     /// Replaces the manifest with the text of `folio.toml`. Fails with every
     /// error in it and keeps the old manifest. A manifest equal to the
-    /// current one changes nothing.
+    /// current one changes nothing. A content file chosen in place of its
+    /// `project.entry` ([`World::set_entry`]) stays chosen.
     ///
     /// The errors point into the new text by byte range, which the world
     /// does not keep: resolve them against a
     /// [`TextFiles`](crate::diag::TextFiles) that holds it under
     /// [`World::MANIFEST`], not against the world.
     pub fn set_manifest(&mut self, text: &str) -> Result<(), Vec<ProjectError>> {
-        let manifest = Manifest::parse(text, Self::MANIFEST)?;
+        let manifest = Manifest::parse_for(text, Self::MANIFEST, self.entry.as_ref())?;
         if self.manifest_text.text() != text {
             self.manifest_text = Lines::new(text.to_owned());
         }
@@ -647,6 +669,47 @@ impl World {
             }
         }
         Ok(())
+    }
+
+    /// Builds another content file of the project than the one
+    /// `project.entry` names, as `folio build --entry` does, or that one
+    /// again with `None` (SPEC §4.1, D-2097-1): a project may hold several
+    /// documents that share its stylesheets, fonts, components and
+    /// content. [`World::manifest`] then has the chosen file as its entry,
+    /// and the outputs are named after it. Reads `folio.toml`'s text again,
+    /// so it undoes [`World::set_formatting_mode`] and
+    /// [`World::set_office_mode`], and fails, changing nothing, where the
+    /// output path does not keep the documents' outputs apart; the errors
+    /// point into [`World::manifest_text`].
+    ///
+    /// A file the project does not have is an error of the builds, as for
+    /// `project.entry`.
+    pub fn set_entry(&mut self, entry: Option<ProjectPath>) -> Result<(), Vec<ProjectError>> {
+        if self.entry == entry {
+            return Ok(());
+        }
+        let before = std::mem::replace(&mut self.entry, entry);
+        let text = self.manifest_text.text().to_owned();
+        if let Err(errors) = self.set_manifest(&text) {
+            self.entry = before;
+            return Err(errors);
+        }
+        // Where a store or folder marked the outputs, those are the new
+        // document's now.
+        if self
+            .unreadable_sources()
+            .any(|(_, why)| matches!(why, Unreadable::Output(_)))
+        {
+            let outputs = crate::loader::output_builds(self);
+            crate::store::mark_outputs(self, &outputs);
+        }
+        Ok(())
+    }
+
+    /// The content file chosen in place of `project.entry`, if any
+    /// ([`World::set_entry`]).
+    pub fn entry(&self) -> Option<&ProjectPath> {
+        self.entry.as_ref()
     }
 
     /// Replaces the lockfile with the text of `folio.lock`, or removes it.
@@ -683,6 +746,29 @@ impl World {
             manifest.formatting.mode = Spanned::detached(mode);
         }
         manifest.formatting.report = report;
+        self.project
+            .set_manifest(&mut self.db)
+            .with_durability(Durability::MEDIUM)
+            .to(manifest);
+        if let Some(kept) = &self.kept {
+            kept.forget(&self.versioned_builds());
+        }
+    }
+
+    /// Forces how this world's builds write DOCX and PPTX outputs, as
+    /// `folio build --office` does (D-2031-1). It replaces the manifest's
+    /// `office`, the project's and every variant's, with no source
+    /// location, until the manifest is set again.
+    pub fn set_office_mode(&mut self, mode: OfficeMode) {
+        let now = self.manifest();
+        if now.output.office.v == mode && now.variants.iter().all(|v| v.office.is_none()) {
+            return;
+        }
+        let mut manifest = now.clone();
+        manifest.output.office = Spanned::detached(mode);
+        for variant in &mut manifest.variants {
+            variant.office = None;
+        }
         self.project
             .set_manifest(&mut self.db)
             .with_durability(Durability::MEDIUM)
@@ -837,7 +923,7 @@ impl World {
                 let mut source = old.clone();
                 source.replace(text);
                 set_source(&mut self.db, file, source.clone());
-                Arc::make_mut(&mut self.nodes).update(old.root(), source.root());
+                self.update_node_ids(&old, &source);
                 self.set_text_start(old.id(), 0);
             }
             return Ok(old.id());
@@ -850,11 +936,15 @@ impl World {
         } else {
             Source::new(id, text)
         };
-        Arc::make_mut(&mut self.nodes).insert(source.root());
-        let file = SourceFile::builder(path.clone(), source)
+        let file = SourceFile::builder(path.clone(), source.clone())
             .durability(Durability::LOW)
             .new(&self.db);
         self.edit_sources(|sources| sources.insert(path, file));
+        // After the write, which waits for the other handles to drop: until
+        // then one of them could make the ids, without this source's.
+        if let Some(nodes) = self.made_node_ids() {
+            nodes.insert(source.root());
+        }
         Ok(id)
     }
 
@@ -922,7 +1012,7 @@ impl World {
         let old = source.clone();
         let reparsed = source.edit(range, with);
         set_source(&mut self.db, file, source.clone());
-        Arc::make_mut(&mut self.nodes).update(old.root(), source.root());
+        self.update_node_ids(&old, &source);
         // The text is no longer the file's, as in `set_source`.
         self.set_text_start(old.id(), 0);
         Ok(reparsed)
@@ -953,7 +1043,7 @@ impl World {
         }
         if current.text() != new.text() {
             set_source(&mut self.db, file, new.clone());
-            Arc::make_mut(&mut self.nodes).update(current.root(), new.root());
+            self.update_node_ids(&current, &new);
             self.set_text_start(current.id(), 0);
         }
         Ok(true)
@@ -975,7 +1065,9 @@ impl World {
             .edit_sources(|sources| sources.remove(&path))
             .expect("the source is there");
         let id = file.source(&self.db).id();
-        Arc::make_mut(&mut self.nodes).remove(id);
+        if let Some(nodes) = self.made_node_ids() {
+            nodes.remove(id);
+        }
         Arc::make_mut(&mut self.ids).release(&path);
         self.set_text_start(id, 0);
         true
@@ -1209,18 +1301,52 @@ impl World {
     /// as long as it lives (SPEC §12.4). A span from a fragment is
     /// [`span_map::span`](crate::span_map::span) of its reference.
     ///
+    /// The world gives its nodes their ids when a host first asks for one,
+    /// here, in [`Self::node_span`] or by [`Self::detached`], and keeps them
+    /// up from then on.
+    ///
     /// Node ids depend on the order of edits. They serve selections, the
     /// inspector and runtime state, never undo or anything saved. The nodes
     /// of a bundled package's files, which nothing edits, have none
     /// ([`Self::is_bundled`]).
     pub fn node_id(&self, span: Span) -> Option<NodeId> {
-        self.nodes.id(span)
+        self.node_ids().id(span)
     }
 
     /// The span of a node in the current revision of its source, if it
     /// still lives.
     pub fn node_span(&self, id: NodeId) -> Option<Span> {
-        self.nodes.span(id)
+        self.node_ids().span(id)
+    }
+
+    /// The identities of the sources' nodes, made now if no host asked for
+    /// one before: in path order, so that they are the same whichever handle
+    /// of the world makes them.
+    fn node_ids(&self) -> &NodeIds {
+        self.nodes.get_or_init(|| {
+            let mut nodes = NodeIds::new();
+            for (path, file) in self.project.sources(&self.db) {
+                if !self.is_bundled(path.as_str()) {
+                    nodes.insert(file.source(&self.db).root());
+                }
+            }
+            nodes
+        })
+    }
+
+    /// The identities of the sources' nodes to change, if they were made.
+    fn made_node_ids(&mut self) -> Option<&mut NodeIds> {
+        // Handles share the cell until one makes or changes them.
+        self.nodes.get()?;
+        Arc::make_mut(&mut self.nodes).get_mut()
+    }
+
+    /// Carries the identities of a source's nodes, if they were made, over a
+    /// change of its text.
+    fn update_node_ids(&mut self, old: &Source, new: &Source) {
+        if let Some(nodes) = self.made_node_ids() {
+            nodes.update(old.root(), new.root());
+        }
     }
 
     /// How often the world's page cache had a page (SPEC §2.3): `hits` the
@@ -1288,6 +1414,8 @@ impl World {
     /// again only what depends on them. The world's event hook is not
     /// carried over.
     pub fn detached(&self) -> World {
+        // Made before the two part, so that both know a node by one id.
+        self.node_ids();
         let old = &self.db;
         let project = self.project;
         let db = Database::new(None);
@@ -1342,6 +1470,7 @@ impl World {
             nodes: self.nodes.clone(),
             manifest_text: self.manifest_text.clone(),
             lockfile_text: self.lockfile_text.clone(),
+            entry: self.entry.clone(),
             text_starts: self.text_starts.clone(),
             kept: self.kept.as_ref().map(|_| Arc::default()),
             strict_a11y: self.strict_a11y,
@@ -1397,11 +1526,6 @@ impl World {
             .set_comments(&mut self.db)
             .with_durability(Durability::LOW)
             .to(comments);
-    }
-
-    /// Whether DOCX builds write comments ([`World::set_export_comments`]).
-    pub fn exports_comments(&self) -> bool {
-        *self.project.comments(&self.db)
     }
 
     /// Whether the world serves a long-lived process
@@ -1823,6 +1947,7 @@ impl Database {
                         }
                     }
                     salsa::EventKind::DidSetCancellationFlag => Event::Cancel,
+                    salsa::EventKind::WillBlockOn { .. } => Event::Block,
                     _ => return,
                 };
                 hook(&event);
@@ -2077,9 +2202,64 @@ mod tests {
                     && d.message.contains("`never-parsed`")),
             "{diagnostics:?}"
         );
-        // Declared, its content files are read; its stylesheet is read as
-        // a component's default sheet, from its text.
+        // Declared, its content files are read, and its stylesheet, a file
+        // of the cascade (D-2048-1).
         let (world, _) = build("exam = {}\n", "#never-parsed[A block.]\n");
-        assert_eq!(parsed(&world), [true, false]);
+        assert_eq!(parsed(&world), [true, true]);
+    }
+
+    const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                            compiler = \"0.0.0\"\nlang = \"en\"\n";
+
+    /// The span of the first text node of `main.fol` that reads `text`.
+    fn text(world: &World, text: &str) -> folio_syntax::Span {
+        let source = world.source("main.fol").unwrap();
+        let at = source.text().find(text).unwrap();
+        folio_syntax::LinkedNode::new(source.root())
+            .leaf_at(at, folio_syntax::Side::After)
+            .unwrap()
+            .span()
+    }
+
+    /// Edits and builds give no node an id until a host asks for one
+    /// (#358); from then on every change of the sources keeps them up.
+    #[test]
+    fn node_ids_are_made_when_first_asked_for() {
+        let mut world = World::new(MANIFEST).unwrap();
+        world.set_source("main.fol", "One.\n\n*Two*.\n").unwrap();
+        world.set_source("other.fol", "Other.\n").unwrap();
+        world.edit_source("main.fol", 0..3, "First").unwrap();
+        world.set_source("other.fol", "Another.\n").unwrap();
+        world.remove_source("other.fol");
+        let compiled = crate::compile(&world, Target::Pdf, None).unwrap();
+        assert!(compiled.output.is_some(), "{:?}", compiled.diagnostics);
+        assert!(world.nodes.get().is_none(), "a build made node ids");
+
+        // A handle that asks makes them for every handle.
+        let two = world.clone().node_id(text(&world, "Two")).expect("an id");
+        assert!(world.nodes.get().is_some());
+        world.edit_source("main.fol", 0..5, "1").unwrap();
+        world.set_source("new.fol", "New.\n").unwrap();
+        assert_eq!(world.node_id(text(&world, "Two")), Some(two));
+        assert_eq!(world.node_span(two), Some(text(&world, "Two")));
+        let new = world.source("new.fol").unwrap().root().span();
+        assert!(world.node_id(new).is_some());
+        world.remove_source("new.fol");
+        assert_eq!(world.node_id(new), None);
+    }
+
+    /// A detached world knows each node by the id this one does, though
+    /// nobody had asked for one when it was made.
+    #[test]
+    fn a_detached_world_has_the_same_node_ids() {
+        let mut world = World::new(MANIFEST).unwrap();
+        world.set_source("main.fol", "One.\n\n*Two*.\n").unwrap();
+        let detached = world.detached();
+        world
+            .edit_source("main.fol", 0..0, "*New* text.\n\n")
+            .unwrap();
+        let id = world.node_id(text(&world, "Two"));
+        assert!(id.is_some());
+        assert_eq!(detached.node_id(text(&detached, "Two")), id);
     }
 }

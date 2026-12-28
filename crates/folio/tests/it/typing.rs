@@ -4,8 +4,9 @@
 use folio::typing::{Slow, TypedPage, Typist};
 use folio::{Fragment, FragmentItem, SourceRef, Target, World};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n";
+use super::support::{self, manifest};
+
+const MANIFEST: &str = manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n");
 
 const SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
                      margin-inner: 15mm; margin-outer: 15mm; }\n\
@@ -102,10 +103,7 @@ fn difference(a: &Fragment, b: &Fragment, path: &str) -> Option<String> {
 }
 
 fn world(main: &str) -> World {
-    let mut world = World::builder().build(MANIFEST, None).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world.set_source("main.fsty", SHEET).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fol", main), ("main.fsty", SHEET)])
 }
 
 /// A world laid out, with a typist settled on it.
@@ -171,6 +169,36 @@ fn typing_a_sentence_sets_the_page_the_full_compile_sets() {
         assert!(typist.settle(&world).unwrap());
     }
     assert_eq!(fast, 24);
+}
+
+/// Lines that end inside a ligature are as wide on the fast page as on the
+/// full compile's (#2114).
+#[test]
+fn typing_beside_a_divided_ligature_sets_the_full_page() {
+    let words = "An efficient office finds the coefficient sufficient for different effects. ";
+    let (mut world, mut typist) = settled(&format!("{}\n", words.repeat(5)));
+    let mut at = find(&world, "office finds");
+    let mut divided = 0;
+    for c in "a few more words of it ".chars() {
+        let mut buf = [0; 4];
+        let page = edit(&mut world, &mut typist, at..at, c.encode_utf8(&mut buf))
+            .unwrap_or_else(|why| panic!("{c:?} took the full path: {why:?}"));
+        at += c.len_utf8();
+        let full = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+        let (fast, full) = (
+            shown(&page.fragment),
+            shown(&full.pages[page.index].fragment),
+        );
+        assert_eq!(difference(&fast, &full, ""), None, "after {c:?}");
+        let text = folio::text(&world, Target::Pdf, None).unwrap().unwrap();
+        let text = text.paragraphs[0].shaped.text();
+        let lines = folio::lines(&world, Target::Pdf, None).unwrap().unwrap();
+        divided += (lines.paragraphs[0].lines.iter())
+            .filter(|l| l.hyphen && text[..l.content_end].ends_with('f'))
+            .count();
+        assert!(typist.settle(&world).unwrap());
+    }
+    assert!(divided > 0, "no line ends inside a ligature");
 }
 
 #[test]
@@ -477,7 +505,10 @@ fn the_acceptance_exams_paragraphs_take_the_fast_path() {
             panic!("after {place:?}, the fast page differs from the full compile's: {d}");
         }
         let fonts = folio::fonts(&world).unwrap();
-        let full_caret = folio::caret::CaretMap::with_fonts(&world, &[full_page], &fonts).to_json();
+        let bodies =
+            folio::caret::Bodies::new(&world, Target::Pdf, Some(&exam), None, false).unwrap();
+        let full_caret =
+            folio::caret::CaretMap::with_bodies(&world, &[full_page], &fonts, &bodies).to_json();
         assert_eq!(caret, full_caret, "after {place:?}, the caret stops differ");
         assert!(typist.settle(&world).unwrap());
     }

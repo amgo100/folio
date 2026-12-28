@@ -34,12 +34,14 @@
 
 mod clock;
 mod frames;
+mod input;
 mod live;
 mod runtime;
 mod session;
 
 pub use self::clock::SessionClock;
 pub use self::frames::{FRAME, Frames, KEPT_MISSES, Missed};
+pub use self::input::{key_named, pointer_named};
 pub use self::live::{
     BOUND_INTERVAL, INPUT_INTERVAL, LiveRegionSet, LiveRegions, RENDER_CACHE, Region, RegionId,
     RenderKey, Shown, region_seed,
@@ -47,5 +49,5 @@ pub use self::live::{
 pub use self::runtime::{Behaviour, ElementId, Runtime};
 pub use self::session::{
     Binding, Delivery, Entry, EventLog, HostInput, MAX_CASCADE, MirrorItem, PAUSED, Placement,
-    Retrigger, Session, Slide, Start, Timeline, TimelineRun,
+    Retrigger, Session, Slide, Standing, Start, Timeline, TimelineRun,
 };

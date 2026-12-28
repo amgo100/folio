@@ -59,22 +59,26 @@ mod dotx;
 mod drawing;
 pub(crate) mod embed;
 mod fields;
+mod floats;
+mod framing;
 mod grid;
 mod math;
 mod notes;
 mod numbering;
 mod overlay;
 mod page_backdrops;
+mod plain;
 mod rounded;
 mod run_in;
+mod runs;
 mod sections;
 mod styles;
 mod tables;
 mod templates;
 
 /// The columns of a block or page (SPEC §13.2), which PPTX reads too.
-pub(crate) use numbering::hanging_start;
-pub(crate) use sections::{columns_of, spans_columns};
+pub(crate) use numbering::{content_start, differ, hanging_start};
+pub(crate) use sections::{columns_of, fills_in_order, spans_columns};
 
 use std::collections::{HashMap, HashSet};
 
@@ -84,11 +88,15 @@ use folio_core::db::{Build, Db};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::Element;
 use folio_core::pipeline::{selected_root, step_styled};
+use folio_core::project::OfficeMode;
 use folio_core::text::{TextBlock, TextFlow, collect_text};
 use folio_ooxml::docx::{Defaults, Docx, ParagraphFormat};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::theme::{ColorSlot, FontSlot, Rgb, Theme};
 use folio_syntax::Span;
+
+use crate::formulas::Formulas;
+use crate::one_column::OneColumn;
 
 use self::styles::{Mask, Styles, ThemeRefs};
 
@@ -108,8 +116,9 @@ pub(crate) struct Made {
 pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let styled = step_styled(db, build)?;
     let collected = collect_text(db, build).as_ref()?;
+    let editable = crate::pipeline::office_mode(db, build) == OfficeMode::Editable;
     // Run-in elements in paragraphs of their own again.
-    let (split, parts) = run_in::split(collected).unzip();
+    let (split, parts) = run_in::split(collected, editable).unzip();
     let collected = split.as_ref().unwrap_or(collected);
     let root = selected_root(db, build)?;
     let props = &*styled.properties;
@@ -173,8 +182,10 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             align: styles::paragraph_format(props, &styled.root.style)
                 .align
                 .filter(|a| *a != folio_ooxml::docx::Align::Start),
-            // Its lines as high as Folio sets the document's own text.
-            line: Some(styles::line_height(props, &styled.root.style, faces).at_least()),
+            // Its lines as high as Folio sets the document's own text; those
+            // of an easy-to-edit document are its styles'.
+            line: (!editable)
+                .then(|| styles::line_height(props, &styled.root.style, faces).at_least()),
             ..ParagraphFormat::default()
         },
     };
@@ -190,6 +201,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         build,
         props,
         collected,
+        formulas: Formulas::new(&collected.maths),
         provenance: Vec::new(),
         warned: HashSet::new(),
         drafts: Vec::new(),
@@ -201,7 +213,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         render: drawing::Render::new(db, build),
         mappings,
         exports,
-        fallbacks: templates::fallbacks(db, build, mappings, exports),
+        fallbacks: folio_core::mapping::fallbacks(db, build, mappings, exports),
         headings,
         spaces: collected
             .spaces
@@ -213,13 +225,16 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         faces,
         page,
         sections: sections::Tracker::new(styled),
+        one_column: OneColumn::new(db, build),
         omitted: Vec::new(),
         reported_boxes: HashSet::new(),
         furniture_looks: Vec::new(),
         width: sections::body_width(styled),
+        shifts: HashMap::new(),
         direct: Vec::new(),
-        depth: 0,
+        place: numbering::Place::default(),
         cell: (0, 0, styles::CellEdges::Kept),
+        grid_cell: None,
         cells: 0,
         hang: body::Hang::Page,
         note_style: false,
@@ -230,10 +245,23 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         notes: notes::State::default(),
         comments: comments::State::new(db, build),
         grid: grid::Grid::default(),
+        placed: None,
+        aside: Vec::new(),
         paragraph_at: None,
         run_ins: run_in::State::new(parts.unwrap_or_default()),
         backdrops: Vec::new(),
         backgrounds: Default::default(),
+        drawn: Default::default(),
+        template_styles: (template.iter().filter_map(|t| t.dotx.styles.as_ref()))
+            .flat_map(|s| &s.styles)
+            .filter(|s| s.kind == folio_ooxml::docx::dotx::DotxStyleKind::Paragraph)
+            .map(|s| s.name.to_lowercase())
+            .collect(),
+        lined: Default::default(),
+        shifted: Default::default(),
+        apart: Vec::new(),
+        drawn_past: Vec::new(),
+        displays: Default::default(),
         raised: Default::default(),
         framing: Default::default(),
         boxes: Default::default(),
@@ -249,17 +277,24 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         shaped: folio_core::runtime::drawn(db, build),
         over: Vec::new(),
         fixed_lines: Vec::new(),
+        plain: editable.then(Default::default),
     };
     let master = folio_core::layout::PageMaster::of(&styled.master(None, false, false).page, props);
-    grid::master(&mut cx, master.grid.map(|g| g.step));
+    let step = master.grid.map(|g| g.step).filter(|_| !editable);
+    grid::master(&mut cx, step);
+    sections::begin(&mut cx, &collected.root);
     cx.block(&collected.root);
+    cx.report_breaks(&collected.root, "break-cost");
+    cx.report_breaks(&collected.root, "break-min-lines");
     fields::finish(&mut cx);
 
     // Between the passes over the whole body too.
     db.unwind_if_revision_cancelled();
     let made = sections::make(&mut cx, styled, template.as_ref());
-    let (mut body, exported, mut styles, table_styles) =
-        body::finish(&mut cx, template.as_ref().map(|t| &*t.dotx));
+    let (mut body, exported, mut styles, table_styles) = match editable {
+        true => plain::finish(&mut cx),
+        false => body::finish(&mut cx, template.as_ref().map(|t| &*t.dotx)),
+    };
     let (mirrored, even_and_odd) = (made.mirrored, made.even_and_odd);
     let sections = sections::finish(&mut cx, made, &mut body, &styles);
     let numbering = numbering::finish(&mut cx, &mut body, &mut styles, template.is_some());
@@ -290,11 +325,16 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         ..Docx::default()
     };
     notes::finish(&mut cx, &mut docx);
+    if !editable {
+        notes::level(&cx, &mut docx);
+    }
     std::mem::take(&mut cx.comments).finish(&mut docx);
     // Numbered displays in Word's form, once their fields are final.
     math::fold(&mut docx);
     // Paragraphs' own indents in framed styles, inset by the frame.
-    templates::inset_direct_indents(&mut docx);
+    if !editable {
+        templates::inset_direct_indents(&mut docx, &cx.shifts);
+    }
     docx.fonts = embed::office_fonts(db, build, &embed::furniture(&docx));
     Some(Made {
         docx,
@@ -367,7 +407,9 @@ fn override_masks(root: &Element, db: &dyn Db, build: Build<'_>) -> HashMap<Loca
     use folio_core::eval::{Content, Node, Value as EvalValue};
     use folio_syntax::ast;
 
-    struct Walk {
+    struct Walk<'a> {
+        db: &'a dyn Db,
+        build: Build<'a>,
         variant: Option<String>,
         target: String,
         /// The scoped rules that apply where the walk is: each subject's
@@ -376,7 +418,7 @@ fn override_masks(root: &Element, db: &dyn Db, build: Build<'_>) -> HashMap<Loca
         out: HashMap<Location, Mask>,
     }
 
-    impl Walk {
+    impl Walk<'_> {
         fn applies(&self, scope: Option<&str>) -> bool {
             scope.is_none_or(|s| Some(s) == self.variant.as_deref() || s == self.target)
         }
@@ -452,13 +494,7 @@ fn override_masks(root: &Element, db: &dyn Db, build: Build<'_>) -> HashMap<Loca
                         let Some(rule) = syntax.cast::<ast::ScopedRule<'_>>() else {
                             continue;
                         };
-                        let applies = rule.scopes().all(|scope| {
-                            scope.names().any(|n| {
-                                let n = n.get().as_str();
-                                Some(n) == self.variant.as_deref() || n == self.target
-                            })
-                        });
-                        if !applies {
+                        if !folio_core::variants::rule_applies(self.db, self.build, rule) {
                             continue;
                         }
                         let fields = rule
@@ -485,6 +521,8 @@ fn override_masks(root: &Element, db: &dyn Db, build: Build<'_>) -> HashMap<Loca
     }
 
     let mut walk = Walk {
+        db,
+        build,
         variant: build.variant(db).as_ref().map(|v| v.to_string()),
         target: build.target(db).to_string(),
         rules: Vec::new(),
@@ -562,6 +600,8 @@ struct Cx<'a> {
     build: Build<'a>,
     props: &'a folio_core::style::Properties,
     collected: &'a folio_core::text::Collected,
+    /// Its formulas by element instance.
+    formulas: Formulas<'a>,
     /// The source node and instance of each provenance id.
     provenance: Vec<(Span, Location)>,
     warned: HashSet<&'static str>,
@@ -581,7 +621,7 @@ struct Cx<'a> {
     /// themselves.
     exports: Option<&'a folio_core::mapping::ComponentExports>,
     /// How the instances a component maps to DOCX itself without output
-    /// of its own are written: their fallback ([`templates::fallbacks`]).
+    /// of its own are written: their fallback ([`folio_core::mapping::fallbacks`]).
     fallbacks: HashMap<Location, folio_component::Mapping>,
     headings: HashMap<Location, u8>,
     /// The spaces of `hidden` and `space`, by instance and part.
@@ -598,23 +638,30 @@ struct Cx<'a> {
     page: folio_ooxml::docx::PageSetup,
     /// What the walk records for sections.
     sections: sections::Tracker<'a>,
+    /// The column sets that layout sets as one column.
+    one_column: OneColumn<'a>,
     /// What Word cannot express, for the export report.
     omitted: Vec<folio_ooxml::docx::Omitted>,
-    /// The inline boxes whose dropped padding or border is reported.
+    /// The boxes whose dropped padding or border is reported.
     reported_boxes: HashSet<(Span, Location)>,
     /// The looks of headers and footers given a style so far.
     furniture_looks: sections::Looks,
     /// The width between the margins, as layout has it.
     width: folio_component::Abs,
+    /// How much further in from the end than its frame's side each style
+    /// stands that does, by its id ([`styles::Made::shifts`]).
+    shifts: HashMap<String, i32>,
     /// What is formatted directly, for the export report.
     direct: Vec<folio_ooxml::docx::Direct>,
-    /// How deep in lists the blocks being written are.
-    depth: u8,
+    /// Where the blocks being written stand in what is around them.
+    place: numbering::Place,
     /// The first of `enclosing` inside the Word table cell being written,
     /// which the blocks outside give no spaces or keeps, and that cell's
     /// number (both 0 outside tables), and how the spaces at its edges
     /// meet what is around them.
     cell: (usize, usize, styles::CellEdges),
+    /// The cell of a grid that is written, whose Word cell has its look.
+    grid_cell: Option<&'a TextBlock>,
     /// The Word table cells written so far.
     cells: usize,
     /// Where a trailer may hang past the end of what is written now.
@@ -636,6 +683,13 @@ struct Cx<'a> {
     comments: comments::State,
     /// What the baseline grid needs ([`grid`]).
     grid: grid::Grid<'a>,
+    /// Where layout sets the pictures that stand by points of their own,
+    /// once asked for ([`drawing::placed`]).
+    placed: Option<HashMap<Location, folio_core::layout::PlacedPicture>>,
+    /// The drafts of the pictures centred by their own centre, each with
+    /// how far to the right of the middle it stands, in twentieths of a
+    /// point ([`drawing::set_aside`]).
+    aside: Vec<(usize, i32)>,
     /// The paragraph of the text stage written next, by index.
     paragraph_at: Option<usize>,
     /// The run-in elements and the paragraphs they run in to.
@@ -646,6 +700,28 @@ struct Cx<'a> {
     /// The elements whose backdrop Word anchors, whose background is a
     /// shape at the back of the backdrop's group, not shading ([`backdrop`]).
     backgrounds: HashSet<Location>,
+    /// The blocks whose frames shapes behind their text draw, as they hold
+    /// a display formula or ruled lines ([`framing`]), by their instances and
+    /// parts, with the first draft of each.
+    drawn: HashMap<(Location, Option<folio_component::Name>), usize>,
+    /// The names of the Word template's paragraph styles, in lower case,
+    /// which stand for Folio's of the same name.
+    template_styles: HashSet<String>,
+    /// The drafts of the ruled lines that end a little earlier than those
+    /// beside them ([`styles::SHIFT`]).
+    apart: Vec<usize>,
+    /// The drafts of templates' rules and of ruled lines with nothing over
+    /// them, which stand in by what Word draws their rules past them
+    /// (D-1924-1).
+    drawn_past: Vec<usize>,
+    /// Whether the last ruled line of each story so far ends that much
+    /// earlier.
+    shifted: HashMap<styles::Story, bool>,
+    /// The drafts of the ruled lines of each block whose frame shapes draw,
+    /// which has a slice's shapes anchored at them ([`backdrop`]).
+    lined: HashMap<Location, std::ops::Range<usize>>,
+    /// The display formulas, by the first draft each is written in.
+    displays: HashMap<usize, Location>,
     /// The paragraphs of the body that backdrops are anchored at, which
     /// [`backdrop::settle`] places them by.
     raised: Vec<backdrop::Raised>,
@@ -694,6 +770,9 @@ struct Cx<'a> {
     over: Vec<overlay::Over<'a>>,
     /// The elements so written, whose lines do not wrap in Word.
     fixed_lines: Vec<(String, ProvenanceId)>,
+    /// What the walk of an easy-to-edit document keeps ([`plain`]); `None`
+    /// for one that matches the PDF.
+    plain: Option<Box<plain::State<'a>>>,
 }
 
 impl Cx<'_> {
@@ -726,6 +805,45 @@ impl Cx<'_> {
             element: "image".into(),
             at: Some(at),
         });
+    }
+
+    /// Reports `property`, the `break-cost` or `break-min-lines` of the blocks
+    /// in `root` (SPEC §7.1), at the first of each element that has one: Word
+    /// breaks pages itself, and has neither.
+    fn report_breaks(&mut self, root: &TextBlock, property: &'static str) {
+        let id = self.props.builtin(property);
+        // One line on either side of a break is no more than none.
+        let least = i64::from(property == "break-min-lines");
+        let mut found: Vec<(String, &TextBlock)> = Vec::new();
+        let mut open = vec![root];
+        while let Some(block) = open.pop() {
+            let costs = match block.style.value(self.props, id) {
+                Some(Value::Int(n)) => *n > least,
+                Some(Value::Number(n)) => n.get() > 0.0,
+                _ => false,
+            };
+            if costs {
+                let element = match &block.part {
+                    Some(part) => format!("{} > {part}", block.element),
+                    None => block.element.to_string(),
+                };
+                if !found.iter().any(|(e, _)| *e == element) {
+                    found.push((element, block));
+                }
+            }
+            open.extend(block.children.iter().rev().filter_map(|flow| match flow {
+                TextFlow::Block(block) => Some(block),
+                TextFlow::Paragraph(_) => None,
+            }));
+        }
+        for (element, block) in found {
+            let at = self.id(block.span, block.location);
+            self.omitted.push(folio_ooxml::docx::Omitted {
+                property: property.into(),
+                element,
+                at: Some(at),
+            });
+        }
     }
 
     /// Warns once a build, at `span`.

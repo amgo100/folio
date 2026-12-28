@@ -6,7 +6,7 @@ use crate::{call, open, schemas};
 
 /// Runs one transaction on a text, checks the text it makes, then that
 /// undo restores the text byte for byte and redo makes it again.
-fn check(
+pub(crate) fn check(
     text: &str,
     expected: &str,
     f: impl FnOnce(&mut Transaction<'_>, &Buffer) -> Result<(), EditError>,
@@ -29,7 +29,7 @@ fn check(
 }
 
 /// Runs one transaction that must fail, and checks the buffer is unchanged.
-fn refused(
+pub(crate) fn refused(
     text: &str,
     f: impl FnOnce(&mut Transaction<'_>, &Buffer) -> Result<(), EditError>,
 ) -> EditError {
@@ -77,12 +77,35 @@ fn insert_text_escapes_markers_at_line_start() {
 }
 
 #[test]
-fn insert_text_does_not_join_an_emphasis() {
-    // `z` before `_b_` would put the underscore inside a word and undo the
-    // emphasis; the underscore after the insertion is not escaped, so the
-    // inserted text's own characters cannot help, and it is refused.
-    let error = refused("a _b_ c", |tx, _| tx.insert_text(2, "z"));
-    assert_eq!(error, EditError::NotInMarkup(2));
+fn insert_text_beside_an_emphasis_goes_inside_it() {
+    // A letter beside the delimiter would put it inside a word and undo
+    // the emphasis: it goes in on the other side of the delimiter (#2067).
+    // Beside two delimiters neither is inside a word.
+    for (text, at, made) in [
+        ("a *strong* b", 10, "a *strongx* b"),
+        ("a *strong* b", 2, "a *xstrong* b"),
+        ("a _em_ b", 6, "a _emx_ b"),
+        ("a _em_ b", 2, "a _xem_ b"),
+        ("*_both_*", 8, "*_both_*x"),
+        ("*_both_*", 7, "*_bothx_*"),
+        ("*_both_*", 0, "x*_both_*"),
+        ("*a* _b_", 3, "*ax* _b_"),
+        ("*a*", 3, "*ax*"),
+        ("= *a*\n", 5, "= *ax*\n"),
+        ("#grid[\n  | *a* | b |\n]", 14, "#grid[\n  | *ax* | b |\n]"),
+    ] {
+        check(text, made, |tx, _| tx.insert_text(at, "x"));
+    }
+    check("*a*", "*a1 b*", |tx, _| tx.insert_text(3, "1 b"));
+    // What leaves the delimiter one stays where it was typed.
+    for (typed, made) in [
+        (" ", "*a*  b"),
+        (",", "*a*, b"),
+        (" x", "*a* x b"),
+        ("*", "*a*\\* b"),
+    ] {
+        check("*a* b", made, |tx, _| tx.insert_text(3, typed));
+    }
 }
 
 #[test]
@@ -130,6 +153,48 @@ fn split_block_list_items() {
 }
 
 #[test]
+fn split_block_keeps_a_pipe_row_whole() {
+    let refuses = |marked: &str| {
+        let at = marked.find('^').unwrap();
+        let error = refused(&marked.replace('^', ""), |tx, _| tx.split_block(at));
+        assert_eq!(error, EditError::InPipeRow(at), "{marked}");
+    };
+    for marked in [
+        "#grid(columns: 2)[\n  | a^b | cd |\n  | e | f |\n]",
+        "#grid[\n  | ^ab | cd |\n]",
+        "#grid[\n  | ab^ | cd |\n]",
+        "#grid[\n  | ab  ^  | cd |\n]",
+        "#grid[\n  | ^ | cd |\n]",
+        "#grid[\n  |^| cd |\n]",
+        "#grid[\n  | ab | c^d\n]",
+        "#grid[\n  | ab | cd^\n]",
+        "#grid[\n  | ab | cd ^\n  | e | f\n]",
+        "#grid[\n  | ab | cd^]",
+        "#grid[\n  | #cell[a]^ | b |\n]",
+        "#grid[\n  | *a^b* | cd |\n]",
+        "#grid[\n  #for i in range(3) [\n    | a^b | cd |\n  ]\n]",
+        "- #grid[\n    | a^b | cd |\n  ]",
+    ] {
+        refuses(marked);
+    }
+    // In brackets inside a row, and in a `#cell[..]`, a paragraph starts.
+    check(
+        "#grid[\n  | #cell[ab] | c |\n]",
+        "#grid[\n  | #cell[a\n\n  b] | c |\n]",
+        |tx, _| tx.split_block(18),
+    );
+    // After a row's last pipe the row stays whole.
+    check(
+        "#grid[\n  | a |\n  | b |\n]",
+        "#grid[\n  | a |\n\n  \n  | b |\n]",
+        |tx, _| tx.split_block(14),
+    );
+    check("#grid[#cell[ab]]", "#grid[#cell[a\n\nb]]", |tx, _| {
+        tx.split_block(13)
+    });
+}
+
+#[test]
 fn join_blocks_undoes_a_split() {
     // Paragraphs, and a split block joined back.
     check("one\n\ntwo\n", "onetwo\n", |tx, _| tx.join_blocks(5));
@@ -165,7 +230,7 @@ fn join_blocks_undoes_a_split() {
         "= Intro <intro>Text\n",
         |tx, _| tx.join_blocks(17),
     );
-    check("see @fig\n\ntwo\n", "see @figtwo\n", |tx, _| {
+    check("see @fig\n\ntwo\n", "see #[@fig]two\n", |tx, _| {
         tx.join_blocks(10)
     });
     check("one\n\n#q[x] two\n", "one#q[x] two\n", |tx, _| {
@@ -232,12 +297,11 @@ fn delete_range_within_and_across_blocks() {
     // Into and out of emphasis: its delimiters stay.
     check("a *bold* b\n", "a *bo* b\n", |tx, _| tx.delete_range(5..7));
     check("a *bold* b\n", "a *ld* b\n", |tx, _| tx.delete_range(2..5));
-    // Where the kept delimiter would no longer read as one, the deletion
-    // is refused, and the editor deletes less.
-    assert_eq!(
-        refused("a *bold* b\n", |tx, _| tx.delete_range(1..5)),
-        EditError::Unbalanced
-    );
+    // Where the kept delimiter would no longer read as one, the emphasis
+    // is written as a call.
+    check("a *bold* b\n", "a#strong[ld] b\n", |tx, _| {
+        tx.delete_range(1..5)
+    });
     // Across an element: its call and brackets stay, its text goes.
     let text = "one\n\n#q(marks: 2)[ans wer]\n\ntwo\n";
     check(text, "one\n\n#q(marks: 2)[an]wo\n", |tx, _| {
@@ -281,6 +345,173 @@ fn delete_range_within_and_across_blocks() {
     check("a #q[x] b\n", "a  b\n", |tx, _| tx.delete_range(3..7));
     // A whole element inside the range goes with its `#`.
     check("a #q[x] b\n", "a b\n", |tx, _| tx.delete_range(2..8));
+}
+
+#[test]
+fn deleting_text_keeps_the_markup_beside_it() {
+    // The space goes and the emphasis stays on its letters (#2083).
+    for (text, range, made) in [
+        ("the *bold* word", 10..11, "the #strong[bold]word"),
+        ("the *bold* word", 3..4, "the#strong[bold] word"),
+        ("the _it_ word", 8..9, "the #emph[it]word"),
+        ("the _it_ word", 3..4, "the#emph[it] word"),
+        ("1 *2* 3", 1..2, "1#strong[2] 3"),
+        ("= A *b* c\n", 7..8, "= A #strong[b]c\n"),
+        ("#q[a *b* c]", 8..9, "#q[a #strong[b]c]"),
+        (
+            "#grid[\n  | *a* b |\n]",
+            14..15,
+            "#grid[\n  | #strong[a]b |\n]",
+        ),
+        // Only the emphasis beside it.
+        ("*a _b_ c*", 6..7, "*a #emph[b]c*"),
+        ("*_a_* b", 5..6, "*_a_*b"),
+        ("*a* *b*", 3..4, "*a**b*"),
+        // Punctuation goes from inside or outside.
+        ("x*(a)* b", 2..3, "x#strong[a)] b"),
+        ("*a*, b", 3..5, "#strong[a]b"),
+        // What a call would take in stays text.
+        ("see *fig* (a)", 9..10, "see *fig*(a)"),
+        ("see *fig*(a)", 3..4, "see#strong[fig]\\(a)"),
+        ("see *fig*.a", 3..4, "see#strong[fig]\\.a"),
+        ("see *fig*. A", 3..4, "see#strong[fig]. A"),
+        // A star that was a character stays one.
+        ("a*b c", 0..1, "\\*b c"),
+        ("a*b c", 2..3, "a\\* c"),
+        ("x*y z*w", 2..5, "x\\*\\*w"),
+        ("*a*b*", 3..4, "*a\\**"),
+        ("a_b c", 2..3, "a\\_ c"),
+        // References, links and variables end where they ended.
+        ("see @fig shows", 8..9, "see #[@fig]shows"),
+        ("see @fig: so", 9..10, "see #[@fig]:so"),
+        ("see @fig[p. 2] so", 14..15, "see @fig[p. 2]so"),
+        ("a #x is", 4..5, "a #[#x]is"),
+        ("a #x. The", 5..6, "a #x\\.The"),
+        ("a #f() (b)", 6..7, "a #f()\\(b)"),
+        ("a #f() b", 6..7, "a #f()b"),
+        ("to https://a.b so", 14..15, "to #[https://a.b]so"),
+        ("to https://a.b. So", 15..16, "to #[https://a.b]\\.So"),
+        ("to https://a.b (c)", 14..15, "to #[https://a.b]\\(c)"),
+        ("the `code` so", 10..11, "the `code`so"),
+        ("the $x$ so", 7..8, "the $x$so"),
+        ("a #[b] (c)", 6..7, "a #[b]\\(c)"),
+        // A bracket goes with the one that closes it.
+        ("see @fig [2] now", 8..9, "see #[@fig]\\[2\\] now"),
+        ("a #b [x [y] z] c", 4..5, "a #b\\[x [y] z\\] c"),
+        (
+            "#grid[\n| #b [x | y] | z |\n]",
+            11..12,
+            "#grid[\n| #b\\[x \\| y\\] | z |\n]",
+        ),
+        ("a #b [x) c", 4..5, "a #b\\[x) c"),
+        ("the *a [0, 1) b* is", 16..17, "the #strong[a \\[0, 1) b]is"),
+        ("the *a [b] c* is", 13..14, "the #strong[a [b] c]is"),
+        // A label's name goes on over a colon before a letter.
+        ("see @fig :b", 8..9, "see #[@fig]:b"),
+        ("see @fig : b", 8..9, "see @fig: b"),
+        ("meet @ home", 6..7, "meet \\@home"),
+        ("a < b > c", 3..4, "a \\<b > c"),
+        // The start of the text is no start of a line.
+        ("see *2. Way* now", 12..13, "see #strong[2\\. Way]now"),
+        ("see *- a* b", 9..10, "see #strong[\\- a]b"),
+        ("see _== a_ b", 10..11, "see #emph[\\== a]b"),
+        // No comment is made.
+        ("a / / b", 3..4, "a /\\/ b"),
+        ("a/ *b* c", 2..3, "a/#strong[b] c"),
+        ("*b* /c", 3..4, "#strong[b]/c"),
+    ] {
+        check(text, made, |tx, _| tx.replace_text(range.clone(), ""));
+        check(text, made, |tx, _| tx.delete_range(range));
+    }
+    // Text of a string goes too.
+    check("#f(\"a b\")", "#f(\"ab\")", |tx, _| {
+        tx.replace_text(5..6, "")
+    });
+    // An edit that would leave an error is refused.
+    assert_eq!(
+        refused("a *b* c", |tx, _| tx.replace_text(4..5, "")),
+        EditError::Unbalanced
+    );
+    // In a file with errors, deleting goes on.
+    check("a ] *b*c d", "a ] *b*cd", |tx, _| tx.replace_text(8..9, ""));
+}
+
+#[test]
+fn replace_text_types_over_a_range() {
+    for (text, range, with, made) in [
+        ("a teh b", 2..5, "the", "a the b"),
+        ("a*teh b", 2..5, "the", "a*the b"),
+        ("*teh* b", 1..4, "the", "*the* b"),
+        ("*a* b", 3..4, ",", "*a*,b"),
+        ("*a* b", 3..4, "s", "#strong[a]sb"),
+        ("a b", 2..3, "#c", "a \\#c"),
+        ("a*b c", 2..3, "#", "a\\*\\# c"),
+        ("ab", 1..1, "x", "axb"),
+    ] {
+        check(text, made, |tx, _| tx.replace_text(range, with));
+    }
+}
+
+#[test]
+fn other_edits_keep_the_markup_beside_them() {
+    // Typing beside a star that is a character.
+    check("a*b", "a \\*b", |tx, _| tx.insert_text(1, " "));
+    check("a*b", "a\\* b", |tx, _| tx.insert_text(2, " "));
+    // Typing after a character that a letter would make syntax.
+    check("a <", "a \\<b", |tx, _| tx.insert_text(3, "b"));
+    check("a@", "a\\@b", |tx, _| tx.insert_text(2, "b"));
+    check("a*b", "a\n\n\\*b", |tx, _| tx.split_block(1));
+    check("*a*\n\nb\n", "#strong[a]b\n", |tx, _| tx.join_blocks(5));
+    check("*a* #term[x]b", "*a* b", |tx, b| tx.delete_node(call(b, 0)));
+    check("*a*#term[x]b", "#strong[a]b", |tx, b| {
+        tx.delete_node(call(b, 0))
+    });
+    // Emphasis beside emphasis that is taken off.
+    check("_a_*b*", "#emph[a]b", |tx, _| {
+        tx.toggle_emphasis(4..5, folio_edit::Emphasis::Strong)
+    });
+    // An element inserted beside a star that is a character, or around it.
+    check("a*b", "a\\*#term[]b", |tx, _| {
+        tx.insert_element(2, "term", &[], None)
+    });
+    check("a*b", "a\\*#f()b", |tx, _| tx.insert_call(2..2, "#f()"));
+    check("a*b", "a#term[\\*b]", |tx, _| tx.wrap_in(1..3, "term"));
+}
+
+#[test]
+fn moving_markup_keeps_it_and_what_it_lands_beside() {
+    use folio_syntax::{LinkedNode, SyntaxKind};
+    let moved = |text: &str, kind: SyntaxKind, to: usize| {
+        let mut buffer = open(text);
+        let node = LinkedNode::new(buffer.source().root())
+            .children()
+            .find(|n| n.kind() == kind)
+            .and_then(|n| buffer.node_id(n.span()))
+            .expect("the node");
+        buffer
+            .transact(&schemas(), "move", |tx| tx.move_node(node, to))
+            .expect("moved");
+        let made = buffer.text().to_string();
+        buffer.undo().expect("undone");
+        assert_eq!(buffer.text(), text);
+        made
+    };
+    // Emphasis moved into a word, before a bracket.
+    assert_eq!(
+        moved("*1. b* and a(c)", SyntaxKind::Strong, 12),
+        " and a#strong[1\\. b]\\(c)"
+    );
+    assert_eq!(
+        moved("_b [_ and a[c] d", SyntaxKind::Emph, 11),
+        " and a#emph[b \\[]\\[c\\] d"
+    );
+    // Not whole: moved as it is.
+    assert_eq!(moved("a b *café", SyntaxKind::Strong, 1), "a*café b ");
+    // A call behind a link stays out of it.
+    assert_eq!(
+        moved("#term[x] see https://a.b", SyntaxKind::FuncCall, 24),
+        " see #[https://a.b]#term[x]"
+    );
 }
 
 #[test]
@@ -411,6 +642,27 @@ fn set_field_checks_the_schema() {
     check("#question[Q]", "#question(marks: total / 2)[Q]", |tx, b| {
         tx.set_field(call(b, 0), "marks", "total / 2")
     });
+}
+
+/// The content of a call that names switches is its body, not its variant
+/// (SPEC §6.2).
+#[test]
+fn set_field_beside_a_switch() {
+    check(
+        "#in-variant(audience: \"teacher\")[a]",
+        "#in-variant(audience: \"student\")[a]",
+        |tx, b| tx.set_field(call(b, 0), "audience", "\"student\""),
+    );
+    check(
+        "#in-variant(audience: \"teacher\")[a]",
+        "#in-variant(audience: \"teacher\", variant: \"key\")[a]",
+        |tx, b| tx.set_field(call(b, 0), "variant", "\"key\""),
+    );
+    check(
+        "#in-variant(\"key\")[a]",
+        "#in-variant(\"exam\")[a]",
+        |tx, b| tx.set_field(call(b, 0), "variant", "\"exam\""),
+    );
 }
 
 #[test]
@@ -626,4 +878,208 @@ fn insert_call() {
     }
     let bad = refused("x", |tx, _| tx.insert_call(0..0, "qty(1)"));
     assert!(matches!(bad, EditError::InvalidValue { .. }));
+}
+
+/// Types `typed` a character at a time at the `^` of `at`, as the page view
+/// does, undoing each step after.
+fn typed(at: &str, typed: &str) -> String {
+    let text = at.replace('^', "");
+    let mut buffer = open(&text);
+    let mut place = at.find('^').unwrap();
+    for c in typed.chars() {
+        let before = buffer.text().len();
+        buffer
+            .transact(&schemas(), "type", |tx| {
+                tx.insert_text(place, c.encode_utf8(&mut [0; 4]))
+            })
+            .unwrap_or_else(|e| panic!("{c:?} in {at:?} after {:?}: {e}", buffer.text()));
+        place += buffer.text().len() - before;
+    }
+    let made = buffer.text().to_owned();
+    while buffer.can_undo() {
+        buffer.undo().unwrap();
+    }
+    assert_eq!(buffer.text(), text);
+    made
+}
+
+#[test]
+fn insert_text_keeps_spaces_typed_at_the_ends_of_a_node() {
+    for at in [
+        // Cells: empty, at an end of their text, in their blank, in the
+        // last cell of an open row and in a call.
+        "#grid[\n  | ^ | b |\n]\n",
+        "#grid[\n  |^| b |\n]\n",
+        "#grid[\n  | a^ | b |\n]\n",
+        "#grid[\n  | ^a | b |\n]\n",
+        "#grid[\n  | a  ^  | b |\n]\n",
+        "#grid[\n  | a | ^ |\n]\n",
+        "#grid[\n  | a | b^\n]\n",
+        "#grid[\n  | $x$^ | b |\n]\n",
+        "#grid[#cell[^]]\n",
+        "#grid[#cell[a^]]\n",
+        // Items, headings and paragraphs.
+        "- a^\n- b\n",
+        "- ^\n- b\n",
+        "+ a^",
+        "- a\n\n  b^\n",
+        "/ T^: a\n",
+        "/ T: a^\n",
+        "= A^\n\nb\n",
+        "= A^",
+        "= A^ <l>\n",
+        "a^\n\nb\n",
+        "a^",
+        // Bodies.
+        "#question[^]\n",
+        "#question[a^]\n",
+        "#question[\n  a^\n]\n",
+    ] {
+        for text in ["0 m/s", " top speed", "a  b ", "x"] {
+            assert_eq!(typed(at, text), at.replace('^', text));
+        }
+    }
+}
+
+#[test]
+fn insert_text_refuses_a_space_that_changes_the_structure() {
+    // The item becomes nested in the item before it.
+    refused("- a\n- b", |tx, _| tx.insert_text(4, " "));
+    // The body becomes text after the call.
+    refused("#term[a]", |tx, _| tx.insert_text(5, " "));
+    refused("#(1 + 2)", |tx, _| tx.insert_text(3, " "));
+    // An empty line between two paragraphs, where a word after it is none.
+    refused("ab\n\n\n\ncd", |tx, _| tx.insert_text(4, " "));
+    // A cell of its own after the row's last pipe.
+    refused("#grid[\n  | a |\n]", |tx, _| tx.insert_text(14, "x"));
+}
+
+#[test]
+fn insert_text_after_a_name_stays_out_of_it() {
+    // A letter would go on the name of a reference, a variable or a link
+    // (D-2229-1): it is put in brackets in the same step.
+    for (text, at, typed, made) in [
+        ("see @fig b", 8, "s", "see #[@fig]s b"),
+        ("see @fig", 8, "1 b", "see #[@fig]1 b"),
+        ("a @fig- b", 7, "x", "a #[@fig]-x b"),
+        ("*@fig*", 5, "s", "*#[@fig]s*"),
+        ("- @fig", 6, "s", "- #[@fig]s"),
+        ("a #speed b", 8, "s", "a #[#speed]s b"),
+        ("a #a.b", 6, "s", "a #[#a.b]s"),
+        ("a #speed. b", 9, "s", "a #speed\\.s b"),
+        ("a #5", 4, "1", "a #[#5]1"),
+        ("at https://a.b so", 14, "s", "at #[https://a.b]s so"),
+        // What does not go on the name leaves it as it is.
+        ("see @fig b", 8, ",", "see @fig, b"),
+        ("see @fig b", 8, " s", "see @fig s b"),
+        ("a #speed b", 8, "(", "a #speed\\( b"),
+        ("a $x$ b", 5, "s", "a $x$s b"),
+    ] {
+        check(text, made, |tx, _| tx.insert_text(at, typed));
+    }
+    assert_eq!(typed("see @fig^ b", "s, so"), "see #[@fig]s, so b");
+    assert_eq!(typed("a #speed^", ".x"), "a #speed\\.x");
+}
+
+#[test]
+fn insert_text_keeps_the_characters_beside_it_characters() {
+    // A marker typed before a line's text, a sign made of two characters.
+    for (text, at, typed, made) in [
+        ("-b", 1, " ", "\\- b"),
+        ("=b", 1, " ", "\\= b"),
+        ("1.b", 2, " ", "1\\. b"),
+        (". b", 0, "1", "1\\. b"),
+        ("a - b", 3, "5", "a \\-5 b"),
+        ("a@ b", 2, "x", "a\\@x b"),
+        ("a*b", 1, " ", "a \\*b"),
+    ] {
+        check(text, made, |tx, _| tx.insert_text(at, typed));
+    }
+    assert_eq!(typed("^b", "- "), "\\- b");
+    assert_eq!(typed("a = ^", "-5"), "a = \\-5");
+    // A marker that is one stays.
+    check("- b", "- xb", |tx, _| tx.insert_text(2, "x"));
+}
+
+#[test]
+fn insert_text_into_raw_text() {
+    for (at, made) in [
+        (3, "a `*xcode` b"),
+        (5, "a `co*xde` b"),
+        (7, "a `code*x` b"),
+        (8, "a `code`\\*x b"),
+    ] {
+        check("a `code` b", made, |tx, _| tx.insert_text(at, "*x"));
+    }
+    check("```py\na = 1\n```", "```py\na \\ = 1\n```", |tx, _| {
+        tx.insert_text(7, " \\")
+    });
+    check("a `code` b", "a `cxe` b", |tx, _| {
+        tx.replace_text(4..6, "x")
+    });
+    // A backtick would end it, and there are no escapes; the tag is no text.
+    refused("a `code` b", |tx, _| tx.insert_text(5, "`"));
+    refused("a `code` b", |tx, _| tx.replace_text(4..6, "`"));
+    refused("```py\na\n```", |tx, _| tx.insert_text(4, "x"));
+    // A line break goes on in the block, and makes two of code in a line.
+    // The block's own indentation, which is not shown, goes on in each line.
+    check(
+        "```\n  a = 1\n  b\n  ```",
+        "```\n  a =\n   1\n  b\n  ```",
+        |tx, _| tx.split_block(9),
+    );
+    check("```\n    a\n```", "```\n    a\n\n```", |tx, _| {
+        tx.split_block(9)
+    });
+    check("```\n    a\n```", "```\n\n    a\n```", |tx, _| {
+        tx.split_block(4)
+    });
+    let empty = "- ```\n  a\n\n    b\n  ```";
+    check(empty, "- ```\n  a\n  x\n    b\n  ```", |tx, _| {
+        tx.insert_text(10, "x")
+    });
+    check(empty, "- ```\n  a\n    \n    b\n  ```", |tx, _| {
+        tx.insert_text(10, "  ")
+    });
+    for (at, made) in [
+        (5, "a `co`\n\n`de` b"),
+        (7, "a `code`\n\nb"),
+        (3, "a\n\n`code` b"),
+    ] {
+        check("a `code` b", made, |tx, _| tx.split_block(at));
+    }
+    check("- a `code`", "- a `co`\n- `de`", |tx, _| tx.split_block(7));
+    refused("a ```py co``` b", |tx, _| tx.split_block(9));
+    // In code it is a value.
+    refused("#f(`code`)", |tx, _| tx.insert_text(5, "x"));
+}
+
+#[test]
+fn replace_text_leaves_no_marker_at_the_start_of_a_line() {
+    for (text, range, made) in [
+        ("b - c", 0..1, " \\- c"),
+        ("b - c", 0..2, "\\- c"),
+        ("In = c", 0..3, "\\= c"),
+        ("a1. b", 0..1, "1\\. b"),
+        ("1x. b", 1..2, "1\\. b"),
+        ("-x b", 1..2, "\\- b"),
+        ("x\nb + c", 2..4, "x\n\\+ c"),
+        ("- b - c", 2..4, "- \\- c"),
+        ("#term[b - c]", 6..8, "#term[\\- c]"),
+        // An item before the line does not take it in.
+        ("- a\nb - c", 4..5, "- a\n\\- c"),
+        // What was no marker before is none after.
+        ("= 1. Intro", 9..10, "= 1. Intr"),
+        ("#grid[\n  | - 5 |\n]", 13..14, "#grid[\n  | -  |\n]"),
+        ("$x$ = 5", 0..3, " \\= 5"),
+        // A blank alone leaves the markup it was in.
+        ("#link(\"a\")[ ]", 11..12, "#link(\"a\")[]"),
+        // Hyphens stay two.
+        ("a -x- b", 3..4, "a -\\- b"),
+        // Markers that are ones stay.
+        ("- ab", 2..3, "- b"),
+        ("x a\n\n- b", 0..2, "a\n\n- b"),
+    ] {
+        check(text, made, |tx, _| tx.replace_text(range, ""));
+    }
 }

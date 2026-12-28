@@ -103,13 +103,13 @@ fn the_graph_is_rendered_again_at_the_sliders_values() {
     let slide = live::slide(&world, Some(&variant), 2).unwrap().unwrap();
     let page = &slide.at(1).pages[0];
     assert_eq!(
-        live::compose(page, &[(region, &defaults)]),
+        live::compose(page, 0, &[(region, &defaults)]),
         None,
         "the box at the defaults is the box laid out"
     );
 
     // Only the box changes: what stands around it is as it was.
-    let composed = live::compose(page, &[(region, &thirty)]).unwrap();
+    let composed = live::compose(page, 0, &[(region, &thirty)]).unwrap();
     let before = texts(&page.fragment);
     let after = texts(&composed.fragment);
     assert_eq!(before.len(), after.len());
@@ -252,7 +252,7 @@ fn a_region_without_a_reserved_height_is_clipped_to_its_static_box() {
     let world = tall_at_47_reserving("live { overflow: clip; }", "");
     let (_, regions) = dynamics_and_regions_of(&world, None);
     let region = &regions.regions()[0];
-    let height = region.rect_on(1).expect("shown").size.height;
+    let height = region.rect_on(1).expect("shown").1.size.height;
     let mut renderer = regions.renderer(&world);
     let tall = renderer
         .rendering(region.id(), 1, &[(name("angle"), Value::Int(47))], 0)
@@ -542,4 +542,86 @@ fn a_region_that_numbers_more_at_new_values_renders_them_numbered() {
     )
     .concat();
     assert!(text.contains('4'), "{text}");
+}
+
+/// Paragraphs that fill most of a slide's page.
+fn filler(lines: usize) -> String {
+    (0..lines).map(|n| format!("  Line {n}.\n\n")).collect()
+}
+
+/// `tests/corpus/longslides`'s stylesheet over one slide of `body`.
+fn long_slide(body: &str) -> folio::World {
+    let mut world = folio::World::new(MANIFEST).unwrap();
+    let style = include_str!("../../../../tests/corpus/longslides/styles/deck.fsty");
+    world.set_source("styles/main.fsty", style).unwrap();
+    let text = format!("#slide[\n  = Long\n\n{body}\n]\n");
+    world.set_source("main.fol", &text).unwrap();
+    world
+}
+
+#[test]
+fn a_region_broken_across_pages_is_rendered_on_each() {
+    // Of the lengths around a page's, some break the region (#2044).
+    let mut broken = 0;
+    for lines in 0..10 {
+        let world = long_slide(&format!(
+            "{}  #slider(\"n\", label: [N], min: 0, max: 60, step: 1, value: 30)\n\n  \
+             #live((n) => [One #n.\n\n  Two #n.\n\n  Three #n.\n\n  Four #n.])\n",
+            filler(lines)
+        ));
+        let (_, regions) = dynamics_and_regions_of(&world, None);
+        let region = &regions.regions()[0];
+        let pages: Vec<_> = region.rects_on(1).collect();
+        if pages.len() < 2 {
+            continue;
+        }
+        broken += 1;
+        let mut renderer = regions.renderer(&world);
+        let rendering = renderer
+            .rendering(region.id(), 1, &[(name("n"), Value::Int(45))], 0)
+            .expect("a rendering");
+        assert_eq!(rendering.overflow, None);
+        let slide = live::slide(&world, None, 0).unwrap().unwrap();
+        let mut shown = String::new();
+        for (part, _) in pages {
+            assert!(slide.places.contains(&(1, part)));
+            let page = &slide.at(1).pages[part];
+            let page = live::compose(page, part, &[(region, &rendering)]).expect("changed");
+            shown += &texts(&page.fragment).concat();
+        }
+        for line in ["One 45.", "Two 45.", "Three 45.", "Four 45."] {
+            assert_eq!(shown.matches(line).count(), 1, "{line} in {shown}");
+        }
+    }
+    assert!(broken > 0, "no length breaks the region");
+}
+
+#[test]
+fn a_page_whose_region_is_still_empty_is_shown() {
+    let world = long_slide(&format!(
+        "  #slider(\"n\", label: [N], min: 0, max: 60, step: 1, value: 0)\n\n{}  \
+         #live(reserve: (100%, 5cm), (n) => if n > 0 [Shown at #n.])\n",
+        filler(6)
+    ));
+    let slide = live::slide(&world, None, 0).unwrap().unwrap();
+    let (_, regions) = dynamics_and_regions_of(&world, None);
+    let on = regions.regions()[0].rect_on(1).map(|(part, _)| part);
+    assert_eq!(on, Some(1), "of {} pages", slide.at(1).pages.len());
+    assert_eq!(slide.places, [(1, 0), (1, 1)]);
+}
+
+#[test]
+fn a_jump_to_a_page_shows_it_as_it_stands_there() {
+    // Step 2 changes both pages and step 3 the first one again, so the
+    // second page's step 2 is first shown on step 3 (#2044).
+    let world = long_slide(&format!(
+        "  #uncover(\"2-\")[Early.]\n\n  #uncover(\"3-\")[Later.]\n\n{}  #uncover(\"2-\")[Below.]\n",
+        filler(7)
+    ));
+    let slide = live::slide(&world, None, 0).unwrap().unwrap();
+    assert_eq!(slide.places, [(1, 0), (1, 1), (2, 0), (3, 0), (3, 1)]);
+    let place = |at: live::Position| (at.step, at.part);
+    assert_eq!(place(slide.showing(2, 1)), (3, 1));
+    assert_eq!(place(slide.showing(2, 0)), (2, 0));
+    assert_eq!(place(slide.showing(3, 9)), (3, 1));
 }

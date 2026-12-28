@@ -3,7 +3,9 @@
 //! (D-1014-1, D-1014-3, D-1014-5), slide masters and layouts give their
 //! pages, and `slide-role` and `slide-layout` are recorded on each slide.
 
-use folio::{Abs, FragmentItem, Name, Pages, Slides, Target, World};
+use folio::{Abs, FragmentItem, Pages, Slides, Target, World};
+
+use super::support::{size_of, variant, variant_messages as messages};
 
 /// A world with a notes variant and a slides variant, whose overlay is
 /// `slides`.
@@ -25,10 +27,6 @@ fn world(base: &str, slides: &str, text: &str) -> World {
     world
 }
 
-fn variant(name: &str) -> Option<Name> {
-    Some(Name::new(name).unwrap())
-}
-
 fn slides(world: &World, name: &str) -> Option<std::sync::Arc<Slides>> {
     folio::slides(world, Target::Pdf, variant(name).as_ref()).unwrap()
 }
@@ -37,16 +35,6 @@ fn pages(world: &World, name: &str) -> Pages {
     folio::pages(world, Target::Pdf, variant(name).as_ref())
         .unwrap()
         .unwrap()
-}
-
-/// The messages of a build's diagnostics.
-fn messages(world: &World, name: &str) -> Vec<String> {
-    folio::compile(world, Target::Pdf, variant(name).as_ref())
-        .unwrap()
-        .diagnostics
-        .iter()
-        .map(|d| d.message.to_string())
-        .collect()
 }
 
 /// The text of each page, its runs joined by spaces.
@@ -69,22 +57,6 @@ fn texts(pages: &Pages) -> Vec<String> {
             out.join(" ")
         })
         .collect()
-}
-
-/// The font size of the first run that shows `word`.
-fn size_of(pages: &Pages, word: &str) -> Abs {
-    fn walk(fragment: &folio::Fragment, word: &str) -> Option<Abs> {
-        fragment.items.iter().find_map(|(_, item)| match item {
-            FragmentItem::Group(group) => walk(group, word),
-            FragmentItem::Text(run) if run.text.contains(word) => Some(run.size),
-            _ => None,
-        })
-    }
-    pages
-        .pages
-        .iter()
-        .find_map(|page| walk(&page.fragment, word))
-        .unwrap_or_else(|| panic!("no run shows {word:?}"))
 }
 
 /// The example of SPEC §11.3, with the element that is the document named
@@ -940,6 +912,48 @@ fn a_slide_s_furniture_takes_the_tokens_it_sets() {
     assert_eq!(fills[0], fills[2], "{fills:?}");
 }
 
+/// So are the drawings in them, on the slide's page as `folio present`
+/// shows it too (D-2058-1).
+#[test]
+fn a_slide_s_furniture_draws_in_the_tokens_it_sets() {
+    let text = "#slide(class: \"solo\")[Alpha.]\n\n#slide[Beta.]\n";
+    let deck = world(
+        "$mode: #1f5fa8;\nslide.solo { $mode: #c03020; }\n\
+         page footer { content: shape(circle((0, 0), 0.2)) \" Footer\"; }\n\
+         page footer shape { fill: $mode; }\n",
+        "",
+        text,
+    );
+    let found: Vec<String> = messages(&deck, "slides")
+        .into_iter()
+        .filter(|m| !m.contains("underfull"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
+    fn fills(fragment: &folio::Fragment, out: &mut Vec<String>) {
+        for (_, item) in &fragment.items {
+            match item {
+                FragmentItem::Group(group) => fills(group, out),
+                FragmentItem::Shape { shape, .. } => {
+                    out.extend(shape.fill.as_ref().map(|fill| format!("{fill:?}")))
+                }
+                _ => {}
+            }
+        }
+    }
+    let shown: Vec<Vec<String>> = pages(&deck, "slides")
+        .pages
+        .iter()
+        .map(|page| {
+            let mut out = Vec::new();
+            fills(&page.fragment, &mut out);
+            out
+        })
+        .collect();
+    assert_eq!(shown.len(), 2);
+    assert_eq!((shown[0].len(), shown[1].len()), (1, 1), "{shown:?}");
+    assert_ne!(shown[0], shown[1]);
+}
+
 /// A slide's field that no header or footer prints is warned of, unless a
 /// component's furniture function, which is given them all, is called.
 #[test]
@@ -951,17 +965,22 @@ fn a_slide_s_field_nothing_prints_is_warned_of() {
         .filter(|m| m.contains("is not printed"))
         .collect();
     assert_eq!(found, ["the slide's field `mode` is not printed"]);
-    // A field a selector tests is read, and is a field of the slide.
-    let deck = world(
-        "page header { content: field(slide.eyebrow); }\nslide[mode=\"solo\"] { color: #c03020; }\n",
-        "",
-        text,
-    );
-    let found: Vec<String> = messages(&deck, "slides")
-        .into_iter()
-        .filter(|m| m.contains("is not printed") || m.contains("has no field"))
-        .collect();
-    assert!(found.is_empty(), "{found:?}");
+    // A field a selector tests is read, and is a field of the slide, in a
+    // `:not(..)` too.
+    for selector in ["slide[mode=\"solo\"]", "slide:not([mode=\"solo\"])"] {
+        let deck = world(
+            &format!(
+                "page header {{ content: field(slide.eyebrow); }}\n{selector} {{ color: #c03020; }}\n"
+            ),
+            "",
+            text,
+        );
+        let found: Vec<String> = messages(&deck, "slides")
+            .into_iter()
+            .filter(|m| m.contains("is not printed") || m.contains("has no field"))
+            .collect();
+        assert!(found.is_empty(), "{selector}: {found:?}");
+    }
 }
 
 /// A slide a component declares reads no other slide's fields: it marks
@@ -1015,4 +1034,141 @@ fn a_slide_s_field_holds_text_alone() {
             .any(|m| m.contains("a slide's field holds text, not `strong`")),
         "{refused:?}"
     );
+}
+
+/// Where each run of a page stands from its top left, in points, with its
+/// text.
+fn places(page: &folio::Page) -> Vec<(String, f64, f64)> {
+    fn walk(fragment: &folio::Fragment, at: folio::Point, out: &mut Vec<(String, f64, f64)>) {
+        for (offset, item) in &fragment.items {
+            let at = at + *offset;
+            match item {
+                FragmentItem::Group(group) => walk(group, at, out),
+                FragmentItem::Text(run) => {
+                    out.push((run.text.to_string(), at.x.to_pt(), at.y.to_pt()));
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&page.fragment, folio::Point::zero(), &mut out);
+    out
+}
+
+/// What a slide may start with, with the stylesheet for it.
+const STARTS_SHEET: &str = "heading { slide-role: title; }\n\
+     .framed { padding: 6pt; border: 1pt solid black; }\n\
+     .cols { columns: 2; }\n\
+     figure { placement: here; }\n";
+const STARTS: [(&str, &str); 8] = [
+    ("a title", "== Motion\n\nText."),
+    ("a paragraph", "Text.\n\nMore."),
+    ("a list", "- One\n- Two"),
+    (
+        "a table",
+        "#grid(column-tracks: (1fr, 1fr))[\n| a | b |\n|---|---|\n| c | d |\n]",
+    ),
+    ("a figure", "#figure[Drawn][A caption.]\n\nText."),
+    ("a formula", "$ x = 1 $\n\nText."),
+    ("a frame", "#styled(class: \"framed\")[\nText.\n]\n\nMore."),
+    (
+        "columns",
+        "#styled(class: \"cols\")[\nText.\n\nMore.\n]\n\nLast.",
+    ),
+];
+
+#[test]
+fn the_first_slide_starts_where_the_others_do() {
+    // D-1957-1: whatever a slide starts with, the first drops the space and
+    // the half of the leading that the others drop at their page break.
+    for grid in ["", "page { baseline-grid: 14pt; }\n"] {
+        for (what, body) in STARTS {
+            let slide = format!("#slide[\n{body}\n]\n\n");
+            let mut world = world(&format!("{grid}{STARTS_SHEET}"), "", &slide.repeat(3));
+            let manifest = "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\n\
+                            edition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en\"\n\
+                            styles = [\"styles/main.fsty\"]\n\n\
+                            [variants.slides]\ntargets = [\"pdf\"]\n";
+            world.set_manifest(manifest).unwrap();
+            let pages = pages(&world, "slides");
+            assert_eq!(pages.pages.len(), 3, "{what}");
+            let [first, second, third] = [0, 1, 2].map(|i| {
+                let mut at = places(&pages.pages[i]);
+                // Captions and formulas count on; only where they stand
+                // is compared.
+                at.iter_mut().for_each(|(text, ..)| {
+                    *text = text.replace(|c: char| c.is_ascii_digit(), "0");
+                });
+                at
+            });
+            assert!(!first.is_empty(), "{what}");
+            assert_eq!(first, second, "{what}, {grid}");
+            assert_eq!(second, third, "{what}, {grid}");
+        }
+    }
+}
+
+#[test]
+fn an_area_starts_where_a_slide_without_areas_does() {
+    // D-1977-1: whatever an area starts with, it drops the space and the
+    // half of the leading that a slide's page drops at its top.
+    let layouts = "slide-master \"M\" { slide-size: 16:9; }\n\
+                   slide-layout \"Flow\" { body: area(5%, 5%, 90%, 90%); }\n\
+                   slide-layout \"Areas\" { body: area(5%, 5%, 90%, 90%); \
+                   aside: area(96%, 5%, 3%, 90%); }\n\
+                   slide { slide-layout: \"Flow\"; }\n\
+                   slide.areas { slide-layout: \"Areas\"; }\n";
+    for grid in ["", "page { baseline-grid: 14pt; }\n"] {
+        for (what, body) in STARTS {
+            let text = format!("#slide[\n{body}\n]\n\n#slide(class: \"areas\")[\n{body}\n]\n");
+            let mut world = world(&format!("{grid}{layouts}{STARTS_SHEET}"), "", &text);
+            let manifest = "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\n\
+                            edition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en\"\n\
+                            styles = [\"styles/main.fsty\"]\n\n\
+                            [variants.slides]\ntargets = [\"pdf\"]\n";
+            world.set_manifest(manifest).unwrap();
+            let pages = pages(&world, "slides");
+            assert_eq!(pages.pages.len(), 2, "{what}");
+            let [flows, areas] = [0, 1].map(|i| {
+                let mut at = places(&pages.pages[i]);
+                // Captions count on; only where they stand is compared.
+                at.iter_mut().for_each(|(text, ..)| {
+                    *text = text.replace(|c: char| c.is_ascii_digit(), "0");
+                });
+                at
+            });
+            assert!(!flows.is_empty(), "{what}");
+            assert_eq!(areas, flows, "{what} {grid}");
+        }
+    }
+}
+
+#[test]
+fn a_document_of_pages_keeps_the_space_above_its_first_block() {
+    let base = "heading { space-before: 40pt; line-height: 1; leading: 10pt; }";
+    let text = "== Motion\n\nText.\n";
+    let with = |base: &str| places(&pages(&world(base, "", text), "notes").pages[0])[0].2;
+    let without = with(&base.replace("40pt", "0pt"));
+    assert!((with(base) - without - 40.0).abs() < 1e-6);
+}
+
+#[test]
+fn the_first_slide_keeps_its_place_when_slides_are_reordered() {
+    // The page cache tells a deck's first slide from a document's first
+    // page, and both from the pages after them.
+    let sheet = "heading { slide-role: title; }";
+    let one = "#slide[\n== Motion\n\nText.\n]\n\n";
+    let two = "#slide[\n== Forces\n\nMore.\n]\n\n";
+    let mut edited = world(sheet, "", &format!("{one}{two}"));
+    let before = pages(&edited, "slides");
+    edited
+        .set_source("main.fol", &format!("{two}{one}"))
+        .unwrap();
+    let after = pages(&edited, "slides");
+    let fresh = pages(&world(sheet, "", &format!("{two}{one}")), "slides");
+    for (a, b) in after.pages.iter().zip(&fresh.pages) {
+        assert_eq!(places(a), places(b));
+    }
+    assert_eq!(places(&before.pages[0]), places(&after.pages[1]));
 }

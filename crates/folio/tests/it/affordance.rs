@@ -5,23 +5,16 @@
 //! only by `insert_element` and `set_field` transactions, and the paper
 //! and its mark scheme build without errors.
 
-use std::path::{Path, PathBuf};
-
 use folio::affordance::{self, FormWidget, MenuEntry};
 use folio::edit::Editor;
 use folio::inspect::{self, Inspection};
-use folio::loader::Loader;
 use folio::{Name, Target, World};
+
+use super::support::{self, manifest};
 
 /// The acceptance exam, read as `folio build` reads it.
 fn acceptance() -> World {
-    let dir: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/acceptance");
-    let mut loader = Loader::new(&dir).unwrap();
-    let mut world = loader.world(World::builder()).unwrap();
-    let mut warnings = Vec::new();
-    loader.load(&mut world, &mut warnings).unwrap();
-    world.load_fonts(&dir, None).unwrap();
-    world
+    support::corpus("acceptance")
 }
 
 fn exam() -> Name {
@@ -399,9 +392,7 @@ fn the_menu_offers_steps_sections_and_inputs() {
     assert_eq!(quantity.detail, "component `units`");
     assert!(!quantity.wraps);
     // Only where a component in use declares `qty` (D-1584-1).
-    let bare =
-        World::new("[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n")
-            .unwrap();
+    let bare = World::new(manifest!("")).unwrap();
     assert!(
         !affordance::insert_menu(&bare, "en")
             .iter()
@@ -448,13 +439,7 @@ fn the_menu_offers_steps_sections_and_inputs() {
 
 /// The acceptance lesson, read as `folio build` reads it.
 fn lesson() -> World {
-    let dir: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/lesson");
-    let mut loader = Loader::new(&dir).unwrap();
-    let mut world = loader.world(World::builder()).unwrap();
-    let mut warnings = Vec::new();
-    loader.load(&mut world, &mut warnings).unwrap();
-    world.load_fonts(&dir, None).unwrap();
-    world
+    support::corpus("lesson")
 }
 
 /// The lesson's functions (#160): a plot's `fn:` is a function's

@@ -6,15 +6,16 @@
 //! and `break-before: page` is a page break before the block's first
 //! paragraph (#991).
 
-use std::io::{Cursor, Read};
-
 use folio::{Name, Target, World};
+
+use super::support::{self, word_style as style};
 
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.notes]\ntargets = [\"docx\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "styles/main.fsty",
@@ -35,25 +36,10 @@ fn compile(world: &World) -> (String, String, Vec<String>) {
         .map(|d| d.message.to_string())
         .collect();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut read = |name: &str| {
-        let mut file = archive.by_name(name).unwrap();
-        let mut data = String::new();
-        file.read_to_string(&mut data).unwrap();
-        data
-    };
+    let read = |name: &str| support::read_part(&bytes, name);
     let document = read("word/document.xml");
     let styles = read("word/styles.xml");
     (document, styles, messages)
-}
-
-/// The `w:style` element of a style id in `styles.xml`.
-fn style<'a>(styles: &'a str, id: &str) -> &'a str {
-    let start = styles
-        .find(&format!(r#"w:styleId="{id}""#))
-        .unwrap_or_else(|| panic!("no style {id}: {styles}"));
-    let end = start + styles[start..].find("</w:style>").expect("a closed style");
-    &styles[start..end]
 }
 
 /// The body's paragraphs, each its style id and its XML.
@@ -566,4 +552,40 @@ fn a_nested_table_s_spaces_stay_in_its_cell() {
     assert_eq!(spaces(&styles, above).1, 240, "{styles}");
     let (next, _) = paragraph_with(&document, "Next cell.");
     assert_eq!(spaces(&styles, next).0, 0, "{styles}");
+}
+
+/// A scoped rule limited by a switch is direct formatting, listed in the
+/// export report, as one that names the variant is (SPEC §5.4, §6.1).
+#[test]
+fn a_scoped_rule_for_a_switch_is_direct_formatting() {
+    let build = |scope: &str| {
+        let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\nlang = \"en-GB\"\n\n\
+                        [switches]\naudience = [\"student\", \"teacher\"]\n\n\
+                        [variants.notes]\ntargets = [\"docx\"]\naudience = \"teacher\"\n";
+        let mut world = World::new(manifest).unwrap();
+        world.set_office_mode(folio::OfficeMode::MatchPdf);
+        let text = format!(
+            "One plain paragraph.\n\nAnother.\n\n\
+             #section[#rule {scope} paragraph {{ align: end; indent: 9pt; }}\n\nMoved.]\n"
+        );
+        world.set_source("main.fol", &text).unwrap();
+        let (document, styles, messages) = compile(&world);
+        assert!(messages.is_empty(), "{messages:?}");
+        let key = folio::BuildKey {
+            variant: Name::new("notes"),
+            version: None,
+            target: Target::Docx,
+        };
+        let reports = folio::export_report(&world, [key]).unwrap();
+        let overrides = format!("{reports:?}").matches("ContentOverride").count();
+        (document, styles, overrides)
+    };
+    let named = build("@variant notes");
+    assert!(named.2 > 0, "the report lists the rule's formatting");
+    assert_eq!(build("@variant[audience=teacher]"), named);
+    assert_eq!(build("@target docx @variant[audience=teacher]"), named);
+    let other = build("@variant[audience=student]");
+    assert_eq!(other.2, 0);
+    assert_ne!(other.0, named.0);
 }

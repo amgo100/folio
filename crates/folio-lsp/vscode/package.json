@@ -32,6 +32,7 @@
       "properties": {
         "folio.path": {
           "type": "string",
+          "scope": "machine",
           "default": "",
           "description": "The `folio` binary. When set, it wins over $FOLIO_LSP_PATH; empty: $FOLIO_LSP_PATH, else `folio` on the PATH. The Folio output channel logs which binary started, and its version."
         },

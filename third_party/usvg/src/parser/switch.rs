@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use super::svgtree::{AId, SvgNode};
-use super::{Options, converter};
+use super::{Options, converter, folio_work};
 use crate::{Group, Node};
 
 // Full list can be found here: https://www.w3.org/TR/SVG11/feature.html
@@ -48,7 +48,8 @@ pub(crate) fn convert(
 ) -> Option<()> {
     let child = node
         .children()
-        .find(|n| is_condition_passed(*n, state.opt))?;
+        // Folio: within limits (#1814).
+        .find(|n| !folio_work::step(1) || is_condition_passed(*n, state.opt))?;
     if let Some(g) = converter::convert_group(node, state, false, cache, parent, &|cache, g| {
         converter::convert_element(child, state, cache, g);
     }) {

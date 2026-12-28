@@ -30,7 +30,8 @@ use folio_ooxml::pptx::Frame;
 use folio_ooxml::provenance::ProvenanceId;
 use folio_syntax::Span;
 
-use super::{Boxes, Render};
+use super::cx::Render;
+use super::extents::{Boxes, inner_box};
 
 /// Points per EMU.
 const PT_PER_EMU: f64 = 1.0 / 12_700.0;
@@ -79,16 +80,13 @@ pub(super) fn apply(
     }
     let settled = folio_core::pipeline::settle(db, build).clone();
     let pass = build.pass_of(db, settled);
-    let Some(lines) = folio_core::layout::lines(db, pass).as_ref() else {
-        return;
-    };
     for (_, range, count) in groups {
         let count = u32::try_from(*count).unwrap_or(u32::MAX).max(1);
         for at in range.clone() {
             let (Some(slide), Some(shown)) = (fitted.get_mut(at), steps.get(at)) else {
                 continue;
             };
-            place(slide, shown, count, &moving, (lines, boxes), size, cx);
+            place(slide, shown, count, &moving, ((db, pass), boxes), size, cx);
         }
     }
 }
@@ -100,13 +98,22 @@ fn place(
     shown: &RangeInclusive<u32>,
     count: u32,
     moving: &HashMap<Location, (&Animation, Vec<&Track>)>,
-    (lines, boxes): (&folio_core::layout::Lines, &Boxes),
+    ((db, pass), boxes): ((&dyn Db, Build<'_>), &Boxes),
     size: (i64, i64),
     cx: &mut Cx<'_, '_>,
 ) {
     let mut index = 0;
     while index < slide.shapes.len() {
-        let added = moved(slide, index, shown, count, moving, (lines, boxes), size, cx);
+        let added = moved(
+            slide,
+            index,
+            shown,
+            count,
+            moving,
+            ((db, pass), boxes),
+            size,
+            cx,
+        );
         index += 1 + added;
     }
 }
@@ -121,7 +128,7 @@ fn moved(
     shown: &RangeInclusive<u32>,
     count: u32,
     moving: &HashMap<Location, (&Animation, Vec<&Track>)>,
-    (lines, boxes): (&folio_core::layout::Lines, &Boxes),
+    ((db, pass), boxes): ((&dyn Db, Build<'_>), &Boxes),
     size: (i64, i64),
     cx: &mut Cx<'_, '_>,
 ) -> usize {
@@ -143,14 +150,15 @@ fn moved(
     if start < *shown.start() || start > count {
         return 0;
     }
-    let (Some(resolved), Some((_, _, boxed))) =
-        (lines.maths.drawing(location), boxes.get(&location))
-    else {
+    let (Some(resolved), Some((_, _, boxed))) = (
+        folio_core::layout::placed_drawing(db, pass, location),
+        boxes.get(&location),
+    ) else {
         return 0;
     };
     // An animation that changes otherwise, with sampled frames, plays them
     // as a flipbook instead (SPEC §10.3, `super::flipbook`).
-    if !animation.translates && !lines.maths.drawing_states(location).is_empty() {
+    if !animation.translates && !folio_core::layout::placed_states(db, pass, location).is_empty() {
         return 0;
     }
     let (frame, alt, image) = (*frame, picture.alt.clone(), picture.image.clone());
@@ -159,7 +167,7 @@ fn moved(
     };
     // A picture a step changes, which its step's pages draw, is left as it
     // is: its parts are not the build's.
-    if cx.render.svg_of(boxed, Some(&alt)).as_ref() != Some(&image) {
+    if cx.render.exporter.svg_of(boxed, Some(&alt)).as_ref() != Some(&image) {
         return 0;
     }
     // The click that brings the drawing into view, if one does: what moves
@@ -189,7 +197,7 @@ fn moved(
     }
     // The picture is of the drawing's box in its line, the drawing inside
     // it at `at`; EMU per point of it.
-    let at = super::inner_box(boxed, location, Point::zero()).map_or(Point::zero(), |(at, _)| at);
+    let at = inner_box(boxed, location, Point::zero()).map_or(Point::zero(), |(at, _)| at);
     let scale = (
         frame.width as f64 / boxed.size.width.to_pt().max(f64::MIN_POSITIVE),
         frame.height as f64 / boxed.size.height.to_pt().max(f64::MIN_POSITIVE),
@@ -218,7 +226,7 @@ fn moved(
     let mut fragment = boxed.clone();
     let replaced = replace(&mut fragment, location, &drawing_items(&still));
     let Some(image) = replaced
-        .then(|| cx.render.export(&fragment, &alt))
+        .then(|| cx.render.exporter.export(&fragment, &alt))
         .flatten()
     else {
         return 0;
@@ -326,6 +334,12 @@ pub(super) fn shift(slide: &mut DeckSlide, from: usize, by: usize) {
     for timeline in &mut slide.timelines {
         for timed in &mut timeline.effects {
             shift(&mut timed.target);
+        }
+    }
+    for interactive in &mut slide.interactive {
+        shift(&mut interactive.trigger);
+        for animated in interactive.clicks.iter_mut().flatten() {
+            shift(&mut animated.target);
         }
     }
 }
@@ -482,7 +496,7 @@ fn mover(
     );
     let first = alone.items.get(*items.first()?)?;
     let alt = String::new();
-    let image = cx.render.export(&fragment, &alt)?;
+    let image = cx.render.exporter.export(&fragment, &alt)?;
     let id = ProvenanceId(u32::try_from(cx.provenance.len()).ok()?);
     cx.provenance
         .push((first.provenance.span, first.provenance.location));

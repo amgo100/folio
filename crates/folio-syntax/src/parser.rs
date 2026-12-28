@@ -29,9 +29,9 @@ const MAX_DEPTH: u32 = 256;
 /// for both, so in practice only a long chain reaches it; math that deep is
 /// past the evaluator's limit of 100 rows in any case. The bound depends on
 /// nothing around the chain, only on its operands. A cut chain is an error,
-/// and the reparser parses in full an edit to a tree with an error or one
-/// that makes one (`reparser::reusable`), so an incremental reparse decides
-/// as a full parse does.
+/// and the reparser parses whole paragraphs from the top level after an edit
+/// to a tree with an error or one that makes one (`reparser::reusable`), so
+/// an incremental reparse decides as a full parse does.
 const MAX_CHAIN_HEIGHT: usize = 8 * MAX_DEPTH as usize;
 
 /// Parses a source file as top-level markup.
@@ -112,6 +112,34 @@ pub(super) fn reparse_markup(
         *at_start = p.had_newline();
     }
     (p.balanced && p.current_start() == range.end).then(|| p.finish())
+}
+
+/// Reparses top-level markup from `start`, where a paragraph break starts,
+/// until `stop` says to or to the end of the text. `nesting` is the number
+/// of brackets of the text open at `start`.
+///
+/// `stop` is asked where an expression starts after a paragraph break, with
+/// that place and the number of brackets open there. There the parser's
+/// state is that of any parse of the same text that starts an expression at
+/// the same place, but for the brackets. Unlike [`reparse_markup`], this
+/// makes no demand on the text: it may hold errors.
+pub(super) fn reparse_paragraphs(
+    text: &str,
+    start: usize,
+    mut nesting: usize,
+    mut stop: impl FnMut(usize, usize) -> bool,
+) -> Vec<SyntaxNode> {
+    let mut p = Parser::new(text, start, SyntaxMode::Markup);
+    // As in `markup_exprs` at the start of the text.
+    let mut at_start = start == 0 || p.had_newline();
+    while !p.end() {
+        if p.after_parbreak() && !p.after_empty_error() && stop(p.current_start(), nesting) {
+            break;
+        }
+        markup_expr(&mut p, at_start, &mut nesting);
+        at_start = p.had_newline();
+    }
+    p.finish()
 }
 
 /// Parses a single markup expression. This includes markup elements like text,
@@ -1529,7 +1557,9 @@ fn scoped_rule(p: &mut Parser<'_>) {
 }
 
 /// Parses a variant or target scope of a scoped rule or an overlay:
-/// `@target pptx`, `@variant slides, handout`.
+/// `@target pptx`, `@variant slides, handout`. A variant scope may also
+/// test the variant's switches (SPEC §6.1, D-1329-1):
+/// `@variant[audience=teacher]`, `@variant exam, [audience=teacher]`.
 fn rule_scope(p: &mut Parser<'_>) {
     let m = p.marker();
     p.assert(SyntaxKind::At);
@@ -1542,7 +1572,16 @@ fn rule_scope(p: &mut Parser<'_>) {
             p[m_kind].hint("a scope is `@variant name` or `@target name`");
         }
         loop {
-            p.expect(SyntaxKind::Ident);
+            if kind == "variant" && p.at(SyntaxKind::LeftBracket) {
+                // Tests with nothing between them hold together; after a
+                // space, a bracket starts a scoped rule's selector.
+                switch_test(p);
+                while p.directly_at(SyntaxKind::LeftBracket) {
+                    switch_test(p);
+                }
+            } else {
+                p.expect(SyntaxKind::Ident);
+            }
             if !p.eat_if(SyntaxKind::Comma) {
                 break;
             }
@@ -1551,6 +1590,45 @@ fn rule_scope(p: &mut Parser<'_>) {
         p.expected("`variant` or `target`");
     }
     p.wrap(m, SyntaxKind::RuleScope);
+}
+
+/// Parses a test of a variant's switch: `[audience=teacher]`. A value may be
+/// a word that is a keyword elsewhere: `[answers=none]`.
+fn switch_test(p: &mut Parser<'_>) {
+    fn word(p: &mut Parser<'_>, string: bool) {
+        if p.current().is_keyword() || p.at(SyntaxKind::Bool) {
+            p.convert_current(SyntaxKind::Ident);
+        }
+        if !string || !p.eat_if(SyntaxKind::Str) {
+            p.expect(SyntaxKind::Ident);
+        }
+    }
+
+    let m = p.marker();
+    p.with_nl_mode(AtNewline::Continue, |p| {
+        p.assert(SyntaxKind::LeftBracket);
+        word(p, false);
+        if p.eat_if(SyntaxKind::Eq) {
+            word(p, true);
+        } else {
+            p.expected("`=` and a value");
+            p.hint("a switch is tested as `[audience=teacher]`");
+        }
+        while !p.at_set(syntax_set!(
+            RightBracket,
+            LeftBrace,
+            RightBrace,
+            Semicolon,
+            Comma,
+            End
+        )) {
+            p.unexpected();
+        }
+        if !p.expect_closing_delimiter(m, SyntaxKind::RightBracket) {
+            p.balanced = false;
+        }
+    });
+    p.wrap(m, SyntaxKind::AttrSelector);
 }
 
 /// Parses an if-else conditional: `if x { y } else { z }`.
@@ -3019,6 +3097,24 @@ impl Parser<'_> {
     fn after_error(&mut self) -> bool {
         let m = self.before_trivia();
         m.0 > 0 && self.nodes[m.0 - 1].kind().is_error()
+    }
+
+    /// Whether a paragraph break stands before the current token at the level
+    /// of the nodes parsed so far, not in the markup of a node, where an
+    /// unclosed `*` or `_` keeps the one it stops at.
+    fn after_parbreak(&self) -> bool {
+        self.nodes
+            .iter()
+            .rev()
+            .take_while(|node| node.kind().is_trivia())
+            .any(|node| node.kind() == SyntaxKind::Parbreak)
+    }
+
+    /// Whether the last non-trivia node is an empty error, which an
+    /// unexpected token after it would remove ([`Self::trim_errors`]).
+    fn after_empty_error(&self) -> bool {
+        let end = self.before_trivia().0;
+        end > 0 && self.nodes[end - 1].kind().is_error() && self.nodes[end - 1].is_empty()
     }
 
     /// Produce an error that the given `thing` was expected at the position

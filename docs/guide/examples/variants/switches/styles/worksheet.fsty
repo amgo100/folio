@@ -1,0 +1,14 @@
+page { page-size: A5; }
+figure { placement: here; }
+figure.answer { display: space; rule-lines: 3; }
+figure.note { display: none; }
+
+@variant[audience=teacher] {
+  figure.note { display: block; border: 0.5pt solid; padding: 4pt; }
+}
+@variant[answers=overlay] {
+  figure.answer { display: overlay; color: #b03030; }
+}
+@variant[answers=appendix] {
+  figure.answer { display: block; }
+}

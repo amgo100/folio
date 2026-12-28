@@ -10,6 +10,10 @@ use folio::span_map::{self, Placed};
 use folio::{Fragment, FragmentItem, NodeId, Pages, Source, Target, World};
 use folio_syntax::SyntaxKind;
 
+use super::support::manifest;
+
+use super::support::pages;
+
 const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
                     margin-inner: 40mm; margin-outer: 40mm; }\n\
                     doc { font: \"Source Serif 4\", \"New Computer Modern\"; }\n\
@@ -30,18 +34,13 @@ const DOCUMENT: &str = "= Office hours\n\n\
     The end, with incomprehensibilities and characteristically flamboyant affirmations.\n";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
         .unwrap();
     world.set_source("main.fol", text).unwrap();
     world
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
 }
 
 /// What the glyphs of a document showed, by the kind of node they map to.

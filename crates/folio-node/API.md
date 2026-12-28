@@ -24,6 +24,240 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.71
+
+The caret maps (`Pages.carets`, `Typing.caret`) give an inline formula a stop
+before and after it where the text beside it gives none, as at the start or end
+of a paragraph. They list the parts of the pages' tables as `tables`, `{ page,
+box, file, start, end, copy }`, one for each page or column of text that a table
+is on: `file`, `start` and `end` are where the table is written, and `copy` tells
+which of the copies that a loop or a name makes of it. The entries of `cells`, and the lines of empty cells, name theirs
+as `table`, an index into it, by which Up and Down stay in a column. A line
+that shows only a running header or a table's repeated header row has
+`artifact`.
+
+## 0.2.70
+
+`Editor.copyMarkup(project, path, start, end, shown)` answers the markup of a
+selection, `{ lines, names }`, or `null` where it is plain text alone. `lines`
+holds the markup of each block the selection reaches into, with the bold,
+italic, linked and locally formatted text, formulas, references, notes and
+calls that the ranges `shown` say the pages show; `names`, the names it uses
+that the file defines or imports, and the sources of its wildcard imports, in
+their quotes, where they may give one. `Editor.transact` takes `{ op:
+"insertMarkup", range, lines, names?, shown? }`, which puts it in place of a
+selection or at a caret, or refuses it where it would not be what it was
+(SPEC §12.4, D-2221-1, #2027). Breaks nothing.
+
+## 0.2.69
+
+A presenter state of `PresentSession` has `cut_cascades`: how many times
+elements that bind each other's values set each other off without an end and
+were stopped, which a presenter window can warn of beside `missed_count`
+(SPEC §10.5, #2166). A session no longer keeps a record of every tick and
+input, so its memory does not grow while it runs. Breaks nothing.
+
+## 0.2.68
+
+A presenter state of `PresentSession` has `pausable`: whether the pause key
+does anything. It is false once every countdown and animation of the slide
+has ended, or where the slide has none, and a host then offers no pause
+button (SPEC §10.5, D-2027-2, #2027). `held` is false there too, and
+`pause()` does nothing. The painted page of a slide with sliders shows their
+tracks, and a slider's `rect` takes its track in (§13.5, D-2027-1). Breaks
+nothing.
+
+## 0.2.67
+
+`PresentSession.step(slide, step, named?)` and `painted(named?)` take
+`named`: with it their lists name their pictures by content hash instead of
+holding the files, and `PresentSession.picture(id)` gives the file of one, by
+the id `picturesNamed(list)` of `@folio/viewer` reads
+(`<content hash>/<format>`; SPEC §12.4, D-2121-1, #2121). Without it they
+answer as before. Breaks nothing in the addon.
+
+`@folio/present` of this version changes what its windows are sent:
+`SessionController` sends a window the file of each picture once, in a
+state's `pictures`, `painted` only where the painted page is another than the
+window's last, and no state for a tick that changes only the time (a
+presenter's running clock comes once a second). `PresentWindow` keeps what
+came (`pictures`, `paintedList`), and `<folio-slide>` draws from it. A host
+that draws the lists itself decodes them with `decode(list,
+window.pictures)` and reads `window.paintedList` instead of a state's
+`painted`. A host that hands the controller a wrapper of the session passes
+`named` on and offers `picture`; one that does not sends whole lists, as
+before.
+
+## 0.2.66
+
+Adds `PresentSession.effects(slide)`: the slide's transition, its step
+controls with their entrances, exits and emphases, and which of them hold
+each item of the display lists `step` gives, as `SlideEffects` of
+`@folio/viewer` types them. `@folio/present`'s `SessionController` sends them
+to its windows once for each slide, and `<folio-slide>` plays them when the
+deck moves forward, as `folio present` does (SPEC §11.4, #2119). With an
+older addon the windows change at once. Breaks nothing.
+
+## 0.2.65
+
+`Project.setEntry(path)` builds another content file of the project than the
+one `folio.toml` names as `project.entry`, and `setEntry(null)` that one
+again; `Project.entry()` answers the one built (SPEC §4.1, D-2097-1, #2097).
+A portable copy exported with an entry chosen holds that document and the
+files it reads, its record lists the rest as `left_out`, and an import with a
+file at one of those paths is not `ok`. `{dir}` in `[output] path` is the entry's directory in the
+project, and the default path starts `out/{dir}/`: the output of an entry in
+a directory has a new path. Breaks nothing in the API.
+
+## 0.2.63
+
+`Project.settings()` gives `office`, how Word and PowerPoint files are
+written (`editable` or `match-pdf`), and each variant's own `office`, null
+where it leaves it to the project. `Project.editSettings` takes `{ op:
+"setOffice", mode }`, which writes `[output] office` (SPEC §11.5, D-2031-1,
+#2031). Breaks nothing.
+
+## 0.2.62
+
+`Editor.transact` takes `{ op: "replaceSelection", range, text, shown?,
+objects? }`: plain text over a selection within one block, or none to delete
+it, across the edges of bold, italic, linked and locally formatted text.
+Markup whose whole text goes is deleted with it, and typed text takes the
+look of the first letter selected. `shown` lists the ranges of the selection
+that the pages show, as a caret map's segments give them: a selection that
+holds more is refused. With `objects`, formulas, references and calls it
+holds whole go too. `replaceText` deletes the markup of bold, italic or
+linked text whose last letter it takes (SPEC §12.4, D-2098-1, #2098). Breaks
+nothing.
+
+## 0.2.61
+
+`Editor.transact` takes `{ op: "replaceText", range, text }`: plain text over
+a range of text, or none to delete it, with the markup beside it kept what it
+is. Without the space, `*bold* word` becomes `#strong[bold]word`; with
+`editSource` the bold text ended nowhere (SPEC §12.4, D-2083-1, #2083). An
+edit that would add a syntax error is refused. `correction()` answers one
+such operation. The other operations keep the markup beside them too. Breaks
+nothing.
+
+## 0.2.60
+
+A project may list a package's optional stylesheets in `styles`, and a
+package may define masters (SPEC §3.4, §11.3, D-2046-1, D-2047-1, #2046,
+#2047). A rule in `masters()` carries `package`, the package that
+defines it, or `null` for the project's: a host shows such a rule read-only,
+and setting a property of a package's slide master or layout is refused with
+a message. Errors in a package's stylesheets carry the file and place
+(D-2048-1, #2048). Breaks nothing.
+
+## 0.2.59
+
+A build's caret map gives the empty body of an element that has a box on the
+page, such as a mark scheme's empty answer, a stop in that box, on a line
+with its box as `cell`, as an empty table cell's. It gives `spaces` too, the
+boxes that keep the space of content the variant leaves out, each `{ page,
+box }`: a click in one finds no stop (SPEC §12.4, D-2041-1, #2041). Breaks
+nothing.
+
+## 0.2.58
+
+Shows every page of a slide longer than its page (SPEC §11.4, D-2044-1,
+#2044). A place in a deck is a slide, a step and `part`, the page of the
+step counted from 0, as the deck manifest's pages name it: `place` and
+`next` of `PresentSession.audience()` and `presenter()`, and
+`Deck.views()`, carry it. `next()` and `previous()`, and `Deck.forward()`
+and `back()`, go through the pages as well as the steps, so a host that
+counted presses to know its step reads `place` instead. `goTo(slide, step,
+part?)` moves to a page of a step, or to the step's first place where
+`part` is left out; a page the deck does not stop at on that step gives the
+last place before that shows it.
+`painted()` and `animationFrames()` give the page shown, and
+`Deck.thumbnail(slide, step, width, part?)` that of any page. A window
+draws `step(slide, step).lists[part]`. An element on another page of the
+step than the one shown is `hidden` in both states, though its values
+still reach what binds them. Breaks nothing in a deck whose slides fit
+their pages; a host that draws `lists[0]` shows a longer slide's first page
+at each of its places until it reads `part`.
+
+## 0.2.56
+
+A build's caret map (`Pages.caret`, `caretPages`, `Typing`'s) gives `places`,
+where each table cell its pages show is written, `{ page, file, start, end,
+grid }`: the bytes between its pipes or in the brackets of its `#cell[..]`,
+and where the call of its grid starts, with which `@folio/editor` moves the
+caret from cell to cell by Tab. `insertText` takes a space at the end of a
+cell, an item, a heading or a paragraph before a blank line, and text after
+it, which it refused (SPEC §12.4, #2040). Breaks nothing.
+
+## 0.2.55
+
+Pins of pre-releases (SPEC §2.4, D-2029-1). `Project.pin()` gives
+`movable`, true where the project pins an older pre-release, and
+`Project.editSettings` takes `{ op: "pinCompiler" }`, which moves that pin
+to the addon's compiler and leaves any other. The `compiler-pin` warning
+of such a build has a fix that does the same. Breaks nothing.
+
+## 0.2.54
+
+Adds a drawing's own centre and baseline (SPEC §7.1, §9.6, #965).
+`Project.graphic` gives `center` and `baseline`, each `{ at, page, written,
+draggable }`: the point the `#draw` call gives in the drawing's units and
+where it stands on the page (a baseline's at the left of the box), or the
+middle and the foot of its box, with `written` false. `Editor.graphicEdit`
+takes `{ op: "setCenter", draw, x, y }` and `{ op: "setBaseline", draw, y }`,
+which write `center: (x, y)` and `baseline: y` on the `#draw` call at `draw`;
+refused where `draggable` is false: one written as an expression or given by a spread, or a
+drawing in a function, loop or `#let`. Breaks nothing.
+
+## 0.2.53
+
+The caret maps of some pages (#1906). `Pages.caretPages(request)` answers
+the caret map of the pages `request` asks for, as JSON text: what
+`Pages.caret` holds of them, with `pages`, the indices of the pages it is
+of. Each field of the request adds pages: `pages`, their indices; `at`
+`{ path, offset }`, the page of the stop at a byte offset or of the nearest;
+`range` `{ path, start, end }`, every page that shows text between two
+bytes; `around`, a page and the nearest page with a stop on each side of it;
+`file`, the page of the first stop of a file; `first` and `last`, the first
+and last page with a stop. `have` leaves out pages the editor has.
+`Pages.caret` is now made each time it is read, over a second for a hundred
+pages, and no longer costs `Project.pages` anything. Breaks nothing.
+
+## 0.2.52
+
+What a host must not write an output over (#1826). Each `Built` has
+`files`, every file the build read or tried to read, `{ path, kind }` with
+`kind` one of `content`, `stylesheet`, `data`, `image` and `template`, and
+`Project.filesRead()` answers the same for the evaluation of every build,
+for a host that exports one build at a time (without the images and Office
+templates that only a stylesheet names, which are in that build's `files`). A PDF that the leak check
+could not read back whole now has a `leak-unsearched` error, not a pass
+(#1841). Breaks nothing.
+
+## 0.2.51
+
+Adds switches on variants (SPEC §6.1, #1329). `Project.settings()` gives
+`switches`, each with its name and values, the default first, and each
+variant's `switches`, the value it has for every one, by name.
+`editSettings` takes `setSwitch` `{ name, values }`, `removeSwitch`
+`{ name }` and `setSwitchValue` `{ variant, switch, value }`. The fields of
+`in-variant` and `except-variant` in `inspect`, `inspectorForm` and
+`setField` include the project's switches, and completion and hover know
+them. Breaks nothing.
+
+## 0.2.50
+
+Margin notes a component or the project declares are edited on the page
+as sidenotes are (#1614, D-1334-1). `Pages.marginNotes()` lists the margin
+notes on the pages, each by its instance as `elementOf` takes it
+(`"node:instance"`), the elements whose handle drags them to another
+anchor: not a declared note a stylesheet sets in the text (`placement: here`);
+`Project.addNote` takes such a note's name, as a call writes it (`hint`),
+besides `sidenote` and `marginfigure`; and `moveNote` moves them. A
+note's anchor is never placed inside a declared note set in the margin,
+and a note the project declares is written only where its name stands for
+its declaration. Breaks nothing.
+
 ## 0.2.49
 
 `Editor.mathFormula(path, at, project?)` takes the `Project` the buffer is

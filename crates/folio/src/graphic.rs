@@ -30,7 +30,7 @@ use folio_component::{Abs, Location, Point, Rect, Target};
 use folio_core::eval::{Content, Element, Node, Value};
 use folio_core::layout::resolved::{ResolvedDrawing, ResolvedGeometry, ResolvedKind};
 use folio_core::style::Origin;
-use folio_edit::graphic::{PrimitiveSource, primitive};
+use folio_edit::graphic::{OwnPoints, PrimitiveSource, primitive};
 
 use crate::style_edit::{StyleChange, StyleEditError, format_element};
 use crate::{Failed, Name, World};
@@ -66,6 +66,26 @@ pub struct Graphic {
     /// function, loop or `#let` (`folio_edit::graphic::repeats`), whose
     /// every drawing would take them.
     pub extendable: bool,
+    /// Its own centre (SPEC §7.1), or the middle of its box where its call
+    /// gives none.
+    pub center: OwnPoint,
+    /// Its own baseline, at the left of its box, or its foot where its call
+    /// gives none.
+    pub baseline: OwnPoint,
+}
+
+/// A point of a drawing's own: its centre, or where its baseline starts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OwnPoint {
+    /// Its coordinates in the drawing's units.
+    pub at: [f64; 2],
+    /// Where it stands on the page.
+    pub page: Point,
+    /// Whether the drawing's call gives it.
+    pub written: bool,
+    /// Whether a drag can write it: the drawing's call makes it alone, and
+    /// gives the point as a literal or not at all.
+    pub draggable: bool,
 }
 
 impl Graphic {
@@ -85,9 +105,14 @@ impl Graphic {
         ]
     }
 
-    /// A point of the drawing's coordinates snapped to its grid.
+    /// A point of the drawing's coordinates snapped to its grid, a point
+    /// halfway to the line further from zero, and rounded to the four
+    /// decimal places an edit writes.
     pub fn snap(&self, [x, y]: [f64; 2]) -> [f64; 2] {
-        let snap = |v: f64, d: f64| if d > 0.0 { (v / d).round() * d } else { v };
+        let snap = |v: f64, d: f64| {
+            let v = if d > 0.0 { (v / d).round() * d } else { v };
+            (v * 10_000.0).round() / 10_000.0
+        };
         [snap(x, self.grid[0]), snap(y, self.grid[1])]
     }
 
@@ -485,6 +510,7 @@ fn part_rules(
         )
     };
     let snapshot = world.snapshot();
+    let packaged = crate::style_edit::package_sheets(world);
     // Each rule once, with the properties it sets that apply.
     let mut rules: Vec<(
         Origin,
@@ -522,6 +548,13 @@ fn part_rules(
             }
             let place = crate::diag::locate(&snapshot, selector.into())
                 .map(|l| (EcoString::from(l.path.as_str()), l.bytes));
+            // An optional stylesheet of a package, which the project
+            // cannot change.
+            if let Some((path, _)) = &place
+                && packaged.iter().any(|(sheet, _)| sheet == path)
+            {
+                continue;
+            }
             let text = place.as_ref().and_then(|(path, bytes)| {
                 world
                     .source(path)
@@ -643,11 +676,7 @@ pub fn graphic_versioned(
             variant.cloned(),
             version.cloned(),
         );
-        let resolved = folio_core::layout::lines(db, build)
-            .as_ref()?
-            .maths
-            .drawing(location)
-            .cloned()?;
+        let resolved = folio_core::layout::placed_drawing(db, build, location).cloned()?;
         let pages = folio_core::layout::pages(db, build).clone()?;
         Some((resolved, pages))
     })?
@@ -669,6 +698,13 @@ pub fn graphic_versioned(
         None => [DEFAULT_GRID, DEFAULT_GRID],
     };
     let extendable = !folio_edit::graphic::repeats(source.root(), call.clone());
+    // Set below, once the drawing's coordinates are known.
+    let unset = OwnPoint {
+        at: [0.0; 2],
+        page: origin,
+        written: false,
+        draggable: false,
+    };
     let mut graphic = Graphic {
         location,
         path: path.into(),
@@ -680,6 +716,8 @@ pub fn graphic_versioned(
         grid,
         parts: Vec::new(),
         extendable,
+        center: unset,
+        baseline: unset,
     };
     let elements = primitives(found.element);
     // A call that makes more than one element (in a loop, or a function
@@ -695,6 +733,9 @@ pub fn graphic_versioned(
     // Nor does a drawing whose call makes another drawing too (a file
     // included twice): a new part would show in both.
     graphic.extendable &= !shared(found.element.span);
+    let written =
+        folio_edit::graphic::own_points(source.root(), source.text(), graphic.call.clone());
+    own_points(&mut graphic, found.element, written);
     for item in &resolved.items {
         if item.hidden {
             continue;
@@ -761,6 +802,53 @@ pub fn graphic_versioned(
         }
     }
     Ok(Some(graphic))
+}
+
+/// Sets the own centre and baseline of `graphic`, as its `element` gives
+/// them and its call writes them.
+fn own_points(graphic: &mut Graphic, element: &Element, written: OwnPoints) {
+    let number = |v: &Value| match v {
+        Value::Int(n) => Some(*n as f64),
+        Value::Float(n) => Some(n.get()),
+        _ => None,
+    };
+    let given = match element.field("center") {
+        Some(Value::Array(xy)) => match xy.as_slice() {
+            [x, y] => number(x).zip(number(y)),
+            _ => None,
+        },
+        _ => None,
+    };
+    let frame = graphic.frame;
+    let own = |at: [f64; 2], given: bool, literal: Option<bool>| OwnPoint {
+        at,
+        page: graphic.to_page(at),
+        written: given,
+        // One the drawing has and its call does not write comes from
+        // elsewhere (`draw.with(..)`): a second would be an error.
+        draggable: graphic.extendable && literal.unwrap_or(!given),
+    };
+    let middle = graphic.from_page(Point::new(
+        frame.origin.x + frame.size.width / 2.0,
+        frame.origin.y + frame.size.height / 2.0,
+    ));
+    let center = own(
+        given.map_or(middle, |(x, y)| [x, y]),
+        given.is_some(),
+        written.center,
+    );
+    let [left, foot] = graphic.from_page(Point::new(
+        frame.origin.x,
+        frame.origin.y + frame.size.height,
+    ));
+    let given = element.field("baseline").and_then(number);
+    let baseline = own(
+        [left, given.unwrap_or(foot)],
+        given.is_some(),
+        written.baseline,
+    );
+    graphic.center = center;
+    graphic.baseline = baseline;
 }
 
 /// Where a label dragged to `point` on the page stands along its part's

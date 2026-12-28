@@ -71,24 +71,17 @@ pub struct PackageInsert {
 
 /// Reads `[affordances]`: an element's affordances per table.
 pub(super) fn read_affordances(cx: &mut Cx, table: &Table<'_>) -> Vec<Spanned<AffordanceDecl>> {
-    let mut out = Vec::new();
-    for (key, value) in table.entries() {
-        let Some(element) = name_of(cx, key.name, key.span.clone()) else {
-            continue;
-        };
-        let Some(entry) = value.table(cx, eco_format!("the affordances of `{element}`")) else {
-            continue;
-        };
+    let what = |name: &Name| eco_format!("the affordances of `{name}`");
+    table.named(cx, what, |cx, name, entry| {
+        let element = &name.v;
         entry.check_keys(cx, &["fields", "handles", "grid"]);
         let mut decl = AffordanceDecl::new(element.clone());
         if let Some(fields) = entry
             .get("fields")
             .and_then(|v| v.table(cx, eco_format!("the fields of `{element}`")))
         {
-            for (key, value) in fields.entries() {
-                if let Some(field) = read_field(cx, key.name, key.span.clone(), value) {
-                    decl = decl.with_field(field);
-                }
+            for field in fields.named(cx, |name| eco_format!("the field `{name}`"), read_field) {
+                decl = decl.with_field(field);
             }
         }
         if let Some(handles) = entry.get("handles") {
@@ -101,25 +94,16 @@ pub(super) fn read_affordances(cx: &mut Cx, table: &Table<'_>) -> Vec<Spanned<Af
         if let Some(grid) = entry.get("grid").and_then(|v| read_grid(cx, v)) {
             decl = decl.with_grid(grid);
         }
-        out.push(cx.spanned(decl, key.span.clone()));
-    }
-    out
+        Some(Spanned::new(decl, name.span))
+    })
 }
 
 /// Reads `[insert]`: an insert-menu entry per table.
 pub(super) fn read_insert(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageInsert> {
-    let mut out = Vec::new();
-    for (key, value) in table.entries() {
-        let Some(name) = name_of(cx, key.name, key.span.clone()) else {
-            continue;
-        };
-        let Some(entry) = value.table(cx, eco_format!("insert entry `{name}`")) else {
-            continue;
-        };
+    let what = |name: &Name| eco_format!("insert entry `{name}`");
+    table.named(cx, what, |cx, name, entry| {
         entry.check_keys(cx, &["label", "call"]);
-        let label = entry
-            .require(cx, "label")
-            .and_then(|v| v.parse(cx, parse_name));
+        let label = entry.parse(cx, "label", parse_name);
         let call = entry.require(cx, "call").and_then(|v| {
             v.parse(cx, |s| {
                 if s.trim().is_empty() {
@@ -130,37 +114,16 @@ pub(super) fn read_insert(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageInsert> 
                 }
             })
         });
-        let (Some(label), Some(call)) = (label, call) else {
-            continue;
-        };
-        out.push(PackageInsert {
-            name: cx.spanned(name, key.span.clone()),
-            label,
-            call,
-        });
-    }
-    out
-}
-
-fn name_of(cx: &mut Cx, text: &str, span: std::ops::Range<usize>) -> Option<Name> {
-    match parse_name(text) {
-        Ok(name) => Some(name),
-        Err(invalid) => {
-            cx.invalid(span, invalid);
-            None
-        }
-    }
+        Some(PackageInsert {
+            name,
+            label: label?,
+            call: call?,
+        })
+    })
 }
 
 /// `fields.<field>`: its widget, range, label and help.
-fn read_field(
-    cx: &mut Cx,
-    key: &str,
-    span: std::ops::Range<usize>,
-    value: &Value<'_>,
-) -> Option<FieldAffordance> {
-    let field = name_of(cx, key, span)?;
-    let entry = value.table(cx, eco_format!("the field `{field}`"))?;
+fn read_field(cx: &mut Cx, field: Spanned<Name>, entry: &Table<'_>) -> Option<FieldAffordance> {
     entry.check_keys(cx, &["widget", "min", "max", "step", "label", "help"]);
     let widget = match entry.get("widget") {
         Some(v) => {
@@ -189,8 +152,8 @@ fn read_field(
         }
     }
     let widget = match widget.as_str() {
-        "spinner" => Widget::Spinner(read_steps(cx, &entry)?),
-        "slider" => Widget::Slider(read_steps(cx, &entry)?),
+        "spinner" => Widget::Spinner(read_steps(cx, entry)?),
+        "slider" => Widget::Slider(read_steps(cx, entry)?),
         "toggle" => Widget::Toggle,
         "choice" => Widget::Choice,
         "text" => Widget::Text,
@@ -200,7 +163,7 @@ fn read_field(
         "data-file" => Widget::DataFile,
         _ => Widget::Auto,
     };
-    let mut out = FieldAffordance::new(field, widget);
+    let mut out = FieldAffordance::new(field.v, widget);
     if let Some(label) = entry.get("label").and_then(|v| v.parse(cx, parse_name)) {
         out = out.labelled(label.v);
     }
@@ -234,9 +197,7 @@ fn read_steps(cx: &mut Cx, entry: &Table<'_>) -> Option<Steps> {
 /// `[[affordances.<element>.handles]]`.
 fn read_handle(cx: &mut Cx, entry: &Table<'_>) -> Option<HandleDecl> {
     entry.check_keys(cx, &["field", "edge", "min", "max", "step", "per"]);
-    let field = entry
-        .require(cx, "field")
-        .and_then(|v| v.parse(cx, parse_name));
+    let field = entry.parse(cx, "field", parse_name);
     let edge = entry.require(cx, "edge").and_then(|v| {
         v.parse(cx, |s| match s {
             "top" => Ok(Edge::Top),
@@ -295,25 +256,8 @@ fn length(text: &str) -> Result<Abs, Invalid> {
 
 #[cfg(test)]
 mod tests {
-    use folio_syntax::FileId;
-
-    use super::super::{PackageManifest, ProjectError};
+    use super::super::package::testing::{errors, parse};
     use super::*;
-
-    const MINIMAL: &str = "[package]\nname = \"@school/house\"\nversion = \"1.2.0\"\n\
-                           folio-component = \"1\"\nedition = \"2027\"\n\n";
-
-    fn parse(extra: &str) -> Result<PackageManifest, Vec<ProjectError>> {
-        PackageManifest::parse(&format!("{MINIMAL}{extra}"), FileId::DETACHED)
-    }
-
-    fn errors(extra: &str) -> Vec<String> {
-        parse(extra)
-            .unwrap_err()
-            .into_iter()
-            .map(|e| e.message.to_string())
-            .collect()
-    }
 
     fn n(s: &str) -> Name {
         Name::new(s).unwrap()

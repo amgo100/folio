@@ -85,3 +85,11 @@
 
   #figure(class: "sketch")[A figure that names an area this layout lacks.]
 ]
+
+#slide(class: "pair")[
+  = Two columns side by side
+
+  Its title is level with the one before, on a slide that flows.
+
+  #aside[The second column.]
+]

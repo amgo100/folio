@@ -5,6 +5,8 @@
 
 use folio::{Target, World};
 
+use super::support;
+
 /// A5 with 15mm margins.
 const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
                     margin-inner: 15mm; margin-outer: 15mm; }\n\
@@ -21,19 +23,17 @@ const FIELD: &str = "field { background: #e8eef7; border-radius: 6pt; padding: 8
 fn world(style: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n[components]\nmulticol = {}\n";
-    let mut world = World::new(manifest).unwrap();
-    world
-        .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
-        .unwrap();
-    world
-        .set_source("main.fol", &format!("{DECLS}{text}"))
-        .unwrap();
-    world
+    support::match_pdf_world(
+        manifest,
+        &[
+            ("styles/main.fsty", &format!("{PAGE}{style}")),
+            ("main.fol", &format!("{DECLS}{text}")),
+        ],
+    )
 }
 
 /// Word's document part of a build, and its diagnostics.
 fn document(world: &World) -> (String, Vec<String>) {
-    use std::io::Read;
     let built = folio::compile(world, Target::Docx, None).unwrap();
     let messages = built
         .diagnostics
@@ -41,10 +41,7 @@ fn document(world: &World) -> (String, Vec<String>) {
         .map(|d| d.message.to_string())
         .collect();
     let bytes = built.output.expect("a DOCX file");
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
-    let mut file = archive.by_name("word/document.xml").unwrap();
-    let mut text = String::new();
-    file.read_to_string(&mut text).unwrap();
+    let text = support::read_part(&bytes, "word/document.xml");
     (text, messages)
 }
 
@@ -191,7 +188,9 @@ fn a_long_block_is_drawn_on_every_page() {
         .skip(1)
         .map(|rest| &rest[..rest.find('"').unwrap()])
         .collect();
-    assert_eq!(heights, ["160", "160"]);
+    // Half of what a line has beyond its text goes from the one to the
+    // other (D-1780-1).
+    assert_eq!(heights, ["95", "225"]);
     let slices = placed(&document);
     assert_eq!(slices.len(), lines.len(), "{slices:#?}");
     assert_eq!(slices[0].from, "paragraph");
@@ -216,6 +215,66 @@ fn a_long_block_is_drawn_on_every_page() {
         );
         before += count as f64;
     }
+}
+
+/// Word sets the first line of a page four fifths down an exact line, and
+/// Folio at the page's top without its half leading: what is drawn behind a
+/// block that goes on there is as much higher (#2052).
+#[test]
+fn a_slice_reaches_down_to_exact_lines() {
+    let sentence = "A step of the reasoning that runs on for several lines of the block. ";
+    let field = "field { breakable: true; line-height: 2; }\n";
+    let w = world(
+        &format!("{field}{SQUARES}"),
+        &format!("#field[\n  {}\n]\n", sentence.repeat(35)),
+    );
+    // As far below Word's last baseline as the font reaches, as in Folio.
+    let below = below_the_text(&w, 0.0);
+    assert!((below - 3.36).abs() < 0.1, "{below}");
+    // A block that starts the page holds that half inside its padding, in
+    // Folio too, and the half below its last line (D-1166-1): 20pt less the
+    // 10.36pt and 3.35pt that the font reaches above and below its baseline.
+    let w = world(
+        &format!(
+            "{field}{SQUARES}paragraph {{ space-before: 0pt; space-after: 0pt; }}\n\
+             card {{ padding: 4pt; }}\n.next {{ break-before: page; }}\n"
+        ),
+        &format!("#field[\n  #card[First.]\n\n  #card(class: \"next\")[{sentence}{sentence}]\n]\n"),
+    );
+    let below = below_the_text(&w, 4.0);
+    assert!((below - 3.36 - 3.15 - 4.0).abs() < 0.1, "{below}");
+}
+
+/// How far what is drawn behind a block on the second page reaches below
+/// Word's last baseline there, with exact lines of 20pt that start `inset`
+/// below the page's top.
+fn below_the_text(w: &World, inset: f64) -> f64 {
+    let pages = folio::pages(w, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(pages.pages.len(), 2);
+    let page = &pages.pages[1];
+    /// How far down the page's body the baselines of `fragment` stand.
+    fn baselines(fragment: &folio::Fragment, y: f64, out: &mut Vec<f64>) {
+        for (at, item) in &fragment.items {
+            match item {
+                folio::FragmentItem::Group(group) => baselines(group, y + at.y.to_pt(), out),
+                folio::FragmentItem::Text(_) => out.push(y + at.y.to_pt()),
+                _ => {}
+            }
+        }
+    }
+    let mut lines = Vec::new();
+    baselines(
+        &page.fragment,
+        -page.master.body.origin.y.to_pt(),
+        &mut lines,
+    );
+    let (first, last) = (lines[0], lines[lines.len() - 1]);
+    let (document, _) = document(w);
+    let slices = placed(&document);
+    assert_eq!(slices.len(), 2, "{slices:#?}");
+    let height = between(&slices[1].xml, "<wp:extent ", "/>");
+    let height = between(height, "cy=\"", "\"").parse::<f64>().unwrap() / 12_700.0;
+    height - (last - first + inset + 0.8 * 20.0)
 }
 
 /// The width of the text of a one-line box in Folio, against the room its
@@ -553,10 +612,12 @@ fn a_header_s_deep_corners_keep_its_text_in_the_middle() {
         .split("<w:tc>")
         .find(|c| c.contains("Key idea"))
         .unwrap();
-    // 5pt of corner above the text, 2pt of padding and 3pt more below it.
+    // 5pt of corner above the text, 2pt of padding and 3pt more below it,
+    // of which half of what the line has beyond its text moves up
+    // (D-1780-1).
     let margins = between(cell, "<w:tcMar>", "</w:tcMar>");
-    assert!(margins.contains("<w:top w:w=\"0\""), "{margins}");
-    assert!(margins.contains("<w:bottom w:w=\"100\""), "{margins}");
+    assert!(margins.contains("<w:top w:w=\"65\""), "{margins}");
+    assert!(margins.contains("<w:bottom w:w=\"35\""), "{margins}");
 }
 
 /// A header as wide as its text takes the room Word needs for its line from
@@ -653,9 +714,9 @@ fn a_corner_word_cannot_draw_in_a_row() {
     let grown = slices("field { border-radius: 14pt 14pt 4pt 4pt; }\n");
     assert_eq!(grown, (true, heights(["280", "140"])));
     let deep = slices("field { border-radius: 40pt; }\n");
-    assert_eq!(deep, (false, heights(["160", "160"])));
+    assert_eq!(deep, (false, heights(["95", "225"])));
     let clear = slices("field { background: #1f5fa840; }\n");
-    assert_eq!(clear, (false, heights(["160", "160"])));
+    assert_eq!(clear, (false, heights(["95", "225"])));
 }
 
 /// Blocks whose box Word's cells cannot take over keep the shapes drawn from

@@ -126,7 +126,9 @@ export class FolioDefinitionsElement extends PanelElement<DefinitionsPanel> {
       `${definitionText(definition)}${said}; used ${times(definition.uses)}. Edit`);
     row.addEventListener("click", () => {
       this.confirming = null;
-      model.startEdit(definition);
+      // As it is by now: an edit elsewhere may have changed it while the row was pressed.
+      const now = model.find(key);
+      if (now) model.startEdit(now);
     });
     return row;
   }

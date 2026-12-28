@@ -10,19 +10,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
-import { existsSync, readFileSync } from "node:fs";
-import { createRequire, stripTypeScriptTypes } from "node:module";
-import { join, normalize } from "node:path";
+import { join } from "node:path";
 
-const require = createRequire(import.meta.url);
-let chromium = null;
-try {
-  const playwright = require("playwright");
-  if (existsSync(playwright.chromium.executablePath())) chromium = playwright.chromium;
-} catch {
-  // No Playwright: skipped.
-}
+import { chromium, serve, sourceImports } from "../../test/browser.mjs";
 
 const here = import.meta.dirname;
 const roots = {
@@ -33,25 +23,11 @@ const roots = {
   nm: join(here, "../../../node_modules"),
 };
 
-const cm = (name, file = "dist/index.js") => [name, `/nm/${name}/${file}`];
-const imports = Object.fromEntries([
-  ["@folio/editor", "/editor/src/index.ts"],
-  ["@folio/client", "/client/index.js"],
-  ["@folio/viewer", "/viewer/index.js"],
-  ["@folio/viewer/element", "/viewer/element.js"],
-  ...["state", "view", "language", "autocomplete", "lint", "streamparser"].map((p) => cm(`@codemirror/${p}`)),
-  ...["common", "highlight", "lr"].map((p) => cm(`@lezer/${p}`)),
-  cm("style-mod", "src/style-mod.js"),
-  cm("w3c-keyname", "index.js"),
-  cm("crelt", "index.js"),
-  cm("@marijn/find-cluster-break", "src/index.js"),
-]);
-
 const MAIN = "#question(marks: 3)[\n#part[Find the force.]\n]\n\nA TODO here.\n";
 const LABELS = "= Intro <intro>\n\nSee @intro and MARK.\n";
 
 const page = `<!doctype html>
-<script type="importmap">${JSON.stringify({ imports })}</script>
+<script type="importmap">${JSON.stringify({ imports: sourceImports })}</script>
 <style>body { margin: 0; font: 14px sans-serif; --folio-panel-accent: #c00 } folio-source-pane { height: 200px }</style>
 <folio-build-switcher id="builds"></folio-build-switcher>
 <folio-diagnostics id="diagnostics"></folio-diagnostics>
@@ -160,34 +136,10 @@ const page = `<!doctype html>
   })();
 </script>`;
 
-function serveFiles() {
-  return createServer((req, res) => {
-    const url = new URL(req.url, "http://localhost");
-    if (url.pathname === "/") {
-      res.writeHead(200, { "content-type": "text/html" });
-      res.end(page);
-      return;
-    }
-    const [, root, ...rest] = url.pathname.split("/");
-    const base = roots[root];
-    const path = base && normalize(join(base, ...rest));
-    if (!path || !path.startsWith(base) || !existsSync(path)) {
-      res.writeHead(404);
-      res.end();
-      return;
-    }
-    let text = readFileSync(path, "utf8");
-    if (path.endsWith(".ts")) text = stripTypeScriptTypes(text);
-    res.writeHead(200, { "content-type": "text/javascript" });
-    res.end(text);
-  });
-}
-
 const offset = (text, needle) => new TextEncoder().encode(text.slice(0, text.indexOf(needle))).length;
 
 test("the panels draw their models, make their edits, and the source pane edits with the session", { skip: !chromium }, async () => {
-  const server = serveFiles();
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const server = await serve(page, roots);
   const browser = await chromium.launch();
   try {
     const tab = await browser.newPage();
@@ -229,6 +181,61 @@ test("the panels draw their models, make their edits, and the source pane edits 
     await tab.locator("#inspector button[aria-label='Decrease Marks']").click();
     s = await settled();
     assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
+
+    // A number typed, then stepped before the panel has read it back.
+    await marks.fill("16");
+    await tab.locator("#inspector button[aria-label='Increase Marks']").click();
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 17)["), s.core);
+    await marks.fill("7");
+    await marks.press("Enter");
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
+
+    // The panel drawn again while a number is typed: half of it is not
+    // written, and the whole is once the field is left.
+    await marks.focus();
+    await marks.fill("1");
+    await tab.evaluate(() => document.getElementById("inspector").draw());
+    s = await settled();
+    assert.equal(await marks.inputValue(), "1");
+    assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
+    await marks.fill("12");
+    await tab.evaluate(() => document.getElementById("inspector").draw());
+    // The window left, which fires the field's blur alone, leaves the field as it is.
+    await marks.evaluate((field) => field.dispatchEvent(new FocusEvent("blur")));
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
+    await marks.blur();
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 12)["), s.core);
+    await marks.fill("7");
+    await marks.press("Enter");
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
+
+    // Typed right after a step, before it is read back: what is typed stays.
+    await marks.press("ArrowUp");
+    await marks.fill("25");
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 8)["), s.core);
+    assert.equal(await marks.inputValue(), "25");
+    // Written, then stepped before it is read back.
+    await marks.press("Enter");
+    await marks.press("ArrowUp");
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 26)["), s.core);
+
+    // A number typed, then stepped by a key: stepped from what was typed, once.
+    await marks.fill("9");
+    await marks.press("ArrowUp");
+    await settled();
+    await marks.blur();
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 10)["), s.core);
+    await marks.fill("7");
+    await marks.press("Enter");
+    s = await settled();
 
     // Typing in the source pane reaches the session and the core.
     await tab.locator("#source .cm-content").click();
@@ -298,8 +305,7 @@ test("the panels draw their models, make their edits, and the source pane edits 
 });
 
 test("the source pane shares the session's undo, caret, definitions, renames and Edit source", { skip: !chromium }, async () => {
-  const server = serveFiles();
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const server = await serve(page, roots);
   const browser = await chromium.launch();
   try {
     const tab = await browser.newPage();
@@ -400,6 +406,107 @@ test("the source pane shares the session's undo, caret, definitions, renames and
     assert.equal(await tab.evaluate(() => window.panels.editSource(3, 10, 10)), null);
 
     assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
+test("a control pressed while its panel is drawn again still has its click (#1880)", { skip: !chromium }, async () => {
+  const server = await serve(page, roots);
+  const browser = await chromium.launch();
+  try {
+    const tab = await browser.newPage();
+    await tab.goto(`http://127.0.0.1:${server.address().port}/`);
+    assert.equal(await tab.evaluate(() => window.ready), true);
+    const select = (text) => tab.evaluate(async (at) => {
+      await window.session.select("main.fol", at, at);
+      return window.settled();
+    }, offset(MAIN, text));
+    const marks = async () => /marks: (\d+)/.exec((await tab.evaluate(() => window.settled())).core)[1];
+    await select("question(");
+    const more = tab.locator("#inspector button[aria-label='Increase Marks']");
+    // The inspector's model changes, and two frames pass; whether the
+    // button that was there is still the one shown.
+    const redraw = () => tab.evaluate(async () => {
+      const button = () => document.getElementById("inspector").shadowRoot.querySelector("[aria-label='Increase Marks']");
+      const was = button();
+      window.panels.inspector.changed();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return button() === was;
+    });
+    const press = async () => {
+      const box = await more.boundingBox();
+      await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await tab.mouse.down();
+    };
+    assert.equal(await redraw(), false, "nothing pressed: drawn again at once");
+
+    // A selection in a field not typed in stands, too (#2028).
+    const field = tab.locator("#inspector #field-marks");
+    const shown = await field.inputValue();
+    await field.selectText();
+    assert.equal(await redraw(), false);
+    assert.deepEqual(await field.evaluate((f) => [f.getRootNode().activeElement === f, f.selectionStart, f.selectionEnd]),
+      [true, 0, shown.length]);
+
+    await press();
+    assert.equal(await redraw(), true, "pressed: the button stays");
+    await tab.mouse.up();
+    assert.equal(await marks(), "4", "the click steps the marks");
+    assert.equal(await tab.locator("#inspector #field-marks").inputValue(), "4", "the redraw put off is made");
+    assert.equal(await redraw(), false);
+
+    // Released outside the panel, and outside the window: no click, and
+    // the panel draws again.
+    for (const [x, y] of [[2, 700], [-20, -20]]) {
+      await press();
+      assert.equal(await redraw(), true);
+      await tab.mouse.move(x, y);
+      await tab.mouse.up();
+      assert.equal(await marks(), "4");
+      assert.equal(await redraw(), false, `released at ${x}, ${y}`);
+    }
+
+    // Cancelled, as by a scroll or another window.
+    for (const type of ["pointercancel", "blur"]) {
+      await press();
+      assert.equal(await redraw(), true);
+      await tab.evaluate((t) => window.dispatchEvent(new Event(t)), type);
+      assert.equal(await redraw(), false, type);
+      await tab.mouse.up();
+      assert.equal(await marks(), "4");
+    }
+
+    // Space presses a button and clicks it once let go; the pointer moving
+    // meanwhile does not end that.
+    await more.focus();
+    await tab.keyboard.down("Space");
+    await tab.mouse.move(5, 5);
+    assert.equal(await redraw(), true);
+    await tab.keyboard.up("Space");
+    assert.equal(await marks(), "5");
+    assert.equal(await redraw(), false);
+
+    // A tap's click comes after the finger has left the screen: the
+    // redraw waits for it.
+    const cdp = await tab.context().newCDPSession(tab);
+    const at = await more.boundingBox();
+    const touchPoints = [{ x: at.x + at.width / 2, y: at.y + at.height / 2 }];
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
+    assert.equal(await redraw(), true);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    assert.equal(await marks(), "6");
+    await tab.waitForTimeout(0);
+    assert.equal(await redraw(), false, "drawn again once tapped");
+
+    // The inspector shows another element by the release: its marks, or
+    // the question's, are not stepped by a button drawn for the question.
+    await press();
+    await select("Find");
+    await tab.mouse.up();
+    assert.equal(await marks(), "6");
+    assert.equal(await tab.locator("#inspector .crumbs .current").textContent(), "part");
   } finally {
     await browser.close();
     server.close();

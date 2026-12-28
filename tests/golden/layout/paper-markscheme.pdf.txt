@@ -21,7 +21,7 @@ page 1 595.28 × 841.89, 28 line(s)
                 box (0.00, 0.00) 22.68 × 194.86 main.fol:10:2 baselines 14.97..14.97
                   text (0.00, 14.97) SourceSerif4-Bold 11.00 w 5.96 1 glyph(s) "1"
                 box (22.68, 0.00) 459.21 × 194.86 main.fol:10:2 baselines 14.97..182.70
-                  box (0.00, 0.00) 459.21 × 22.23 main.fol:11:3 baselines 14.97..14.97
+                  box (0.00, 0.00) 459.21 × 22.23 main.fol:11:3 baselines 14.97..14.97 keep penalty 10000
                     text (0.00, 14.97) SourceSerif4-Regular 11.00 w 184.56 39 glyph(s) "A ball is thrown vertically upwards at "
                     box (184.56, 5.85) 38.71 × 9.24 main.fol:11:43
                       text (0.00, 9.12) NewCMMath-Regular 11.00 w 11.00 2 glyph(s) "12"
@@ -137,7 +137,7 @@ page 1 595.28 × 841.89, 28 line(s)
                 box (0.00, 0.00) 22.68 × 284.67 main.fol:28:2 baselines 14.97..14.97
                   text (0.00, 14.97) SourceSerif4-Bold 11.00 w 5.96 1 glyph(s) "2"
                 box (22.68, 0.00) 459.21 × 284.67 main.fol:28:2 baselines 14.97..272.51
-                  box (0.00, 0.00) 459.21 × 44.46 main.fol:29:3 baselines 14.97..37.20
+                  box (0.00, 0.00) 459.21 × 44.46 main.fol:29:3 baselines 14.97..37.20 keep penalty 10000
                     text (0.00, 14.97) SourceSerif4-Regular 11.00 w 89.25 18 glyph(s) "A trolley of mass "
                     box (89.25, 7.34) 27.34 × 9.90 main.fol:29:22
                       text (0.00, 7.63) NewCMMath-Regular 11.00 w 14.06 3 glyph(s) "2.0"
@@ -268,7 +268,7 @@ page 2 595.28 × 841.89, 6 line(s)
                 box (0.00, 0.00) 22.68 × 65.26 main.fol:53:2 baselines 14.97..14.97
                   text (0.00, 14.97) SourceSerif4-Bold 11.00 w 5.96 1 glyph(s) "3"
                 box (22.68, 0.00) 459.21 × 65.26 main.fol:53:2 baselines 14.97..53.10
-                  box (0.00, 0.00) 459.21 × 22.23 main.fol:54:3 baselines 14.97..14.97
+                  box (0.00, 0.00) 459.21 × 22.23 main.fol:54:3 baselines 14.97..14.97 keep penalty 10000
                     text (0.00, 14.97) SourceSerif4-Regular 11.00 w 170.56 35 glyph(s) "State Newton’s third law of motion."
                   box (0.00, 27.73) 459.21 × 37.53 main.fol:55:4 baselines 25.37..25.37
                     box (0.00, 0.00) 459.21 × 37.53 main.fol:55:4 baselines 25.37..25.37

@@ -1,0 +1,5 @@
+== Activity: a trolley on a ramp
+
+#image("../assets/ramp.svg", alt: "A trolley on a ramp", width: 40%)
+
+Release the trolley from rest and measure its speed at the foot of the ramp.

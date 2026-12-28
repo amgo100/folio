@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MessageChannel, settle } from "./channel.mjs";
+import { slideList } from "./lists.mjs";
 
 import { LeakError, PresentWindow, SessionController } from "../src/index.ts";
 
@@ -314,5 +315,222 @@ test("a paint no longer counts once a view it draws changes", async () => {
   port.postMessage({ type: "frame", seq: repainted, took: 5000, painted: true });
   await settle();
   assert.ok(core.log.includes("frame 5000"));
+  controller.close();
+});
+
+test("a slide's effects come once, and only a move to the next place plays them", async () => {
+  const core = fakeCore();
+  const { presenter } = core;
+  const places = [{ slide: 0, step: 1 }, { slide: 0, step: 2 }, { slide: 1, step: 1 }];
+  core.effects = (slide) => ({ slide });
+  core.presenter = () => {
+    const state = presenter();
+    const at = places.findIndex((p) => p.slide === state.place.slide && p.step === state.place.step);
+    return { ...state, next: places[at + 1] ?? null };
+  };
+  const controller = new SessionController(core);
+  const got = [];
+  const open = (attach, id) => {
+    const channel = new MessageChannel();
+    attach.call(controller, channel.port1);
+    const w = new PresentWindow(channel.port2);
+    w.subscribe((m) => m.type === "state" && got.push([id, m.forward, m.effects]));
+    return w;
+  };
+  const audience = open(controller.attachAudience, "a");
+  const moved = async (command) => {
+    got.length = 0;
+    if (command) controller.command(command);
+    await settle();
+    return got.splice(0);
+  };
+  assert.deepEqual(await moved(), [["a", false, { slide: 0 }]]);
+  const next = { type: "next" };
+  assert.deepEqual(await moved(next), [["a", true, undefined]]);
+  assert.deepEqual(audience.effects, { slide: 0 });
+  // One that joins has the slide's effects for the moves after.
+  open(controller.attachPresenter, "p");
+  assert.deepEqual((await moved()).filter(([id]) => id === "p"), [["p", false, { slide: 0 }]]);
+  assert.deepEqual(await moved(next), [["a", true, { slide: 1 }], ["p", true, { slide: 1 }]]);
+  // Back, and a jump past the next place.
+  assert.deepEqual(await moved({ type: "goTo", slide: 0, step: 1 }),
+    [["a", false, { slide: 0 }], ["p", false, { slide: 0 }]]);
+  assert.deepEqual(await moved({ type: "goTo", slide: 1, step: 1 }),
+    [["a", false, { slide: 1 }], ["p", false, { slide: 1 }]]);
+  // A jump the host marks as a move forward plays, also past the next
+  // place; one back, or to the place shown, does not.
+  const goTo = (slide, step) => ({ type: "goTo", slide, step, forward: true });
+  const forward = async (command) => (await moved(command)).map(([, on]) => on);
+  assert.deepEqual(await forward(goTo(0, 1)), [false, false]);
+  assert.deepEqual(await forward(goTo(1, 1)), [true, true]);
+  assert.deepEqual(await forward(goTo(1, 1)), [undefined, undefined]);
+  assert.deepEqual(await forward({ type: "goTo", slide: 0, step: 1 }), [false, false]);
+  assert.deepEqual(await forward({ type: "goTo", slide: 1, step: 1 }), [false, false]);
+  // A state that keeps the place says nothing of a move.
+  assert.deepEqual(await moved({ type: "blank", on: true }), [["a", undefined, undefined], ["p", undefined, undefined]]);
+  // A core from before host API 0.2.66 has none.
+  delete core.effects;
+  controller.command({ type: "goTo", slide: 0, step: 1 });
+  await settle();
+  assert.equal(audience.effects, null);
+  controller.close();
+});
+
+test("a step that cannot be laid out once is sent with the next state", async () => {
+  const core = fakeCore();
+  const { presenter, step } = core;
+  core.presenter = () => {
+    const state = presenter();
+    return { ...state, next: state.place.slide === 0 ? { slide: 1, step: 1 } : null };
+  };
+  const controller = new SessionController(core);
+  const channel = new MessageChannel();
+  controller.attachPresenter(channel.port1);
+  const w = new PresentWindow(channel.port2);
+  await settle();
+  let failing = true;
+  core.step = (slide, at) => {
+    if (slide === 1 && failing) throw new Error("not now");
+    return step(slide, at);
+  };
+  try {
+    controller.command({ type: "next" });
+  } catch {
+    // The host hears of it.
+  }
+  await settle();
+  failing = false;
+  controller.tick(1);
+  await settle();
+  assert.deepEqual(w.state.state.place, { slide: 0, step: 2 });
+  assert.deepEqual([...w.step.lists[0]], [0, 2]);
+  assert.deepEqual([...w.nextStep.lists[0]], [1, 1]);
+  controller.close();
+});
+
+test("a page of a step is a place of its own", async () => {
+  // A slide longer than its page (#2044): the lists of its step come with
+  // each of its places, and `goTo` names the page.
+  const core = fakeCore();
+  let part = 0;
+  const { audience, step } = core;
+  core.step = (slide, at) => ({ ...step(slide, at), lists: [new Uint8Array([0]), new Uint8Array([1])] });
+  core.goTo = (_slide, _step, to = 0) => (part === to ? false : ((part = to), true));
+  core.audience = () => ({ ...audience(), place: { slide: 0, step: 1, part } });
+  const controller = new SessionController(core);
+  const a = new MessageChannel();
+  controller.attachAudience(a.port1);
+  const w = new PresentWindow(a.port2);
+  await settle();
+  w.send({ type: "goTo", slide: 0, step: 1, part: 1 });
+  await settle();
+  assert.deepEqual(w.state.state.place, { slide: 0, step: 1, part: 1 });
+  assert.deepEqual([...w.step.lists[w.state.state.place.part]], [1]);
+  w.send({ type: "goTo", slide: 0, step: 1 });
+  await settle();
+  assert.equal(w.state.state.place.part, 0);
+  controller.close();
+});
+
+test("a window is sent each picture once, and what is painted only when it changes", async () => {
+  const core = fakeCore();
+  const [a, b] = ["00000000000000aa", "00000000000000bb"];
+  const list = (picture, x = 0) => Uint8Array.from(slideList(x, undefined, picture));
+  const asked = [];
+  core.picture = (id) => (asked.push(id), new Uint8Array([parseInt(id.slice(14, 16), 16)]));
+  core.step = (slide) => ({ width: 100, height: 50, lists: [list(slide === 0 ? a : b)] });
+  const controller = new SessionController(core);
+  const open = (attach) => {
+    const channel = new MessageChannel();
+    attach.call(controller, channel.port1);
+    const w = new PresentWindow(channel.port2);
+    const got = [];
+    w.subscribe((m) => got.push(m));
+    return { w, take: async () => (await settle(), got.splice(0)) };
+  };
+  const audience = open(controller.attachAudience);
+  const [first] = await audience.take();
+  assert.deepEqual(Object.keys(first.pictures), [`${a}/1`]);
+  assert.equal(first.painted, null);
+
+  // Painted over the same picture: the list alone, and once.
+  core.state.painted = list(a, 50);
+  controller.tick(1000);
+  const [painted] = await audience.take();
+  assert.equal(painted.pictures, undefined);
+  assert.deepEqual([...audience.w.paintedList], [...core.state.painted]);
+  core.state.painted = list(a, 50);
+  controller.tick(2000);
+  assert.deepEqual(await audience.take(), [], "a tick that changes only the time sends nothing");
+  controller.command({ type: "blank", on: true });
+  const [blanked] = await audience.take();
+  assert.equal("painted" in blanked, false);
+
+  // No longer painted: the window is told.
+  core.state.painted = null;
+  controller.tick(3000);
+  assert.equal((await audience.take())[0].painted, null);
+  assert.equal(audience.w.paintedList, null);
+
+  // Another slide's picture, and back to one the window has.
+  controller.command({ type: "goTo", slide: 1, step: 1 });
+  assert.deepEqual(Object.keys((await audience.take())[0].pictures), [`${b}/1`]);
+  controller.command({ type: "goTo", slide: 0, step: 1 });
+  assert.equal((await audience.take())[0].pictures, undefined);
+  assert.deepEqual([...audience.w.pictures.keys()], [`${a}/1`, `${b}/1`]);
+  assert.equal(asked.length, 2);
+
+  // One that joins later gets what it needs and no more.
+  const late = open(controller.attachPresenter);
+  const state = (await late.take()).find((m) => m.type === "state");
+  assert.deepEqual(Object.keys(state.pictures), [`${a}/1`]);
+  controller.close();
+});
+
+test("a presenter's running clock comes once a second", async () => {
+  const controller = new SessionController(fakeCore());
+  const channel = new MessageChannel();
+  controller.attachPresenter(channel.port1);
+  const w = new PresentWindow(channel.port2);
+  controller.command({ type: "next" });
+  await settle();
+  const seen = [];
+  w.subscribe((m) => seen.push(m.clock.elapsed));
+  for (let t = 1; t <= 25; t++) controller.tick(t * 100_000);
+  await settle();
+  assert.deepEqual(seen, [1_000_000, 2_000_000]);
+  controller.close();
+});
+
+test("what a window missed while a step failed is sent with a later tick", async () => {
+  // The slide painted for a place whose lists could not be laid out.
+  const core = fakeCore();
+  const { step } = core;
+  const controller = new SessionController(core);
+  const channel = new MessageChannel();
+  controller.attachAudience(channel.port1);
+  const w = new PresentWindow(channel.port2);
+  await settle();
+  core.step = () => { throw new Error("not now"); };
+  core.state.painted = new Uint8Array([7]);
+  assert.throws(() => controller.command({ type: "next" }), /not now/);
+  core.step = step;
+  controller.tick(1);
+  await settle();
+  assert.deepEqual([...w.paintedList], [7]);
+  assert.deepEqual([...w.step.lists[0]], [0, 2]);
+  controller.close();
+});
+
+test("a core that gives no pictures is asked for whole lists", () => {
+  const core = fakeCore();
+  const { painted, step } = core;
+  const asked = [];
+  core.step = (slide, at, named) => (asked.push(named), step(slide, at));
+  core.painted = (named) => (asked.push(named), painted());
+  const controller = new SessionController(core);
+  controller.attachPresenter(new MessageChannel().port1);
+  controller.command({ type: "next" });
+  assert.ok(asked.length >= 4 && asked.every((named) => named === false));
   controller.close();
 });

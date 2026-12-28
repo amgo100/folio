@@ -250,20 +250,20 @@ Answer *all* questions. The marks for each part are shown in brackets.
 
 *Data.* The acceleration of free fall is $g = qty(9.81, "m s^-2")$ and the elementary charge is $e = qty(1.60e-19, "C")$.#footnote[Values are given to three significant figures, which is enough for every question in this paper.]
 
-*Uniformly accelerated motion*
+== Uniformly accelerated motion
 
 $ v &= u + a t <eq:v> \
   s &= u t + 1/2 a t^2 <eq:s> \
   v^2 &= u^2 + 2 a s <eq:v2> \
   s &= 1/2 (u + v) t <eq:s2> $
 
-*Forces and work*
+== Forces and work
 
 $ vec(F) = m vec(a) <eq:newton> $
 
 $ W = F s cos theta <eq:work> $
 
-*Electricity*
+== Electricity
 
 $ R = (rho L) / A <eq:rho> $
 
@@ -271,7 +271,7 @@ $ epsilon = I (R + r) <eq:emf> $
 
 $ Delta Q = I Delta t <eq:charge> $
 
-*Waves*
+== Waves
 
 $ v = f lambda <eq:wave> $
 

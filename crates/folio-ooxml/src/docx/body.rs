@@ -11,6 +11,7 @@ use super::styles::{BuiltinStyle, FontRef, ParagraphFormat, RunFormat};
 use super::tables::{RowMerge, Table};
 use crate::content::Picture;
 use crate::media::{Media, write_blip};
+use crate::omml::{Enlarge, RunLook, RunSize};
 pub use crate::omml::{Math, PositionTab};
 use crate::opc::{Error, Package, PartId};
 use crate::provenance::{Emitted, ProvenanceLog};
@@ -78,6 +79,11 @@ pub(crate) struct Out<'a> {
     /// The section that each block of the body ends, but the last
     /// section, by the block's index.
     pub(crate) ends: &'a dyn Fn(usize) -> Option<usize>,
+    /// The empty section after each block of the body, if any
+    /// ([`super::Docx::kept_sections`]).
+    pub(crate) empty: &'a dyn Fn(usize) -> Option<usize>,
+    /// Writes the properties of a section.
+    pub(crate) section: &'a dyn Fn(&mut XmlWriter, usize),
     /// Writes the properties of a paragraph that ends a section.
     pub(crate) ending: &'a dyn Fn(&mut XmlWriter, &Paragraph, usize),
 }
@@ -101,6 +107,10 @@ pub(crate) fn write_blocks(
                     write_paragraph(w, &Paragraph::default(), ends, out)?;
                 }
             }
+        }
+        if let Some(section) = (out.empty)(index) {
+            write_empty_paragraph(w, |w| (out.section)(w, section));
+            out.paragraph += 1;
         }
     }
     Ok(())
@@ -129,7 +139,8 @@ fn write_paragraph(
         Some(section) => (out.ending)(w, paragraph, section),
         None => write_paragraph_props(w, paragraph),
     }
-    for inline in &paragraph.content {
+    let alone = alone_on_lines(&paragraph.content);
+    for (at, inline) in paragraph.content.iter().enumerate() {
         match inline {
             Inline::Run(run) => {
                 write_run(w, &run.text, &run.format);
@@ -180,6 +191,9 @@ fn write_paragraph(
                 );
             }
             Inline::Math(math) => {
+                if alone.contains(&at) {
+                    write_beside(w, math);
+                }
                 if let Some(text) = write_math(w, math) {
                     out.log
                         .record(out.part, index, Emitted::Run(text), math.provenance);
@@ -293,9 +307,10 @@ pub enum Inline {
 }
 
 /// Writes an empty paragraph with no space around it, a twentieth of a
-/// point tall, which only holds the section after a last set of columns
-/// (SPEC §13.2).
-pub(crate) fn write_empty_paragraph(w: &mut XmlWriter) {
+/// point tall, which only holds the empty section after a set of columns
+/// (SPEC §13.2), whose properties `section` writes where it is not the
+/// document's last.
+pub(crate) fn write_empty_paragraph(w: &mut XmlWriter, section: impl FnOnce(&mut XmlWriter)) {
     w.start("w:p", &[]);
     w.start("w:pPr", &[]);
     w.empty(
@@ -310,6 +325,7 @@ pub(crate) fn write_empty_paragraph(w: &mut XmlWriter) {
     w.start("w:rPr", &[]);
     w.empty("w:sz", &[("w:val", "2")]);
     w.end("w:rPr");
+    section(w);
     w.end("w:pPr");
     w.end("w:p");
 }
@@ -381,7 +397,92 @@ pub(crate) fn write_math(w: &mut XmlWriter, math: &MathRun) -> Option<String> {
         vert: None,
         ..math.format.clone()
     };
-    crate::omml::write_numbered(w, &math.math, &math.numbers, &|w, _| format.write(w, None))
+    // Its weight is the formula's own, which bold text around it does not
+    // change (D-2056-1).
+    let format = |look: RunLook| RunFormat {
+        bold: match math.math.bold {
+            true => Some(look.bold),
+            false => format.bold.map(|_| look.bold),
+        },
+        ..format.clone()
+    };
+    // The larger parts of an inline formula in display style have a size
+    // of their own, which stays when the text's style changes (D-1333-3).
+    let base = match math.math.enlarge {
+        Some(Enlarge::Word(size)) => math.format.size.or(Some(size)),
+        _ => None,
+    };
+    crate::omml::write_numbered(
+        w,
+        &math.math,
+        &math.numbers,
+        &|w, look| match (look.size, base) {
+            (RunSize::Text, _) | (_, None) => format(look).write(w, None),
+            (size, Some(base)) => RunFormat {
+                // The largest type Word has: 1638pt.
+                size: Some(size.of(base).min(3276)),
+                ..format(look)
+            }
+            .write(w, None),
+        },
+    )
+}
+
+/// Where in a paragraph's content each line starts that holds inline
+/// formulas and nothing else: the place of its first formula. Word sets
+/// such a formula as a display, at full size and centred, whatever the
+/// paragraph's alignment (measured, #1892). A line here ends at a line
+/// break or with the paragraph; what is anchored at the paragraph,
+/// bookmarks and comments are not on the line.
+pub(crate) fn alone_on_lines(content: &[Inline]) -> Vec<usize> {
+    let mut alone = Vec::new();
+    // The first formula of the line, and whether it holds anything else.
+    let (mut first, mut other) = (None, false);
+    for (at, inline) in content.iter().enumerate() {
+        match inline {
+            Inline::Math(math) if !math.paragraph && !math.display => {
+                first = first.or(Some(at));
+            }
+            Inline::Run(run) => {
+                for (i, line) in run.text.split('\n').enumerate() {
+                    if i > 0 {
+                        alone.extend(first.take().filter(|_| !other));
+                        other = false;
+                    }
+                    other |= !line.is_empty();
+                }
+            }
+            Inline::ClearBreak => {
+                alone.extend(first.take().filter(|_| !other));
+                other = false;
+            }
+            Inline::Field(field) => other |= !field.result.is_empty(),
+            Inline::Mark(_) | Inline::Anchored(_) => {}
+            Inline::Math(_)
+            | Inline::Picture(_)
+            | Inline::FormattedPicture(..)
+            | Inline::Drawing(_)
+            | Inline::Note(_)
+            | Inline::PositionTab(_) => other = true,
+        }
+    }
+    alone.extend(first.filter(|_| !other));
+    alone
+}
+
+/// Writes the zero-width space beside a formula that is alone on its line
+/// ([`alone_on_lines`]): text that shows nothing, which keeps the formula
+/// inline in Word (SPEC §8.3, D-1892-1). It is in the format of the text
+/// the formula stands in, less what would show.
+pub(crate) fn write_beside(w: &mut XmlWriter, math: &MathRun) {
+    let format = RunFormat {
+        shading: None,
+        border: None,
+        tracking: None,
+        vert: None,
+        ..math.format.clone()
+    };
+    write_run(w, "\u{200B}", &format);
 }
 
 /// The font Word sets equations in.
@@ -455,7 +556,11 @@ pub(crate) fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph) {
     let styled = paragraph.style != "Normal";
     let mark = match paragraph.stays && !paragraph.run_in {
         true => shared_format(&paragraph.content),
-        false => RunFormat::default(),
+        // A list's number stands as high as text that is all raised.
+        false => RunFormat {
+            position: shared_format(&paragraph.content).position,
+            ..RunFormat::default()
+        },
     };
     if !styled && paragraph.format.is_empty() && !paragraph.run_in && mark.is_empty() {
         return;

@@ -5,15 +5,16 @@
 //! hold as many lines as Folio's and a formula or picture taller than the
 //! text makes its line taller instead of being clipped.
 
-use std::io::{Cursor, Read};
-
 use folio::{Name, Target, World};
+
+use super::support::{self, baselines, word_style as style};
 
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.notes]\ntargets = [\"pdf\", \"docx\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "styles/main.fsty",
@@ -35,26 +36,8 @@ fn notes() -> Name {
 fn compile(world: &World) -> (String, String) {
     let compiled = folio::compile(world, Target::Docx, Some(&notes())).unwrap();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut read = |name: &str| {
-        let mut file = archive.by_name(name).unwrap();
-        let mut data = String::new();
-        file.read_to_string(&mut data).unwrap();
-        data
-    };
+    let read = |name: &str| support::read_part(&bytes, name);
     (read("word/document.xml"), read("word/styles.xml"))
-}
-
-/// The baselines of the glyph runs of a page, from the top.
-fn baselines(fragment: &folio::Fragment, y: f64, out: &mut Vec<f64>) {
-    for (pos, item) in &fragment.items {
-        let y = y + pos.y.to_pt();
-        match item {
-            folio::FragmentItem::Group(group) => baselines(group, y, out),
-            folio::FragmentItem::Text(_) => out.push(y),
-            _ => {}
-        }
-    }
 }
 
 /// The distances between the distinct baselines of the first page of
@@ -84,15 +67,6 @@ fn at_least(spacing: &str) -> u32 {
     assert!(spacing.contains(r#"w:lineRule="atLeast""#), "{spacing}");
     let (_, rest) = spacing.split_once(r#"w:line=""#).expect("a line");
     rest.split_once('"').unwrap().0.parse().unwrap()
-}
-
-/// The `w:style` element of a style id in `styles.xml`.
-fn style<'a>(styles: &'a str, id: &str) -> &'a str {
-    let start = styles
-        .find(&format!(r#"w:styleId="{id}""#))
-        .unwrap_or_else(|| panic!("no style {id}: {styles}"));
-    let end = start + styles[start..].find("</w:style>").expect("a closed style");
-    &styles[start..end]
 }
 
 const TEXT: &str = "A paragraph long enough to break across several lines in Folio's \

@@ -47,16 +47,21 @@ pub(crate) fn render(
             x_scale.min(y_scale)
         };
 
+        // Folio: fewer pixels still where the filters of the drawing would
+        // together take more work than Folio allows (Folio's SPEC §14.3).
+        let max_work = process_context.filter_work.group_scale(group)? as f32;
+
         // Take whichever is smaller.
-        scale.min(max_scale)
+        scale.min(max_scale).min(max_work)
     };
 
     let pixmap_size = Size::from_wh(
         layer_bbox.width() * raster_scale,
         layer_bbox.height() * raster_scale,
     )?;
-    let width = pixmap_size.width().round() as u32;
-    let height = pixmap_size.height().round() as u32;
+    // Folio: at least a pixel, so that a thin shape is not left out.
+    let width = (pixmap_size.width().round() as u32).max(1);
+    let height = (pixmap_size.height().round() as u32).max(1);
 
     let mut pixmap = tiny_skia::Pixmap::new(width, height)?;
 

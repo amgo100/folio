@@ -62,7 +62,7 @@
         <w:t xml:space="preserve">1. </w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Newton's laws</w:t>
+        <w:t xml:space="preserve">Newton’s laws</w:t>
       </w:r>
       <w:r>
         <w:tab/>
@@ -517,7 +517,7 @@
                   <wp:posOffset>3348000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>291236</wp:posOffset>
+                  <wp:posOffset>297053</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1008000" cy="377647"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -593,16 +593,26 @@
           <m:sup/>
           <m:e>
             <m:r>
+              <m:rPr>
+                <m:sty m:val="bi"/>
+              </m:rPr>
               <w:rPr>
                 <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:b/>
+                <w:bCs/>
               </w:rPr>
               <m:t xml:space="preserve">F</m:t>
             </m:r>
           </m:e>
         </m:nary>
         <m:r>
+          <m:rPr>
+            <m:sty m:val="b"/>
+          </m:rPr>
           <w:rPr>
             <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:b/>
+            <w:bCs/>
           </w:rPr>
           <m:t xml:space="preserve">=0</m:t>
         </m:r>
@@ -771,7 +781,7 @@
           <w:numId w:val="2"/>
         </w:numPr>
         <w:spacing w:after="100"/>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="300" w:left="600"/>
         <w:rPr>
           <w:vanish/>
           <w:specVanish/>
@@ -827,7 +837,7 @@
     <w:p>
       <w:pPr>
         <w:spacing w:before="180"/>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="300" w:left="600"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -856,7 +866,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="2"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="300" w:left="600"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A list cannot start with a heading, so this one is a block of its own.</w:t>
@@ -1507,6 +1517,6 @@
   </w:p>
 </w:ftr>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-362 bytes, sha256 b2c9d8e0c1baf2f72735bd72e53e775591538633ded209497b809a744d96bda4
+234 bytes, sha256 c4d8a3380000db103e037507a8fbcfaa878c88d0c7724a724c84baac4bb6d9f7
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 311 bytes, sha256 604e65f6ecd270b35f6e795b6fad4973049f4bfdb1a8973f0897a5311dadd816

@@ -16,8 +16,9 @@ impl FontData {
         Self(Arc::new(data))
     }
 
-    /// Data held by something else, such as a memory map.
-    pub(crate) fn from_owner(owner: impl AsRef<[u8]> + Send + Sync + 'static) -> Self {
+    /// Data held by something else, such as a memory map, shared and not
+    /// copied.
+    pub fn from_owner(owner: impl AsRef<[u8]> + Send + Sync + 'static) -> Self {
         Self(Arc::new(owner))
     }
 }

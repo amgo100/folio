@@ -26,6 +26,7 @@ const TEXT: &str = "#doc(title: [Forces])\n\n= Newton's laws\n\nA resultant forc
 
 fn world(styles: &str, template: Option<Vec<u8>>) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("styles/main.fsty", styles).unwrap();
     world
         .set_source("styles/plain.fsty", "doc { docx-template: none; }\n")
@@ -188,26 +189,47 @@ fn world_outside() -> World {
     )
 }
 
-#[test]
-fn macros_are_left_out_with_a_warning() {
+/// The template with a part added, or in place of its own of that name.
+fn school_with(part: &str, bytes: &[u8]) -> Vec<u8> {
     let mut archive = zip::ZipArchive::new(Cursor::new(school())).unwrap();
     let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).unwrap();
         let name = entry.name().unwrap().into_owned();
+        if name == part {
+            continue;
+        }
         let mut data = Vec::new();
         entry.read_to_end(&mut data).unwrap();
-        out.start_file(name, zip::write::SimpleFileOptions::default())
-            .unwrap();
+        out.start_file(name, options).unwrap();
         out.write_all(&data).unwrap();
     }
-    out.start_file(
-        "word/vbaProject.bin",
-        zip::write::SimpleFileOptions::default(),
-    )
-    .unwrap();
-    out.write_all(b"macros").unwrap();
-    let file = out.finish().unwrap().into_inner();
+    out.start_file(part, options).unwrap();
+    out.write_all(bytes).unwrap();
+    out.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_template_that_reaches_outside_the_document_is_an_error() {
+    let header = r#"<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:fldSimple w:instr="INCLUDEPICTURE &quot;http://tracker.example/x.png&quot;"/></w:p></w:hdr>"#;
+    let file = school_with("word/header1.xml", header.as_bytes());
+    let (parts, diagnostics) = compile(&world(STYLES, Some(file)), "sheet", Target::Docx);
+    assert_eq!(
+        errors(&diagnostics, "docx-template"),
+        [
+            "cannot use the template `templates/school.dotx`: the template's part \
+             `word/header1.xml` reaches outside the document: a field that reads another file \
+             or address (`INCLUDEPICTURE`)"
+        ]
+    );
+    // The document is written with Folio's own styles.
+    assert!(!parts.iter().any(|(_, xml)| xml.contains("tracker.example")));
+}
+
+#[test]
+fn macros_are_left_out_with_a_warning() {
+    let file = school_with("word/vbaProject.bin", b"macros");
     let (parts, diagnostics) = compile(&world(STYLES, Some(file)), "sheet", Target::Docx);
     assert_eq!(
         diagnostics
@@ -384,4 +406,174 @@ fn a_shifted_frame_counts_from_the_templates_indent() {
     let style = &styles[at..at + styles[at..].find("</w:style>").unwrap()];
     assert!(style.contains(r#"<w:ind w:right="1"/>"#), "{style}");
     assert!(!style.contains("w:pBdr"), "{style}");
+}
+
+#[test]
+fn padding_counts_from_the_templates_indent() {
+    // The template's `question` as a base of a style that stands in: 30pt
+    // further in than the template's own paragraphs (D-1752-1).
+    let text = "#element note() { kind: block }\n\n#note[One.]\n\n#note(class: \"in\")[Two.]\n";
+    let styles = "note { export-name: \"question\"; }\n.in { padding-start: 30pt; }\n";
+    let mut world = world(&format!("{STYLES}{styles}"), Some(school()));
+    world.set_source("main.fol", text).unwrap();
+    let (parts, _) = compile(&world, "sheet", Target::Docx);
+    let sheet = part(&parts, "word/styles.xml");
+    let left = |style: &str| -> i32 {
+        let ind = style.split_once("<w:ind ").map(|(_, i)| i);
+        let value = ind.and_then(|i| i.split("/>").next()?.split_once("w:left=\""));
+        value.map_or(0, |(_, v)| v.split('"').next().unwrap().parse().unwrap())
+    };
+    let from = |at: usize| &sheet[at..at + sheet[at..].find("</w:style>").unwrap()];
+    let own = from(sheet.find(r#"w:styleId="SchoolQuestion""#).unwrap());
+    let inner = from(
+        sheet
+            .find(r#"<w:basedOn w:val="SchoolQuestion"/>"#)
+            .unwrap(),
+    );
+    assert_eq!(left(inner), left(own) + 600, "{own}\n{inner}");
+}
+
+/// A style less far in than its base stays at the template's edge, not in
+/// the margin before it (D-1752-1).
+#[test]
+fn less_padding_than_the_base_does_not_pass_the_templates_edge() {
+    let text = "#element note() { kind: block }\n\n#note[One.]\n\n#note[Two.]\n\n\
+                #note(class: \"out\")[Three.]\n";
+    let styles = "note { export-name: \"question\"; padding-start: 30pt; }\n\
+                  .out { padding-start: 5pt; }\n";
+    let mut world = world(&format!("{STYLES}{styles}"), Some(school()));
+    world.set_source("main.fol", text).unwrap();
+    let (parts, _) = compile(&world, "sheet", Target::Docx);
+    for name in ["word/styles.xml", "word/document.xml"] {
+        assert!(!part(&parts, name).contains("w:left=\"-"), "{name}");
+    }
+}
+
+#[test]
+fn a_frame_in_a_style_of_the_templates_stays_words() {
+    // The template's style would stand for the one that sets the text in
+    // from shapes behind it (D-1767-1).
+    let text = "#element method() { kind: block\n body: blocks }\n\
+                #method[One.\n\n$ a = b $\n\nTwo.]\n";
+    for (name, drawn) in [("Question", false), ("Method", true)] {
+        let styles = format!(
+            "{STYLES}method {{ border: 1pt solid #112233; padding: 6pt; export-name: \"{name}\"; }}\n"
+        );
+        let mut world = world(&styles, Some(school()));
+        world.set_source("main.fol", text).unwrap();
+        let (parts, diagnostics) = compile(&world, "sheet", Target::Docx);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let body = part(&parts, "word/document.xml");
+        assert_eq!(body.contains("method backdrop"), drawn, "{name}: {body}");
+    }
+}
+
+/// A template without styles leaves the document Folio's own, whose lines
+/// say where a margin note stands (#1819).
+#[test]
+fn a_note_stands_alike_on_a_template_without_styles() {
+    let mut archive = zip::ZipArchive::new(Cursor::new(school())).unwrap();
+    let rels = "word/_rels/document.xml.rels";
+    let mut links = String::new();
+    (archive.by_name(rels).unwrap().read_to_string(&mut links)).unwrap();
+    let at = links.find("/styles\"").unwrap();
+    let from = links[..at].rfind("<Relationship ").unwrap();
+    let to = at + links[at..].find("/>").unwrap() + 2;
+    links.replace_range(from..to, "");
+    let plain = school_with(rels, links.as_bytes());
+    let offset = |sheet: &str| {
+        let styles = format!(
+            "{sheet}page {{ margin-outer: 60mm; margin-column: outer, width 40mm, gap 5mm; }}\n\
+             paragraph {{ leading: 12pt; }}\n"
+        );
+        let mut world = world(&styles, Some(plain.clone()));
+        world
+            .set_source("main.fol", "Words.\n\nThe line#sidenote[A note.] of it.\n")
+            .unwrap();
+        let (parts, _) = compile(&world, "sheet", Target::Docx);
+        let document = part(&parts, "word/document.xml");
+        let at = document.find("<wp:positionV").unwrap();
+        let at = at + document[at..].find("<wp:posOffset>").unwrap() + 14;
+        document[at..at + document[at..].find('<').unwrap()].to_owned()
+    };
+    assert_eq!(offset(STYLES), offset(""));
+}
+
+#[test]
+fn the_line_above_footnotes_is_a_third_of_the_templates_text() {
+    let mut world = world(STYLES, Some(school()));
+    let text = "A period.#footnote[Galileo noticed it.]\n";
+    world.set_source("main.fol", text).unwrap();
+    let (parts, _) = compile(&world, "exam", Target::Docx);
+    let notes = part(&parts, "word/footnotes.xml");
+    // Letter paper with margins of 54pt: 504pt of text, less a third.
+    assert!(notes.contains(r#"w:right="6720""#), "{notes}");
+}
+
+/// A widened header keeps to the text on a page whose margins the template
+/// gives, which may not hold it, and the export report says so (D-2051-2).
+#[test]
+fn a_widened_header_keeps_to_the_template_s_margins() {
+    let widened = "page { margin-column: outer, width 10mm, gap 5mm; }\n\
+                   page header { content: \"Physics\"; extend: outer; }\n";
+    let look = |styles: &str| {
+        let world = world(styles, Some(school()));
+        let (parts, _) = compile(&world, "sheet", Target::Docx);
+        let reaches = parts
+            .iter()
+            .any(|(name, xml)| name.starts_with("word/header") && xml.contains("w:right=\"-"));
+        let key = folio::BuildKey {
+            variant: Some(Name::new("sheet").unwrap()),
+            version: None,
+            target: Target::Docx,
+        };
+        let reports = folio::export_report(&world, [key]).unwrap();
+        let said = reports[0].items.iter().any(|item| {
+            matches!(&item.item, folio::ReportItem::Unsupported { property, .. }
+                if property == "extend")
+        });
+        (reaches, said)
+    };
+    assert_eq!(look(&format!("{STYLES}{widened}")), (false, true));
+    // Not on a page the document sets, whatever the template's `header`
+    // style says.
+    let own = "page { page-size: A4; margin-top: 20mm; margin-bottom: 20mm; \
+               margin-inner: 20mm; margin-outer: 40mm; }\n";
+    assert_eq!(look(&format!("{STYLES}{own}{widened}")), (true, false));
+}
+
+/// The items of a widened header stand at its own tab stops, not at those
+/// of the template's header style, which Word's own style has.
+#[test]
+fn a_widened_header_clears_the_template_s_tab_stops() {
+    let mut archive = zip::ZipArchive::new(Cursor::new(school())).unwrap();
+    let mut styles = String::new();
+    (archive.by_name("word/styles.xml").unwrap())
+        .read_to_string(&mut styles)
+        .unwrap();
+    let at = styles.find("<w:name w:val=\"header\"").unwrap();
+    let end = at + styles[at..].find("</w:style>").unwrap();
+    let own = styles[at..end].find("<w:pPr>").map(|i| at + i + 7);
+    let tabs = "<w:tabs><w:tab w:val=\"center\" w:pos=\"4513\"/>\
+                <w:tab w:val=\"right\" w:pos=\"9026\"/></w:tabs>";
+    match own {
+        Some(own) => styles.insert_str(own, tabs),
+        None => styles.insert_str(end, &format!("<w:pPr>{tabs}</w:pPr>")),
+    }
+    let template = school_with("word/styles.xml", styles.as_bytes());
+    let sheet = format!(
+        "{STYLES}page {{ page-size: A4; margin-top: 20mm; margin-bottom: 20mm; \
+         margin-inner: 20mm; margin-outer: 60mm; margin-column: outer, width 40mm, gap 5mm; }}\n\
+         page header {{ extend: outer; }}\n\
+         page header start {{ content: \"Physics\"; }}\n\
+         page header end {{ content: \"Quiz\"; }}\n"
+    );
+    let (parts, _) = compile(&world(&sheet, Some(template)), "sheet", Target::Docx);
+    let header = (parts.iter())
+        .find(|(name, xml)| name.starts_with("word/header") && xml.contains(">Physics<"))
+        .unwrap();
+    for stop in [4_513, 9_026] {
+        let clear = format!("<w:tab w:val=\"clear\" w:pos=\"{stop}\"/>");
+        assert!(header.1.contains(&clear), "{}", header.1);
+    }
 }

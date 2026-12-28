@@ -34,12 +34,16 @@ mod animate;
 mod scenes;
 mod sites;
 mod timed;
+mod track;
 
 pub use self::animate::{Animation, Frame, animations, frame, frame_area, paint_frames};
-pub use self::scenes::{Scene, SceneDrawing, Schedule, drawn, hidden_at_start, scene, schedule};
+pub use self::scenes::{
+    Scene, SceneDrawing, Schedule, clicks, drawn, hidden_at_start, scene, schedule,
+};
 pub use self::sites::{BindSite, Site, StartSite, area, paint, sites};
 pub(crate) use self::timed::moments;
 pub use self::timed::{follows, left_still, playable, restyled_by};
+pub use self::track::live_area;
 
 /// The code of the checks' diagnostics.
 pub const CODE: &str = "dynamic-element";
@@ -694,7 +698,7 @@ pub(crate) fn walk<'e>(element: &'e Element, f: &mut impl FnMut(&'e Element, Opt
         f(element, parent);
         let mut seen = Seen::new();
         for (_, value) in element.fields.iter() {
-            for child in contents(value, &mut seen) {
+            for child in value.contents_unseen(&mut seen) {
                 for node in child.nodes() {
                     if let Node::Element(inner_element) = node {
                         inner(inner_element, Some(element), f);
@@ -704,25 +708,6 @@ pub(crate) fn walk<'e>(element: &'e Element, f: &mut impl FnMut(&'e Element, Opt
         }
     }
     inner(element, None, f);
-}
-
-/// The content a field's value holds, but in the lists of `seen`, which it
-/// adds those it looks at to.
-fn contents<'v>(value: &'v Value, seen: &mut Seen) -> Vec<&'v Content> {
-    let mut out = Vec::new();
-    fn add<'v>(value: &'v Value, seen: &mut Seen, out: &mut Vec<&'v Content>) {
-        match value {
-            Value::Content(content) => out.push(content),
-            Value::Array(items) if seen.insert((items.storage(), items.len())) => {
-                for item in items.iter() {
-                    add(item, seen, out);
-                }
-            }
-            _ => {}
-        }
-    }
-    add(value, seen, &mut out);
-    out
 }
 
 /// Calls `f` on every element of a tree with its scope of inputs (SPEC
@@ -748,7 +733,7 @@ fn scope_walk<'e>(
     };
     let mut seen = Seen::new();
     for (_, value) in element.fields.iter() {
-        for content in contents(value, &mut seen) {
+        for content in value.contents_unseen(&mut seen) {
             for node in content.nodes() {
                 if let Node::Element(child) = node {
                     scope_walk(child, inner, next, opens_scope, f);
@@ -902,7 +887,7 @@ pub enum Shown {
 /// out in PDF, and for the Office writers, which read the styled tree.
 pub fn static_fallback(
     db: &dyn Db,
-    project: Project,
+    build: Build<'_>,
     element: &Element,
     fallback: Option<&folio_component::Value>,
 ) -> Shown {
@@ -913,7 +898,7 @@ pub fn static_fallback(
     let Some(namespace) = element.name.namespace.as_ref() else {
         return Shown::Own;
     };
-    let Some(host) = component_host(db, project).as_ref() else {
+    let Some(host) = component_host(db, build.project(db)).as_ref() else {
         return Shown::Own;
     };
     let Some(behaviour) = host
@@ -939,15 +924,15 @@ pub fn static_fallback(
             let label = own
                 .label
                 .as_ref()
-                .and_then(|label| element.field(label.as_str()))
-                .and_then(|value| match value {
-                    Value::Content(content) => Some(content.plain_text()),
+                .and_then(|label| Some((label.as_str(), element.field(label.as_str())?)))
+                .and_then(|(label, value)| match value {
+                    Value::Content(content) => Some(field_text(db, build, element, label, content)),
                     Value::Str(s) => Some(s.clone()),
                     _ => None,
                 })
                 .filter(|label| !label.trim().is_empty());
             let body = match element.field(BODY) {
-                Some(Value::Content(content)) => content.plain_text(),
+                Some(Value::Content(content)) => field_text(db, build, element, BODY, content),
                 _ => EcoString::new(),
             };
             match label {
@@ -957,6 +942,19 @@ pub fn static_fallback(
         }
         _ => Shown::Own,
     }
+}
+
+/// The text of a field of an element as it is shown, with the quotation
+/// marks of its language.
+fn field_text(
+    db: &dyn Db,
+    build: Build<'_>,
+    element: &Element,
+    field: &str,
+    content: &Content,
+) -> EcoString {
+    let at = crate::style::TextPlace::new(element.location, field);
+    content.shown_text(crate::style::languages(db, build), &at)
 }
 
 /// How many renderings of a dynamic element the box of `reserve: auto` is
@@ -988,13 +986,14 @@ pub(crate) fn is_dynamic(db: &dyn Db, project: Project, element: &Element) -> bo
 /// stands for every state.
 pub(crate) fn renderings(
     db: &dyn Db,
-    project: Project,
+    build: Build<'_>,
     element: &Element,
     lang: &str,
     format: &folio_math::NumberFormat,
     keyword: &dyn Fn(&str) -> Option<EcoString>,
 ) -> Option<Vec<EcoString>> {
     use folio_component::{Value as Plain, ValueKind};
+    let project = build.project(db);
     if let Some(texts) = crate::eval::dynamic::tried_texts(db, project, element) {
         return Some(texts);
     }
@@ -1065,7 +1064,7 @@ pub(crate) fn renderings(
     let mut texts: Vec<EcoString> = Vec::new();
     for combination in &combinations {
         let pieces = behaviour.text(&view, combination)?;
-        let text = plain_pieces(&pieces, element, lang, format, keyword, db, project);
+        let text = plain_pieces(&pieces, element, lang, format, keyword, db, build);
         if !texts.contains(&text) {
             texts.push(text);
         }
@@ -1082,7 +1081,7 @@ fn plain_pieces(
     format: &folio_math::NumberFormat,
     keyword: &dyn Fn(&str) -> Option<EcoString>,
     db: &dyn Db,
-    project: Project,
+    build: Build<'_>,
 ) -> EcoString {
     use folio_component::FallbackPiece;
     let mut out = EcoString::new();
@@ -1090,14 +1089,16 @@ fn plain_pieces(
         match piece {
             FallbackPiece::Text(text) => out.push_str(text),
             FallbackPiece::Field(field) => match element.field(field.as_str()) {
-                Some(Value::Content(content)) => out.push_str(&content.plain_text()),
+                Some(Value::Content(content)) => {
+                    out.push_str(&field_text(db, build, element, field.as_str(), content));
+                }
                 Some(Value::Str(s)) => out.push_str(s),
                 _ => {}
             },
             FallbackPiece::Quantity { value, unit } => {
                 if let Some(text) = crate::components_cx::plain_quantity(
                     db,
-                    project,
+                    build.project(db),
                     *value,
                     unit.as_deref(),
                     format,

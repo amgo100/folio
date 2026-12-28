@@ -18,16 +18,17 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ecow::EcoVec;
-use folio::diag::{self, Files, Resolved, TextFiles};
+use folio::diag::{self, Files, Resolved};
+use folio::loader::ProjectErrors;
 use folio::{
     BuildKey, BuildMode, Cancelled, Compiled, Diagnostic, FileKind, FileRead, FontCache,
-    FormattingMode, LayoutDiagnostics, Manifest, Name, ProjectPath, World, check_leaks_builds,
-    check_versioned_builds, checks_leaks_by_default, compile_versioned_builds,
+    FormattingMode, LayoutDiagnostics, Manifest, Name, OfficeMode, ProjectPath, World,
+    check_leaks_builds, check_versioned_builds, checks_leaks_by_default, compile_versioned_builds,
 };
 use folio_syntax::DiagSpan;
 use serde::Serialize;
 
-use super::project::{self, LOCKFILE, MANIFEST};
+use super::project::{self, Opened};
 use super::{Color, DiagnosticsFormat, FAILURE, ProjectArgs, toolchain};
 
 /// What a command does with the builds it chooses.
@@ -55,7 +56,9 @@ pub(crate) enum Strict {
 /// ([`BuildMode::Ci`], `--ci`). With `strict_a11y` every image and
 /// drawing needs alt text (`--strict-a11y`, SPEC §9.4, §11.1). With
 /// `comments` the DOCX builds write the remarks in the sources as Word
-/// comments (`--comments`, SPEC §12.5). With `export` it lists the export
+/// comments (`--comments`, SPEC §12.5). With `office` they and the PPTX
+/// builds are written in that mode, whatever folio.toml says (`--office`,
+/// SPEC §11.5). With `export` it lists the export
 /// report of each DOCX and PPTX build after the builds (`--report
 /// export`, SPEC §11.2).
 pub(crate) fn build(
@@ -64,6 +67,7 @@ pub(crate) fn build(
     ci: bool,
     strict_a11y: bool,
     comments: bool,
+    office: Option<OfficeMode>,
     export: bool,
 ) -> ExitCode {
     let mut report = Report::new(args);
@@ -73,6 +77,7 @@ pub(crate) fn build(
         strict,
         strict_a11y,
         comments,
+        office,
     };
     let status = run(
         args,
@@ -142,6 +147,9 @@ pub(super) struct Checks {
     pub(super) strict_a11y: bool,
     /// Write the remarks in the sources into DOCX builds (`--comments`).
     pub(super) comments: bool,
+    /// How DOCX and PPTX outputs are written, in place of what folio.toml
+    /// says (`--office`).
+    pub(super) office: Option<OfficeMode>,
 }
 
 /// Builds or checks, reporting what it finds to `report`.
@@ -159,61 +167,51 @@ fn run(
         strict,
         strict_a11y,
         comments,
+        office,
     } = checks;
-    let mut fail = |message: String| {
-        report.diagnostics(&TextFiles::new(), &[error(message)]);
-        ExitCode::from(FAILURE)
-    };
-
-    let root = match project::find_root(args.root.as_deref()) {
-        Ok(root) => root,
-        Err(message) => return fail(message),
-    };
-    let manifest = match fs::read_to_string(root.join(MANIFEST)) {
-        Ok(text) => text,
-        Err(e) => return fail(format!("cannot read {MANIFEST}: {e}")),
-    };
     // A project that pins another installed version was handed to it
     // before the arguments were parsed (`toolchain::dispatch`).
     let current = args.compiler.is_some();
-    let lockfile = match project::read_lockfile(&root) {
-        Ok(text) => text,
-        Err(e) => return fail(format!("cannot read {LOCKFILE}: {e}")),
-    };
-    let mut world = match World::builder().build(&manifest, lockfile.as_deref()) {
-        Ok(world) => world,
+    let opened = project::open(
+        args.root.as_deref(),
+        args.entry.as_deref(),
+        World::builder(),
+    );
+    let mut project = match opened {
+        Ok(project) => project,
         Err(errors) => {
-            let mut files = TextFiles::new();
-            files.insert(World::MANIFEST, MANIFEST, manifest);
-            if let Some(lockfile) = lockfile {
-                files.insert(World::LOCKFILE, LOCKFILE, lockfile);
-            }
-            let errors: Vec<Diagnostic> = errors.into_iter().map(Diagnostic::from).collect();
-            report.diagnostics(&files, &errors);
+            report.refuse(&errors);
             return ExitCode::from(FAILURE);
         }
     };
 
     // Problems found before compiling, which the builds' follow.
     let mut diagnostics = Vec::new();
-    let builds = match select(world.manifest(), &world.versioned_builds(), args) {
+    let builds = match select(
+        project.world.manifest(),
+        &project.world.versioned_builds(),
+        args,
+    ) {
         Ok(builds) => builds,
         Err(error) => {
-            report.diagnostics(&world, &[error]);
+            report.diagnostics(&project.world, &[error]);
             return ExitCode::from(FAILURE);
         }
     };
-    diagnostics.extend(toolchain::check(world.manifest(), current));
+    diagnostics.extend(toolchain::check(project.world.manifest(), current));
 
     // The outputs of every build are not inputs of the next.
-    if let Err(message) = project::load(&root, &mut world, &mut diagnostics) {
-        return fail(message);
-    }
     let cache = FontCache::default_dir().map(FontCache::new);
-    if let Err(e) = world.load_fonts(&root, cache.as_ref()) {
-        return fail(format!("cannot read the project's fonts: {e}"));
+    if let Err(errors) = project
+        .load(&mut diagnostics)
+        .and_then(|()| project.load_fonts(cache.as_ref()))
+    {
+        report.refuse(&errors);
+        return ExitCode::from(FAILURE);
     }
-    world.set_system_fonts(folio::system_fonts());
+    let Opened {
+        root, mut world, ..
+    } = project;
     if let Some(today) = args.today {
         world.set_today(Some(today));
     }
@@ -224,6 +222,9 @@ fn run(
     // The remarks in the sources, as Word comments in each DOCX build
     // (SPEC §12.5).
     world.set_export_comments(comments);
+    if let Some(office) = office {
+        world.set_office_mode(office);
+    }
     match strict {
         Some(Strict::Enforce) => world.set_formatting_mode(FormattingMode::Strict, false),
         Some(Strict::Report) => {
@@ -1051,6 +1052,11 @@ impl Report {
         self.diagnostics_of(files, diagnostics, &[]);
     }
 
+    /// Reports why a project could not be opened.
+    pub(super) fn refuse(&mut self, errors: &ProjectErrors) {
+        self.diagnostics(&errors.files, &errors.diagnostics);
+    }
+
     /// Reports diagnostics, each with the builds that report it: `owners`
     /// holds them in the order of `diagnostics`, and a diagnostic past its
     /// end has none.
@@ -1145,6 +1151,12 @@ impl Report {
     }
 }
 
+/// Prints why a project could not be opened, and fails.
+pub(super) fn refuse(errors: &ProjectErrors, color: bool) -> ExitCode {
+    print(&errors.files, &errors.diagnostics, color);
+    ExitCode::from(FAILURE)
+}
+
 /// An error that points at no source.
 pub(super) fn error(message: String) -> Diagnostic {
     Diagnostic::error(DiagSpan::detached(), message)
@@ -1163,7 +1175,7 @@ mod tests {
     use crate::cli::{Cli, Command};
 
     const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-        compiler = \"0.0.0\"\n\n[variants.exam]\ntargets = [\"pdf\", \"docx\"]\n\n\
+        compiler = \"0.1.0-alpha.7\"\n\n[variants.exam]\ntargets = [\"pdf\", \"docx\"]\n\n\
         [variants.markscheme]\ntargets = [\"pdf\"]\n";
 
     fn args(flags: &[&str]) -> ProjectArgs {
@@ -1187,8 +1199,8 @@ mod tests {
     #[test]
     fn selects_versions() {
         let versioned = MANIFEST.replace(
-            "compiler = \"0.0.0\"\n",
-            "compiler = \"0.0.0\"\nversions = [\"A\", \"B\"]\n",
+            "compiler = \"0.1.0-alpha.7\"\n",
+            "compiler = \"0.1.0-alpha.7\"\nversions = [\"A\", \"B\"]\n",
         );
         assert_eq!(
             selected(&versioned, &["--target", "pdf"]).unwrap(),

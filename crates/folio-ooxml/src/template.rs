@@ -7,7 +7,9 @@
 //! lends are read: the presentation's slide size, its first slide master,
 //! that master's layouts, in the master's order, its theme, and the media
 //! they name. Each part keeps its bytes and its relationships, so that a
-//! writer can copy it; external relationships are kept with their addresses.
+//! writer can copy it. Links to web pages and email addresses are kept;
+//! a part that reaches outside the document in any other way is refused
+//! (SPEC §14.3, D-1825-1).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -16,7 +18,8 @@ use std::io::{Cursor, Read};
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
 
-use crate::deck::Frame;
+use crate::deck::{Anchor, Frame};
+use crate::outside::Check;
 
 /// The limits a template is read within.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +62,15 @@ pub enum TemplateError {
     Malformed(String),
     /// The package holds no presentation, or one without a slide master.
     NotPresentation,
+    /// A part that would be copied reaches outside the document, as a
+    /// linked picture does, other than by a link to a web page or an email
+    /// address (SPEC §14.3, D-1825-1).
+    Outside {
+        /// The part's name.
+        part: String,
+        /// What reaches outside it.
+        what: String,
+    },
 }
 
 impl fmt::Display for TemplateError {
@@ -71,6 +83,10 @@ impl fmt::Display for TemplateError {
             Self::NotPresentation => {
                 f.write_str("the template holds no presentation with a slide master")
             }
+            Self::Outside { part, what } => write!(
+                f,
+                "the template's part `{part}` reaches outside the document: {what}"
+            ),
         }
     }
 }
@@ -114,6 +130,9 @@ pub struct TemplatePlaceholder {
     pub name: String,
     /// Its frame, when the part gives one; otherwise it takes its master's.
     pub frame: Option<Frame>,
+    /// Where its text stands in it, when the part says; otherwise as its
+    /// master's.
+    pub anchor: Option<Anchor>,
 }
 
 /// A layout of a template.
@@ -232,6 +251,25 @@ impl Template {
     /// A layout placeholder's frame: its own, or that of the master's
     /// placeholder it inherits from.
     pub fn frame(&self, ph: &TemplatePlaceholder) -> Option<Frame> {
+        ph.frame.or_else(|| self.inherited(ph)?.frame)
+    }
+
+    /// Where the text of a layout's placeholder stands in it: as the
+    /// placeholder says, or the master's it inherits from. `idx` is its
+    /// index, or `None` for the one a slide's body fills.
+    pub fn anchor(&self, layout: &TemplateLayout, idx: Option<u32>) -> Option<Anchor> {
+        let texts = layout.placeholders.iter().filter(|p| {
+            matches!(p.kind.as_str(), "body" | "obj" | "subTitle") && self.frame(p).is_some()
+        });
+        let ph = match idx {
+            Some(idx) => texts.into_iter().find(|p| p.idx == idx),
+            None => texts.filter(|p| p.kind != "subTitle").min_by_key(|p| p.idx),
+        }?;
+        ph.anchor.or_else(|| self.inherited(ph)?.anchor)
+    }
+
+    /// The master's placeholder that a layout's inherits from.
+    fn inherited(&self, ph: &TemplatePlaceholder) -> Option<&TemplatePlaceholder> {
         // As PowerPoint inherits: a centred title from the master's title,
         // a subtitle and an untyped placeholder from its body, others from
         // the master's placeholder of their type.
@@ -240,12 +278,7 @@ impl Template {
             "obj" | "subTitle" => "body",
             kind => kind,
         };
-        ph.frame.or_else(|| {
-            self.master_placeholders
-                .iter()
-                .find(|m| m.kind == kind)
-                .and_then(|m| m.frame)
-        })
+        self.master_placeholders.iter().find(|m| m.kind == kind)
     }
 }
 
@@ -262,7 +295,7 @@ pub(crate) fn size_text(n: u64) -> String {
 pub(crate) struct Archive {
     pub(crate) zip: zip::ZipArchive<Cursor<Vec<u8>>>,
     limits: Limits,
-    unpacked: u64,
+    pub(crate) unpacked: u64,
     /// The relationships left out because they point outside the package.
     pub(crate) external: usize,
 }
@@ -417,6 +450,11 @@ pub fn read_template(file: &[u8], limits: Limits) -> Result<Template, TemplateEr
         })
         .cloned()
         .collect();
+    let check = Check::new(limits);
+    check.part(&master)?;
+    for layout in &layouts {
+        check.part(&layout.part)?;
+    }
     let mut owned: Vec<TemplatePart> = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     while let Some(rel) = queue.pop() {
@@ -428,6 +466,10 @@ pub fn read_template(file: &[u8], limits: Limits) -> Result<Template, TemplateEr
             continue;
         }
         let part = archive.part(&rel.target)?;
+        match rel.kind.ends_with("/theme") || part.name.to_ascii_lowercase().ends_with(".xml") {
+            true => check.part(&part)?,
+            false => check.image(&part)?,
+        }
         queue.extend(part.rels.iter().filter(|r| !r.external).cloned());
         owned.push(part);
     }
@@ -649,7 +691,13 @@ fn part_facts(
                     idx: attr(start, "idx").and_then(|v| v.parse().ok()).unwrap_or(0),
                     name: shape.clone(),
                     frame: None,
+                    anchor: None,
                 });
+            }
+            "bodyPr" if in_shape => {
+                if let Some(ph) = current.as_mut() {
+                    ph.anchor = attr(start, "anchor").and_then(|v| Anchor::read(&v));
+                }
             }
             "off" if in_shape && path.last().is_some_and(|p| p == "xfrm") => {
                 let n = |k| attr(start, k).and_then(|v| v.parse::<i64>().ok());
@@ -706,10 +754,14 @@ mod tests {
                     name: "Title and Content".into(),
                     placeholders: vec![
                         LayoutPlaceholder {
+                            align: None,
+                            anchor: None,
                             kind: PlaceholderKind::Title,
                             frame: frame(300_000),
                         },
                         LayoutPlaceholder {
+                            align: None,
+                            anchor: None,
                             kind: PlaceholderKind::Body,
                             frame: frame(1_500_000),
                         },

@@ -1,0 +1,56 @@
+#doc(title: [Measuring the acceleration of free fall])
+
+#element method() {
+  kind: block
+  body: blocks
+}
+#element tip() {
+  kind: block
+  body: blocks
+}
+#element running() {
+  kind: block
+  body: blocks
+}
+
+= Free fall
+
+A ball that falls from rest covers a distance which grows with the square of the time, as long as the drag on it is small.
+
+The drag grows with the speed of the ball, so a heavy ball and a short drop give the better result, and the time is short enough to need a light gate.
+
+The time is measured from the release to the moment the ball cuts the beam.
+
+#method[
+Follow these steps for each height.
+
+- Set the height of the ball above the beam with a metre rule.
+
+  Read the scale at eye level, once at the top and once at the bottom, so that the error of the height is known.
+
+  $ h = h_1 - h_2 $
+
+- Release the ball.
+
+  - Take the time five times.
+
+    Leave out a reading that differs from the others by more than a tenth.
+]
+
+#tip[
+Before the lesson:
+
++ Charge the timer.
+
+  It takes about an hour, and the display dims when the battery is low.
+]
+
+#running[
+The gradient of the graph of the height against the square of the time is half the acceleration.
+
+A line that misses the origin shows a delay in the release, which adds the same time to every reading.
+
+- Its size is read from the graph.
+
+  It is the square of the time at which the line meets the axis, and the gradient does not depend on it.
+]

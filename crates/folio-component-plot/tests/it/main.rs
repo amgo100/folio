@@ -3,6 +3,7 @@
 //! (#1029). Run one module with
 //! `cargo test -p folio-component-plot --test it <module>::`.
 
+#[path = "../../../folio-component/tests/support/component_dependencies.rs"]
 mod dependency_direction;
 mod generator;
 mod golden;

@@ -47,7 +47,7 @@ use crate::eval::Element;
 use crate::layout::pages;
 use crate::model::document;
 use crate::resolve::page_refs::{self, EXTRA_PASSES};
-use crate::resolve::{PageNumbers, Resolution, resolve_tree};
+use crate::resolve::{PageNumbers, PageRef, Resolution, resolve_tree};
 use crate::style::{Styled, styles};
 use crate::variants::select::{Space, Unseen};
 
@@ -76,6 +76,38 @@ pub struct Selected {
     /// The elements whose content a placeholder replaced
     /// ([`Selection::replaced`](crate::variants::select::Selection::replaced)).
     pub replaced: EcoVec<folio_component::Location>,
+    /// The text that nodes of render templates withhold
+    /// ([`Selection::withheld`](crate::variants::select::Selection::withheld)).
+    pub withheld: EcoVec<crate::variants::select::WithheldText>,
+    /// The tree that is counted, where content is collected
+    /// ([`Selection::counted`](crate::variants::select::Selection::counted)).
+    counted: Option<Box<(Element, crate::style::StyledNode)>>,
+    /// The numbered element of each entry of a collection
+    /// ([`Selection::numbered`](crate::variants::select::Selection::numbered)).
+    pub(crate) numbered: EcoVec<crate::variants::collect::Numbered>,
+    /// The elements written in the body of a `#collected`, each with its
+    /// copy in an entry that is printed
+    /// ([`Selection::copies`](crate::variants::select::Selection::copies)).
+    pub copies: EcoVec<(folio_component::Location, folio_component::Location)>,
+    /// What the entries of the document's lists with a body and of the
+    /// collections printed hold together, which Resolve counts on from.
+    pub(crate) entries: crate::model::listed::EntrySize,
+}
+
+impl Selected {
+    /// Whether something is printed elsewhere than where it is counted.
+    pub(crate) fn collects(&self) -> bool {
+        self.counted.is_some()
+    }
+
+    /// The `doc` element's node of the styled tree that counters, totals
+    /// and lints read: the tree shown, with collected content where it is
+    /// written (SPEC §6.2, D-1335-1).
+    pub(crate) fn counted_node(&self) -> &crate::style::StyledNode {
+        self.counted
+            .as_ref()
+            .map_or(&self.styled.root, |counted| &counted.1)
+    }
 }
 
 /// The selected tree after Sequence (SPEC §2.1, §10.1, §11.3): split into
@@ -121,8 +153,10 @@ pub struct StepStyled {
 /// (SPEC §6.2, §6.3; [`crate::variants::select`]).
 #[salsa::tracked(returns(ref))]
 pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
-    if build.step(db).is_some() {
-        return select(db, build.base(db)).clone();
+    // Shared by the layout passes and steps of a build.
+    let base = build.base(db);
+    if base != build {
+        return select(db, base).clone();
     }
     let styled = crate::style::shown_styles(db, build)?;
     let project = build.project(db);
@@ -139,26 +173,39 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
         Some(_) => Unseen::Some(&crate::runtime::moments(db, build).kept),
         None => Unseen::None,
     };
-    let select = |root: &Element, node: &crate::style::StyledNode, entries: Option<&Element>| {
-        let selection = crate::variants::select::select_ghosts(
-            db,
-            project.manifest(db),
-            variant.as_ref(),
-            &styled.properties,
-            root,
-            node,
-            build.sample(db).unwrap_or(0),
-            handout,
-            unseen,
-            elsewhere.as_ref(),
-            entries,
-        );
-        for warning in &selection.spaceless {
-            diag::report_shown(db, build, warning.clone());
-        }
-        selection
+    let select =
+        |root: &Element, node: &crate::style::StyledNode, entries: Option<&Element>, collect| {
+            let selection = crate::variants::select::select_ghosts(
+                db,
+                project.manifest(db),
+                variant.as_ref(),
+                &styled.properties,
+                root,
+                node,
+                build.sample(db).unwrap_or(0),
+                handout,
+                unseen,
+                elsewhere.as_ref(),
+                entries,
+                collect,
+            );
+            for warning in &selection.spaceless {
+                diag::report_shown(db, build, warning.clone());
+            }
+            selection
+        };
+    let point = crate::variants::collect::Point {
+        db,
+        build,
+        printed: doc.uses.collected,
+        entries: doc.entries,
     };
-    let selection = select(root, &styled.root, doc.uses.entries.then_some(&doc.root));
+    let selection = select(
+        root,
+        &styled.root,
+        doc.uses.entries.then_some(&doc.root),
+        Some(point),
+    );
     // The sampled states of animations (SPEC §10.3), each selected as the
     // final state is, so that a frame shows what the variant shows.
     let frames = styled
@@ -169,7 +216,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
                 .states
                 .iter()
                 .map(|(state, node)| {
-                    let selected = select(state, node, None);
+                    let selected = select(state, node, None, None);
                     (
                         selected.root.unwrap_or_else(|| state.clone()),
                         selected.styled,
@@ -191,6 +238,11 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
         spaces: selection.spaces,
         ghosts: selection.ghosts,
         replaced: selection.replaced,
+        withheld: selection.withheld,
+        counted: selection.counted,
+        numbered: selection.numbered,
+        copies: selection.copies,
+        entries: selection.entries.unwrap_or(doc.entries),
     })
 }
 
@@ -225,6 +277,8 @@ fn shown_elsewhere(db: &dyn Db, build: Build<'_>) -> HashSet<folio_component::Lo
         };
         let mut theirs = HashSet::new();
         walk(&selected.styled.root, &mut theirs);
+        // An entry's elements are looked for where its body writes them.
+        theirs.extend(selected.copies.iter().map(|&(written, _)| written));
         for space in &selected.spaces {
             if space.part.is_none() {
                 theirs.remove(&space.location);
@@ -277,14 +331,28 @@ pub fn selected_root<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Ele
     }
 }
 
+/// The `doc` element of the document tree that a build counts: the tree it
+/// shows ([`selected_root`]), with collected content where it is written
+/// (SPEC §6.2, D-1335-1), which counters, totals, aggregates and lints
+/// read; or `None` when the document could not be styled.
+pub fn counted_root<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Element> {
+    let build = build.base(db);
+    match &select(db, build).as_ref()?.counted {
+        Some(counted) => Some(&counted.0),
+        None => selected_root(db, build),
+    }
+}
+
 /// Sequences the selected content of a build into slides (stage 5), or
 /// `None` when the document could not be styled. Content Select left out
 /// is on no slide. A build in which nothing starts a slide passes its tree
 /// on ([`slides`]).
 #[salsa::tracked(returns(ref))]
 pub fn sequence(db: &dyn Db, build: Build<'_>) -> Option<Sequenced> {
-    if build.step(db).is_some() {
-        return sequence(db, build.base(db)).clone();
+    // Shared by the layout passes and steps of a build.
+    let base = build.base(db);
+    if base != build {
+        return sequence(db, base).clone();
     }
     let selected = select(db, build).as_ref()?;
     let root = selected_root(db, build)?;
@@ -415,10 +483,16 @@ pub fn resolve_counters(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
         // Its page references show slides (D-1447-1).
         let selected = select(db, build).as_ref()?;
         let full = Styled {
-            root: selected.styled.root.clone(),
+            root: selected.counted_node().clone(),
             ..sequenced.styled.clone()
         };
         crate::resolve::resolve_deck(db, build, &full, &sequenced.styled.root, slides)
+    } else if let Some(selected) = select(db, build).as_ref().filter(|s| s.counted.is_some()) {
+        let counted = Styled {
+            root: selected.counted_node().clone(),
+            ..sequenced.styled.clone()
+        };
+        resolve_tree(db, build, &counted)
     } else {
         resolve_tree(db, build, &sequenced.styled)
     };
@@ -460,10 +534,16 @@ pub fn settle(db: &dyn Db, build: Build<'_>) -> PageNumbers {
             return used;
         };
         let targets: Vec<_> = used.pages.iter().map(|(target, _)| *target).collect();
-        let measured: Vec<Option<u32>> = pages
+        let measured: Vec<Option<PageRef>> = pages
             .pages_of(&targets)
             .into_iter()
-            .map(|page| page.and_then(|i| u32::try_from(i + 1).ok()))
+            .map(|page| {
+                let page = page?;
+                Some(PageRef {
+                    place: u32::try_from(page + 1).ok()?,
+                    label: pages.pages.get(page)?.number.label(),
+                })
+            })
             .collect();
         let next = page_refs::next(&used, &measured);
         if next == used || next.frozen {
@@ -475,7 +555,8 @@ pub fn settle(db: &dyn Db, build: Build<'_>) -> PageNumbers {
 
 /// Warns at each page-number reference whose target's page did not
 /// settle, so its number was frozen, and at each whose target the build's
-/// layout puts on no page, so it shows [`UNRESOLVED`]; and at each
+/// layout puts on no page, or on one without a number, so it shows
+/// [`UNRESOLVED`]; and at each
 /// footnote numbered per page whose page did not settle.
 ///
 /// [`UNRESOLVED`]: crate::resolve::UNRESOLVED
@@ -532,6 +613,21 @@ fn report_unsettled(db: &dyn Db, resolution: &Resolution) {
                 .with_hint(
                     "an inline element has no box of its own to find; refer to a block \
                      element, such as a heading, a figure or a display equation",
+                ),
+            );
+        } else if (numbers.page(target.location)).is_some_and(|page| page.label.is_empty()) {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    r.span,
+                    eco_format!(
+                        "`<{}>` is on a page without a number, so the reference has none to show",
+                        r.label
+                    ),
+                )
+                .with_hint(
+                    "the page's master has `page-numbering: none`; refer to the element without \
+                     `form: \"page\"`, or number its page",
                 ),
             );
         }

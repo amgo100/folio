@@ -45,9 +45,9 @@ use std::borrow::Cow;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    AggregateDecl, Component, ComponentManifest, Declarations, Formatting, Instance, InstanceTree,
-    LintDiagnostic, LintReads, LocaleString, Name, PropertyDecl, QualifiedName, Registered,
-    Registry, RuntimeBehaviour, Target, Value as Plain,
+    AggregateDecl, Component, ComponentManifest, Declarations, ElementSchema, Formatting, Instance,
+    InstanceTree, LintDiagnostic, LintReads, LocaleString, Name, PropertyDecl, QualifiedName,
+    Registered, Registry, RuntimeBehaviour, Target, Value as Plain,
 };
 use folio_syntax::{DiagSpan, FileId, Span};
 
@@ -55,7 +55,7 @@ use crate::db::{
     BuildMode, Db, FileKind, Project, component_host, data_file, report_read, source_file,
 };
 use crate::diag::{self, Diagnostic};
-use crate::eval::{Array, Dict, Value};
+use crate::eval::{Array, Dict, ProjectElements, Value};
 use crate::project::{
     ComponentName, ComponentSource, FormattingMode, PACKAGE_MANIFEST, PackageLint, PackageManifest,
     ProjectPath, RelativePath,
@@ -70,6 +70,8 @@ pub struct Package {
     pub manifest: PackageManifest,
     /// The path of its entry file in the world.
     pub entry: ProjectPath,
+    /// The files of its default stylesheet in the world, in source order.
+    pub sheets: EcoVec<ProjectPath>,
     /// The component that hosts it.
     pub registered: Registered,
     /// The qualified element names in its elements' counters, where they
@@ -112,8 +114,24 @@ pub fn leaves_project(path: &RelativePath) -> bool {
     path == ".." || path.starts_with("../")
 }
 
+/// The stylesheets that a project's `styles` name and that are its own, in
+/// the order listed: not the optional ones of packages, which only their
+/// packages change (D-2046-1).
+pub fn own_styles<'a>(
+    manifest: &'a crate::project::Manifest,
+    styles: &'a [crate::project::Spanned<ProjectPath>],
+) -> impl Iterator<Item = &'a ProjectPath> {
+    styles.iter().map(|s| &s.v).filter(|path| {
+        !path.as_str().starts_with('@')
+            && !manifest.components.declared.iter().any(|d| {
+                matches!(&d.source, ComponentSource::Path(dir)
+                    if package_root(&d.name.v, &dir.v).is_some_and(|root| is_under(path, &root)))
+            })
+    })
+}
+
 /// Whether a path is `dir` or under it.
-fn is_under(path: &ProjectPath, dir: &ProjectPath) -> bool {
+pub(crate) fn is_under(path: &ProjectPath, dir: &ProjectPath) -> bool {
     path.as_str()
         .strip_prefix(dir.as_str())
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
@@ -164,6 +182,122 @@ impl PackageFiles {
     pub fn contains(&self, path: &ProjectPath) -> bool {
         is_under(path, &self.root)
     }
+}
+
+/// A stylesheet that a project or a variant lists in `styles`.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct ListedStyle {
+    /// The file in the world.
+    pub path: ProjectPath,
+    /// Where `folio.toml` lists it.
+    pub span: DiagSpan,
+    /// Whether the variant lists it, not the project.
+    pub overlay: bool,
+    /// The package whose optional stylesheet it is, if it is one.
+    pub package: Option<ComponentName>,
+}
+
+/// The stylesheets a build reads through `styles`, the project's, then the
+/// variant's, in the order listed. A path that starts with a package's name
+/// (`@school/theme/access.fsty`, `@theme/access.fsty` for the package
+/// `theme`) is one of the package's optional stylesheets (D-2046-1), found
+/// where the package's files are. One that names no such stylesheet is
+/// reported and left out.
+#[salsa::tracked(returns(ref))]
+pub fn listed_styles(db: &dyn Db, project: Project, variant: Option<Name>) -> EcoVec<ListedStyle> {
+    let manifest = project.manifest(db);
+    let overlays = variant
+        .and_then(|v| manifest.variants.iter().find(|d| d.name.v == v))
+        .map(|v| v.styles.as_slice())
+        .unwrap_or_default();
+    let mut out: EcoVec<ListedStyle> = EcoVec::new();
+    for (listed, overlay) in (manifest.project.styles.iter().map(|s| (s, false)))
+        .chain(overlays.iter().map(|s| (s, true)))
+    {
+        if let Some((path, package)) = listed_style(db, project, listed) {
+            out.push(ListedStyle {
+                path,
+                span: listed.span,
+                overlay,
+                package,
+            });
+        }
+    }
+    out
+}
+
+/// The file a listed stylesheet is, and the package it is of, or `None`
+/// after reporting why it names none.
+fn listed_style(
+    db: &dyn Db,
+    project: Project,
+    listed: &crate::project::Spanned<ProjectPath>,
+) -> Option<(ProjectPath, Option<ComponentName>)> {
+    let path = &listed.v;
+    let packages = packages(db, project);
+    // By the package's name, or by a path among its files.
+    let found = packages.iter().find_map(|p| {
+        let name = served_root(&p.manifest.name.v)?;
+        let root = [&name, &p.root].into_iter().find(|r| is_under(path, r))?;
+        Some((p, path.as_str().get(root.as_str().len() + 1..)?))
+    });
+    let Some((package, file)) = found else {
+        if !path.as_str().starts_with('@') {
+            return Some((path.clone(), None));
+        }
+        // A declared package that is not in use is reported where it is
+        // declared.
+        let components = &project.manifest(db).components.declared;
+        let declared = components
+            .iter()
+            .any(|d| served_root(&d.name.v).is_some_and(|root| is_under(path, &root)));
+        if !declared {
+            diag::report(
+                db,
+                Diagnostic::error(
+                    listed.span,
+                    eco_format!(
+                        "`{}` is a stylesheet of a package that the project does not declare",
+                        path.as_str()
+                    ),
+                )
+                .with_hint("declare the package in `[components]` of folio.toml"),
+            );
+        }
+        return None;
+    };
+    let name = &package.manifest.name.v;
+    let optional = &package.manifest.optional_styles;
+    if optional.iter().any(|s| s.v.as_str() == file) {
+        let path = ProjectPath::new(&format!("{}/{file}", package.root.as_str()))?;
+        return Some((path, Some(name.clone())));
+    }
+    let error = if package.manifest.style.iter().any(|s| s.v.as_str() == file) {
+        Diagnostic::error(
+            listed.span,
+            eco_format!("`{file}` is in the default stylesheet of package `{name}`"),
+        )
+        .with_hint("every build of a project that declares the package reads it; take it out")
+    } else {
+        let spelled = served_root(name)?;
+        let names: Vec<String> = optional
+            .iter()
+            .map(|s| format!("`{}/{}`", spelled.as_str(), s.v.as_str()))
+            .collect();
+        Diagnostic::error(
+            listed.span,
+            eco_format!("package `{name}` offers no stylesheet `{file}`"),
+        )
+        .with_hint(match names.is_empty() {
+            true => eco_format!(
+                "a package names the stylesheets a project can list as `optional-styles` in its \
+                 `{PACKAGE_MANIFEST}`; this one names none"
+            ),
+            false => eco_format!("it offers {}", names.join(", ")),
+        })
+    };
+    diag::report(db, error);
+    None
 }
 
 /// The packages a project declares in `[components]` by a path, that no
@@ -1057,8 +1191,113 @@ fn read_package(
     path: &str,
     root: ProjectPath,
 ) -> Option<Package> {
-    let join = |rel: &str| ProjectPath::new(&format!("{}/{rel}", root.as_str()));
-    let manifest_path = join(PACKAGE_MANIFEST)?;
+    let manifest = read_manifest(db, project, name, at, path, &root)?;
+    let entry = under(&root, manifest.entry.v.as_str())?;
+    let elements = read_elements(db, project, name, &manifest, &root, &entry)?;
+    check_reserved_fields(db, name, &manifest, &elements.declarations.elements)?;
+    let mut declarations = Declarations::new();
+    declarations.elements = elements.declarations.elements.clone();
+    declarations.slides = elements.declarations.slides.clone();
+    declarations.locale_strings = all_words(db, &manifest, &elements.declarations.locale_strings);
+
+    declarations.properties = manifest
+        .properties
+        .iter()
+        .map(|p| {
+            PropertyDecl::new(p.name.v.clone(), p.ty.v.clone(), p.initial.v.clone())
+                .with_inherited(p.inherited)
+                .with_effect(p.effect)
+        })
+        .collect();
+    // Its units, prefixes and named constants (D-1560-1).
+    declarations.units = manifest.units.iter().cloned().collect();
+    declarations.prefixes = manifest.prefixes.iter().cloned().collect();
+    declarations.constants = manifest.constants.iter().cloned().collect();
+    // Its Studio contributions, checked with the rest at registration
+    // (D-1563-1).
+    declarations.studio = manifest.studio.clone();
+
+    // How an editor shows and inserts its elements (#1562).
+    declarations.affordances = manifest.affordances.iter().map(|a| a.v.clone()).collect();
+    declarations.insert_entries = insert::entries(db, name, &manifest, &declarations.elements)?;
+
+    let sheets = read_sheets(db, project, name, &manifest, &root)?;
+    declarations.lint_reads = check_lints(db, name, &manifest, &declarations.elements)?;
+    declarations.aggregates = check_aggregates(db, name, &manifest, &declarations.elements)?;
+    // Its dynamic elements, with the elements the core makes in them
+    // (D-1641-1).
+    let dynamic = dynamic::declare(db, name, &manifest, &mut declarations)?;
+    // Its page-furniture functions (#1562).
+    declarations.furniture = manifest
+        .furniture
+        .iter()
+        .map(|f| folio_component::FurnitureDecl::new(f.name.v.clone()))
+        .collect();
+    // Its computed fields (#1562).
+    declarations.computed_fields =
+        computed::declarations(db, name, &manifest, &declarations.elements)?;
+    // Its Office mappings (#1562).
+    let element_names: Vec<Name> = declarations
+        .elements
+        .iter()
+        .map(|e| e.name.clone())
+        .collect();
+    declarations.mappings = mappings::declarations(db, name, &manifest, &element_names)?;
+
+    let component = PackageComponent {
+        manifest: ComponentManifest::new(
+            name.clone(),
+            manifest.version.v.clone(),
+            [Target::Pdf, Target::Docx, Target::Pptx, Target::Live],
+        )
+        .with_formatting(match manifest.formatting.v {
+            FormattingMode::Local => Formatting::Local,
+            FormattingMode::Strict => Formatting::Strict,
+        }),
+        declarations,
+        dynamic,
+    };
+    let mut registry = Registry::new();
+    if let Err(errors) = registry.register(component) {
+        for error in errors {
+            diag::report(
+                db,
+                Diagnostic::error(
+                    insert::error_span(&manifest, &error.message).unwrap_or(manifest.name.span),
+                    eco_format!("package `{name}`: {}", error.message),
+                ),
+            );
+        }
+        return None;
+    }
+    let registered = registry.components().next().cloned()?;
+    Some(Package {
+        root,
+        manifest,
+        entry,
+        sheets,
+        registered,
+        counted: elements.qualified.clone(),
+        bundled: false,
+    })
+}
+
+/// A path relative to a package's directory, `root`, as one of the project.
+fn under(root: &ProjectPath, rel: &str) -> Option<ProjectPath> {
+    ProjectPath::new(&format!("{}/{rel}", root.as_str()))
+}
+
+/// Reads a package's manifest, which must name the package as the project
+/// declares it.
+fn read_manifest(
+    db: &dyn Db,
+    project: Project,
+    name: &ComponentName,
+    at: DiagSpan,
+    path: &str,
+    root: &ProjectPath,
+) -> Option<PackageManifest> {
+    let manifest_path = under(root, PACKAGE_MANIFEST)?;
     report_read(db, manifest_path.clone(), FileKind::Data);
     let Some(file) = data_file(db, project, manifest_path) else {
         diag::report(
@@ -1109,10 +1348,19 @@ fn read_package(
         );
         return None;
     }
+    Some(manifest)
+}
 
-    // The elements: those of the entry file and the files it imports and
-    // includes inside the package.
-    let entry = join(manifest.entry.v.as_str())?;
+/// The elements a package declares: those of the entry file and the files
+/// it imports and includes inside the package.
+fn read_elements(
+    db: &dyn Db,
+    project: Project,
+    name: &ComponentName,
+    manifest: &PackageManifest,
+    root: &ProjectPath,
+    entry: &ProjectPath,
+) -> Option<ProjectElements> {
     if source_file(db, project, entry.clone()).is_none() {
         diag::report(
             db,
@@ -1132,7 +1380,7 @@ fn read_package(
         return None;
     }
     let declared = crate::eval::declared_from(db, project, entry.clone(), |_, dep| {
-        if is_under(&dep.path, &root) {
+        if is_under(&dep.path, root) {
             return true;
         }
         diag::report(
@@ -1145,17 +1393,24 @@ fn read_package(
         );
         false
     });
-    let elements = crate::eval::check_declared(
+    Some(crate::eval::check_declared(
         db,
         &declared,
         |_| None,
         "a counter names built-in elements or elements the package declares",
-    );
+    ))
+}
+
+/// Checks that no element has a field of a name in [`RESERVED_KEYS`].
+fn check_reserved_fields(
+    db: &dyn Db,
+    name: &ComponentName,
+    manifest: &PackageManifest,
+    elements: &[ElementSchema],
+) -> Option<()> {
     // Lint and aggregate functions read `element` as the element's name
     // (#1562), so no field may take it.
     if let Some(element) = elements
-        .declarations
-        .elements
         .iter()
         .find(|e| RESERVED_KEYS.iter().any(|key| e.field(key).is_some()))
     {
@@ -1183,12 +1438,17 @@ fn read_package(
         );
         return None;
     }
-    let mut declarations = Declarations::new();
-    declarations.elements = elements.declarations.elements.clone();
-    declarations.slides = elements.declarations.slides.clone();
-    let mut words: Vec<LocaleString> = elements.declarations.locale_strings.to_vec();
+    Some(())
+}
 
-    // The words of the manifest, which agree with the elements' words.
+/// The words of a package's elements with those of its manifest, which
+/// agree with them.
+fn all_words(
+    db: &dyn Db,
+    manifest: &PackageManifest,
+    of_elements: &[LocaleString],
+) -> EcoVec<LocaleString> {
+    let mut words = of_elements.to_vec();
     for entry in &manifest.words {
         for (lang, text) in &entry.words {
             match words
@@ -1216,52 +1476,50 @@ fn read_package(
             }
         }
     }
-    declarations.locale_strings = words.into_iter().collect();
+    words.into_iter().collect()
+}
 
-    declarations.properties = manifest
-        .properties
-        .iter()
-        .map(|p| {
-            PropertyDecl::new(p.name.v.clone(), p.ty.v.clone(), p.initial.v.clone())
-                .with_inherited(p.inherited)
-                .with_effect(p.effect)
-        })
-        .collect();
-    // Its units, prefixes and named constants (D-1560-1).
-    declarations.units = manifest.units.iter().cloned().collect();
-    declarations.prefixes = manifest.prefixes.iter().cloned().collect();
-    declarations.constants = manifest.constants.iter().cloned().collect();
-    // Its Studio contributions, checked with the rest at registration
-    // (D-1563-1).
-    declarations.studio = manifest.studio.clone();
-
-    // How an editor shows and inserts its elements (#1562).
-    declarations.affordances = manifest.affordances.iter().map(|a| a.v.clone()).collect();
-    declarations.insert_entries = insert::entries(db, name, &manifest, &declarations.elements)?;
-
-    // The default stylesheet, with its render templates.
-    if let Some(style) = &manifest.style {
-        let path = join(style.v.as_str())?;
-        report_read(db, path.clone(), FileKind::Stylesheet);
-        match source_file(db, project, path) {
-            Some(sheet) => {
-                declarations.stylesheet = Some(sheet.source(db).text().into());
-            }
-            None => {
-                diag::report(
-                    db,
-                    Diagnostic::error(
-                        style.span,
-                        eco_format!("package `{name}` has no stylesheet `{}`", style.v.as_str()),
-                    ),
-                );
-                return None;
-            }
+/// The default stylesheet, with its render templates: files that the
+/// cascade reads. An optional one is read where a project lists it
+/// ([`listed_styles`]).
+fn read_sheets(
+    db: &dyn Db,
+    project: Project,
+    name: &ComponentName,
+    manifest: &PackageManifest,
+    root: &ProjectPath,
+) -> Option<EcoVec<ProjectPath>> {
+    let mut sheets = EcoVec::new();
+    for (style, optional) in (manifest.style.iter().map(|s| (s, false)))
+        .chain(manifest.optional_styles.iter().map(|s| (s, true)))
+    {
+        let path = under(root, style.v.as_str())?;
+        if source_file(db, project, path.clone()).is_none() {
+            diag::report(
+                db,
+                Diagnostic::error(
+                    style.span,
+                    eco_format!("package `{name}` has no stylesheet `{}`", style.v.as_str()),
+                ),
+            );
+            return None;
+        }
+        if !optional {
+            report_read(db, path.clone(), FileKind::Stylesheet);
+            sheets.push(path);
         }
     }
+    Some(sheets)
+}
 
-    // The lints: each checks an element of the package, reading fields it
-    // has.
+/// Checks the lints, each of which checks an element of the package and
+/// reads fields it has, and gives the fields they read together.
+fn check_lints(
+    db: &dyn Db,
+    name: &ComponentName,
+    manifest: &PackageManifest,
+    elements: &[ElementSchema],
+) -> Option<LintReads> {
     let mut reads: Option<EcoVec<Name>> = Some(EcoVec::new());
     let mut lints_ok = true;
     for lint in &manifest.lints {
@@ -1272,11 +1530,7 @@ fn read_package(
             if !is_own(&element.v, &name.namespace()) {
                 continue;
             }
-            match declarations
-                .elements
-                .iter()
-                .find(|e| e.name == element.v.name)
-            {
+            match elements.iter().find(|e| e.name == element.v.name) {
                 Some(schema) => schemas.push(schema),
                 None => {
                     diag::report(
@@ -1322,24 +1576,36 @@ fn read_package(
     if !lints_ok {
         return None;
     }
+    Some(match reads {
+        Some(fields) if !manifest.lints.is_empty() => LintReads::Fields(fields),
+        _ => LintReads::All,
+    })
+}
 
-    // The aggregates: each reads fields the package's elements have, or
-    // every field of them.
+/// The aggregates, each reading fields the package's elements have, or
+/// every field of them.
+fn check_aggregates(
+    db: &dyn Db,
+    name: &ComponentName,
+    manifest: &PackageManifest,
+    elements: &[ElementSchema],
+) -> Option<EcoVec<AggregateDecl>> {
     let every_field: EcoVec<Name> = {
         let mut fields: EcoVec<Name> = EcoVec::new();
-        for field in declarations.elements.iter().flat_map(|e| e.fields.iter()) {
+        for field in elements.iter().flat_map(|e| e.fields.iter()) {
             if !fields.contains(&field.name) {
                 fields.push(field.name.clone());
             }
         }
         fields
     };
+    let mut out = EcoVec::new();
     let mut aggregates_ok = true;
     for aggregate in &manifest.aggregates {
         let fields = match &aggregate.reads {
             None => every_field.clone(),
             Some(fields) => {
-                let mut out = EcoVec::new();
+                let mut known = EcoVec::new();
                 for field in fields {
                     if !every_field.contains(&field.v)
                         && !folio_component::UNIVERSAL_FIELDS.contains(&field.v.as_str())
@@ -1360,79 +1626,16 @@ fn read_package(
                             ),
                         );
                         aggregates_ok = false;
-                    } else if !out.contains(&field.v) {
-                        out.push(field.v.clone());
+                    } else if !known.contains(&field.v) {
+                        known.push(field.v.clone());
                     }
                 }
-                out
+                known
             }
         };
-        declarations
-            .aggregates
-            .push(AggregateDecl::new(aggregate.name.v.clone()).reading(fields));
+        out.push(AggregateDecl::new(aggregate.name.v.clone()).reading(fields));
     }
-    if !aggregates_ok {
-        return None;
-    }
-    // Its dynamic elements, with the elements the core makes in them
-    // (D-1641-1).
-    let dynamic = dynamic::declare(db, name, &manifest, &mut declarations)?;
-    // Its page-furniture functions (#1562).
-    declarations.furniture = manifest
-        .furniture
-        .iter()
-        .map(|f| folio_component::FurnitureDecl::new(f.name.v.clone()))
-        .collect();
-    // Its computed fields (#1562).
-    declarations.computed_fields =
-        computed::declarations(db, name, &manifest, &declarations.elements)?;
-    // Its Office mappings (#1562).
-    let element_names: Vec<Name> = declarations
-        .elements
-        .iter()
-        .map(|e| e.name.clone())
-        .collect();
-    declarations.mappings = mappings::declarations(db, name, &manifest, &element_names)?;
-    declarations.lint_reads = match reads {
-        Some(fields) if !manifest.lints.is_empty() => LintReads::Fields(fields),
-        _ => LintReads::All,
-    };
-
-    let component = PackageComponent {
-        manifest: ComponentManifest::new(
-            name.clone(),
-            manifest.version.v.clone(),
-            [Target::Pdf, Target::Docx, Target::Pptx, Target::Live],
-        )
-        .with_formatting(match manifest.formatting.v {
-            FormattingMode::Local => Formatting::Local,
-            FormattingMode::Strict => Formatting::Strict,
-        }),
-        declarations,
-        dynamic,
-    };
-    let mut registry = Registry::new();
-    if let Err(errors) = registry.register(component) {
-        for error in errors {
-            diag::report(
-                db,
-                Diagnostic::error(
-                    insert::error_span(&manifest, &error.message).unwrap_or(manifest.name.span),
-                    eco_format!("package `{name}`: {}", error.message),
-                ),
-            );
-        }
-        return None;
-    }
-    let registered = registry.components().next().cloned()?;
-    Some(Package {
-        root,
-        manifest,
-        entry,
-        registered,
-        counted: elements.qualified.clone(),
-        bundled: false,
-    })
+    aggregates_ok.then_some(out)
 }
 
 /// The keys of an instance's dictionary ([`instance_value`]) that are not
@@ -1686,7 +1889,7 @@ fn messages(
     instance: &Instance,
     namespace: &Name,
     value: &Value,
-    schema: Option<&folio_component::ElementSchema>,
+    schema: Option<&ElementSchema>,
 ) -> Result<Vec<LintDiagnostic>, EcoString> {
     let one = |value: &Value| -> Result<LintDiagnostic, EcoString> {
         match value {
@@ -1867,9 +2070,10 @@ fn instance_value(instance: &Instance, namespace: &Name) -> Value {
 fn instance_numbered(instance: &Instance, namespace: &Name, index: &mut i64) -> Value {
     let own = *index;
     *index += 1;
-    let mut dict = Dict::new();
+    let mut pairs: Vec<(EcoString, Value)> =
+        Vec::with_capacity(instance.fields.len() + instance.parts.len() + 3);
     for (name, value) in &instance.fields {
-        dict.insert(name.as_str().into(), from_plain(value));
+        pairs.push((name.as_str().into(), from_plain(value)));
     }
     for part in &instance.parts {
         let value = if part.empty {
@@ -1882,26 +2086,26 @@ fn instance_numbered(instance: &Instance, namespace: &Name, index: &mut i64) -> 
                     .collect::<Array>(),
             )
         };
-        dict.insert(part.name.as_str().into(), value);
+        pairs.push((part.name.as_str().into(), value));
     }
     // The element's name ([`element_key`]): an aggregate's instances are of
     // several elements. No field of a package's element is named
     // `element` ([`read_package`]).
-    dict.insert(
+    pairs.push((
         "element".into(),
         Value::Str(element_key(instance, namespace)),
-    );
+    ));
     // Its number in document order within the instance the function was
     // given, which is 0: what tells look-alike instances apart (D-1588-2).
-    dict.insert("index".into(), Value::Int(own));
-    if dict.get("label").is_none() {
+    pairs.push(("index".into(), Value::Int(own)));
+    if pairs.iter().all(|(key, _)| key != "label") {
         let label = match &instance.label {
             Some(label) => Value::Label(label.clone()),
             None => Value::None,
         };
-        dict.insert("label".into(), label);
+        pairs.push(("label".into(), label));
     }
-    Value::Dict(dict)
+    Value::Dict(pairs.into_iter().collect())
 }
 
 /// A component's plain value as a script's.

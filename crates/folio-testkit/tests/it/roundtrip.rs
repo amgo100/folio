@@ -95,6 +95,7 @@ fn a_thousand_visual_edits_round_trip() {
             "split_block",
             "join_blocks",
             "delete_range",
+            "replace_selection",
             "set_field",
             "remove_field",
             "set_class",

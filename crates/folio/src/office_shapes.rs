@@ -12,12 +12,14 @@
 //! primitives nest as they do in the drawing.
 
 use folio_component::{
-    Abs, Color, FragmentItem, LineCap, LineJoin, Location, Paint, PathItem, Point, Shape,
+    Abs, Color, FragmentItem, LineCap, LineJoin, Location, Paint, PathItem, Point, Shape, Stroke,
 };
 use folio_core::layout::resolved::{
     MarkRole, ResolvedDrawing, ResolvedGeometry, ResolvedItem, ResolvedKind, ResolvedLabel,
 };
-use folio_draw::HeadKind;
+use folio_core::layout::{Grow, Place, Sides};
+use folio_core::style::{ComputedStyle, Properties};
+use folio_draw::{HeadKind, Side};
 use folio_ooxml::content::EMU_PER_PT;
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::shapes::{
@@ -26,6 +28,91 @@ use folio_ooxml::shapes::{
 };
 use folio_ooxml::theme::Rgb;
 use folio_syntax::Span;
+
+/// The room Word and PowerPoint need beside a line `text` wide, which they
+/// set a little wider than Folio does: a twentieth of it and two points.
+pub(crate) fn line_wants(text: Abs) -> Abs {
+    text * 0.05 + Abs::pt(2.0)
+}
+
+/// The room Word needs beside a line `text` wide with a formula, whose font
+/// is wider than Folio's: a tenth of it and two points, above what the
+/// formulas of the corpus take in Word (#1883).
+pub(crate) fn formula_wants(text: Abs) -> Abs {
+    text * 0.1 + Abs::pt(2.0)
+}
+
+/// Whether the last of the `columns` of a grid, as wide as `inside`, is as
+/// wide as its content, so that its lines just fit.
+pub(crate) fn ends_fitted(
+    props: &Properties,
+    style: &ComputedStyle,
+    columns: usize,
+    inside: Abs,
+) -> bool {
+    style
+        .value(props, props.builtin("column-tracks"))
+        .and_then(|v| folio_core::layout::parse_tracks(v, Abs::pt(11.0), inside))
+        .and_then(|tracks| tracks.get(columns.checked_sub(1)?).copied())
+        .is_none_or(|track| track.max == Grow::Auto)
+}
+
+/// The sides of a cell at `place` where a grid of `rows` by `columns` draws
+/// a line of its own, by top, left, bottom and right: its outer `border`,
+/// or the rule below its `header_rows`, where it is `ruled`. The cell's own
+/// line there gives way to it (D-1926-1).
+pub(crate) fn meets(
+    border: &Sides<Option<Stroke>>,
+    ruled: bool,
+    header_rows: usize,
+    (rows, columns): (usize, usize),
+    place: &Place,
+) -> [bool; 4] {
+    let (bottom, right) = (place.row + place.rowspan, place.column + place.colspan);
+    let ruled = |row: usize| ruled && header_rows > 0 && row == header_rows;
+    [
+        (place.row == 0 && border.top.is_some()) || ruled(place.row),
+        place.column == 0 && border.left.is_some(),
+        (bottom >= rows && border.bottom.is_some()) || ruled(bottom),
+        right >= columns && border.right.is_some(),
+    ]
+}
+
+/// The character spacing, in points, that makes the one space of a
+/// horizontal space (`#h(18pt)`, SPEC §4.2) as wide as it is in text of
+/// `size` points (D-1345-4): its width less that of the space character
+/// `space` in its face. Negative for one narrower than a space, and `None`
+/// for other text.
+pub(crate) fn gap_spacing(
+    segment: &folio_core::text::SegmentStyle,
+    space: Option<char>,
+    size: f64,
+    faces: &folio_core::fonts::Fonts,
+) -> Option<f64> {
+    let gap = segment.gap?;
+    let font = segment
+        .face
+        .and_then(|face| faces.faces().get(face)?.font());
+    // A quarter of an em, as most faces have it, without a face to ask.
+    let advance = font
+        .and_then(|font| font.advance(space?).or_else(|| font.advance(' ')))
+        .unwrap_or(0.25);
+    Some(gap.to_pt() - advance * size)
+}
+
+/// Whether the part `range` of a paragraph's `text` is a horizontal space
+/// that ends a line its author ended, which drops it (SPEC §4.2) unless it
+/// is a no-break space.
+pub(crate) fn dropped_gap(
+    text: &str,
+    range: std::ops::Range<usize>,
+    segment: &folio_core::text::SegmentStyle,
+) -> bool {
+    segment.gap.is_some()
+        // Past others after it, which it drops too.
+        && text[range.end..].trim_start_matches(' ').starts_with('\u{2028}')
+        && text[range].chars().all(|c| c == ' ')
+}
 
 /// What the conversion asks of its caller.
 pub(crate) struct Names<'a> {
@@ -54,7 +141,11 @@ pub(crate) fn drawing(
     let mut stack: Vec<(Location, Group)> = Vec::new();
     let mut top: Vec<Item> = Vec::new();
     fn close(stack: &mut Vec<(Location, Group)>, top: &mut Vec<Item>) {
-        if let Some((_, group)) = stack.pop() {
+        // One whose primitives draw nothing, such as a series' line with
+        // `stroke: none`, is no group to write.
+        if let Some((_, group)) = stack.pop()
+            && !group.items.is_empty()
+        {
             match stack.last_mut() {
                 Some((_, outer)) => outer.items.push(Item::Group(group)),
                 None => top.push(Item::Group(group)),
@@ -154,6 +245,7 @@ pub(crate) fn item_shapes(
         let provenance = (names.id)(item.provenance.span, item.provenance.location);
         let made_label = match (names.label)(label) {
             Some(pieces) => {
+                let (baseline, pitch) = baselines(label, &pieces);
                 let label = shapes::Label {
                     name: label_name,
                     at: box_at,
@@ -163,7 +255,13 @@ pub(crate) fn item_shapes(
                     wraps: false,
                     align: shapes::TextAlign::Start,
                     turns: 0,
-                    baseline: baseline(label),
+                    baseline,
+                    line: pitch,
+                    stands: match label.side {
+                        Side::Above | Side::AboveLeft | Side::AboveRight => shapes::Stands::Above,
+                        Side::Below | Side::BelowLeft | Side::BelowRight => shapes::Stands::Below,
+                        Side::Center | Side::Left | Side::Right => shapes::Stands::Beside,
+                    },
                     provenance,
                 };
                 // A label in the middle of its rectangle, circle or
@@ -193,24 +291,46 @@ pub(crate) fn item_shapes(
     made
 }
 
-/// Where the baseline of a label's text stands in its box: its largest
-/// run's, as a raised or lowered run is smaller; 0 for one without text.
-fn baseline(label: &ResolvedLabel) -> i64 {
-    type Run = Option<(Abs, Abs)>;
-    fn largest(items: &[(Point, FragmentItem)], y: Abs, found: &mut Run) {
+/// Where the baseline of a label's first line stands in its box, that of
+/// the box layout sets it in, as a fraction's numerator stands above it,
+/// and how far apart the baselines of its lines are, where line breaks give
+/// it several, all as far apart; 0 for what it does not have.
+fn baselines(label: &ResolvedLabel, pieces: &[shapes::Piece]) -> (i64, i64) {
+    /// The baselines of the runs of text among `items`, `top` down.
+    fn runs(items: &[(Point, FragmentItem)], top: Abs, out: &mut Vec<Abs>) {
         for (at, item) in items {
             match item {
-                FragmentItem::Text(run) if found.is_none_or(|(size, _)| run.size > size) => {
-                    *found = Some((run.size, y + at.y));
-                }
-                FragmentItem::Group(group) => largest(&group.items, y + at.y, found),
+                FragmentItem::Text(_) => out.push(top + at.y),
+                FragmentItem::Group(inner) => runs(&inner.items, top + at.y, out),
                 _ => {}
             }
         }
     }
-    let mut found = None;
-    largest(&label.items, Abs::zero(), &mut found);
-    found.map_or(0, |(_, y)| emu(y))
+    let own = label.items.iter().find_map(|(at, item)| match item {
+        FragmentItem::Group(own) => Some((at.y, own)),
+        _ => None,
+    });
+    let Some((top, own)) = own else {
+        return (0, 0);
+    };
+    let first = emu(top + own.first_baseline);
+    let breaks = |piece: &shapes::Piece| match piece {
+        shapes::Piece::Run { text, .. } => text.matches('\n').count(),
+        shapes::Piece::Math { .. } => 0,
+    };
+    let breaks = pieces.iter().map(breaks).sum::<usize>();
+    if breaks == 0 {
+        return (first, 0);
+    }
+    let pitch = (own.last_baseline - own.first_baseline) / breaks as f64;
+    let mut set = Vec::new();
+    runs(&own.items, Abs::zero(), &mut set);
+    // Each line between the first and the last stands where it would.
+    let even = (1..breaks).all(|line| {
+        let at = own.first_baseline + pitch * line as f64;
+        set.iter().any(|run| (*run - at).to_pt().abs() < 0.1)
+    });
+    (first, if even { emu(pitch) } else { 0 })
 }
 
 /// Whether a label's box lies inside a preset's box with its middle at
@@ -449,7 +569,7 @@ fn path_of(
 
 /// A stroke as a line of the shapes writer, with butt ends and mitred
 /// corners, as Folio draws a border.
-pub(crate) fn stroke_line(stroke: &folio_component::Stroke) -> Line {
+pub(crate) fn stroke_line(stroke: &Stroke) -> Line {
     Line {
         color: rgba(&stroke.paint),
         width: emu(stroke.thickness),
@@ -477,7 +597,12 @@ pub(crate) fn rgba(paint: &Paint) -> Rgba {
 
 /// EMU of a length, rounded.
 pub(crate) fn emu(length: Abs) -> i64 {
-    (length.to_pt() * EMU_PER_PT as f64).round() as i64
+    emu_pt(length.to_pt())
+}
+
+/// EMU of a number of points, rounded.
+pub(crate) fn emu_pt(points: f64) -> i64 {
+    (points * EMU_PER_PT as f64).round() as i64
 }
 
 /// A drawing with `export-as: native` as shapes (SPEC §9.4), as layout
@@ -575,4 +700,46 @@ pub(crate) fn picture_clip(
         clip: (crop != [0; 4] || !clip.is_square()).then_some(clip),
         offset,
     }
+}
+
+/// The face that text in a computed style is set in: the first family of
+/// its `font` that the project has, in its weight and style.
+pub(crate) fn text_font(
+    props: &Properties,
+    style: &ComputedStyle,
+    fonts: &folio_core::fonts::Fonts,
+) -> Option<folio_fonts::Font> {
+    use folio_component::Value;
+    use folio_fonts::{FontStyle, FontVariant};
+    let value = |name: &str| style.value(props, props.builtin(name));
+    let families: Vec<&str> = match value("font") {
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(|v| match v {
+                Value::Str(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect(),
+        Some(Value::Str(s)) => vec![s.as_str()],
+        _ => Vec::new(),
+    };
+    let weight = match value("font-weight") {
+        Some(Value::Int(n)) => u16::try_from((*n).clamp(1, 1000)).unwrap_or(400),
+        Some(Value::Keyword(k)) if k.as_str() == "bold" => 700,
+        _ => 400,
+    };
+    let italic = match value("font-style") {
+        Some(Value::Keyword(k)) if k.as_str() == "italic" => FontStyle::Italic,
+        Some(Value::Keyword(k)) if k.as_str() == "oblique" => FontStyle::Oblique,
+        _ => FontStyle::Normal,
+    };
+    let variant = FontVariant {
+        weight,
+        style: italic,
+        stretch: 1000,
+    };
+    let face = families
+        .iter()
+        .find_map(|family| fonts.select(family, variant))?;
+    fonts.faces()[face].font()
 }

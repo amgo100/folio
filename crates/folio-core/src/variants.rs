@@ -14,20 +14,39 @@
 //! shuffle that reorders a different number of items in the variants of a
 //! group, whose versions would then take different orders (§6.4).
 
+pub(crate) mod collect;
 pub mod common;
+pub(crate) mod condition;
 pub mod select;
 
 use std::collections::{HashMap, HashSet};
 
 use ecow::EcoVec;
-use folio_component::{ElementKind, Location, Name, QualifiedName};
-use folio_syntax::Span;
+use folio_component::{ElementKind, Location, Name, QualifiedName, Target};
+use folio_syntax::{Span, ast};
 
-use crate::db::{Db, Project, Read};
+use crate::db::{Build, Db, Project, Read};
 use crate::diag::Diagnostic;
 use crate::eval::{Element, evaluate};
 use crate::locate::Origin;
 use crate::model::{document, visit_origins};
+
+/// Whether a scoped rule (SPEC §5.4) applies to a build: each of its
+/// `@variant` scopes names the build's variant, or tests switches that have
+/// those values in it (§6.1), and each `@target` scope names its target.
+pub fn rule_applies(db: &dyn Db, build: Build<'_>, rule: ast::ScopedRule<'_>) -> bool {
+    let variant = build.variant(db);
+    rule.scopes().all(|scope| match scope.kind() {
+        "variant" => {
+            let values = condition::values(db, build.project(db), variant.clone());
+            condition::scope_applies(values, variant.as_ref(), scope)
+        }
+        "target" => scope
+            .names()
+            .any(|n| Target::from_name(n.get()) == Some(build.target(db))),
+        _ => false,
+    })
+}
 
 /// Whether a shared counter counts an element: the counter named after
 /// it, or `equation` for display maths (SPEC §4.5). A counter named

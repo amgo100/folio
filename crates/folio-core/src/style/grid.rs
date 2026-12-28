@@ -252,6 +252,57 @@ pub fn place(cells: &[CellSpec], columns: usize) -> (Vec<Place>, usize) {
     (out, taken.len())
 }
 
+/// How many rows a grid's header takes, those that cells spanning from
+/// its `header_rows` join to them included.
+pub fn headers(places: &[Place], header_rows: usize) -> usize {
+    let mut headers = header_rows;
+    while let Some(more) = places
+        .iter()
+        .filter(|p| p.row < headers && p.row + p.rowspan > headers)
+        .map(|p| p.row + p.rowspan)
+        .max()
+    {
+        headers = more;
+    }
+    headers
+}
+
+/// How many columns a grid has whose `column-tracks` give `given`: more
+/// where its cells ask for more.
+pub(super) fn columns(specs: &[CellSpec], given: usize) -> usize {
+    let asked = specs
+        .iter()
+        .map(|s| s.column.unwrap_or(1).saturating_sub(1) + s.colspan.min(MAX_TRACKS))
+        .max()
+        .unwrap_or(1);
+    given.max(asked).clamp(1, MAX_TRACKS)
+}
+
+/// How many header rows a grid shows of the `header_rows` it is written
+/// with, where a stylesheet hides some of its cells (SPEC §7.4, D-2049-2):
+/// the rows of the cells it shows, each with whether it is shown, that
+/// start in a header row as written. `given` is how many columns its
+/// `column-tracks` give.
+pub(crate) fn shown_headers(cells: &[(CellSpec, bool)], given: usize, header_rows: usize) -> usize {
+    let written: Vec<CellSpec> = cells.iter().map(|&(spec, _)| spec).collect();
+    let (places, _) = place(&written, columns(&written, given));
+    let headers = headers(&places, header_rows);
+    let (shown, is_header): (Vec<CellSpec>, Vec<bool>) = cells
+        .iter()
+        .zip(&places)
+        .filter(|((_, shown), _)| *shown)
+        .map(|(&(spec, _), place)| (spec, place.row < headers))
+        .unzip();
+    let (places, _) = place(&shown, columns(&shown, given));
+    places
+        .iter()
+        .zip(is_header)
+        .filter(|&(_, is_header)| is_header)
+        .map(|(place, _)| place.row + 1)
+        .max()
+        .unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

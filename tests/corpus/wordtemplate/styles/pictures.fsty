@@ -1,0 +1,5 @@
+// The worksheet on the template whose list has a picture for its bullet,
+// and whose theme fills with a picture (#1855). The method is in the
+// template's `List Bullet`.
+doc { docx-template: "../assets/pictures.dotx"; }
+method { export-name: "List Bullet"; }

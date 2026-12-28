@@ -19,7 +19,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use folio::NodeId;
-use folio::edit::{BlockKind, EditError, Editor, Edits, Emphasis, StoreChange, Transaction};
+use folio::edit::{BlockKind, EditError, Editor, Edits, Emphasis, Shown, StoreChange, Transaction};
 use folio::store::SourceStore;
 use serde::{Deserialize, Serialize};
 
@@ -49,6 +49,47 @@ pub enum Op {
         at: usize,
         /// The text, without line breaks.
         text: String,
+    },
+    /// Replaces a range of text with plain text, or deletes it with none,
+    /// as the page does: the markup beside it stays what it is
+    /// (`*bold* word` without its space is `#strong[bold]word`; API 0.2.61).
+    ReplaceText {
+        /// The bytes replaced.
+        range: Range<usize>,
+        /// The text, without line breaks.
+        text: String,
+    },
+    /// Replaces a selection within one block with plain text, or deletes it
+    /// with none, across the edges of bold, italic and linked text
+    /// ([`Transaction::replace_selection`]; API 0.2.62).
+    ReplaceSelection {
+        /// The bytes selected.
+        range: Range<usize>,
+        /// The text, without line breaks.
+        text: String,
+        /// The ranges of the selection that the pages show; all of it
+        /// where they are not given.
+        #[serde(default)]
+        shown: Option<Vec<Range<usize>>>,
+        /// Whether formulas, references and calls it holds whole may go.
+        #[serde(default)]
+        objects: bool,
+    },
+    /// Puts copied markup ([`Editing::copy_markup`]) in place of a selection
+    /// within one block, or at a caret, each line after the first in a block
+    /// of its own ([`Transaction::insert_markup`]; API 0.2.70).
+    InsertMarkup {
+        /// The bytes selected, or none at the caret.
+        range: Range<usize>,
+        /// The markup of each block.
+        lines: Vec<String>,
+        /// The names it uses that the file must define.
+        #[serde(default)]
+        names: Vec<String>,
+        /// The ranges of the selection that the pages show; all of it
+        /// where they are not given.
+        #[serde(default)]
+        shown: Option<Vec<Range<usize>>>,
     },
     /// Splits the block at an offset.
     SplitBlock {
@@ -277,6 +318,31 @@ impl Op {
         match self {
             Self::EditSource { range, text } => tx.edit_source(range.clone(), text),
             Self::InsertText { at, text } => tx.insert_text(*at, text),
+            Self::ReplaceText { range, text } => tx.replace_text(range.clone(), text),
+            Self::ReplaceSelection {
+                range,
+                text,
+                shown,
+                objects,
+            } => {
+                let shown = Shown {
+                    ranges: shown.as_deref(),
+                    objects: *objects,
+                };
+                tx.replace_selection(range.clone(), text, shown)
+            }
+            Self::InsertMarkup {
+                range,
+                lines,
+                names,
+                shown,
+            } => {
+                let shown = Shown {
+                    ranges: shown.as_deref(),
+                    objects: true,
+                };
+                tx.insert_markup(range.clone(), lines, names, shown)
+            }
             Self::SplitBlock { at } => tx.split_block(*at),
             Self::JoinBlocks { at } => tx.join_blocks(*at),
             Self::DeleteRange { range } => tx.delete_range(range.clone()),
@@ -377,6 +443,15 @@ pub struct BufferState {
     /// Whether an input method's composition is in progress: its text is
     /// in the buffer, outside the history, until it ends.
     pub composing: bool,
+}
+
+/// Copied markup ([`Editing::copy_markup`]).
+#[derive(Debug, Clone, Eq, PartialEq, Serialize)]
+pub struct CopiedMarkup {
+    /// The markup of each block the selection reaches into.
+    pub lines: Vec<String>,
+    /// The names it uses that the file it was copied from defines.
+    pub names: Vec<String>,
 }
 
 /// What an autosave did ([`Editing::autosave`]).
@@ -514,6 +589,24 @@ impl Editing {
             })
             .map_err(error)?;
         self.event(path, changes)
+    }
+
+    /// The markup of a selection of an open buffer, of which the pages show
+    /// the ranges `shown`, for [`Op::InsertMarkup`]; `None` where it is
+    /// plain text alone.
+    pub fn copy_markup(
+        &self,
+        host: &Host,
+        path: &str,
+        range: Range<usize>,
+        shown: &[Range<usize>],
+    ) -> HostResult<Option<CopiedMarkup>> {
+        self.buffer(path)?;
+        let copied = self.editor.copy_markup(host.world(), path, range, shown);
+        Ok(copied.map(|f| CopiedMarkup {
+            lines: f.lines.iter().map(ToString::to_string).collect(),
+            names: f.names.iter().map(ToString::to_string).collect(),
+        }))
     }
 
     /// Undoes the last step of a buffer.

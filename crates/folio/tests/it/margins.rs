@@ -5,6 +5,10 @@
 
 use folio::{Abs, Fragment, FragmentItem, Pages, Point, Target, World};
 
+use super::support::manifest;
+
+use super::support::{find, pages, prose, runs_of_pages as runs};
+
 /// A small page with a margin column 30mm wide on the right, beside a body
 /// of 63mm by 124mm; its notes do not rise above their anchors unless a
 /// test says so.
@@ -15,67 +19,13 @@ const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bott
                     sidenote { note-max-raise: 0pt; }\n";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("main.fsty", &format!("{PAGE}{style}"))
         .unwrap();
     world.set_source("main.fol", text).unwrap();
     world
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-/// Every glyph run on the pages: its page, where its baseline starts on
-/// the page, and its text.
-fn runs(pages: &Pages) -> Vec<(usize, Point, String)> {
-    fn walk(fragment: &Fragment, at: Point, page: usize, out: &mut Vec<(usize, Point, String)>) {
-        for (pos, item) in &fragment.items {
-            let here = Point::new(at.x + pos.x, at.y + pos.y);
-            match item {
-                FragmentItem::Group(group) => walk(group, here, page, out),
-                FragmentItem::Text(run) => {
-                    let text: String = run
-                        .glyphs
-                        .iter()
-                        .map(|g| &run.text[g.range.start as usize..g.range.end as usize])
-                        .collect();
-                    out.push((page, here, text));
-                }
-                _ => {}
-            }
-        }
-    }
-    let mut out = Vec::new();
-    for (i, page) in pages.pages.iter().enumerate() {
-        walk(&page.fragment, Point::zero(), i, &mut out);
-    }
-    out
-}
-
-/// The first run that shows `word`: its page and where its baseline starts.
-#[track_caller]
-fn find(pages: &Pages, word: &str) -> (usize, Point) {
-    runs(pages)
-        .into_iter()
-        .find(|(.., text)| text.contains(word))
-        .map(|(page, at, _)| (page, at))
-        .unwrap_or_else(|| panic!("no run shows {word:?}"))
-}
-
-/// A paragraph of `n` words starting with `first`.
-fn prose(first: &str, n: usize) -> String {
-    let words = ["force", "energy", "momentum", "field", "charge", "wave"];
-    let mut out = String::from(first);
-    for i in 0..n {
-        out.push(' ');
-        out.push_str(words[i % words.len()]);
-    }
-    out.push('.');
-    out
 }
 
 /// Where the margin column starts: the body's 10mm and 63mm, and the gap.
@@ -188,6 +138,65 @@ fn a_note_near_the_foot_rises_within_its_max_raise_or_moves_on() {
             .iter()
             .any(|(p, _, t)| *p == 0 && t.contains("p.\u{a0}2"))
     );
+}
+
+/// The marker names the next page by the number it prints (D-881-1), as the
+/// first pages of a preview do.
+#[test]
+fn a_marker_names_the_number_of_the_next_page() {
+    let source = format!(
+        "Anchor#sidenote[{}] here.\n\nOther#sidenote[Moved note.] line.\n\n{}\n",
+        prose("Long", 170),
+        prose("After", 400)
+    );
+    let world = world("page { page-numbering: \"i\"; }\n", &source);
+    let whole = pages(&world);
+    assert_eq!(find(&whole, "Moved").0, 1);
+    let marked =
+        |pages: &Pages| (runs(pages).iter()).any(|(p, _, t)| *p == 0 && t.contains("p.\u{a0}ii"));
+    assert!(marked(&whole));
+    let first = folio::pages_through(&world, Target::Pdf, None, 0)
+        .unwrap()
+        .unwrap();
+    assert!(marked(&first.pages));
+    // An arrow alone to a page without a number.
+    let bare = pages(&self::world("page { page-numbering: none; }\n", &source));
+    assert!((runs(&bare).iter()).any(|(p, _, t)| *p == 0 && t == "\u{2192}"));
+}
+
+/// The marker of a note that was written before a picture and moved on
+/// stands at the picture's top, where the note would have stood.
+#[test]
+fn the_marker_of_a_note_beside_a_picture_stands_at_its_top() {
+    let source = format!(
+        "Anchor#sidenote[{}] here.\n\n#sidenote[Moved note.]\n\n\
+         #draw(unit: 1pt, alt: \"A box.\")[#shape(rect((0, 0), (60, 200)))]\n\n{}\n",
+        prose("Long", 170),
+        prose("After", 400)
+    );
+    let pages = pages_of(&source);
+    assert_eq!(find(&pages, "Moved").0, 1);
+    let (page, marker) = find(&pages, "\u{2192}");
+    let (_, anchor) = find(&pages, "Anchor");
+    assert_eq!(page, 0);
+    assert!(marker.y - anchor.y < Abs::pt(60.0), "{marker:?} {anchor:?}");
+}
+
+/// Where the picture starts its page, its marker starts at the head of the
+/// column, not above it.
+#[test]
+fn a_marker_never_stands_above_the_margin_column() {
+    let source = format!(
+        "#sidenote[{}]\n\n#sidenote[Moved note.]\n\n\
+         #draw(unit: 1pt, alt: \"A box.\")[#shape(rect((0, 0), (60, 200)))]\n\n{}\n",
+        prose("Long", 170),
+        prose("After", 400)
+    );
+    let pages = pages_of(&source);
+    let (page, marker) = find(&pages, "\u{2192}");
+    let (_, long) = find(&pages, "Long");
+    assert_eq!(page, 0);
+    assert!(marker.y >= long.y - Abs::pt(1.0), "{marker:?} {long:?}");
 }
 
 #[test]
@@ -550,4 +559,185 @@ fn a_declared_note_without_a_margin_column_is_an_error() {
         .collect();
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].contains("no margin column"), "{errors:?}");
+}
+
+/// Masters beside the default one: `wide`, a landscape page with a body of
+/// 101mm and a margin column 40mm wide, and `slim`, a body of 48mm and a
+/// margin column 20mm wide. A section takes the master of its class.
+const MASTERS: &str = "page.wide { page-size: 156mm 105mm; margin-outer: 45mm; \
+                       margin-column: outer, width 40mm, gap 5mm; }\n\
+                       page.slim { page-size: 83mm 148mm; margin-outer: 25mm; \
+                       margin-column: outer, width 20mm, gap 5mm; }\n\
+                       section.wide { break-before: page(wide); }\n\
+                       section.slim { break-before: page(slim); }\n\
+                       section.plain { break-before: page(default); }\n";
+
+/// A section of class `class` that holds `body`.
+fn section(class: &str, body: &str) -> String {
+    format!("#section(class: \"{class}\")[\n{body}\n]\n\n")
+}
+
+/// A world with [`MASTERS`] and `style`, and an image twice as wide as tall.
+fn mastered(style: &str, text: &str) -> World {
+    let mut world = world(&format!("{MASTERS}{style}"), text);
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10"/></svg>"#;
+    world.set_file("box.svg", svg.as_bytes().to_vec()).unwrap();
+    world
+}
+
+/// What the margin column of page `page`, `x` from its left, shows: the
+/// lines and images from the one that shows `word` on, each by its text or
+/// size and where it stands, from the column's left edge and that line.
+#[track_caller]
+fn column(pages: &Pages, page: usize, x: Abs, word: &str) -> Vec<String> {
+    fn walk(fragment: &Fragment, at: Point, out: &mut Vec<(Point, String)>) {
+        for (pos, item) in &fragment.items {
+            let here = Point::new(at.x + pos.x, at.y + pos.y);
+            match item {
+                FragmentItem::Group(group) => walk(group, here, out),
+                FragmentItem::Text(run) => out.push((here, run.text.to_string())),
+                FragmentItem::Image(image) => out.push((
+                    here,
+                    format!(
+                        "image {:.2} by {:.2}",
+                        image.size.width.to_pt(),
+                        image.size.height.to_pt()
+                    ),
+                )),
+                _ => {}
+            }
+        }
+    }
+    let mut all = Vec::new();
+    walk(&pages.pages[page].fragment, Point::zero(), &mut all);
+    all.retain(|(at, _)| at.x >= x - Abs::pt(0.01));
+    let from = all
+        .iter()
+        .position(|(_, text)| text.contains(word))
+        .unwrap_or_else(|| panic!("no {word:?} in the column of page {page}: {all:?}"));
+    let top = all[from].0.y;
+    all[from..]
+        .iter()
+        .map(|(at, text)| {
+            format!(
+                "{:.2} {:.2} {text}",
+                (at.x - x).to_pt(),
+                (at.y - top).to_pt()
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn notes_moved_to_a_page_of_another_master_are_set_in_its_column() {
+    // #1963: they were as much wider than the column as the body of the
+    // page of their anchor is than that of the page they moved to.
+    let notes = format!(
+        "#sidenote[{}]#marginfigure[#image(\"box.svg\", width: 100%, alt: \"A box.\")][{}]",
+        prose("Moving", 20),
+        prose("Caption", 12)
+    );
+    let full = format!("#sidenote[{}]", prose("Filling", 85));
+    for (from, to, x) in [
+        ("wide", "plain", column_x()),
+        ("plain", "wide", Abs::mm(10.0 + 101.0 + 5.0)),
+        ("wide", "slim", Abs::mm(10.0 + 48.0 + 5.0)),
+    ] {
+        let full = match from {
+            "wide" => full.clone(),
+            _ => format!("#sidenote[{}]", prose("Filling", 95)),
+        };
+        let moved =
+            section(from, &format!("Anchor{full}{notes} here.")) + &section(to, "Landing here.");
+        let moved = pages(&mastered("", &moved));
+        assert_eq!(find(&moved, "Filling").0, 0, "{from} to {to}");
+        assert_eq!(find(&moved, "Moving").0, 1, "{from} to {to}");
+        // As the same notes anchored on that page.
+        let there = section(from, "Anchor here.") + &section(to, &format!("Landing{notes} here."));
+        let there = pages(&mastered("", &there));
+        assert_eq!(
+            column(&moved, 1, x, "Moving"),
+            column(&there, 1, x, "Moving"),
+            "{from} to {to}"
+        );
+    }
+}
+
+#[test]
+fn a_note_that_moves_on_twice_is_set_in_the_column_it_ends_in() {
+    // The second note moves to the slim page with the first, which fills
+    // its column, and on to a page of the default master.
+    let first = prose("First", 60);
+    let last = prose("Second", 20);
+    let text = section(
+        "wide",
+        &format!(
+            "Anchor#sidenote[{}]#sidenote[{first}]#sidenote[{last}] here.",
+            prose("Filling", 85)
+        ),
+    ) + &section("slim", "Between.")
+        + &section("plain", "Landing here.");
+    let moved = pages(&mastered("", &text));
+    assert_eq!(find(&moved, "First").0, 1);
+    assert_eq!(find(&moved, "Second").0, 2);
+    let there = section("wide", "Anchor here.")
+        + &section("slim", "Between.")
+        + &section("plain", &format!("Landing#sidenote[{last}] here."));
+    let there = pages(&mastered("", &there));
+    assert_eq!(
+        column(&moved, 2, column_x(), "Second"),
+        column(&there, 2, column_x(), "Second")
+    );
+}
+
+#[test]
+fn a_moved_note_is_judged_by_the_column_it_lands_in() {
+    let errors = |style: &str, note: &str| -> Vec<String> {
+        let text = section(
+            "wide",
+            &format!("Anchor#sidenote[{}]{note} here.", prose("Filling", 85)),
+        ) + &section("slim", "Landing here.");
+        folio::check(&mastered(style, &text), Target::Pdf, None)
+            .unwrap()
+            .diagnostics
+            .iter()
+            .filter(|d| d.is_error())
+            .map(|d| d.message.to_string())
+            .collect()
+    };
+    // Wide enough for the note on the page of its anchor, not on the next
+    // (D-81-1).
+    let note = format!("#sidenote[{}]", prose("Moving", 20));
+    let found = errors("sidenote { note-min-width: 25mm; }\n", &note);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(errors("sidenote { note-min-width: 15mm; }\n", &note).is_empty());
+    // A figure lower than the wide page's column, and in the slim one
+    // taller than the whole of it (D-852-1).
+    let found = errors("", &format!("#marginfigure[][{}]", prose("Tall", 60)));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("does not fit the margin"), "{found:?}");
+    assert!(found[0].contains("351.5pt"), "{found:?}");
+}
+
+/// The space above the paragraph of a padded note is inside its box, and
+/// parts it from the note above it no second time (D-1166-1).
+#[test]
+fn padded_notes_stack_without_the_spaces_in_their_boxes() {
+    let text = format!(
+        "{} One#hint[First note.] two#hint[Second note.] {}\n",
+        prose("Opening", 10),
+        prose("Following", 30)
+    );
+    let text = format!("#element hint() {{\n  kind: note\n  body: blocks\n}}\n\n{text}");
+    let apart = |padding: &str, space: &str| {
+        let style = format!(
+            "hint {{ space-before: 0pt; space-after: 0pt; padding: {padding}; }}\n\
+             hint paragraph {{ space-before: {space}; space-after: 0pt; }}\n"
+        );
+        let pages = pages(&world(&style, &text));
+        find(&pages, "Second").1.y - find(&pages, "First").1.y
+    };
+    // Its box is as much taller, once.
+    let (tight, spaced) = (apart("4pt", "0pt"), apart("4pt", "9pt"));
+    assert!(close(spaced - tight, Abs::pt(9.0)), "{tight:?} {spaced:?}");
 }

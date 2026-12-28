@@ -31,11 +31,11 @@ use std::fmt::{self, Display, Formatter};
 use ecow::{EcoString, EcoVec};
 use folio_syntax::DiagSpan;
 
-pub(crate) use self::de::suggest;
 pub use self::lock::{Binding, Bindings, LockedFont, LockedPackage, Lockfile};
 pub use self::manifest::{
     ComponentDecl, ComponentSource, Components, Formatting, FormattingMode, Insertion, Leaks,
-    Manifest, NumberingGroup, Output, OutputPattern, Project, Variant,
+    Manifest, NumberingGroup, OfficeMode, Output, OutputPattern, PdfStandard, Project, Switch,
+    Variant,
 };
 pub use self::package::{
     DEFAULT_ENTRY, PACKAGE_MANIFEST, PackageAggregate, PackageLint, PackageManifest,

@@ -6,7 +6,10 @@
 
 use std::io::{Cursor, Read};
 
+use crate::pptx_layouts::with_layout_frames;
 use folio::{Name, Target, World};
+
+use super::support::{self, part};
 
 const MASTER: &str = r#"
 slide-master "Lesson" {
@@ -56,6 +59,7 @@ fn world(styles: &str, text: &str) -> World {
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
                     [components]\nunits = {}\ninputs = {}\nmulticol = {}\n\"@school/clock\" = { path = \"clock\" }\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     super::clock::add(&mut world);
     world
         .set_source(
@@ -78,7 +82,7 @@ fn compile(world: &World) -> (Vec<(String, String)>, Vec<String>) {
         .collect();
     let bytes = compiled.output.expect("a PPTX build writes a file");
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let parts = (0..archive.len())
+    let mut parts: Vec<(String, String)> = (0..archive.len())
         .map(|i| {
             let mut file = archive.by_index(i).unwrap();
             let name = file.name().unwrap().into_owned();
@@ -87,15 +91,14 @@ fn compile(world: &World) -> (Vec<(String, String)>, Vec<String>) {
             (name, String::from_utf8_lossy(&data).into_owned())
         })
         .collect();
+    for (name, xml) in &mut parts {
+        let n = name.strip_prefix("ppt/slides/slide");
+        let n = n.and_then(|n| n.strip_suffix(".xml")?.parse().ok());
+        if let Some(n) = n {
+            *xml = with_layout_frames(&mut archive, xml, n);
+        }
+    }
     (parts, messages)
-}
-
-fn part<'a>(parts: &'a [(String, String)], name: &str) -> &'a str {
-    &parts
-        .iter()
-        .find(|(n, _)| n == name)
-        .unwrap_or_else(|| panic!("no part {name}"))
-        .1
 }
 
 #[test]
@@ -113,7 +116,7 @@ fn placeholders_restyle_from_the_master() {
     assert!(master.contains(r#"<p:cSld name="Lesson">"#), "{master}");
     assert!(master.contains(r#"<a:srgbClr val="F4F1EA"/>"#), "{master}");
     assert!(
-        master.contains(r#"<a:defRPr sz="3200"><a:solidFill><a:srgbClr val="1F5FA8"/></a:solidFill><a:latin typeface="+mj-lt"/>"#),
+        master.contains(r#"<a:defRPr sz="3200" b="1"><a:solidFill><a:srgbClr val="1F5FA8"/></a:solidFill><a:latin typeface="+mj-lt"/>"#),
         "{master}"
     );
     let theme = part(&parts, "ppt/theme/theme1.xml");
@@ -133,11 +136,11 @@ fn placeholders_restyle_from_the_master() {
     );
 
     let slide = part(&parts, "ppt/slides/slide1.xml");
-    // The title's run carries no size, colour or font of its own: the
-    // master's title style gives them.
+    // The title carries nothing of its own: the master's title style gives
+    // its size, colour, font and weight.
     assert!(slide.contains(r#"<p:ph type="title"/>"#), "{slide}");
     assert!(
-        slide.contains(r#"<a:rPr lang="en-GB" b="1"/><a:t>Velocity</a:t>"#),
+        slide.contains(r#"<a:p><a:r><a:rPr lang="en-GB"/><a:t>Velocity</a:t>"#),
         "{slide}"
     );
     // Body text in the body placeholder, emphasis as its own formatting.
@@ -167,6 +170,26 @@ fn placeholders_restyle_from_the_master() {
     let slide = part(&parts, "ppt/slides/slide2.xml");
     assert!(slide.contains(r#"<a:buAutoNum type="arabicPeriod"/></a:pPr><a:r><a:rPr lang="en-GB"/><a:t>Measure.</a:t>"#), "{slide}");
     assert!(slide.contains(r#"<a:buAutoNum type="arabicPeriod" startAt="2"/></a:pPr><a:r><a:rPr lang="en-GB"/><a:t>Record.</a:t>"#), "{slide}");
+}
+
+/// PowerPoint counts `1.` but not `(a)`, which is text before a tab: it
+/// hangs by indents of its own, for the master's reach only its bullets.
+#[test]
+fn a_letter_written_as_text_hangs_on_a_slide() {
+    let world = world(MASTER, "== Steps\n\n+ Measure.\n  + The length.\n");
+    let (parts, _) = compile(&world);
+    let (_, slide) = parts
+        .iter()
+        .find(|(_, slide)| slide.contains("The length."))
+        .unwrap();
+    let paragraph = slide
+        .split("<a:p>")
+        .find(|p| p.contains("The length."))
+        .unwrap();
+    assert!(
+        paragraph.contains("marL=\"1524000\" indent=\"-381000\""),
+        "{paragraph}"
+    );
 }
 
 #[test]
@@ -223,6 +246,14 @@ fn every_level_and_the_footer_take_the_masters_styles() {
     }
     let master = part(&parts, "ppt/slideMasters/slideMaster1.xml");
     assert!(master.contains("<a:lvl9pPr "), "{master}");
+    // Its levels are indented as Folio's lists are, so items say nothing
+    // of their own (D-1741-2).
+    let slides = parts
+        .iter()
+        .filter(|(n, _)| n.starts_with("ppt/slides/slide"));
+    for (name, slide) in slides {
+        assert!(!slide.contains("indent=\"-"), "{name}: {slide}");
+    }
     assert!(
         master.contains(r#"<a:pPr lvl="1"/><a:r><a:rPr lang="en-GB"/><a:t>Second level</a:t>"#),
         "{master}"
@@ -407,6 +438,29 @@ fn lowered_text_is_a_subscript() {
     assert!(props.contains(r#"baseline="-25000""#), "{props}");
 }
 
+/// Quoted text in a script or a fraction of a line is upright letters of
+/// the math, which PowerPoint makes smaller, and normal text elsewhere
+/// (D-1982-1).
+#[test]
+fn small_quoted_text_in_formulas_is_upright_letters() {
+    let world = world(
+        MASTER,
+        "== Results\n\nHere $x_(a \"half-life\" b)$ and $v \"now\" w$ end.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let run = |text: &str| {
+        let at = slide.find(text).expect(slide);
+        &slide[slide[..at].rfind("<m:r>").expect(slide)..at]
+    };
+    assert!(
+        run("half\u{2010}life").contains(r#"<m:sty m:val="p"/>"#),
+        "{slide}"
+    );
+    assert!(run("now").contains("<m:nor/>"), "{slide}");
+}
+
 #[test]
 fn formulas_in_table_cells_are_office_math() {
     // #1068: a table whose cells hold formulas is written twice in
@@ -485,7 +539,7 @@ fn display_formulas_are_equations_with_their_picture_as_fallback() {
 }
 
 /// A component that maps `card` to PPTX itself: a strong heading, the
-/// card's body as Folio writes it, and a numbered list (D-92-1).
+/// card's body as Folio writes it, a numbered list (D-92-1) and a table.
 struct Cards;
 
 impl folio_component::Component for Cards {
@@ -536,6 +590,13 @@ impl folio_component::Component for Cards {
                     ecow::EcoVec::from([ExportBlock::paragraph("Apply")]),
                 ]),
             },
+            ExportBlock::Table {
+                header_rows: 1,
+                rows: ecow::EcoVec::from([
+                    ecow::EcoVec::from([ecow::EcoVec::from([ExportBlock::paragraph("Term")])]),
+                    ecow::EcoVec::from([ecow::EcoVec::from([ExportBlock::paragraph("Period")])]),
+                ]),
+            },
         ]))
     }
 }
@@ -552,6 +613,7 @@ fn components_give_their_own_output() {
         .components(registry)
         .build(manifest, None)
         .unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world.set_source("styles/main.fsty", MASTER).unwrap();
     world
         .set_source(
@@ -574,13 +636,19 @@ fn components_give_their_own_output() {
             "Card: Waves",
             "A wave carries energy.",
             "Recall",
-            "Apply"
+            "Apply",
+            "Term",
+            "Period"
         ]
     );
     assert!(
         slide.contains(r#"<a:rPr lang="en-GB" b="1"/><a:t>Card: Waves</a:t>"#),
         "{slide}"
     );
+    // The header of its table is not bold unless it says so (#1890).
+    let header = &slide[..slide.find("<a:t>Term").unwrap()];
+    let props = &header[header.rfind("<a:rPr").unwrap()..];
+    assert!(props.contains("b=\"0\""), "{slide}");
     assert!(
         slide.contains(r#"<a:buAutoNum type="arabicPeriod" startAt="2"/>"#),
         "{slide}"
@@ -1052,8 +1120,9 @@ fn overflow_as_an_error() {
 
 #[test]
 fn a_slide_of_steps_splits_part_by_part() {
-    // 40 items, the second half after a pause: two steps, split into
-    // parts of which each is a slide per step.
+    // 40 items, the second half after a pause: each part comes once, with
+    // the first step that shows it, and again only for a step that changes
+    // it (#2128).
     let mut text = String::from("#slide[\n  == Many\n\n");
     for i in 1..=40 {
         if i == 21 {
@@ -1065,21 +1134,82 @@ fn a_slide_of_steps_splits_part_by_part() {
     let (parts, messages) = compile(&world(MASTER, &text));
     assert!(messages.is_empty(), "{messages:?}");
     let count = slide_count(&parts);
-    assert!(count >= 4 && count.is_multiple_of(2), "{count} slides");
-    // Slides 2k-1 and 2k are the two steps of part k: the same items,
-    // and every item in one part only.
-    let items_of = |n: usize| -> Vec<usize> {
-        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
-        (1..=40)
-            .filter(|i| slide.contains(&format!(">Item number {i} of the list.<")))
-            .collect()
-    };
-    let mut seen = Vec::new();
-    for k in 1..=count / 2 {
-        assert_eq!(items_of(2 * k - 1), items_of(2 * k), "part {k}");
-        seen.extend(items_of(2 * k));
-    }
+    // The items each slide shows, and those it only keeps room for.
+    let slides: Vec<(Vec<usize>, Vec<usize>)> = (1..=count)
+        .map(|n| items_on(part(&parts, &format!("ppt/slides/slide{n}.xml"))))
+        .collect();
+    assert!(
+        slides.iter().all(|(shown, _)| !shown.is_empty()),
+        "{slides:?}"
+    );
+    // The one part the pause divides has a slide for each step.
+    let again = slides.iter().filter(|(_, hidden)| !hidden.is_empty());
+    assert!(again.count() <= 1, "{slides:?}");
+    let full = slides.iter().filter(|(_, hidden)| hidden.is_empty());
+    let seen: Vec<usize> = full.flat_map(|(shown, _)| shown.clone()).collect();
     assert_eq!(seen, (1..=40).collect::<Vec<_>>());
+}
+
+/// The numbers of the items a slide shows and of those it hides.
+fn items_on(slide: &str) -> (Vec<usize>, Vec<usize>) {
+    let (mut shown, mut hidden) = (Vec::new(), Vec::new());
+    for run in slide.split("<a:r>").skip(1) {
+        let run = run.split("</a:r>").next().unwrap_or_default();
+        let number = run.split_once("Item number ").and_then(|(_, rest)| {
+            let number = rest.split(' ').next()?;
+            number.parse().ok()
+        });
+        match (number, run.contains("<a:noFill/>")) {
+            (Some(number), false) => shown.push(number),
+            (Some(number), true) => hidden.push(number),
+            (None, _) => {}
+        }
+    }
+    (shown, hidden)
+}
+
+/// The slides of a long slide that starts with `first`, by the items they
+/// show, and whether a motion path plays on each.
+fn long_slide(first: &str, last: &str) -> Vec<(String, Vec<usize>, bool)> {
+    let mut text = format!("#slide[\n  == Many\n\n{first}\n\n");
+    for i in 1..=40 {
+        text.push_str(&format!("  - Item number {i} of the list.\n"));
+    }
+    text.push_str(&format!("\n{last}\n]\n"));
+    let (parts, _) = compile(&world(MASTER, &text));
+    (1..=slide_count(&parts))
+        .map(|n| {
+            let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+            let shown = items_on(slide).0;
+            (slide.to_owned(), shown, slide.contains("<p:animMotion"))
+        })
+        .collect()
+}
+
+#[test]
+fn a_step_that_changes_one_part_repeats_no_other() {
+    let first = "  #only(\"1\")[Before.]\n\n  #only(\"2-\")[Afterwards.]";
+    let slides = long_slide(first, "");
+    // The first part at both steps, then the others once.
+    assert!(slides[0].0.contains("Before.") && slides[1].0.contains("Afterwards."));
+    assert_eq!(slides[0].1, slides[1].1);
+    let seen: Vec<usize> = slides[1..].iter().flat_map(|s| s.1.clone()).collect();
+    assert_eq!(seen, (1..=40).collect::<Vec<_>>());
+}
+
+#[test]
+fn an_animation_keeps_the_slide_of_its_start_step_on_a_split_slide() {
+    let first = "  #animate(from: 0s, to: 2s, start: on-step(2), t => [\n    \
+                 #draw(unit: 1cm, alt: \"A ball\")[\n      #path((0, 0), (8, 0))\n      \
+                 #shape(circle((t / 1s * 3 + 1, 1), 0.3))\n    ]\n  ])";
+    let slides = long_slide(first, "  #uncover(\"3-\")[The end.]");
+    // Its first part looks alike on every step, and plays on the second.
+    assert_eq!(slides[0].1, slides[1].1);
+    let playing: Vec<bool> = slides.iter().map(|s| s.2).collect();
+    assert_eq!(playing.iter().filter(|p| **p).count(), 1, "{playing:?}");
+    assert!(playing[1], "{playing:?}");
+    let seen: Vec<usize> = slides[1..].iter().flat_map(|s| s.1.clone()).collect();
+    assert_eq!(seen[..39], (1..=39).collect::<Vec<_>>());
 }
 
 #[test]
@@ -1107,6 +1237,7 @@ fn nested_lists_are_measured_once() {
     assert_eq!(slide_count(&parts), 1);
     let slide = part(&parts, "ppt/slides/slide1.xml");
     assert!(slide.contains("After the subs of 2."), "{slide}");
+    // The seven lines fill the body but for a few points.
     assert_eq!(autofit(slide), "<a:normAutofit/>", "{slide}");
 }
 
@@ -1242,9 +1373,10 @@ fn exam_deck_of(variant: &str, text: &str) -> (Vec<(String, String)>, Vec<String
          lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
          [variants.{variant}]\ntargets = [\"pptx\"]\n\n[components]\nunits = {{}}\nexam = {{}}\n"
     );
-    let mut world = World::new(&manifest).unwrap();
-    world.set_source("styles/main.fsty", MASTER).unwrap();
-    world.set_source("main.fol", text).unwrap();
+    let world = support::match_pdf_world(
+        &manifest,
+        &[("styles/main.fsty", MASTER), ("main.fol", text)],
+    );
     let variant = Name::new(variant).unwrap();
     let compiled = folio::compile(&world, Target::Pptx, Some(&variant)).unwrap();
     let messages: Vec<String> = compiled
@@ -1254,16 +1386,7 @@ fn exam_deck_of(variant: &str, text: &str) -> (Vec<(String, String)>, Vec<String
         .filter(|m| !m.contains("inline formulas"))
         .collect();
     let bytes = compiled.output.expect("a PPTX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let parts = (0..archive.len())
-        .map(|i| {
-            let mut file = archive.by_index(i).unwrap();
-            let name = file.name().unwrap().into_owned();
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).unwrap();
-            (name, String::from_utf8_lossy(&data).into_owned())
-        })
-        .collect();
+    let parts = support::parts(&bytes);
     (parts, messages)
 }
 
@@ -1344,13 +1467,17 @@ fn an_exam_question_is_a_slide_with_its_answers_as_steps() {
     assert!(!slide.contains("Accept vertically down."));
 }
 
+/// The warning at text outside every slide in a project without a handout.
+const OFF_SLIDES: &str = "this stands outside every slide, and no build of the project shows it";
+
 #[test]
 fn a_paper_is_a_deck_of_its_questions() {
-    // The paper's front matter is on no slide; each question is a slide,
+    // The front matter is on no slide, which is warned of as this project
+    // makes no paper of it; each question is a slide,
     // without the warning of a document without `#slide` (D-1314-1).
     let text = format!("Answer all questions.\n\n{EXAM}\n{EXAM}");
     let (parts, messages) = exam_deck_of("markscheme", &text);
-    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(messages, [OFF_SLIDES]);
     assert_eq!(slide_count(&parts), 2);
     let first = part(&parts, "ppt/slides/slide1.xml");
     assert!(first.contains("Question 1 (3 marks)"), "{first}");
@@ -1437,6 +1564,7 @@ fn master_warnings_are_for_pdf_slides_only() {
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pdf\", \"pptx\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let master = MASTER.replace(
         "background: #f4f1ea;",
         "background: #f4f1ea;\n  footer { content: \"Physics\"; }",
@@ -1645,6 +1773,24 @@ fn a_footer_s_look_and_missing_fields_are_warned_of() {
     assert!(slide.contains("<a:t>x</a:t>"), "{slide}");
 }
 
+/// The slide master's footer prints what the document says of itself
+/// (D-2053-1).
+#[test]
+fn a_footer_prints_the_document_s_own_fields() {
+    let styles = MASTER.replace(
+        "body  { font-size: 20pt; }",
+        "body  { font-size: 20pt; }\n  footer { content: field(doc.course); }",
+    );
+    let world = world(&styles, "#doc(course: [Physics A])\n\n== One\n\nText.\n");
+    let (parts, messages) = compile(&world);
+    assert!(
+        !messages.iter().any(|m| m.contains("field")),
+        "{messages:?}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("<a:t>Physics A</a:t>"), "{slide}");
+}
+
 #[test]
 fn a_header_and_body_template_is_grouped_shapes() {
     // SPEC §5.3: an element shown with a template of a header and a body
@@ -1824,12 +1970,93 @@ fn step_rules_restyle_quantities_and_formulas() {
     let kg = &second[..second.find("kg</a:t>").expect("the quantity")];
     let kg = &kg[kg.rfind("<a:r>").unwrap()..];
     assert!(kg.contains(red) && kg.contains("b=\"1\""), "{kg}");
-    // The formula, in the step's colour.
-    let math = &second[second.find("<m:oMath").expect("a formula")..];
-    assert!(
-        math[..math.find("</m:oMath>").unwrap()].contains(red),
-        "{math}"
-    );
+    // The formula, in the step's colour and bold with its text, which the
+    // display is not.
+    let maths = |slide: &'_ str| {
+        let maths = slide.split("<a14:m ").skip(1);
+        let maths = maths.map(|math| math.split("</a14:m>").next().unwrap().to_owned());
+        maths.collect::<Vec<_>>()
+    };
+    let sty = r#"<m:sty m:val="bi"/>"#;
+    let [inline, display] = &maths(second)[..] else {
+        panic!("two formulas: {second}")
+    };
+    assert!(inline.contains(red) && inline.contains(sty), "{inline}");
+    assert!(!display.contains(sty), "{display}");
+    assert!(maths(first).iter().all(|math| !math.contains(sty)));
+}
+
+/// Formulas are bold on the steps that make their text bold, and light on
+/// those that make it light (D-2056-1, #2056).
+#[test]
+fn formulas_take_the_weight_of_their_text_on_each_step() {
+    let bold_on = |rules: &str, body: &str| {
+        let world = world(
+            &format!("{MASTER}\n{rules}\n"),
+            &format!("#slide[\n  == Mass\n\n  First. #pause Then.\n\n  {body}\n]\n"),
+        );
+        let (parts, messages) = compile(&world);
+        assert!(messages.is_empty(), "{messages:?}");
+        [1, 2].map(|n| {
+            let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+            let run = |text: &str, open: &str| {
+                let at = slide
+                    .find(text)
+                    .unwrap_or_else(|| panic!("{text}: {slide}"));
+                slide[slide[..at].rfind(open).unwrap()..at].contains(" b=\"1\"")
+            };
+            [run(">x</m:t>", "<m:r>"), run("kg</a:t>", "<a:r>")]
+        })
+    };
+    let body = "_At $x = 2$ and #qty(3, \"kg\")_.";
+    let light = "emph { font-weight: bold; }\nemph:step(2) { font-weight: 400; }";
+    assert_eq!(bold_on(light, body), [[true; 2], [false; 2]]);
+    let alert = "alert { emphasis-effect: bold; }";
+    let body = "#alert(on: \"2\")[At $x = 2$ and #qty(3, \"kg\")].";
+    assert_eq!(bold_on(alert, body), [[false; 2], [true; 2]]);
+    let kept = format!("{alert}\nmath {{ math-weight: regular; }}");
+    assert_eq!(bold_on(&kept, body), [[false; 2], [false, true]]);
+}
+
+/// An alert that bolds a paragraph is one effect on it, which leaves its
+/// formulas light: where they turn bold with it, the step is a slide of its
+/// own (D-2056-1).
+#[test]
+fn a_bold_effect_is_for_paragraphs_whose_formulas_stay_light() {
+    let slides = |rules: &str| {
+        let world = world(
+            &format!("{MASTER}\nalert {{ emphasis-effect: bold; }}\n{rules}\n"),
+            "#slide[\n  == Mass\n\n  #alert(on: \"2\")[At $x = 2$ it stops.]\n]\n",
+        );
+        let (parts, messages) = compile(&world);
+        assert!(messages.is_empty(), "{messages:?}");
+        let slides = parts
+            .iter()
+            .filter(|(name, _)| name.starts_with("ppt/slides/slide"));
+        let bold = |xml: &str| {
+            xml.contains(r#"presetClass="emph" presetID="15""#)
+                || xml.contains(r#"presetID="15" presetClass="emph""#)
+        };
+        let effects = parts
+            .iter()
+            .filter(|(name, xml)| name.starts_with("ppt/slides/slide") && bold(xml));
+        (slides.count(), effects.count())
+    };
+    assert_eq!(slides(""), (2, 0));
+    assert_eq!(slides("math { math-weight: regular; }"), (1, 1));
+}
+
+/// A light formula in a bold body says that it is light (D-2056-1).
+#[test]
+fn a_light_formula_in_a_bold_placeholder_is_light() {
+    let rules =
+        "slide-master \"M\" { body { font-weight: bold; } }\nmath { math-weight: regular; }\n";
+    let world = world(rules, "#slide[\n  == Mass\n\n  At $x = 2$ it stops.\n]\n");
+    let (parts, _) = compile(&world);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let at = slide.find(">x</m:t>").expect("the formula");
+    let run = &slide[slide[..at].rfind("<m:r>").unwrap()..at];
+    assert!(run.contains(" b=\"0\""), "{run}");
 }
 
 #[test]
@@ -1860,6 +2087,394 @@ fn a_slide_body_in_one_column_set_takes_powerpoints_columns() {
             .any(|m| m.contains("PowerPoint sets this slide's body in one column")),
         "{messages:?}"
     );
+}
+
+#[test]
+fn a_short_column_set_on_a_slide_is_one_column() {
+    // As in the PDF: a set that `column-min-lines` makes one column takes no
+    // `numCol`, whatever it holds of the slide, and a longer one does (SPEC
+    // §13.2, D-1344-3).
+    let element = "#element notes() {\n  kind: block\n  body: blocks\n}\n\n";
+    let long = "Another paragraph of the set, which goes on. ".repeat(12);
+    let styles = |rules: &str| {
+        format!("{MASTER}\n.two {{ column-gap: 10mm; {rules} }}\n.across {{ column-span: all; }}")
+    };
+    let short = format!(
+        "{element}== Whole\n\n#notes(class: \"two\")[\nOne paragraph.\n\n\
+         #notes(class: \"across\")[Across.]\n\nAnother.\n]\n\n\
+         == Part\n\nAn introduction.\n\n#notes(class: \"two\")[\nOne.\n\nTwo.\n]\n\n\
+         A word after it.\n"
+    );
+    let two = styles("columns: 2; column-min-lines: 4;");
+    let (parts, messages) = compile(&world(&two, &short));
+    assert!(messages.is_empty(), "{messages:?}");
+    let (plain, _) = compile(&world(&styles(""), &short));
+    for ((name, set), (_, plain)) in parts.iter().zip(&plain) {
+        assert_eq!(set, plain, "{name}");
+    }
+    let long = format!("{short}\n== Long\n\n#notes(class: \"two\")[\nOne.\n\n{long}\n]\n");
+    let (parts, _) = compile(&world(&two, &long));
+    let has = |slide| part(&parts, slide).contains("numCol=\"2\"");
+    assert!(!has("ppt/slides/slide1.xml") && !has("ppt/slides/slide2.xml"));
+    assert!(has("ppt/slides/slide3.xml"));
+}
+
+#[test]
+fn a_tall_block_that_starts_a_short_column_set_keeps_its_leading() {
+    // Its leading stands inside its box, as outside a set (D-1344-3).
+    let element = "#element notes() {\n  kind: block\n  body: blocks\n}\n\n\
+                   #element line() {\n  kind: block\n  body: inline\n}\n\n";
+    let body = format!(
+        "{element}== Part\n\nAn introduction.\n\n#notes(class: \"two\")[\n\
+         #line(class: \"tall\")[One.]\n\nTwo.\n]\n"
+    );
+    let slide = |rules: &str| {
+        let sheet = format!(
+            "{MASTER}\ndoc {{ leading: 10pt; }}\n.two {{ column-gap: 10mm; {rules} }}\n\
+             .tall {{ min-height: 30pt; }}"
+        );
+        part(&compile(&world(&sheet, &body)).0, "ppt/slides/slide1.xml").to_owned()
+    };
+    let short = slide("columns: 2; column-min-lines: 5;");
+    assert_eq!(short, slide(""));
+}
+
+/// The body's text box on a slide: its top, its height and its `a:bodyPr`.
+fn column_box(slide: &str) -> Option<(i64, i64, String)> {
+    let shape = slide
+        .split("<p:sp>")
+        .find(|shape| shape.contains("numCol="))?;
+    let settings = shape.split("<a:bodyPr").nth(1)?.split("</a:bodyPr>").next();
+    shape.contains("<a:off ").then(|| {
+        let (y, height) = (attr(shape, "<a:off ", "y"), attr(shape, "<a:ext ", "cy"));
+        (y, height, settings.unwrap_or_default().to_owned())
+    })
+}
+
+/// How tall a text box is, in EMU, that holds `lines` of the body's 20pt
+/// text, each a block, as far apart as layout's: 114.3% of PowerPoint's
+/// 24pt (D-1960-1).
+fn box_of(lines: i64) -> i64 {
+    lines * LINE + 2 * 45_720
+}
+
+/// One such line, in EMU.
+const LINE: i64 = 24 * 1_143 * 127 / 10;
+
+const COLS: &str = "#element cols() { kind: block }\n\n";
+
+/// The slides of `body`, whose `cols` are in two columns, with lines and
+/// blocks that have no space between them.
+fn slides_in_columns(rules: &str, body: &str) -> Vec<String> {
+    let sheet = format!(
+        "{MASTER}\ndoc {{ font-size: 20pt; leading: 0pt; }}\n\
+         paragraph {{ space-before: 0pt; space-after: 0pt; }}\n\
+         cols {{ columns: 2; column-gap: 10mm; }}\n{rules}"
+    );
+    let (parts, messages) = compile(&world(&sheet, &format!("{COLS}{body}")));
+    assert!(messages.is_empty(), "{messages:?}");
+    let mut slides: Vec<(usize, String)> = parts
+        .iter()
+        .filter_map(|(name, text)| {
+            let n = name
+                .strip_prefix("ppt/slides/slide")?
+                .strip_suffix(".xml")?;
+            Some((n.parse().ok()?, text.clone()))
+        })
+        .collect();
+    slides.sort();
+    slides.into_iter().map(|(_, text)| text).collect()
+}
+
+#[test]
+fn a_text_box_in_columns_is_as_tall_as_its_columns_and_grows() {
+    // PowerPoint fills a column to the foot of its box, and shares text out
+    // over the columns of a box shorter than it (D-1902-1).
+    let slides = slides_in_columns(
+        "",
+        "== Four\n\n#cols[\nOne\n\nTwo\n\nThree\n\nFour\n]\n\n\
+         == Five\n\n#cols[\nOne\n\nTwo\n\nThree\n\nFour\n\nFive\n]\n\n\
+         == Plain\n\nOne\n",
+    );
+    for (slide, lines) in slides.iter().zip([2, 3]) {
+        let (_, height, settings) = column_box(slide).expect("a box of its own");
+        assert_eq!(height, box_of(lines), "{slide}");
+        assert!(settings.contains("<a:spAutoFit/>"), "{settings}");
+    }
+    assert!(!slides[2].contains("spAutoFit"), "{}", slides[2]);
+}
+
+#[test]
+fn text_filled_in_order_or_shrunk_keeps_its_tall_box() {
+    let long = "A paragraph of the set, which goes on.\n\n".repeat(60);
+    let slides = slides_in_columns(
+        ".order { column-fill: auto; }",
+        &format!(
+            "== Order\n\n#cols(class: \"order\")[\nOne\n\nTwo\n]\n\n\
+             == Long\n\n#cols[\n{long}\n]\n"
+        ),
+    );
+    for slide in &slides {
+        assert!(slide.contains("numCol=\"2\""), "{slide}");
+        assert!(!slide.contains("spAutoFit"), "{slide}");
+    }
+}
+
+#[test]
+fn a_text_box_in_columns_stays_where_its_slide_aligns_it() {
+    let body = "== Four\n\n#cols[\nOne\n\nTwo\n\nThree\n\nFour\n]\n";
+    let at = |align: &str| {
+        let rule = format!("slide {{ align-content: {align}; }}");
+        column_box(&slides_in_columns(&rule, body)[0]).expect("a box of its own")
+    };
+    let (start, center, end) = (at("start"), at("center"), at("end"));
+    assert_eq!(start.1, box_of(2));
+    assert_eq!((start.1, start.1), (center.1, end.1));
+    // Half as far down its area in the middle as at the foot: the area
+    // starts 118.8pt down, PowerPoint's inset above it. At the start it
+    // stands where layout sets it, right under the title (D-1969-1).
+    let area = 1_463_040;
+    assert!(((center.0 - area) * 2 - (end.0 - area)).abs() <= 2);
+    assert!(start.0 < area);
+    assert!(center.2.contains("anchor=\"ctr\"") && end.2.contains("anchor=\"b\""));
+}
+
+#[test]
+fn the_steps_of_a_slide_in_columns_share_one_box() {
+    // Steps PowerPoint plays on one slide have the box of the fullest.
+    let steps = "== Steps\n\n#cols[\nOne\n\nTwo\n\n\
+                 #only(\"2-\")[Three\n\nFour]\n]\n";
+    let slides = slides_in_columns("", steps);
+    assert_eq!(slides.len(), 1);
+    assert_eq!(column_box(&slides[0]).map(|b| b.1), Some(box_of(2)));
+    assert!(slides[0].contains("<p:timing"), "{}", slides[0]);
+}
+
+#[test]
+fn a_set_that_enters_on_a_later_step_has_its_box() {
+    let steps = "== Steps\n\n#only(\"2-\")[#cols[\nOne\n\nTwo\n\nThree\n\nFour\n]]\n";
+    let slides = slides_in_columns("", steps);
+    assert_eq!(slides.len(), 1);
+    assert_eq!(column_box(&slides[0]).map(|b| b.1), Some(box_of(2)));
+}
+
+#[test]
+fn steps_on_slides_of_their_own_have_boxes_of_their_own() {
+    // The drawing the second step changes has no native effect of its own,
+    // so each step is a slide.
+    let steps = "== Steps\n\n#cols[\nOne\n\nTwo\n\n\
+                 #only(\"2-\")[Three\n\nFour]\n]\n\n\
+                 #draw(unit: 1cm, alt: \"An arrow.\")[\n  #arrow((0, 0), (2, 0))\n  \
+                 #only(\"2-\")[#arrow((0, 0), (0, 2))]\n]\n";
+    let slides = slides_in_columns("", steps);
+    let heights: Vec<_> = slides.iter().map(|s| column_box(s).map(|b| b.1)).collect();
+    assert_eq!(heights, [Some(box_of(1)), Some(box_of(2))]);
+}
+
+#[test]
+fn text_beside_a_drawing_among_its_columns_keeps_its_tall_box() {
+    let draw = "#draw(unit: 1cm, alt: \"An arrow.\")[#arrow((0, 0), (2, 1))]";
+    let body = format!("== Drawing\n\n#cols[\nOne\n\n{draw}\n\nTwo\n\nThree\n\nFour\n\nFive\n]\n");
+    let slides = slides_in_columns("", &body);
+    assert!(slides[0].contains("numCol=\"2\""), "{}", slides[0]);
+    assert!(!slides[0].contains("spAutoFit"), "{}", slides[0]);
+
+    // On every step of a slide, one of which shows it.
+    let body = format!(
+        "== Drawing\n\n#cols[\nOne\n\n#only(\"2-\")[{draw}]\n\nTwo\n\nThree\n\nFour\n\nFive\n]\n"
+    );
+    for slide in slides_in_columns("", &body) {
+        assert!(slide.contains("numCol=\"2\""), "{slide}");
+        assert!(!slide.contains("spAutoFit"), "{slide}");
+    }
+}
+
+#[test]
+fn an_area_in_columns_is_as_tall_as_its_columns() {
+    let slides = slides_in_columns(
+        "slide-layout \"Two\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 40%, 70%); \
+         aside: area(50%, 22%, 45%, 70%); }\nslide { slide-layout: \"Two\"; }\n\
+         .aside { slide-area: aside; }",
+        "== Area\n\nText.\n\n#cols(class: \"aside\")[\nOne\n\nTwo\n\nThree\n]\n",
+    );
+    let (_, height, settings) = column_box(&slides[0]).expect("a box of its own");
+    assert_eq!(height, box_of(2));
+    assert!(settings.contains("<a:spAutoFit/>"), "{settings}");
+}
+
+#[test]
+fn a_paragraph_that_starts_a_column_has_the_space_of_the_others() {
+    // PowerPoint drops it at the top of a column, and an edit may move the
+    // paragraph down one.
+    let slides = slides_in_columns(
+        "paragraph { space-before: 6pt; }",
+        "== Columns\n\n#cols[\nOne\n\nTwo\n\nThree\n\nFour\n]\n",
+    );
+    let above = |text: &str| properties_of(&slides[0], text);
+    assert_eq!(above("Three"), above("Four"));
+    assert_eq!(above("Two"), above("Three"));
+}
+
+/// What a slide writes before the text of the paragraph that holds `text`.
+fn properties_of(slide: &str, text: &str) -> String {
+    let mut paragraphs = slide.split("<a:p>");
+    let paragraph = paragraphs.find(|p| p.contains(&format!("<a:t>{text}<")));
+    let paragraph = paragraph.unwrap_or_else(|| panic!("{text}: {slide}"));
+    paragraph.split("<a:r>").next().unwrap_or("").to_owned()
+}
+
+#[test]
+fn a_paragraph_that_starts_a_column_on_one_step_has_its_space_on_all() {
+    // `Two` starts the second column on the first step only.
+    let slides = slides_in_columns(
+        "paragraph { space-before: 6pt; }\ngap { space-before: 20pt; }",
+        "#element gap() { kind: block }\n\n== Steps\n\n#cols[\nOne\n\n#gap[Two]\n\n\
+         #only(\"2-\")[Three\n\nFour\n\nFive]\n]\n",
+    );
+    assert_eq!(slides.len(), 1, "one slide with clicks");
+    assert!(slides[0].contains("<p:timing"), "{}", slides[0]);
+}
+
+#[test]
+fn room_kept_for_a_formula_is_not_the_space_of_a_column() {
+    // The space above `Two` holds the formula; `Four` starts a column.
+    let slides = slides_in_columns(
+        "paragraph { space-before: 6pt; }",
+        "== Formula\n\n#cols[\nOne\n\n$ x^2 $\n\nTwo\n\nThree\n\nFour\n\nFive\n\nSix\n\nSeven\n]\n",
+    );
+    let slide = &slides[0];
+    let two = properties_of(slide, "Two");
+    for text in ["Three", "Four", "Five", "Six", "Seven"] {
+        let properties = properties_of(slide, text);
+        assert!(
+            !properties.contains("spcBef") || properties != two,
+            "{text}: {properties}"
+        );
+    }
+}
+
+#[test]
+fn sets_one_below_the_other_share_a_box_as_tall_as_their_text_needs() {
+    // PowerPoint sets the two as one text: a tall line and one, then three.
+    let slides = slides_in_columns(
+        ".big { font-size: 30pt; }",
+        "== Sets\n\n#cols[\n#strong(class: \"big\")[One]\n\nTwo\n]\n\n\
+         #cols[\nThree\n\nFour\n\nFive\n]\n",
+    );
+    let (_, height, settings) = column_box(&slides[0]).expect("a box of its own");
+    assert_eq!(height, box_of(3), "{}", slides[0]);
+    assert!(settings.contains("<a:spAutoFit/>"), "{settings}");
+}
+
+#[test]
+fn larger_words_make_a_box_in_columns_taller() {
+    let slides = slides_in_columns(
+        ".big { font-size: 30pt; }",
+        "== Large\n\n#cols[\nA #strong(class: \"big\")[large] word\n\nTwo\n]\n",
+    );
+    let (_, height, _) = column_box(&slides[0]).expect("a box of its own");
+    // One line half as tall again.
+    assert!((height - box_of(1) - LINE / 2).abs() <= 1, "{height}");
+}
+
+#[test]
+fn areas_shown_on_different_steps_have_their_own_heights() {
+    let slides = slides_in_columns(
+        "slide-layout \"Two\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 25%, 70%); \
+         left: area(32%, 22%, 30%, 70%); right: area(65%, 22%, 30%, 70%); }\n\
+         slide { slide-layout: \"Two\"; }\n\
+         .left { slide-area: left; }\n.right { slide-area: right; }",
+        "== Areas\n\nText.\n\n\
+         #only(\"1\")[#cols(class: \"left\")[\nOne\n\nTwo\n]]\n\n\
+         #only(\"2-\")[#cols(class: \"right\")[\nThree\n\nFour\n\nFive\n]]\n",
+    );
+    let heights: Vec<i64> = slides
+        .iter()
+        .flat_map(|slide| slide.split("<p:sp>"))
+        .filter_map(|shape| column_box(&format!("<p:sp>{shape}")).map(|b| b.1))
+        .collect();
+    assert_eq!(heights, [box_of(1), box_of(2)]);
+}
+
+/// How wide the text in columns of each slide is that has a place of its
+/// own.
+fn widths_in_columns(parts: &[(String, String)]) -> Vec<i64> {
+    let slides = parts
+        .iter()
+        .filter(|(name, _)| name.starts_with("ppt/slides/slide"));
+    slides
+        .flat_map(|(name, _)| part(parts, name).split("<p:sp>").skip(1))
+        .filter(|shape| shape.contains("numCol=") && shape.contains("<a:off "))
+        .map(|shape| attr(shape, "<a:ext ", "cx"))
+        .collect()
+}
+
+#[test]
+fn a_step_with_a_short_column_set_keeps_the_text_as_wide_as_the_set() {
+    // The slide has the set in columns, and its second step, which leaves
+    // the long paragraph out, in one (D-1344-3), though what is left is
+    // narrower than the set.
+    let element = "#element notes() {\n  kind: block\n  body: blocks\n}\n\n";
+    let long = "Another paragraph of the set, which goes on. ".repeat(12);
+    let body = format!(
+        "{element}== Steps\n\n#notes(class: \"two\")[\n#notes(class: \"fill\")[One.]\n\n\
+         #only(\"1\")[{long}]\n]\n\n\
+         #draw(unit: 1cm, alt: \"An arrow.\")[\n  #arrow((0, 0), (2, 0))\n  \
+         #only(\"2-\")[#arrow((0, 0), (0, 2))]\n]\n"
+    );
+    for fill in ["", "width: 40%;"] {
+        let sheet = format!(
+            "{MASTER}\n.two {{ columns: 2; column-gap: 10mm; column-min-lines: 4; }}\n\
+             .fill {{ background: #eeeeff; {fill} }}\ndraw {{ export-as: native; }}"
+        );
+        let widths = widths_in_columns(&compile(&world(&sheet, &body)).0);
+        assert_eq!(widths.len(), 2, "{widths:?}");
+        // Less than a hundredth of a point apart.
+        assert!((widths[0] - widths[1]).abs() < 127, "{fill} {widths:?}");
+    }
+}
+
+#[test]
+fn pictures_below_a_short_column_set_are_fitted_as_below_plain_text() {
+    // The leading above the set's first line is not taken off twice.
+    let element = "#element notes() {\n  kind: block\n  body: blocks\n}\n\n";
+    let body = format!(
+        "{element}== Tall\n\n#notes(class: \"two\")[One.]\n\n\
+         #draw(unit: 1cm, alt: \"A tall arrow.\")[#arrow((0, 0), (0, 20))]\n"
+    );
+    let height = |rules: &str| {
+        let sheet = format!("{MASTER}\ndoc {{ leading: 20pt; }}\n.two {{ {rules} }}\n");
+        let (parts, _) = compile(&world(&sheet, &body));
+        let slide = part(&parts, "ppt/slides/slide1.xml");
+        let picture = &slide[slide.find("<p:pic>").expect("a picture")..];
+        attr(picture, "<a:ext ", "cy")
+    };
+    let (short, plain) = (height("columns: 2; column-min-lines: 6;"), height(""));
+    assert_eq!(short, plain);
+}
+
+#[test]
+fn columns_in_a_short_column_set_are_as_wide_as_the_set() {
+    let element = "#element notes() {\n  kind: block\n  body: blocks\n}\n\n";
+    let long = "Another paragraph of the set, which goes on. ".repeat(12);
+    let body = format!(
+        "{element}== Nested\n\n#notes(class: \"outer\")[\n#notes(class: \"inner\")[\n\
+         #notes(class: \"fill\")[{long}]\n]\n]\n"
+    );
+    let widths = |outer: &str, inner: &str| {
+        let sheet = format!(
+            "{MASTER}\n.outer {{ {outer} }}\n.inner {{ columns: 3; column-gap: 10mm; {inner} }}\n\
+             .fill {{ background: #eeeeff; }}"
+        );
+        widths_in_columns(&compile(&world(&sheet, &body)).0)
+    };
+    let nested = widths("columns: 2; column-min-lines: 100;", "");
+    assert_eq!(nested.len(), 1);
+    assert_eq!(nested, widths("", ""));
+    // And so is a set in columns that holds only a short one.
+    let long = widths("columns: 2; column-gap: 10mm;", "column-min-lines: 100;");
+    assert_eq!(long.len(), 1);
+    assert!((long[0] - nested[0]).abs() < 127, "{long:?} {nested:?}");
 }
 
 #[test]
@@ -2654,7 +3269,7 @@ fn deck_sections_are_powerpoints_sections() {
          #slide[\n  == Friction\n]\n\n= Energy\n\n#slide[\n  == Work\n]\n",
     );
     let (parts, messages) = compile(&world);
-    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(messages, [OFF_SLIDES]);
     assert_eq!(slide_count(&parts), 7);
     // The section-header slides, on their layout, titled by the heading.
     let header = part(&parts, "ppt/slides/slide2.xml");
@@ -2692,7 +3307,7 @@ fn deck_sections_without_slides_are_no_sections() {
     let sections = |source: &str| -> Vec<String> {
         let world = world(MASTER, source);
         let (parts, messages) = compile(&world);
-        assert!(messages.is_empty(), "{messages:?}");
+        assert!(messages.iter().all(|m| m == OFF_SLIDES), "{messages:?}");
         let presentation = part(&parts, "ppt/presentation.xml");
         presentation
             .match_indices(r#"<p14:section name=""#)
@@ -3192,4 +3807,77 @@ fn the_master_s_footer_reads_its_slide() {
     let all: String = slides.iter().map(|(_, x)| x.as_str()).collect();
     assert!(all.contains("Worked 1/2"), "{all}");
     assert!(all.contains("Practice 2/2"), "{all}");
+}
+
+/// A piece that draws is a box without text of its own, with its drawing and
+/// its text over it; one of text alone beside a drawing holds its text
+/// (D-2058-2, D-2061-2).
+#[test]
+fn a_header_s_piece_with_a_drawing_is_a_box_behind_both() {
+    let world = world(
+        "page header { content: piece(shape(circle((0, 0), 1)) \" Physics\", class: \"chip\") \
+         \" and \" piece(\"plain\", class: \"chip\"); }\n\
+         page header piece.chip { background: #eeeeff; padding: 2pt; }\n",
+        "#slide[Alpha.]\n",
+    );
+    let (parts, _) = compile(&world);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let boxes: Vec<&str> = (slide.split("<p:sp>").skip(1))
+        .filter(|shape| shape.contains("\"Folio: header\""))
+        .collect();
+    let filled = |shape: &str| shape.contains("EEEEFF");
+    assert_eq!(boxes.len(), 4, "{slide}");
+    assert!(filled(boxes[0]) && !boxes[0].contains("<a:t>"), "{slide}");
+    assert!(
+        !filled(boxes[1]) && boxes[1].contains(">Physics<"),
+        "{slide}"
+    );
+    assert!(!filled(boxes[2]) && boxes[2].contains(">and<"), "{slide}");
+    assert!(filled(boxes[3]) && boxes[3].contains(">plain<"), "{slide}");
+    let drawing = slide.find("\"Folio: header drawing\"").unwrap();
+    assert!(slide.rfind("\"Folio: header\"").unwrap() < drawing);
+}
+
+/// The graphic primitives of a header are shapes on each slide, where
+/// Folio draws them, beside text boxes of its text (D-2058-2).
+#[test]
+fn a_header_s_drawing_is_a_shape() {
+    let world = world(
+        "page header { content: \"Go\" shape(circle((0, 0), 1), label: \"7\") \" Physics\"; }\n",
+        "#slide[Alpha.]\n",
+    );
+    let (parts, _) = compile(&world);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    for text in ["Go<", "Physics<", ">7<", "\"Folio: header drawing\""] {
+        assert!(slide.contains(text), "{text}: {slide}");
+    }
+    let offset = |before: &str| -> i64 {
+        let start = slide[..slide.find(before).unwrap()]
+            .rfind("<a:off x=\"")
+            .unwrap()
+            + 10;
+        let end = slide[start..].find('"').unwrap();
+        slide[start..start + end].parse().unwrap()
+    };
+    let drawing = {
+        let own = &slide[slide.find("Folio: header drawing").unwrap()..];
+        let own = &own[own.find("<a:off x=\"").unwrap() + 10..];
+        own[..own.find('"').unwrap()].parse::<i64>().unwrap()
+    };
+    assert!(offset(">Go<") < drawing && drawing < offset("Physics<"));
+    // Every shape of the slide has an id of its own.
+    let ids: Vec<&str> = (slide.split("<p:cNvPr id=\"").skip(1))
+        .map(|s| &s[..s.find('"').unwrap()])
+        .collect();
+    let own: std::collections::BTreeSet<&&str> = ids.iter().collect();
+    assert_eq!(own.len(), ids.len(), "{ids:?}");
+    let key = folio::BuildKey {
+        variant: None,
+        version: None,
+        target: Target::Pptx,
+    };
+    let reports = folio::export_report(&world, [key]).unwrap();
+    assert!(!reports[0].items.iter().any(|item| {
+        matches!(&item.item, folio::ReportItem::Unsupported { property, .. } if property == "drawing")
+    }));
 }

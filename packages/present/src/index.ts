@@ -3,4 +3,5 @@
 export { LeakError, SessionController } from "./controller.ts";
 export type { ChannelOptions, PortLike, PresentCore } from "./controller.ts";
 export { PresentWindow } from "./window.ts";
+export { LAST_PART } from "./protocol.ts";
 export type * from "./protocol.ts";

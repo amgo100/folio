@@ -96,10 +96,9 @@ scripts\addon\build.ps1 -Pack
 administrator rights (`os error 1314`); the libraries and headers the build
 needs are already written by then.
 
-Either way, the addon links the C runtime dynamically: it loads
-`VCRUNTIME140.dll` from the system (the Visual C++ Redistributable, which
-most Windows machines have; Node.js's own folder holds no copy). A host
-that cannot count on it ships the redistributable with its installer.
+Either way, the addon links the C runtime statically, so it needs no
+`VCRUNTIME140.dll` (the Visual C++ Redistributable), which not every PC
+has.
 
 Without `-Into`, it starts a package of its own. A package holds one
 commit's binaries, so both scripts refuse to add a binary built from

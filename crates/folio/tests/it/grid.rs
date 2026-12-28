@@ -4,7 +4,9 @@
 //! or where a row fits on no page, and header rows set again on every page
 //! that continues a grid.
 
-use folio::{Abs, Diagnostic, Fragment, FragmentItem, Page, Pages, Point, Target, World};
+use folio::{Abs, Fragment, FragmentItem, Page, Pages, Point, Target, World};
+
+use super::support::{self, diagnostics, manifest, page_runs, pages};
 
 /// A5 with 15mm margins: a body of 118mm by 180mm.
 const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
@@ -12,8 +14,7 @@ const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm;
                     doc { font: \"Source Serif 4\"; font-size: 10pt; justify: false; }\n";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
@@ -22,41 +23,11 @@ fn world(style: &str, text: &str) -> World {
     world
 }
 
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
-}
-
 fn codes(world: &World) -> Vec<String> {
     diagnostics(world)
         .iter()
         .filter_map(|d| d.code.as_deref().map(str::to_owned))
         .collect()
-}
-
-/// The text runs of a fragment and its descendants, each with where its
-/// baseline starts on the page, in painting order.
-fn runs(fragment: &Fragment, at: Point, out: &mut Vec<(Point, String)>) {
-    for (pos, item) in &fragment.items {
-        let here = Point::new(at.x + pos.x, at.y + pos.y);
-        match item {
-            FragmentItem::Group(group) => runs(group, here, out),
-            FragmentItem::Text(run) => out.push((here, run.text.to_string())),
-            _ => {}
-        }
-    }
-}
-
-fn page_runs(page: &Page) -> Vec<(Point, String)> {
-    let mut out = Vec::new();
-    runs(&page.fragment, Point::zero(), &mut out);
-    out
 }
 
 /// The run whose text starts with `text` on a page.
@@ -93,6 +64,136 @@ fn cells_flow_into_rows_side_by_side() {
     assert!(d.y > a.y);
     assert!(close(d.x, a.x));
     assert!(diagnostics(&world).is_empty(), "{:?}", diagnostics(&world));
+}
+
+/// The first lines of a row stand on one baseline, whatever they hold
+/// (D-2057-1).
+#[test]
+fn a_row_has_one_first_baseline() {
+    let world = world(
+        "grid { column-tracks: 3cm 3cm 3cm; }\n\
+         cell.large { font-size: 16pt; }\n",
+        "#grid[\n\
+         | Alpha | $245$ | Beta |\n\
+         | $312$ | Gamma | #cell(class: \"large\")[Delta] |\n\
+         | Eps | #cell[$ x = 1/(1/(1/2)) $] | Zeta |\n\
+         | #cell[Eta\n\nTheta] | $678$ | Iota |\n\
+         ]\n",
+    );
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    let y = |text: &str| find(page, text).unwrap_or_else(|| panic!("{text}")).y;
+    for (row, others) in [
+        ("Alpha", ["245", "Beta"]),
+        ("312", ["Gamma", "Delta"]),
+        ("Eps", ["𝑥", "Zeta"]),
+        ("Eta", ["678", "Iota"]),
+    ] {
+        for other in others {
+            assert!(close(y(row), y(other)), "{row}, {other}");
+        }
+    }
+    // A formula makes its row no taller than text does.
+    let rows = |world: &World| -> Vec<Abs> {
+        let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
+        let of = |text: &str| find(&pages.pages[0], text).unwrap().y;
+        vec![of("Next") - of("245"), of("End") - of("Next")]
+    };
+    let table = |cell: &str| format!("#grid[\n| {cell} |\n| Next |\n| End |\n]\n");
+    let (formula, text) = (
+        rows(&self::world("", &table("$245$"))),
+        rows(&self::world("", &table("245"))),
+    );
+    assert!(close(formula[0], text[0]) && close(formula[1], text[1]));
+}
+
+/// Cells that `align-content` places, and lines in boxes of their own, keep
+/// their places (D-2057-1).
+#[test]
+fn placed_and_boxed_cells_do_not_share_the_baseline() {
+    let text = "#element card() { kind: block\n body: blocks }\n\n\
+                #grid(column-tracks: 3)[\n\
+                #cell(class: \"large\")[Large]\n\
+                #cell[#card[Boxed]]\n\
+                #cell(class: \"foot\")[Placed]\n\
+                ]\n";
+    let y = |style: &str| {
+        let style = format!(
+            "cell.large {{ font-size: 30pt; }}\ncell.foot {{ align-content: end; }}\n{style}"
+        );
+        let pages = pages(&world(&style, text));
+        let y = |text: &str| find(&pages.pages[0], text).unwrap().y;
+        (y("Large"), y("Boxed"), y("Placed"))
+    };
+    let (large, boxed, placed) = y("card { border: 1pt solid #000000; }\n");
+    assert!(boxed < large, "{boxed:?} {large:?}");
+    assert!(placed > large, "{placed:?} {large:?}");
+    let (large, plain, _) = y("");
+    assert!(close(plain, large), "{plain:?} {large:?}");
+}
+
+/// A hidden cell, or hidden content in one, keeps its place in the row, so
+/// that nothing moves when it is shown (D-2057-1).
+#[test]
+fn hidden_content_keeps_the_rows_baseline() {
+    let text = "#element card() { kind: block\n body: blocks }\n\n\
+                #grid(column-tracks: 3)[\n\
+                #cell[Text]\n\
+                #cell(class: \"a\")[$ ((a/b)/(c/d))/e $]\n\
+                #cell(class: \"b\")[#card[Large]]\n\
+                ]\n\nAfter\n";
+    let places = |style: &str| {
+        let pages = pages(&world(
+            &format!("cell.b {{ font-size: 30pt; padding: 6pt; }}\n{style}"),
+            text,
+        ));
+        let y = |text: &str| find(&pages.pages[0], text).unwrap().y;
+        (y("Text"), y("After"))
+    };
+    for least in [
+        "",
+        "cell { min-height: 60pt; }",
+        "cell { min-height: 90pt; }",
+    ] {
+        let shown = places(least);
+        for hidden in ["cell.a", "cell.b", "card", "math"] {
+            let (text, after) = places(&format!("{least}\n{hidden} {{ display: hidden; }}"));
+            assert!(
+                close(text, shown.0) && close(after, shown.1),
+                "{least} {hidden}: {text:?}, {after:?}, {shown:?}"
+            );
+        }
+    }
+}
+
+/// A cell's `min-height` takes in what its text moves down by (D-2057-1).
+#[test]
+fn a_least_height_holds_the_shift_to_the_baseline() {
+    let after = |cells: &str| {
+        let text = format!("#grid(column-tracks: 2)[\n{cells}\n]\n\nAfter\n");
+        let style = "cell { min-height: 60pt; }\ncell.large { font-size: 24pt; }";
+        let pages = pages(&world(style, &text));
+        find(&pages.pages[0], "After").unwrap().y
+    };
+    let large = "#cell(class: \"large\")[Large]";
+    let (even, shifted) = (
+        after("#cell[One]\n#cell[Two]"),
+        after(&format!("{large}\n#cell[Two]")),
+    );
+    assert!(close(even, shifted), "{even:?} {shifted:?}");
+}
+
+/// The rows of a template's grid share their baselines too.
+#[test]
+fn a_templates_rows_have_one_first_baseline() {
+    let world = world(
+        "render pair { header: grid(field(a), field(b), columns: 2); body: slot(body); }\n",
+        "#element pair(a: content, b: content) { kind: block\n body: blocks }\n\n\
+         #pair(a: [Alpha], b: [$245$])[Text]\n",
+    );
+    let pages = pages(&world);
+    let y = |text: &str| find(&pages.pages[0], text).unwrap().y;
+    assert!(close(y("Alpha"), y("245")));
 }
 
 #[test]
@@ -577,6 +678,25 @@ fn blocks_stand_for_cells() {
     assert!(close(a.y, b.y) && a.x < b.x);
     let pdf = folio::compile(&world, Target::Pdf, None).unwrap();
     assert!(pdf.diagnostics.is_empty(), "{:?}", pdf.diagnostics);
+}
+
+/// A header row looks the same on every page that repeats it (D-2049-1).
+#[test]
+fn repeated_header_rows_keep_the_look_of_their_cells() {
+    let world = world(
+        "cell:header { background: #112233; }\n",
+        &format!(
+            "#grid(column-tracks: 2)[\n| A | B |\n|---|---|\n{}]\n",
+            "| 1 | 2 |\n".repeat(120)
+        ),
+    );
+    let pages = pages(&world);
+    assert!(pages.pages.len() >= 2);
+    for page in &pages.pages {
+        let mut found = Vec::new();
+        fills(&page.fragment, Point::zero(), &mut found);
+        assert_eq!(found.len(), 2);
+    }
 }
 
 #[test]
@@ -1130,9 +1250,7 @@ fn variant_hashes(text: &str, variant: &str) -> (Vec<u64>, Vec<String>) {
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.exam]\ntargets = [\"pdf\"]\n\n\
                     [variants.markscheme]\ntargets = [\"pdf\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_source("styles/main.fsty", PAGE).unwrap();
-    world.set_source("main.fol", text).unwrap();
+    let world = support::world(manifest, &[("styles/main.fsty", PAGE), ("main.fol", text)]);
     let name = folio::Name::new(variant).unwrap();
     let compiled = folio::compile(&world, Target::Pdf, Some(&name)).unwrap();
     let messages = compiled
@@ -1180,7 +1298,7 @@ fn rows_and_cells_for_some_variants_are_the_grids() {
     );
     assert_eq!(
         messages,
-        ["in a grid's body, `#in-variant` takes only a variant and its rows or cells"]
+        ["in a grid's body, `#in-variant` takes only variants or switches, and its rows or cells"]
     );
     // Elsewhere, and in a cell, `#in-variant` is the element it was.
     let (_, messages) = variant_hashes(
@@ -1259,8 +1377,7 @@ fn page_of(pages: &Pages, text: &str) -> Option<usize> {
 }
 
 /// `break-before: page` on a block at the start of a cell breaks before
-/// its row; inside a cell, it breaks the row there where rows may break,
-/// and is reported where they may not (#593).
+/// its row; inside a cell, it breaks the row where rows may break, and is reported where they may not (#593).
 #[test]
 fn a_page_break_in_a_cell_breaks_its_row_or_is_reported() {
     let style = ".pb { break-before: page; }\n";
@@ -1279,6 +1396,7 @@ fn a_page_break_in_a_cell_breaks_its_row_or_is_reported() {
     let breaking = world(&format!("{style}grid {{ row-breakable: true; }}\n"), text);
     let pages_b = pages(&breaking);
     assert_eq!(page_of(&pages_b, "First"), Some(0));
+    assert_eq!(page_of(&pages_b, "Beside"), Some(0));
     assert_eq!(page_of(&pages_b, "Moved."), Some(1));
     assert!(!codes(&breaking).contains(&"page-overflow".to_owned()));
 
@@ -1291,6 +1409,346 @@ fn a_page_break_in_a_cell_breaks_its_row_or_is_reported() {
         .map(|d| d.message.to_string())
         .collect();
     assert_eq!(warned.len(), 1, "{warned:?}");
+}
+
+/// The cells beside one that asks for a page break inside it go on as far
+/// as the page has room, and on the next pages, whichever of them is the
+/// tallest; and where two cells ask for one, each stops at its own (#1206).
+#[test]
+fn cells_beside_a_page_break_go_on() {
+    let style = ".pb { break-before: page; }\ngrid { row-breakable: true; }\n";
+    let broken = "First.\n\n#figure(class: \"pb\")[Moved.]\n\nAfter.";
+    let make = |cells: &[&str]| {
+        let cells: String = cells.iter().map(|c| format!("#cell[{c}]\n")).collect();
+        let text = format!("#grid(column-tracks: (1fr, 1fr))[\n{cells}]\n\nBelow.\n");
+        pages(&world(style, &text))
+    };
+    let lines = |n: usize| -> String { (0..n).map(|i| format!("Line{i}.\n\n")).collect() };
+    let places = |pages: &Pages, texts: &[&str]| -> Vec<Option<usize>> {
+        texts.iter().map(|t| page_of(pages, t)).collect()
+    };
+    // A cell taller than all of the other, which ends on the first page.
+    let tall = lines(8);
+    for cells in [[broken, tall.as_str()], [tall.as_str(), broken]] {
+        let laid = make(&cells);
+        assert_eq!(
+            places(
+                &laid,
+                &["First.", "Line0.", "Line7.", "Moved.", "After.", "Below."]
+            ),
+            [Some(0), Some(0), Some(0), Some(1), Some(1), Some(1)]
+        );
+        assert_eq!(laid.pages.len(), 2);
+    }
+    // One that goes on past the page: the rest of both share the next.
+    let long = lines(150);
+    let laid = make(&[broken, &long]);
+    let first = (0..150)
+        .take_while(|i| page_of(&laid, &format!("Line{i}.")) == Some(0))
+        .count();
+    let alone = make(&["First.", &long]);
+    let plain = (0..150)
+        .take_while(|i| page_of(&alone, &format!("Line{i}.")) == Some(0))
+        .count();
+    assert!(first > 10, "{first}");
+    assert_eq!(first, plain);
+    assert_eq!(places(&laid, &["Moved.", "After."]), [Some(1), Some(1)]);
+    assert_eq!(laid.pages.len(), alone.pages.len());
+    // Two breaks at different heights end the same page.
+    let later = format!("{}#figure(class: \"pb\")[Later.]", lines(5));
+    let laid = make(&[broken, &later]);
+    assert_eq!(
+        places(&laid, &["First.", "Line4.", "Moved.", "Later."]),
+        [Some(0), Some(0), Some(1), Some(1)]
+    );
+    assert_eq!(laid.pages.len(), 2);
+    // After a block that adds no height, at the top of cells without padding.
+    let bare = "cell { padding: 0pt; }\n.e { space-before: 0pt; space-after: 0pt; }\n";
+    let empty = world(
+        &format!("{style}{bare}"),
+        "#grid(column-tracks: (1fr, 1fr))[\n\
+         #cell[#figure(class: \"e\")[]\n\n#figure(class: \"pb e\")[Moved.]] #cell[]\n]\n",
+    );
+    assert_eq!(page_of(&pages(&empty), "Moved."), Some(1));
+    // Inside a grid nested in a cell of another.
+    let inner = format!("#grid(column-tracks: (1fr, 1fr))[#cell[{broken}] #cell[Inner.]]");
+    let laid = make(&[&inner, &tall]);
+    assert_eq!(
+        places(&laid, &["First.", "Inner.", "Line7.", "Moved.", "Below."]),
+        [Some(0), Some(0), Some(0), Some(1), Some(1)]
+    );
+    assert_eq!(laid.pages.len(), 2);
+}
+
+/// A cell that waits at its page break costs the row nothing, though the
+/// block before the break keeps with it, and its content past the break
+/// takes no room beside the other cells (#1206).
+#[test]
+fn a_cell_that_waits_at_its_page_break_is_free() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 .tall { min-height: 150mm; keep-together: true; }\n\
+                 grid { row-breakable: true; }\ncell { background: #dddddd; }\n";
+    let lines = |n: usize| -> String { (0..n).map(|i| format!("Line{i}.\n\n")).collect() };
+    let make = |before: &str, first: &str, second: &str| {
+        let text = format!(
+            "{before}#grid(column-tracks: (1fr, 1fr))[\n#cell[{first}]\n#cell[{second}]\n]\n"
+        );
+        pages(&world(style, &text))
+    };
+    let broken = "Head.\n\n= Title\n\n#figure(class: \"pb\")[Moved.]";
+    let laid = make("", broken, &lines(80));
+    let alone = make("", "Head.", &lines(80));
+    assert_eq!(laid.pages.len(), alone.pages.len());
+    assert_eq!(page_of(&laid, "Title"), Some(0));
+    assert_eq!(page_of(&laid, "Moved."), Some(1));
+
+    let before = lines(8);
+    let broken = format!("Head.\n\n#figure(class: \"pb\")[Moved.]\n\n{}", lines(60));
+    let second = "Short.\n\n#figure(class: \"tall\")[Tall.]";
+    let laid = make(&before, &broken, second);
+    assert_eq!(page_of(&laid, "Short."), Some(0));
+    assert_eq!(page_of(&laid, "Tall."), Some(1));
+    let mut boxes = Vec::new();
+    fills(
+        &laid.pages[0].fragment,
+        Point::new(Abs::zero(), Abs::zero()),
+        &mut boxes,
+    );
+    let text = find(&laid.pages[0], "Short.").unwrap();
+    let foot = boxes.iter().map(|(b, _)| b[3]).fold(0.0, f64::max);
+    assert!(foot > text.y.to_pt(), "{boxes:?}");
+    assert!(foot < text.y.to_pt() + 30.0, "{foot} {text:?}");
+}
+
+/// A page break in a cell moves the rows below it, which a spanning cell
+/// joins to its row, on to the next page with the rest of the cell, below
+/// it; the spanning cell goes on (#1206).
+#[test]
+fn rows_below_a_page_break_wait_for_the_rest_of_its_cell() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 grid { row-breakable: true; }\n";
+    let lines =
+        |name: &str, n: usize| -> String { (0..n).map(|i| format!("{name}{i}.\n\n")).collect() };
+    for below in [1, 40] {
+        for spanning in [1, 12] {
+            let text = format!(
+                "#grid(column-tracks: (1fr, 1fr))[\n#cell(rowspan: 2)[{}]\n\
+                 #cell[First.\n\n#figure(class: \"pb\")[Moved.]\n\n{}]\n#cell[{}]\n]\n",
+                lines("Span", spanning),
+                lines("After", 3),
+                lines("Second", below)
+            );
+            let laid = pages(&world(style, &text));
+            assert_eq!(page_of(&laid, "First."), Some(0));
+            let last = format!("Span{}.", spanning - 1);
+            assert_eq!(page_of(&laid, &last), Some(0));
+            for text in ["Moved.", "After2.", "Second0."] {
+                assert_eq!(page_of(&laid, text), Some(1), "{text}");
+            }
+            let y = |text: &str| find(&laid.pages[1], text).unwrap().y.to_pt();
+            let gap = y("Second0.") - y("After2.");
+            assert!((10.0..60.0).contains(&gap), "{gap}");
+        }
+    }
+}
+
+/// The rows that wait start right below what is left of the cells above
+/// them, however tall a cell of those rows was that has ended (#1206).
+#[test]
+fn rows_that_wait_start_below_what_is_left_above() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 grid { row-breakable: true; }\n";
+    let lines: String = (0..14).map(|i| format!("Beside{i}.\n\n")).collect();
+    let late = format!("{lines}#figure(class: \"pb\")[Late.]");
+    for beside in [&lines, &late] {
+        let text = format!(
+            "#grid(column-tracks: (1fr, 1fr, 1fr))[\n#cell(rowspan: 2)[Span.]\n\
+             #cell[First.\n\n#figure(class: \"pb\")[Moved.]\n\nAfter.]\n#cell[{beside}]\n\
+             #cell[Second.] #cell[Third.]\n]\n"
+        );
+        let laid = pages(&world(style, &text));
+        assert_eq!(laid.pages.len(), 2);
+        assert_eq!(page_of(&laid, "Beside13."), Some(0));
+        let y = |text: &str| find(&laid.pages[1], text).unwrap().y.to_pt();
+        let gap = y("Second.") - y("After.");
+        assert!((10.0..60.0).contains(&gap), "{gap}");
+        assert!((y("Second.") - y("Third.")).abs() < 0.01);
+    }
+}
+
+/// Where a row goes on after a page break in one of its cells, the boxes of
+/// its other cells reach the foot of its part too (#1206).
+#[test]
+fn boxes_beside_a_page_break_reach_the_foot_of_the_row() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 grid { row-breakable: true; }\ncell { background: #dddddd; }\n";
+    let lines: String = (0..6).map(|i| format!("Span{i}.\n\n")).collect();
+    let text = format!(
+        "#grid(column-tracks: (1fr, 1fr, 1fr))[\n#cell(rowspan: 2)[{lines}]\n\
+         #cell[First.\n\n#figure(class: \"pb\")[Moved.]\n\nAfter.]\n#cell[Mid.]\n\
+         #cell[Second.] #cell[Third.]\n]\n"
+    );
+    let laid = pages(&world(style, &text));
+    let mut boxes = Vec::new();
+    let origin = Point::new(Abs::zero(), Abs::zero());
+    fills(&laid.pages[0].fragment, origin, &mut boxes);
+    assert_eq!(boxes.len(), 3, "{boxes:?}");
+    assert!(
+        boxes
+            .iter()
+            .all(|(b, _)| (b[3] - boxes[0].0[3]).abs() < 0.01),
+        "{boxes:?}"
+    );
+    // On the next page too, where the rest of the row stands: its two boxes
+    // are level, and end where the next row's start.
+    let mut boxes = Vec::new();
+    fills(&laid.pages[1].fragment, origin, &mut boxes);
+    let right: Vec<[f64; 4]> = {
+        let left = boxes
+            .iter()
+            .map(|(b, _)| b[0])
+            .fold(f64::INFINITY, f64::min);
+        (boxes.iter().map(|(b, _)| *b))
+            .filter(|b| b[0] > left + 1.0)
+            .collect()
+    };
+    assert_eq!(right.len(), 4, "{boxes:?}");
+    let top = right.iter().map(|b| b[1]).fold(f64::INFINITY, f64::min);
+    let (rest, next): (Vec<[f64; 4]>, Vec<[f64; 4]>) =
+        right.iter().partition(|b| b[1] < top + 0.01);
+    assert_eq!((rest.len(), next.len()), (2, 2), "{boxes:?}");
+    for b in rest {
+        assert!((b[3] - next[0][1]).abs() < 0.01, "{boxes:?}");
+    }
+}
+
+/// The rows that wait keep the heights the grid gives them (#1206).
+#[test]
+fn rows_that_wait_keep_their_heights() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 grid { row-breakable: true; row-tracks: auto 100pt auto; }\n";
+    let text = "#grid(column-tracks: (1fr, 1fr))[\n#cell(rowspan: 3)[Span.]\n\
+                #cell[First.\n\n#figure(class: \"pb\")[Moved.]]\n#cell[Second.]\n\
+                #cell[Third.]\n]\n";
+    let laid = pages(&world(style, text));
+    let y = |text: &str| find(&laid.pages[1], text).unwrap().y.to_pt();
+    let gap = y("Third.") - y("Second.");
+    assert!((gap - 100.0).abs() < 0.1, "{gap}");
+    assert!((10.0..60.0).contains(&(y("Second.") - y("Moved."))));
+}
+
+/// So does the row that breaks: what is left of its height stands above
+/// the rows that wait (#1206).
+#[test]
+fn a_row_that_breaks_keeps_its_height() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 grid { row-breakable: true; row-tracks: 200pt auto; }\n";
+    let text = "#grid(column-tracks: (1fr, 1fr))[\n#cell(rowspan: 2)[Span.]\n\
+                #cell[First.\n\n#figure(class: \"pb\")[Moved.]]\n#cell[Second.]\n]\n";
+    let laid = pages(&world(style, text));
+    let y = |text: &str| find(&laid.pages[1], text).unwrap().y.to_pt();
+    let gap = y("Second.") - y("Moved.");
+    assert!((130.0..200.0).contains(&gap), "{gap}");
+}
+
+/// The box of a cell that ended beside a page break goes on with its row
+/// on the next page, also where only a spanning cell holds the row below
+/// (#1206).
+#[test]
+fn a_box_goes_on_above_a_row_of_spanning_cells() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 grid { row-breakable: true; }\ncell { background: #dddddd; }\n";
+    let text = "#grid(column-tracks: (1fr, 1fr, 1fr))[\n#cell(rowspan: 2)[Span.]\n\
+                #cell[First.\n\n#figure(class: \"pb\")[Moved.]\n\nAfter.]\n#cell[Mid.]\n]\n";
+    let laid = pages(&world(style, text));
+    let mut boxes = Vec::new();
+    let origin = Point::new(Abs::zero(), Abs::zero());
+    fills(&laid.pages[1].fragment, origin, &mut boxes);
+    assert_eq!(boxes.len(), 3, "{boxes:?}");
+}
+
+/// A cell that ends beside a page break has no bottom border at the page's
+/// foot, as its row goes on: the page draws as much border for it as for
+/// the cell that breaks (SPEC §7.4, #1206).
+#[test]
+fn a_box_beside_a_page_break_stays_open_at_the_foot() {
+    let count = |mid: &str| {
+        let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                     grid { row-breakable: true; border-top: none; border-bottom: none; }\n\
+                     cell { border: 3pt solid #ff0000; }\n";
+        let text = format!(
+            "#grid(column-tracks: (1fr, 1fr))[\n\
+             #cell[First.\n\n#figure(class: \"pb\")[Moved.]]\n#cell[{mid}]\n]\n"
+        );
+        let laid = pages(&world(style, &text));
+        shapes(&laid.pages[0].fragment)
+    };
+    // The same boxes, once around a cell that ends and once around one
+    // that breaks too.
+    let ends = count("Mid.");
+    let breaks = count("Mid.\n\n#figure(class: \"pb\")[More.]");
+    assert_eq!(ends, breaks);
+}
+
+/// The boxes inside a cell that breaks, of blocks and of the cells of a
+/// grid nested in it, reach the foot of the cell's part (SPEC §7.4, #1206).
+#[test]
+fn boxes_inside_a_cell_that_breaks_reach_its_foot() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 grid { row-breakable: true; }\ncell { padding: 4pt; background: #dddddd; }\n\
+                 .bx { padding: 4pt; background: #eeeeee; }\n";
+    let lines: String = (0..10).map(|i| format!("Line{i}.\n\n")).collect();
+    let broken = "First.\n\n#figure(class: \"pb\")[Moved.]\n\nAfter.";
+    for inner in [
+        format!("#section(class: \"bx\")[{broken}]"),
+        format!("#grid(column-tracks: (1fr, 1fr))[#cell[{broken}] #cell[Inner.]]"),
+    ] {
+        let text =
+            format!("#grid(column-tracks: (1fr, 1fr))[\n#cell[{inner}]\n#cell[{lines}]\n]\n");
+        let laid = pages(&world(style, &text));
+        assert_eq!(page_of(&laid, "Line9."), Some(0));
+        assert_eq!(page_of(&laid, "Moved."), Some(1));
+        let mut boxes = Vec::new();
+        let origin = Point::new(Abs::zero(), Abs::zero());
+        fills(&laid.pages[0].fragment, origin, &mut boxes);
+        assert!(boxes.len() >= 3, "{boxes:?}");
+        assert!(
+            boxes
+                .iter()
+                .all(|(b, _)| (b[3] - boxes[0].0[3]).abs() < 0.01),
+            "{boxes:?}"
+        );
+    }
+}
+
+/// How many shapes a fragment and its descendants draw.
+fn shapes(fragment: &Fragment) -> usize {
+    (fragment.items.iter())
+        .map(|(_, item)| match item {
+            FragmentItem::Group(group) => shapes(group),
+            FragmentItem::Shape { .. } => 1,
+            _ => 0,
+        })
+        .sum()
+}
+
+/// A page break in a breakable row nested in one that may not break is not
+/// made where the outer row, too tall for its page, breaks all the same
+/// (#593, #1206).
+#[test]
+fn no_break_in_a_row_nested_in_one_that_may_not_break() {
+    let style = "page { page-size: A5; }\n.pb { break-before: page; }\n\
+                 .rows { row-breakable: true; }\n";
+    let lines: String = (0..60).map(|i| format!("Line{i}.\n\n")).collect();
+    let text = format!(
+        "#grid(column-tracks: (1fr,))[\n#cell[#grid(class: \"rows\", column-tracks: (1fr, 1fr))[\
+         #cell[First.\n\n#figure(class: \"pb\")[Moved.]\n\nAfter.] #cell[{lines}]]]\n]\n"
+    );
+    let laid = pages(&world(style, &text));
+    for text in ["First.", "Moved.", "After."] {
+        assert_eq!(page_of(&laid, text), Some(0), "{text}");
+    }
+    assert!(page_of(&laid, "Line59.") > Some(0));
 }
 
 /// A page break asked for at the start of a grid nested at a cell's start

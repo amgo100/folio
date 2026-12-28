@@ -17,6 +17,7 @@
 // fields), `samples`.
 
 import { el, PanelElement } from "./element.ts";
+import { slideNow } from "./models.ts";
 import { EFFECTS, type EffectProperty, type Sample, type StepControl, type StepEditor } from "./step-edit.ts";
 
 const STYLE = `
@@ -81,20 +82,27 @@ export class FolioStepEditorElement extends PanelElement<StepEditor> {
     } else {
       body.append(this.columns(model, slide.index, slide.steps));
       const chosen = model.selected;
-      if (chosen && slide.controls.some((c) => sameControl(chosen, c))) body.append(this.control(model, chosen, slide.steps));
+      // Named by its place among the slide's controls, which edits elsewhere do not move.
+      const at = chosen ? slide.controls.findIndex((c) => sameControl(chosen, c)) : -1;
+      if (chosen && at >= 0) body.append(this.control(model, chosen, `${slide.index}:${at}`, slide.steps));
     }
     if (model.live) body.append(this.samples(model));
   }
 
   private columns(model: StepEditor, slide: number, steps: number): HTMLElement {
     const row = el("div", "steps");
+    const drawn = model.panels.steps.manifest;
     for (let step = 1; step <= Math.max(steps, 1); step++) {
       const column = el("div", "step");
       column.setAttribute("part", "step");
       column.dataset.step = String(step);
       const head = el("button", "head", `Step ${step}`);
       head.title = `Show step ${step}`;
-      head.addEventListener("click", () => model.preview(slide, step));
+      head.addEventListener("click", () => {
+        // The slide it was drawn for, wherever it stands by now.
+        const now = drawn && slideNow(drawn, slide, model.panels.steps.manifest);
+        if (now !== null) model.preview(now, step);
+      });
       column.append(head);
       for (const control of model.badges(slide, step)) column.append(this.badge(model, control, steps));
       column.addEventListener("dragover", (e) => {
@@ -143,11 +151,11 @@ export class FolioStepEditorElement extends PanelElement<StepEditor> {
     return badge;
   }
 
-  private control(model: StepEditor, control: StepControl, steps: number): HTMLElement {
+  private control(model: StepEditor, control: StepControl, name: string, steps: number): HTMLElement {
     const box = el("div", "control");
     box.setAttribute("part", "control");
     box.append(el("div", "heading", badgeText(control)));
-    const key = `${control.place?.path}:${control.place?.range.start}`;
+    const key = `control:${name}`;
     const stepsRow = el("label", "field");
     const stepsInput = field(`${key}:steps`, control.steps, "Steps", (v) => void model.setSteps(control, v));
     stepsInput.disabled = !model.movable(control);
@@ -199,7 +207,7 @@ export class FolioStepEditorElement extends PanelElement<StepEditor> {
       const tr = el("tr");
       for (const p of params) {
         const td = el("td");
-        const input = field(`sample:${i}:${p}`, row.get(p) ?? "", fresh ? `${p} in a new sample` : `${p} in sample ${i + 1}`, (v) => {
+        const input = field(`sample:${model.panels.inspector.key}:${i}:${p}`, row.get(p) ?? "", fresh ? `${p} in a new sample` : `${p} in sample ${i + 1}`, (v) => {
           if (v === "") row.delete(p);
           else row.set(p, v);
           if (fresh && !rows.includes(row)) {

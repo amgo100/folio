@@ -234,6 +234,18 @@ const CONTEXT: usize = 5;
 /// context, so that joining and contextual forms continue across the run's
 /// ends. The glyphs are in visual order: reversed for a right-to-left run.
 pub(crate) fn shape_run(text: &str, range: Range<usize>, props: &RunProps<'_>) -> Vec<Glyph> {
+    shape_within(text, range, 0..text.len(), props)
+}
+
+/// [`shape_run`] with no context past `within`, which holds the run: the
+/// text a line ends or starts in the middle of. A letter's case still
+/// follows its whole word.
+pub(crate) fn shape_within(
+    text: &str,
+    range: Range<usize>,
+    within: Range<usize>,
+    props: &RunProps<'_>,
+) -> Vec<Glyph> {
     let script = match props.script {
         Script::Common | Script::Inherited | Script::Unknown => None,
         script => Some(tag_bytes(iso_code(script))),
@@ -268,13 +280,13 @@ pub(crate) fn shape_run(text: &str, range: Range<usize>, props: &RunProps<'_>) -
     });
     buffer.set_script(script.and_then(|s| harfrust::Script::from_iso15924_tag(Tag::new(&s))));
     buffer.set_language(props.lang.and_then(to_language));
-    let before = &text[..range.start];
+    let before = &text[within.start..range.start];
     let context_start = before
         .char_indices()
         .rev()
         .nth(CONTEXT - 1)
         .map_or(0, |(i, _)| i);
-    let after = &text[range.end..];
+    let after = &text[range.end..within.end];
     if props.case == Case::AsWritten {
         buffer.set_pre_context(&before[context_start..]);
         buffer.set_post_context(after);
@@ -289,10 +301,10 @@ pub(crate) fn shape_run(text: &str, range: Range<usize>, props: &RunProps<'_>) -
         buffer.set_post_context(&cased(&after[..context_end]));
     }
     let mut flags = BufferFlags::empty();
-    if range.start == 0 {
+    if range.start == within.start {
         flags |= BufferFlags::BEGINNING_OF_TEXT;
     }
-    if range.end == text.len() {
+    if range.end == within.end {
         flags |= BufferFlags::END_OF_TEXT;
     }
     buffer.set_flags(flags);

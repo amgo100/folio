@@ -4,8 +4,9 @@
 
 use folio::{Abs, Fragment, FragmentItem, Page, Point, Target, World};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n";
+use super::support::{self, manifest};
+
+const MANIFEST: &str = manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n");
 
 /// A5 with 15mm margins, blocks set flush left, trailers in brackets.
 const SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
@@ -15,10 +16,7 @@ const SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm
                      .t { trailer: align-end(\"[\" \"2\" \"]\"); }\n";
 
 fn world(main: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fsty", SHEET).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fsty", SHEET), ("main.fol", main)])
 }
 
 /// The glyph runs of a page, with their origins.

@@ -62,6 +62,7 @@ A build is one variant for one target, such as the mark scheme as a PDF. `folio 
 
 | Option | Meaning |
 | --- | --- |
+| `--entry <FILE>` | The document to build, a content file, instead of `project.entry` ([several documents](#several-documents-in-one-project)) |
 | `--variant <VARIANT>` | Only this variant; repeat for several |
 | `--versions <VERSION>` | Only this shuffled version; repeat for several |
 | `--target <TARGET>` | Only this target (`pdf`, `docx`, `pptx`, `live`); repeat for several |
@@ -74,19 +75,38 @@ folio build --variant answers
 folio build --root docs/guide/examples/cli/shuffled --versions B --variant quiz
 ```
 
+## Several documents in one project
+
+Lessons that share activities, stylesheets and a house style can live in one project, each with a content file of its own. `folio.toml` names one of them as its `entry`; `--entry` names another:
+
+```sh
+$ folio build
+wrote out/lessons/kinetic-energy/slides.pdf
+$ folio build --entry lessons/momentum/slides.fol
+wrote out/lessons/momentum/slides.pdf
+```
+
+[`examples/cli/lessons`](examples/cli/lessons/) is that project. Both lessons include the same activity with `#include "/activities/ramp.fol"`; a path that starts with `/` is read from the project's top folder.
+
+- The file is given relative to the folder you are in or to the project; where both have one, the folder you are in wins.
+- Everything else in `folio.toml`, such as variants, styles and components, holds for every document.
+- Each document writes files of its own, since the default output path has the document's folder in it (`{dir}`). If you set [`[output] path`](#output) yourself, keep `{dir}` or `{stem}` in it: a path that would have one lesson replace another is an error.
+- `folio build`, `check`, `watch`, `present`, `query`, `fmt`, `promote` and `fonts lock` take `--entry`, one document at a time. Folio Studio and the language server open the `entry` of `folio.toml`.
+
 ## `folio build`
 
 Builds the outputs and writes them where `[output] path` says (by default `out/`).
 
 | Option | Meaning |
 | --- | --- |
-| `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler` | See [choosing builds](#choosing-builds) |
+| `--entry`, `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler` | See [choosing builds](#choosing-builds) |
 | `--color <WHEN>` | `auto`, `always` or `never` |
 | `--diagnostics <FORMAT>` | `human` (the default) or `json` |
 | `--strict[=report]` | Force strict mode for this build: formatting in content is an error. With `=report` the violations are warnings and the build goes on ([strict mode](stylesheets.md#strict-mode)) |
 | `--ci` | Build as on a CI server: a font taken from the computer rather than pinned is an error, and every build is checked for leaks ([the leak check](variants.md#the-leak-check)) |
 | `--strict-a11y` | Require alt text: each image and drawing the build shows without `alt` is an error, in every target, and the build writes no file |
 | `--comments` | Write the remarks in the sources into each Word file as Word comments, with their replies; a remark on what a variant does not show is left out of that variant's file ([comments](#comments)) |
+| `--office <MODE>` | How Word and PowerPoint files are written, in place of `office` in `folio.toml` ([`[output]`](#output)): `editable` or `match-pdf` |
 | `--report export` | Also list the export report of each Word and PowerPoint file on standard output, or as the `export` field with `--diagnostics json` ([the export report](#the-export-report)) |
 
 - It prints `wrote <path>` for each file it writes. A build with errors writes nothing and says `did not write <path>`.
@@ -99,15 +119,16 @@ Runs every build up to the point of writing and reports the same diagnostics as 
 
 | Option | Meaning |
 | --- | --- |
-| `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler` | See [choosing builds](#choosing-builds) |
+| `--entry`, `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler` | See [choosing builds](#choosing-builds) |
 | `--color <WHEN>` | `auto`, `always` or `never` |
 | `--diagnostics <FORMAT>` | `human` (the default) or `json` |
-| `--layout` | Also report the softer layout problems: underfull lines, widows and orphans, and keeps and unbreakable blocks that a page break split. Overfull lines and content too tall for a page are always reported |
+| `--layout` | Also report the softer layout problems: underfull lines, widows and orphans, keeps and unbreakable blocks that a page break split, and pictures with no room to be centred by their own `center`. Overfull lines and content too tall for a page are always reported |
 | `--leaks` | Also check that content a variant hides reaches none of its outputs. On without it with `--ci`, in strict mode, with `[leaks] check = true` in `folio.toml`, and for variants in a numbering group unless it sets `check = false` |
 | `--ci` | Check as on a CI server, as `folio build --ci` does |
 | `--report overrides` | Also list the local overrides, one per line on standard output, or as the `overrides` field with `--diagnostics json` ([listing overrides](stylesheets.md#listing-overrides)) |
 | `--report export` | Also list the export report of each Word and PowerPoint build, as `folio build --report export` does. Give `--report` twice to list both |
 | `--strict-a11y` | Require alt text, as `folio build --strict-a11y` does |
+| `--office <MODE>` | How Word and PowerPoint files are written, in place of `office` in `folio.toml` ([`[output]`](#output)): `editable` or `match-pdf` |
 
 `folio build` also leaves out the softer layout problems; only `folio check --layout` shows them.
 
@@ -180,6 +201,7 @@ wrote out/main-answers.pdf
 | Option | Meaning |
 | --- | --- |
 | `--variant <VARIANT>` | The variant to preview [default: the first the manifest builds for PDF] |
+| `--entry <FILE>` | The document to preview, a content file, instead of `project.entry` ([several documents](#several-documents-in-one-project)) |
 | `--versions <VERSION>` | The shuffled version to preview [default: the first]; the diagnostics shown are those of every version |
 | `--root <DIR>` | The project folder |
 | `--port <PORT>` | The port to serve the preview on, on 127.0.0.1 [default: any free one] |
@@ -208,6 +230,7 @@ The presenter view, with the notes, the next step and the time: http://127.0.0.1
 | Option | Meaning |
 | --- | --- |
 | `--variant <VARIANT>` | The variant to present [default: the first the manifest builds for the live target, else the first it builds for PDF] |
+| `--entry <FILE>` | The document to present, a content file, instead of `project.entry` ([several documents](#several-documents-in-one-project)) |
 | `--root <DIR>` | The project folder |
 | `--port <PORT>` | The port to serve the presentation on, on 127.0.0.1 [default: any free one] |
 | `--today <DATE>` | The date that scripts see as `today` |
@@ -217,8 +240,9 @@ The presenter view, with the notes, the next step and the time: http://127.0.0.1
 - It checks the build first and prints its diagnostics. With errors, or with no `#slide` in the document, it presents nothing.
 - Open the printed address, token included, in a browser; like the preview, it only answers on your own computer and only with the token. Every window opened on it shows the same place.
 - Keys: → ↓ Page Down Space Enter or a click for the next step, ← ↑ Page Up Backspace for the step before, Home and End for the first and last, a slide number then Enter to go to that slide, B or `.` to blank the screen, L for a pointer that follows the mouse, F for full screen.
+- A slide longer than its page is shown page by page: the next press shows the rest of it before the deck goes on.
 - Timers and controls run in the presentation: click or drag a control, or Tab to it and use the arrow keys, Home, End or Enter; Escape leaves it. S starts a timer that waits for its start, K pauses or resumes the timers. Screen readers read the controls and their values.
-- The presenter view, at the second address, shows the current step, with its countdowns and controls as the audience sees them, the next one, the slide's speaker notes (its `#speaker`, never its handout notes), the time since the first move, which you can start, pause and reset, and the slides by deck section, where a click goes to a slide. It moves the deck with the same keys, its Blank button blanks the audience's screen, and its Start and Pause buttons work as S and K. Open it on your own screen and the audience view on the projector.
+- The presenter view, at the second address, shows the current step, with its countdowns and controls as the audience sees them, the next one, the slide's speaker notes (its `#speaker`, never its handout notes), the time since the first move, which you can start, pause and reset, and the slides by deck section, where a click goes to a slide. It moves the deck with the same keys, its Blank button blanks the audience's screen, and its Start and Pause buttons work as S and K; Pause is greyed out where nothing is left to pause, as after a countdown has ended. It warns you for a few seconds when something on the slide, such as a graph that follows a slider, takes longer than a frame to redraw, so that you know the audience may see it late. Open it on your own screen and the audience view on the projector.
 - The project is read once, when it starts: restart it to show edits.
 - Ctrl-C stops it.
 
@@ -229,6 +253,7 @@ Rewrites the project's `.fol` and `.fsty` files in the canonical layout. It chan
 | Option | Meaning |
 | --- | --- |
 | `--check` | Change no file: report each file that is not formatted as an `unformatted` error, and exit with code 1 if there is one |
+| `--entry <FILE>` | Format the files this document reads, a content file, instead of `project.entry` ([several documents](#several-documents-in-one-project)) |
 | `--root <DIR>` | The project folder |
 | `--compiler <VERSION>` | `current` runs the running `folio` instead of the pinned version |
 | `--color <WHEN>` | `auto`, `always` or `never` |
@@ -272,7 +297,7 @@ folio query 'figure[caption]'
 | Argument or option | Meaning |
 | --- | --- |
 | `<SELECTOR>` | The elements to find, as a [stylesheet selector](stylesheets.md#rules-and-selectors): `question`, `exam.part[marks>=2]`, `heading:first` |
-| `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler` | See [choosing builds](#choosing-builds) |
+| `--entry`, `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler` | See [choosing builds](#choosing-builds) |
 | `--color <WHEN>` | `auto`, `always` or `never` |
 | `--diagnostics <FORMAT>` | `human` (the default), or `json` to put diagnostics only into the document |
 
@@ -294,6 +319,7 @@ folio promote main.fol:9 --class roomy
 | `<FILE:LINE>` | Where the override starts, as `file:line` or `file:line:column`: an element call with layout hints or `override`, or a scoped `#rule` |
 | `--class <NAME>` | Move it into a rule for this class, which the element is given, instead of an id rule in the overrides sheet |
 | `--sheet <FILE>` | The stylesheet for the class rule [default: the first of `project.styles`] |
+| `--entry <FILE>` | The document whose pages must stay the same, a content file, instead of `project.entry` ([several documents](#several-documents-in-one-project)) |
 | `--root <DIR>` | The project folder |
 | `--compiler <VERSION>` | `current` runs the running `folio` instead of the pinned version |
 | `--color <WHEN>` | `auto`, `always` or `never` |
@@ -314,13 +340,15 @@ folio fonts lock "Libertinus Serif"
 | --- | --- |
 | `[FAMILY]...` | The families to lock, every face of each that the system has [default: every system font the project's builds, in every version, set text in] |
 | `--update` | Lock a face again when its installed file no longer has the hash it is locked by |
+| `--entry <FILE>` | The document whose fonts to lock, a content file, instead of `project.entry` ([several documents](#several-documents-in-one-project)) |
 | `--root <DIR>` | The project folder |
 | `--color <WHEN>` | `auto`, `always` or `never` |
 
 - It records each face in `folio.lock` by the hash of its file, and copies the file into Folio's font cache. It never copies fonts into the project.
 - It skips a font whose licence forbids embedding it in a PDF.
 - It never changes an existing lock without `--update`. A locked face whose installed file has changed is an error.
-- Bundled fonts and fonts in the project's `fonts/` folder need no lock. See [fonts](#fonts).
+- Run it again when the document needs another face of a locked family, such as its italic: it adds the face and keeps the locks there are. A build warns until then.
+- Bundled fonts, fonts in the project's `fonts/` folder and fonts that a package carries need no lock. See [fonts](#fonts).
 
 ## `folio components`
 
@@ -328,7 +356,7 @@ Lists the components a project can use: those that come with Folio and the packa
 
 ```sh
 $ folio components
-exam 0.0.0: first-party; interface 1; namespace exam; targets pdf, docx, pptx; strict
+exam 0.1.0-alpha.7: first-party; interface 1; namespace exam; targets pdf, docx, pptx; strict
 @school/house 1.0.0: package; interface 1; namespace house; targets pdf, docx, pptx, live; local; path house-style; locked at 1.0.0
 ```
 
@@ -373,6 +401,8 @@ Downloads a compiler version from the Folio release channel, checks its signatur
 
 When a project pins a version other than the running one, `folio build`, `check`, `fmt` and `watch` hand the command to that version if it is installed. If it is not, they stop with an error that suggests `--compiler current` to build with the running version.
 
+A project that pins a pre-release, such as `0.1.0-alpha.1`, builds with any other version, with a warning. After an update, set `compiler` in `folio.toml` to the version the warning names, or press *Pin Folio …* at the foot of Folio Studio's window; until then the project still builds.
+
 Releases are paused: no version of Folio has been released, so there is nothing to install, and `folio toolchain install` refuses every version ("this Folio trusts no release key, so it cannot verify a release to install", with a hint that releases are paused). Once releases resume, the error of a pin that is not installed also suggests `folio toolchain install`.
 
 ## `folio lsp`
@@ -394,7 +424,7 @@ Every project has a `folio.toml` in its top folder. This is the manifest of [`ex
 [project]
 entry = "main.fol"
 edition = "2027"
-compiler = "0.0.0"
+compiler = "0.1.0-alpha.7"
 lang = "en-GB"
 styles = ["styles/worksheet.fsty"]
 today = 2026-11-24
@@ -421,13 +451,17 @@ Paths are relative to the folder of `folio.toml`, use `/`, and stay inside the p
 
 | Key | Meaning | When left out |
 | --- | --- | --- |
-| `entry` | The content file the build starts from | Required |
+| `entry` | The content file the build starts from, unless `--entry` names [another](#several-documents-in-one-project) | Required |
 | `edition` | The language edition: `"2027"` | Required |
-| `compiler` | The exact compiler version, such as `"0.0.0"` | Required |
+| `compiler` | The exact compiler version, such as `"0.1.0-alpha.7"` | Required |
 | `lang` | The document language, such as `"en-GB"` or `"pl"`: words such as *Figure*, quotation marks, hyphenation, the decimal marker | `"en"` |
 | `styles` | Stylesheets every build reads, in order | None |
 | `today` | The date that scripts see as `today`, written as a TOML date: `2026-11-24` | `--today` gives it |
 | `versions` | The shuffled versions, such as `["A", "B"]`: every variant is built once for each | One build per variant |
+
+### `[switches]`
+
+Each key names a [switch](variants.md#switches), something that differs between variants, with a list of its values: `audience = ["student", "teacher"]`. The first is the value of a variant that gives none. Without it, there are no switches.
 
 ### `[variants.<name>]`
 
@@ -435,6 +469,8 @@ Paths are relative to the folder of `folio.toml`, use `/`, and stay inside the p
 | --- | --- | --- |
 | `targets` | One or more of `"pdf"`, `"docx"`, `"pptx"`, `"live"`. At present PDF and PPTX write a file | Required |
 | `styles` | Stylesheets only this variant reads, after `project.styles` | None |
+| `office` | How this variant's Word and PowerPoint files are written, as `office` in [`[output]`](#output) | What `[output]` says |
+| A switch, such as `audience` | One of the values `[switches]` gives it: `audience = "teacher"` | The switch's first value |
 
 Without any variant, the document is built once, for PDF. See [the variants guide](variants.md).
 
@@ -450,7 +486,7 @@ Without any variant, the document is built once, for PDF. See [the variants guid
 | Key | Meaning |
 | --- | --- |
 | `<name> = {}` | A first-party component the project uses: `exam`, `multicol`, `plot`, `timer`, `inputs`, `physics`, `citations` or `units`. It comes with Folio, so it has no path or version. A project uses only the components it declares: `#question` in a project that does not declare `exam` is an error that names the line to add |
-| `"<name>" = { path = ".." }` | A package: a folder with a `folio-package.toml`, its content files and its stylesheets, such as a school's house style. Its elements and properties are used like a component's, by name (`callout`) or by namespace (`house.callout` for `@school/house`). The path is relative to the project and may lead out of it. Lock it with [`folio components update`](#folio-components-update) |
+| `"<name>" = { path = ".." }` | A package: a folder with a `folio-package.toml`, its content files and its stylesheets, such as a school's house style, with the [fonts](#fonts) it uses in its `fonts/` folder. Its elements and properties are used like a component's, by name (`callout`) or by namespace (`house.callout` for `@school/house`). The path is relative to the project and may lead out of it. Lock it with [`folio components update`](#folio-components-update) |
 | `"<name>" = { version = ".." }` | A component from a registry. Accepted, but there is no registry yet: the build fails with "component `<name>` cannot be loaded" |
 
 ### `[formatting]`
@@ -461,10 +497,12 @@ Without any variant, the document is built once, for PDF. See [the variants guid
 
 | Key | Meaning | When left out |
 | --- | --- | --- |
-| `path` | Where each output is written, with the placeholders `{stem}` (the entry file's name without `.fol`), `{variant}`, `{version}` and `{ext}` | `"out/{stem}-{variant}-{version}.{ext}"` |
-| `embed-fonts` | `true` puts the fonts the text uses into every DOCX and PPTX output, so that the file looks the same on a computer that does not have them. A font whose licence forbids embedding is an error that names it. Only TrueType fonts are embedded, cut down to the letters the file uses where the licence allows; Word and PowerPoint ignore fonts with CFF outlines (most `.otf` files), so those are not embedded, whatever their licence, with a warning, and recipients need them installed | `false`: the file only names its fonts, and `--report export` lists those the recipients need installed |
+| `path` | Where each output is written, with the placeholders `{dir}` (the entry file's folder in the project), `{stem}` (its name without `.fol`), `{variant}`, `{version}` and `{ext}` | `"out/{dir}/{stem}-{variant}-{version}.{ext}"` |
+| `embed-fonts` | `true` puts the fonts the text uses into every DOCX and PPTX output, so that the file looks the same on a computer that does not have them. A font whose licence forbids embedding is an error that names it. Fonts are embedded whole, so that any letter can be typed later in Word or PowerPoint. This adds some 100 to 200 KB for each of regular, bold and italic that the text uses, and 300 to 400 KB for each in New Computer Modern, the default font. Word and PowerPoint read only TrueType outlines, so those of other fonts (most `.otf` files) are converted to TrueType in the file, which does not change how they look | `false`: the file only names its fonts, and `--report export` lists those the recipients need installed |
+| `office` | How Word and PowerPoint files are written. `"editable"` is for files to work on in Office, with its standard styles, lists, tables, layouts and placeholders: lines and pages may break elsewhere than in the PDF, and decoration Office has no ordinary form for is left out and listed by `--report export`. `"match-pdf"` keeps them as close to the PDF as Office allows | `"editable"` |
+| `pdf-standard` | The accessibility standard PDF outputs are written for. `"ua-1"` is PDF/UA-1, in PDF 1.7, which every reader opens; formulas carry a description in words. `"ua-2"` is PDF/UA-2, in PDF 2.0; formulas carry MathML, so a screen reader that knows it can read and explore them as maths. Either way the document needs a title, and one that falls short of the standard is written without claiming it, with a warning that says why | `"ua-1"` |
 
-A placeholder with nothing to fill it is left out with one separator next to it, so the default gives `out/main.pdf` for a project without variants or versions. Two outputs with the same path are an error.
+A placeholder with nothing to fill it is left out with one separator next to it, so the default gives `out/main.pdf` for `main.fol` in a project without variants or versions. Two outputs with the same path are an error.
 
 ### `[leaks]`
 
@@ -501,12 +539,17 @@ hash = "sha256:…"
 
 A build looks for a font family in this order:
 
-1. **Bundled fonts**, which every copy of Folio has: New Computer Modern and New Computer Modern Math, STIX Two Text and STIX Two Math, Source Serif 4, Source Sans 3 and Source Code Pro.
-2. **Project fonts**: font files in the project's `fonts/` folder.
-3. **Locked fonts** from `folio.lock`, read from the font cache.
-4. **System fonts** installed on the computer.
+1. **Project fonts**: font files in the project's `fonts/` folder.
+2. **Package fonts**: font files in the `fonts/` folder of a package the project declares, beside its `folio-package.toml`. The package's lock covers them.
+3. **Bundled fonts**, which every copy of Folio has: New Computer Modern and New Computer Modern Math, STIX Two Text and STIX Two Math, Source Serif 4, Source Sans 3 and Source Code Pro.
+4. **Locked fonts** from `folio.lock`, read from the font cache.
+5. **System fonts** installed on the computer, for a family that none of the others has.
+
+Among the first four, the face closest to the style and weight the text asks for is used, and the order decides between equally close ones.
 
 - A system font that `folio.lock` does not lock gives a warning in a build, because another computer may not have it, and an error in strict mode. `folio watch` allows it.
+- Italic or bold text whose family has no such face is set in the closest one, with a warning, and an error with `--ci` and in strict mode. If the computer has the face, `folio fonts lock` adds it to `folio.lock`; otherwise put its file in `fonts/`, or set `font`, `font-style` or `font-weight` to what the family has.
+- Two packages that carry different files of one font give a warning, and the package declared first is used. A copy in the project's `fonts/` folder settles it.
 - A family that no font has is a warning. A character that no font of the `font` chain has is an error, never an empty box: add a font that has it to `font`.
 - A font whose licence forbids embedding is an error in a PDF build.
 - Folio's cache folder holds the font cache and the installed compiler versions. It is `$FOLIO_CACHE_DIR` when that is set, and otherwise `folio` in your user cache folder: `~/.cache` on Linux, `~/Library/Caches` on macOS, `%LOCALAPPDATA%` on Windows.

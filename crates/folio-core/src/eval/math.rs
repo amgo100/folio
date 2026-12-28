@@ -24,6 +24,7 @@ use folio_component::{Name, QualifiedName};
 use folio_math::{self as math, Atom, Formula, Line, MathClass, Number, Row};
 use folio_syntax::ast::{self, AstNode, MathTextKind};
 use folio_syntax::{Span, SubRange, SyntaxKind};
+use folio_text::is_combining_mark;
 
 use super::MAX_NESTING;
 use super::content::{Content, Node};
@@ -31,7 +32,7 @@ use super::error::{EvalError, EvalResult, Stop, bail};
 use super::library::{MathFunc, MathItem, math_item};
 use super::ops::{a_type, short_repr};
 use super::value::{Arg, Args, Value};
-use super::vm::{Vm, nesting_exceeded};
+use super::vm::{STACK_SEGMENT, TEX_RED_ZONE, Vm, nesting_exceeded};
 
 mod function;
 
@@ -137,7 +138,7 @@ impl Vm<'_> {
             });
         }
         let formula = Formula::new(lines);
-        if formula_size(&formula) > MAX_FORMULA_NODES {
+        if formula.size() > MAX_FORMULA_NODES {
             return Err(too_large(span).into());
         }
         Ok(formula)
@@ -163,7 +164,11 @@ impl Vm<'_> {
             return Ok(Formula::default());
         };
         let text = body.leaf_text();
-        let formula = math::tex::parse(text, body.span(), MAX_NESTING).map_err(|error| {
+        // The reader recurses on its own, not through `nest`.
+        let formula = stacker::maybe_grow(TEX_RED_ZONE, STACK_SEGMENT, || {
+            math::tex::parse(text, body.span(), MAX_NESTING)
+        })
+        .map_err(|error| {
             let message = if error.too_deep {
                 eco_format!("math is nested more than {MAX_NESTING} deep")
             } else {
@@ -182,11 +187,15 @@ impl Vm<'_> {
         if formula.depth() > MAX_NESTING {
             return Err(nesting_exceeded(body.span(), "math is").into());
         }
-        let size = formula_size(&formula);
+        let size = formula.size();
         if size > MAX_FORMULA_NODES {
             return Err(too_large(body.span()).into());
         }
-        self.alloc(size.saturating_mul(NODE), span)?;
+        // Its rows are not made by `row_of`, so their text counts here.
+        self.alloc(
+            size.saturating_mul(NODE).saturating_add(formula.text_len()),
+            span,
+        )?;
         Ok(formula)
     }
 
@@ -250,9 +259,16 @@ impl Vm<'_> {
 
     /// A row of nodes, which may nest at most [`MAX_NESTING`] deep and hold
     /// at most [`MAX_FORMULA_NODES`] nodes.
+    ///
+    /// The row's text counts against the memory limit too, that of the rows
+    /// inside it as often as it occurs: nodes share their text, but the
+    /// stages after evaluation set it for each (D-374-1). The text of its
+    /// own nodes is counted before the row is made, which hashes it.
     fn row_of(&mut self, nodes: Vec<math::Node>, span: Span) -> EvalResult<Row> {
-        self.alloc(nodes.len() as u64 * NODE, span)?;
+        let own: u64 = nodes.iter().map(|node| node.own_text().len() as u64).sum();
+        self.alloc((nodes.len() as u64 * NODE).saturating_add(own), span)?;
         let row = Row::new(nodes);
+        self.alloc(row.text_len().saturating_sub(own), span)?;
         if row.depth() > MAX_NESTING {
             return Err(nesting_exceeded(span, "math is").into());
         }
@@ -1367,14 +1383,6 @@ impl Vm<'_> {
     }
 }
 
-/// The number of nodes in a formula's lines ([`Row::size`]).
-fn formula_size(formula: &Formula) -> u64 {
-    formula
-        .lines()
-        .iter()
-        .fold(0u64, |size, line| size.saturating_add(line.row.size()))
-}
-
 /// A formula of more than [`MAX_FORMULA_NODES`] nodes.
 fn too_large(span: Span) -> EvalError {
     EvalError::new(
@@ -1716,7 +1724,7 @@ fn combining(row: &Row) -> Option<char> {
         '→' => '\u{20D7}',
         '←' => '\u{20D6}',
         '↔' => '\u{20E1}',
-        c if is_combining(c) => c,
+        c if is_combining_mark(c) => c,
         _ => return None,
     })
 }
@@ -1905,11 +1913,6 @@ fn number_nodes(value: &Number, span: Span, out: &mut Vec<math::Node>) {
         pre_sup: None,
         span,
     })));
-}
-
-/// Whether a character is a combining mark of the blocks that hold accents.
-fn is_combining(c: char) -> bool {
-    matches!(c, '\u{300}'..='\u{36F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}' | '\u{20D0}'..='\u{20FF}' | '\u{FE20}'..='\u{FE2F}')
 }
 
 /// The error of a function of math called with the wrong arguments.

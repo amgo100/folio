@@ -40,12 +40,15 @@
 
 mod blocks;
 mod buffer;
+mod fragment;
 pub mod graphic;
 mod labels;
 mod markup;
 pub mod math;
+mod mend;
 mod patch;
 mod schema;
+mod selection;
 mod table;
 mod table_cells;
 mod transaction;
@@ -58,15 +61,18 @@ use folio_syntax::{LinkedNode, NodeId, SyntaxKind, ast};
 
 pub use self::blocks::block_span;
 pub use self::buffer::{AUTOSAVE_IDLE, Buffer, DiskChange, FileKind};
+pub use self::fragment::{Fragment, copy_markup};
 pub use self::labels::is_label;
 pub use self::markup::{BlockKind, Emphasis};
 pub use self::patch::Patch;
 pub use self::schema::Schemas;
-pub use self::transaction::{Transaction, may_be_content};
+pub use self::selection::Shown;
+pub use self::transaction::{Transaction, given_by_name, may_be_content};
 
 /// Whether what is written in a node of the source may be shown more than
 /// once: a loop, a function, a binding, or a list set for each instance of
-/// an element, `#list-of(question)[..]` (SPEC §4.5). An edit there changes
+/// an element, `#list-of(question)[..]` (SPEC §4.5), or for each entry of a
+/// collection, `#collected("schemes")[..]` (§6.2). An edit there changes
 /// everything it makes.
 pub fn repeats(node: &LinkedNode<'_>) -> bool {
     match node.kind() {
@@ -75,7 +81,7 @@ pub fn repeats(node: &LinkedNode<'_>) -> bool {
         | SyntaxKind::Closure
         | SyntaxKind::LetBinding => true,
         SyntaxKind::FuncCall => node.cast::<ast::FuncCall<'_>>().is_some_and(
-            |call| matches!(call.callee(), ast::Expr::Ident(name) if name.get() == "list-of"),
+            |call| matches!(call.callee(), ast::Expr::Ident(name) if matches!(name.get().as_str(), "list-of" | "collected")),
         ),
         _ => false,
     }
@@ -119,6 +125,9 @@ pub enum EditError {
     NoBody(EcoString),
     /// The offset is not in the text of markup.
     NotInMarkup(usize),
+    /// The offset is in a cell of a table's pipe row, one line of the
+    /// source, where no block can start.
+    InPipeRow(usize),
     /// Typed text holds a line break.
     LineBreakInText,
     /// No call of a graphic primitive is at or around the offset.
@@ -146,6 +155,10 @@ pub enum EditError {
     /// The range reaches across a paragraph break or into another heading
     /// or item.
     AcrossBlocks(Range<usize>),
+    /// The selection holds something other than text that the pages show:
+    /// a comment, a label, the body of an element, or part of a formula, a
+    /// reference or a call.
+    NotShown(Range<usize>),
     /// The offset is not in a paragraph, heading or list item of markup.
     NotABlock(usize),
     /// The offset is not in a list or enum item's first paragraph.
@@ -189,6 +202,12 @@ impl Display for EditError {
             }
             Self::NoBody(e) => write!(f, "the element `{e}` has no body"),
             Self::NotInMarkup(at) => write!(f, "byte {at} is not in the text of markup"),
+            Self::InPipeRow(at) => {
+                write!(
+                    f,
+                    "byte {at} is in a pipe row of a table, which is one line"
+                )
+            }
             Self::LineBreakInText => f.write_str("typed text cannot hold a line break"),
             Self::Unbalanced => f.write_str("the edit would break the file's syntax"),
             Self::MoveInsideItself => f.write_str("a node cannot move inside itself"),
@@ -199,6 +218,9 @@ impl Display for EditError {
             Self::Composing => f.write_str("text is being composed; end the composition first"),
             Self::NoText(at) => write!(f, "there is no text to style at byte {at}"),
             Self::AcrossBlocks(r) => write!(f, "the range {r:?} reaches across blocks"),
+            Self::NotShown(r) => {
+                write!(f, "the range {r:?} holds more than text the pages show")
+            }
             Self::NotABlock(at) => {
                 write!(f, "byte {at} is not in a paragraph, heading or list item")
             }

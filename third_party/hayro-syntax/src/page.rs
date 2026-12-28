@@ -18,6 +18,12 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Deref;
 
+/// Folio: what a page or a node of the page tree is charged, in bytes: more
+/// than its memory, for the time that reading it takes. One deep in the tree
+/// keeps the resources of all the nodes above it, and is charged for them, as
+/// it is for its dictionary.
+const PAGE_BYTES: u64 = 8 << 10;
+
 /// Attributes that can be inherited.
 #[derive(Debug, Clone)]
 struct PagesContext {
@@ -56,6 +62,7 @@ impl<'a> Pages<'a> {
             &mut pages,
             pages_ctx,
             Resources::new(Dict::empty(), None, ctx),
+            0,
         )?;
 
         Some(Self { pages, xref })
@@ -77,6 +84,10 @@ impl<'a> Pages<'a> {
                     true,
                 )
             {
+                // Folio: each page is charged for.
+                if !dict.charge(PAGE_BYTES + dict.data().len() as u64 * 16) {
+                    break;
+                }
                 pages.push(page);
             }
         }
@@ -107,7 +118,16 @@ fn resolve_pages<'a>(
     entries: &mut Vec<Page<'a>>,
     mut ctx: PagesContext,
     resources: Resources<'a>,
+    depth: u32,
 ) -> Option<()> {
+    // Folio: page trees nested more deeply than `MAX_NESTING` are not read,
+    // and each node and page is charged for.
+    if depth >= crate::MAX_NESTING {
+        // The pages below would be missing, and others in their place.
+        pages_dict.limits().reach(crate::Limit::Read);
+        return None;
+    }
+
     if let Some(media_box) = pages_dict.get::<Rect>(MEDIA_BOX) {
         ctx.media_box = Some(media_box);
     }
@@ -128,9 +148,14 @@ fn resolve_pages<'a>(
     let kids = pages_dict.get::<Array<'a>>(KIDS)?;
 
     for dict in kids.iter::<Dict<'_>>() {
+        let bytes = PAGE_BYTES * u64::from(depth / 8 + 1) + dict.data().len() as u64 * 16;
+        if !pages_dict.charge(bytes) {
+            break;
+        }
+
         match dict.get::<Name<'_>>(TYPE).as_deref() {
             Some(PAGES) => {
-                resolve_pages(&dict, entries, ctx.clone(), resources.clone());
+                resolve_pages(&dict, entries, ctx.clone(), resources.clone(), depth + 1);
             }
             // Let's be lenient and assume it's a `Page` in case it's `None` or something else
             // (see corpus test case 0083781).
@@ -221,7 +246,7 @@ impl<'a> Page<'a> {
 
     fn operations_impl(&self) -> Option<UntypedIter<'_>> {
         let stream = self.page_stream()?;
-        let iter = UntypedIter::new(stream);
+        let iter = UntypedIter::limited(stream, self.xref().limits());
 
         Some(iter)
     }
@@ -243,6 +268,13 @@ impl<'a> Page<'a> {
                     let mut collected = vec![];
 
                     for stream in streams {
+                        // Folio: the streams together are no longer than one
+                        // may be.
+                        let limits = self.ctx.xref().limits();
+                        if collected.len().saturating_add(stream.len()) > limits.filter_bytes() {
+                            limits.reach(crate::Limit::Stream);
+                            return None;
+                        }
                         collected.extend(stream);
                         // Streams must have at least one whitespace in-between.
                         collected.push(b' ');

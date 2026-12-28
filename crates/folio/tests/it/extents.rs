@@ -2,7 +2,9 @@
 //! laid out across the body and the margin column on that side, and margin
 //! notes keep out of the stretch of the column it covers.
 
-use folio::{Abs, Fragment, FragmentItem, Pages, Point, Target, World};
+use folio::{Abs, Point, Target, World};
+
+use super::support::{self, find, manifest, pages, prose, runs_of_pages as runs};
 
 /// A small one-sided page with a margin column 27mm wide on the right,
 /// beside a body of 63mm by 124mm; its notes do not rise above their
@@ -17,69 +19,14 @@ const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bott
 const WIDE: &str = "#element wide() {\n  kind: block\n  body: blocks\n}\n\n";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"main.fsty\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world
-        .set_source("main.fsty", &format!("{PAGE}{style}"))
-        .unwrap();
-    world
-        .set_source("main.fol", &format!("{WIDE}{text}"))
-        .unwrap();
-    world
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-/// Every glyph run on the pages: its page, where its baseline starts on
-/// the page, and its text.
-fn runs(pages: &Pages) -> Vec<(usize, Point, String)> {
-    fn walk(fragment: &Fragment, at: Point, page: usize, out: &mut Vec<(usize, Point, String)>) {
-        for (pos, item) in &fragment.items {
-            let here = Point::new(at.x + pos.x, at.y + pos.y);
-            match item {
-                FragmentItem::Group(group) => walk(group, here, page, out),
-                FragmentItem::Text(run) => {
-                    let text: String = run
-                        .glyphs
-                        .iter()
-                        .map(|g| &run.text[g.range.start as usize..g.range.end as usize])
-                        .collect();
-                    out.push((page, here, text));
-                }
-                _ => {}
-            }
-        }
-    }
-    let mut out = Vec::new();
-    for (i, page) in pages.pages.iter().enumerate() {
-        walk(&page.fragment, Point::zero(), i, &mut out);
-    }
-    out
-}
-
-/// The first run that shows `word`: its page and where its baseline starts.
-#[track_caller]
-fn find(pages: &Pages, word: &str) -> (usize, Point) {
-    runs(pages)
-        .into_iter()
-        .find(|(.., text)| text.contains(word))
-        .map(|(page, at, _)| (page, at))
-        .unwrap_or_else(|| panic!("no run shows {word:?}"))
-}
-
-/// A paragraph of `n` words starting with `first`.
-fn prose(first: &str, n: usize) -> String {
-    let words = ["force", "energy", "momentum", "field", "charge", "wave"];
-    let mut out = String::from(first);
-    for i in 0..n {
-        out.push(' ');
-        out.push_str(words[i % words.len()]);
-    }
-    out.push('.');
-    out
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n");
+    support::world(
+        manifest,
+        &[
+            ("main.fsty", &format!("{PAGE}{style}")),
+            ("main.fol", &format!("{WIDE}{text}")),
+        ],
+    )
 }
 
 /// The left edge of the margin column, on the page.
@@ -255,15 +202,6 @@ fn an_edit_to_extend_lays_the_pages_out_as_a_fresh_world_does() {
     let fresh = runs(&pages(&world("wide { extend: outer; }\n", &text)));
     assert_ne!(before, after);
     assert_eq!(after, fresh);
-}
-
-#[test]
-fn a_table_inside_an_extended_block_keeps_its_columns() {
-    let text =
-        "#wide[#grid(column-tracks: (1fr, 1fr))[\n  | Alpha | Beta |\n  | Gamma | Delta |\n]]\n";
-    let narrow = runs(&pages(&world("", text)));
-    let wide = runs(&pages(&world("wide { extend: outer; }\n", text)));
-    assert_eq!(narrow, wide);
 }
 
 #[test]

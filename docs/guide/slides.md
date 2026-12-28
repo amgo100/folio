@@ -98,6 +98,7 @@ PowerPoint leave it out. It is one of two things:
 - Every other block is *handout notes*, which only a handout shows (see
   [The handout](#the-handout)). Those after a slide are its notes; those
   after a section's heading, before its first slide, are the section's.
+  If no variant of the project shows them, a warning says so.
 
 ```fol
 = Turning forces
@@ -189,8 +190,17 @@ slide-layout "Title and Content" {
 ```
 
 `area(x, y, width, height)` is a box on the slide, as percentages of its
-width and height. The first layout defined is the one a slide takes when
+width and height. Text starts at its edges, in PowerPoint too, where the
+placeholder is a little larger than the area because PowerPoint keeps a
+margin inside every text box. The first layout defined is the one a slide takes when
 nothing asks for another.
+
+A package can define masters and layouts in its stylesheets, so that every
+deck of a school shares them: a project that declares the package uses them
+by name, as its own. To change one, define a master or a layout of the same
+name in a stylesheet of the project. It replaces the package's whole, so
+write all of it. A master of your own under another name becomes the deck's,
+and your first layout the one slides take when nothing asks for another.
 
 The `lesson` example also has a layout for its title slide, one for its
 section headers and one with room for a picture:
@@ -207,6 +217,12 @@ slide-layout "Picture with Caption" {
   picture: area(50%, 25%, 45%, 65%);
 }
 ```
+
+A layout with a `picture` area sets the title, the text and the picture each
+in its own area. A picture too tall for the area is made smaller, so that it
+fits with its caption. Folio warns of anything else that does not fit, such
+as a drawing with a fixed size. On a layout without a `picture` area, a
+picture stands below the text before it.
 
 Content starts at the top of its slide. To centre it between the title and
 the foot of the layout's `body` area on every slide, write
@@ -248,6 +264,8 @@ figure.clock {
 - The rule of an area, `clock { align-content: center; }`, says where its
   content stands in it. Without one, the slide's `align-content` applies to
   every area but the title's.
+- `align-areas: center;` in the layout itself places areas side by side as
+  one row (below).
 - A section with a background, padding or columns goes into an area as one
   block. `columns` on the slide itself sets the text of `body` in columns.
 - Folio warns of a name the layout has no area of, and of content taller
@@ -257,6 +275,23 @@ figure.clock {
   `pptx-template`, name the template's placeholders after your areas in
   PowerPoint's selection pane; an area without one is a text box, which
   `--report export` lists.
+
+Centred one by one, two columns of different heights start at different
+heights. `align-areas` places the areas whose tops are the same as one row:
+the tallest is centred and the others start where it starts.
+
+```fsty
+slide-layout "Two Columns" {
+  title: area(5%, 5%, 90%, 15%);
+  body: area(5%, 25%, 55%, 65%);
+  aside: area(65%, 25%, 30%, 65%);
+  align-areas: center;
+}
+```
+
+`start` and `end` work the same way, and win over the slide's
+`align-content` for the areas of the row. The title is never part of a row,
+and an area with a rule of its own stands by that rule.
 
 `slide-role` says what an element is on its slide:
 
@@ -353,7 +388,8 @@ Stylesheets add steps too:
 
 `emphasis-effect` sets how `#alert` emphasises. `color(..)` and `bold`
 show in the PDF and in PowerPoint; `grow` and `pulse` are motion, which
-only PowerPoint plays:
+only PowerPoint plays, in a file that looks like the PDF
+(`office = "match-pdf"`):
 
 ```fsty
 alert {
@@ -375,6 +411,20 @@ reveals.
 
 ## PDF and PowerPoint
 
+PowerPoint files are written in one of two ways, which `office` in
+`folio.toml` chooses (see [Word and PowerPoint](getting-started.md#word-and-powerpoint)).
+Unless it says otherwise, the deck is easy to edit: text, pictures and
+tables stand in the placeholders of a layout, display formulas are lines of
+the text, and boxes are single shapes. Plain text is the first level of the
+slide master's body text and bullets the second, so Tab turns a line into a
+bullet. Clicks bring content in, take it away, or change its colour or make
+it bold; anything else a step does starts a slide of its own. Text that does
+not fit shrinks to 80% at most before the slide is split. A table beside a
+picture keeps its words whole, in smaller text where it has to, and lists
+have the bullets of your stylesheet. The rest of this
+section describes files that look like the PDF, which `office = "match-pdf"`
+asks for.
+
 Each step of a slide is a page of the PDF. In the PowerPoint deck, steps
 that only bring whole paragraphs, pictures and shapes into view, take
 them away or emphasise them, are one slide with a click for each step,
@@ -390,32 +440,45 @@ own:
   goes on to a second page, with a `page-overflow` warning.
 - **PowerPoint.** The deck has the master and its layouts, with titles
   and body text in their placeholders, so a change to the master in
-  PowerPoint restyles every slide. Lists become PowerPoint bullets and
+  PowerPoint restyles every slide. The master and its layouts hold the look
+  most of your titles have, whichever rule gives it, so a slide you add in
+  PowerPoint gets a title like the others. Lists become PowerPoint bullets and
   numbers, tables PowerPoint tables, and speaker notes go on the notes
   pages. Drawings, plots and display formulas are pictures, placed where
   Folio's layout of the slide puts them. A step that moves text, as
   `#only` content moves what follows it, shows only part of a paragraph,
   as text after a `#pause` in it does, restyles text in the title or the
   body, as a `:step` rule or an `#alert` on part of a paragraph does, or
-  ends a `bold` or `grow` alert, which PowerPoint cannot undo, starts a
-  slide of its own,
-  which looks like the same slide animated. PowerPoint numbers every slide in turn, so those steps are
-  slides 4, 5, 6 there.
+  makes a formula bold with its paragraph, as PowerPoint's effect bolds text
+  alone, or ends a `bold` or `grow` alert, which PowerPoint cannot undo,
+  starts a slide of its own, which looks like the same slide animated.
+  PowerPoint numbers every slide in turn, so those steps are slides 4, 5, 6
+  there.
 
-A grid whose cells hold only text becomes a PowerPoint table, in
-PowerPoint's table style. A grid that lays a slide out, with a picture, a
-drawing, a display formula or another grid in a cell, becomes shapes
-instead: a text box for each cell, with its background, borders and
+In an easy-to-edit file, the default, a grid is a PowerPoint table when it
+has rows: it is written with `|`, takes its rows from data, or has
+`header-rows`. A grid of `#cell`s or other blocks only lays the slide out, and
+is no table: its cells are text, boxes and pictures side by side, and a cell
+with a background or a border all around is a shape that holds its text.
+
+In a file that matches the PDF, a grid whose cells hold only text becomes a
+PowerPoint table, in PowerPoint's table style. A grid that lays a slide out, with a picture, a
+drawing, a display formula, another grid or a box of a template in a cell,
+becomes shapes instead: a text box for each cell, with its background, borders and
 rounded corners, where the PDF slide has it. `pptx-grid` on a grid
 chooses:
 
 - `auto`, the default, decides as above;
 - `shapes` writes a grid of text as shapes too, so that it keeps its own
-  look and its cells can come in one by one;
+  look and its cells can come in one by one. In an easy-to-edit file too,
+  what a cell holds then stands where the PDF slide has it in the cell;
 - `table` keeps a table, and leaves out what a table cannot hold, with a
   warning.
 
 `folio build --report export` lists the grids written as shapes.
+
+The boxes a template draws, such as a title on a coloured `box(..)` or a
+`piece(..)` in a slide's footer, are shapes behind their text.
 
 Text too long for a slide's body is fitted in PowerPoint by
 `slide-overflow`. It is read on the `#slide`, and both
@@ -427,6 +490,10 @@ the deck:
 - `shrink` shrinks it, with a warning below 70%;
 - `split` splits the slide between blocks into slides that each fit;
 - `error` reports an error at the slide.
+
+On a slide with steps, each of the slides it is split into comes with the
+first step that shows something on it, and again only for a step that changes
+it.
 
 Folio estimates PowerPoint's line breaking, so `slide-fit-margin` (5% by
 default) keeps a share of the body free.
@@ -453,7 +520,10 @@ are. A slide takes the template's layout of the name its `slide-layout`
 gives. The path must stay inside the project. The PDF of the same build
 does not change. The master's own `title`, `body` and `footer` are left
 out of the PowerPoint file, with a warning, since the template's styles
-apply. The full rules are in [SPEC §11.3](../SPEC.md#113-pptx).
+apply. A template that links to a picture, a sound or a file elsewhere is
+refused, since every deck would fetch it: put the picture into the
+template instead. Links to web pages and email addresses are fine.
+The full rules are in [SPEC §11.3](../SPEC.md#113-pptx).
 
 ## The handout
 
@@ -648,10 +718,12 @@ score:won + hint {
 
 The state may stand on any part of a selector, or inside `:has(..)`, as in
 `slide:has(score:won) hint`. Nothing on the slide moves, since a state may
-change paint only. PDF, Word and PowerPoint show the score as it starts: the
-hint's space stays blank, and its text is not in the file. With
-`score { static-state: won; }` they show the score won and the hint with it. A
-live build ignores `static-state`.
+change paint only. PDF and Word show the score as it starts: the hint's space
+stays blank, and its text is not in the file. With
+`score { static-state: won; }` they show the score won and the hint with it. In
+PowerPoint the score stands still too, unless the file looks like the PDF
+(`office = "match-pdf"`): there each click on the score adds a point, and the
+one that wins it brings the hint in. A live build ignores `static-state`.
 
 When Folio builds the deck it tries the element out, with its timed events
 and some clicks, to find how each state looks and keep room for it. A
@@ -659,14 +731,19 @@ mistake in any state is an error then, not during the lesson. If something
 still goes wrong live, the element keeps its last picture and the presenter
 view says why.
 
-PDF and Word show the first state, or the one `static-state` names. PowerPoint plays an element whose timed
+PDF, Word and an easy-to-edit PowerPoint file show the first state, or the one
+`static-state` names. With `office = "match-pdf"`, PowerPoint plays an element whose timed
 events come to an end without a click or a key, started with its slide, on
 a step or by a click: its states change at their times, and a ring that
 empties clockwise from its top does so smoothly. Text that counts, such as a timer's figures,
 stays as it starts until the last state, and the next click on the slide
-ends what is running. What its states restyle on the slide plays with it: a
-hint comes into view at the warning, a paragraph changes colour, a box fades
-into another. A change of part of a paragraph does not play. Any other element
+ends what is running. PowerPoint also plays an element that only clicks on
+it change, up to a last state: each click on it plays its next change, one
+after the last does nothing, and a click elsewhere moves the slide on. It has
+to be on its slide from the first step. What the states of either restyle on the
+slide plays with it: a hint comes into view at the warning, a paragraph changes
+colour, a box fades into another. A change of part of a paragraph does not play,
+nor does what clicks on one element and something else both change. Any other element
 shows its first state there, or the one `static-state` names, with what that
 restyles, and the export report says why and what else does not play
 (`folio check --report export`).
@@ -693,9 +770,13 @@ slider redraws, with two samples:
 ```
 
 - The function takes the inputs by name and returns what to show.
-- `reserve` is the box the region keeps, as a width and a height. Folio
+- `reserve` is the box the region keeps, as a width and a height: what
+  follows stands below that height, whatever the inputs show. Folio
   draws the region at the inputs' defaults and extremes, and a drawing
-  taller than the box is an error at the region.
+  taller than the box is an error at the region. The width is not used
+  yet: a region is as wide as the text around it. An
+  easy-to-edit PowerPoint file does not keep the height: text that follows
+  a region stands right below what it shows.
 - `samples` are values to show on paper as well as the defaults.
 
 On paper, `live-static` says how the region is shown:
@@ -734,7 +815,7 @@ animation starts on, then six frame pages follow that step's page,
 labelled `4b-f1` … `4b-f6` (`4-f1` … on a slide of one step); they are
 not steps, and later steps show the last frame. A handout shows the
 last frame only. In
-PowerPoint, where the animation starts on a step (`start: on-step(n)`) and
+PowerPoint with `office = "match-pdf"`, where the animation starts on a step (`start: on-step(n)`) and
 does more than move its shapes, the frames play one after another when
 that step comes, over its `duration`, as a flipbook, its first state
 held as long as each frame. A drawing of pictures keeps time in
@@ -760,10 +841,13 @@ Page Up and Page Down (which most clickers send), Space or a click. B
 or `.` blanks the screen, L shows a pointer that follows the mouse, and
 a slide number followed by Enter goes to that slide. Every window opened
 on the address shows the same place, so a second screen follows the
-first. The project is read when the presentation starts: restart it to
+first. A slide whose text does not fit its page is shown page by page: the
+next press shows the rest of it, after the steps of its first page, before
+the deck goes on to the next slide. The project is read when the presentation starts: restart it to
 show your edits.
 
-Timers count down and controls work there. Click or drag a control, or
+Timers count down and controls work there. A slider shows its track below
+its label, with a knob where its value stands. Click or drag a control, or
 press Tab to reach it and use the arrow keys, Home, End or Enter;
 Escape lets go of it. S starts a timer that waits to be started and K
 pauses the timers.
@@ -774,35 +858,26 @@ the slide's speaker notes, the time since your first move (with buttons
 to pause and reset it), and a list of the slides grouped by the headings
 between them, where a click goes to that slide. It moves the deck with
 the same keys, its Blank button blanks the projector,
-and its Start and Pause buttons work as S and K.
+and its Start and Pause buttons work as S and K. Pause is greyed out
+once everything on the slide has ended.
 
 ## Known limits at present
 
-- **Few effects play yet.** The PDF plays no `entrance` or `exit`, and
-  PowerPoint plays them only on whole paragraphs, pictures and shapes
-  (not on drawings written as shapes). Neither plays the `grow` and
-  `pulse` of `emphasis-effect`. PowerPoint gets no `transition` yet; the
-  PDF does.
-- **Live presentations show no effects yet.** `folio present` shows the
-  slides, their steps, timers and controls, but no effects or
-  transitions yet. Live regions do not follow the controls there yet.
-- **Inline formulas in PowerPoint** are written as their reading, in
-  italics, with a warning; display formulas are pictures. PowerPoint
-  gets editable equations later. A quantity or number alone (`#qty`,
-  `#num`, a control's value) is plain text there, with no warning, and
-  a unit's powers are PowerPoint superscripts.
+- **Not every effect plays everywhere.** The PDF plays a slide's
+  `transition`, but no `entrance` or `exit`. PowerPoint plays those only
+  where a step shows or hides whole paragraphs, pictures or shapes. The
+  `grow` and `pulse` of `emphasis-effect` show nothing in the PDF, and
+  PowerPoint plays them only with `office = "match-pdf"`: an easy-to-edit
+  deck makes the text bold instead.
+- **Quantities in PowerPoint** that stand alone (`#qty`, `#num`, a
+  control's value) are plain text and not equations, with a unit's powers
+  as superscripts.
 - **PDF slides do not fit their text.** Text too long for a slide goes on
   to another page of its master, with a `page-overflow` warning.
-- **PDF slides do not use the layouts' areas.** The PDF sets the title
-  and body down the slide, and a picture in the body's place. The areas
-  place things in PowerPoint only.
 - **The master's `footer` is not on the PDF slides.** It is in
   PowerPoint, and the PDF warns that it is not shown.
-- **`reserve` is checked, not kept.** Layout does not yet keep a dynamic
-  element's or region's reserved box: the PDF shows the fallback at its
-  natural size.
-- **Word is for handouts.** A deck written to Word is only its slides'
-  text, one paragraph after another; write a handout to Word instead.
+- **Word is for handouts.** A deck written to Word is its slides' text and
+  pictures, one after another; write a handout to Word instead.
 - **Hiding the document's title** (`doc > title { display: none; }`)
-  makes the PDF lose its PDF/UA-1 claim without a warning (#937). Give
-  the title `slide-role: title` instead, as the examples do.
+  makes the PDF lose its PDF/UA-1 claim, with a warning. Give the title
+  `slide-role: title` instead, as the examples do.

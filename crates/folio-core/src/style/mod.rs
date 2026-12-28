@@ -37,6 +37,7 @@ mod computed;
 mod explain;
 mod export;
 mod grid;
+mod languages;
 mod overrides;
 mod page_backdrop;
 mod props;
@@ -71,7 +72,9 @@ pub(crate) use self::builtin::{builtin, builtin_id, id_of as builtin_id_of};
 pub use self::computed::{Computed, ComputedStyle, PropertyGroup, StyleInterner};
 pub use self::explain::{Declaration, Explained, Explanation, PropertySource, explain};
 pub use self::export::{COLOR_SLOTS, ExportTheme, FONT_SLOTS};
-pub use self::grid::{Grow, Place, Track, parse_tracks, place};
+pub(crate) use self::grid::shown_headers;
+pub use self::grid::{Grow, Place, Track, headers, parse_tracks, place};
+pub use self::languages::{Languages, TextPlace, languages};
 pub use self::overrides::{OVERRIDE_LITERAL, Override, OverrideForm, STYLED, local_overrides};
 pub(crate) use self::overrides::{is_style_field, is_styled};
 pub(crate) use self::page_backdrop::{BackdropPage, unknown_function};
@@ -84,8 +87,8 @@ pub use self::rules::{
     component_sheets_from_source,
 };
 pub use self::selector::{
-    Asked, Attr, AttrOp, AttrTest, Combinator, Compound, NameNeeds, Need, Needs, NodeName,
-    NodeView, Position, Pseudo, Role, Selector, Specificity, Spot, Subject, Ways,
+    Asked, Attr, AttrOp, AttrTest, CellPlace, Combinator, Compound, NameNeeds, Need, Needs,
+    NodeName, NodeView, Position, Pseudo, Role, Selector, Specificity, Spot, Subject, Ways,
 };
 pub(crate) use self::state::find_nodes;
 pub use self::state::{
@@ -93,19 +96,23 @@ pub use self::state::{
     StateStyles, invisible, is_invisible, repaint, state_style, state_styles,
 };
 pub use self::static_state::shown_styles;
+pub(crate) use self::template::is_shown;
 pub use self::template::{
     Arranged, BACKDROP_PART, Backdrop, BackdropDrawn, Block as TemplateBlock, BlockKind,
     BoxGeometry, BoxLen, BoxPoint, Drawing as TemplateDrawing, Drawn, Expansion, HEADER_PART,
-    LabelSource, LabelText, OfficeClass, Piece, Template, UNREAD_LABEL,
+    LabelSource, LabelText, NodeSpace, OfficeClass, Piece, Placement, TRAILER_PART, Template,
+    UNREAD_LABEL, Withheld, placements, spaces_in,
 };
 pub use self::tree::{
-    AnimationStates, FurnitureParts, GeneratedDrawing, MINOR_TICK_PART, MasterStyle, NOTE_PART,
-    PieceStyle, Styled, StyledNode, TICK_PART, VECTOR_PART, cell_columns, font_declaration,
-    font_declarations, generated_drawings, pre_pass, slide_masters, styles,
+    AnimationStates, FurnitureDrawing, FurnitureParts, GeneratedDrawing, MARKER_PART,
+    MINOR_TICK_PART, MasterStyle, NOTE_PART, PLACEHOLDER_PART, PieceStyle, Styled, StyledNode,
+    TICK_PART, VECTOR_PART, cell_places, font_declaration, font_declarations, generated_drawings,
+    pre_pass, slide_masters, styles,
 };
 pub(crate) use self::tree::{
-    Child, Restyler, StepDecl, content_elements, plain_view, styled_children, styled_with_steps,
+    Child, Restyler, StepDecl, cell_spec, column_count, content_elements, holding, plain_view,
+    styled_children, styled_with_steps,
 };
 pub(crate) use self::tree::{ScopedMaster, master_view, scoped_masters};
-pub(crate) use self::value::number;
 pub use self::value::{Declared, Sizes, TokenScope, coerce, compute, compute_sized};
+pub(crate) use self::value::{number, scale};

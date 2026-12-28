@@ -6,7 +6,8 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  addonCore, applyReplacements, byteAt, byteLength, CaretMap, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, utf16At,
+  addonCore, applyReplacements, byteAt, byteLength, CaretMap, closers, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, insertedAt, mapOffset, mapThrough, REFUSALS, utf16At,
+  writtenAt,
 } from "../src/index.ts";
 import { blankList, caretData, PAGE, toyCore } from "./toy.mjs";
 
@@ -30,6 +31,23 @@ test("offsets move through replacements as a caret does", () => {
   assert.equal(mapOffset(6, r), 7); // Inside a deletion: its end.
   assert.equal(mapOffset(9, r), 9);
   assert.equal(endOfEdit(r), 7);
+  // The sides callers choose, at an insertion, at the start of replaced text and inside it.
+  const sides = (...side) => [2, 5, 6].map((at) => mapOffset(at, [{ start: 2, end: 2, text: "ab" }, { start: 5, end: 7, text: "xyz" }], ...side));
+  assert.deepEqual(sides(), [4, 10, 10]);
+  assert.deepEqual(sides("before"), [2, 7, 10]);
+  assert.deepEqual(sides("insertion"), [4, 7, 10]); // The maths editor's.
+  assert.deepEqual(sides("insertion", "start"), [4, 7, 7]); // The graphic editor's and Studio's.
+  assert.equal(mapThrough(9, [[{ start: 2, end: 8, text: "x" }], [{ start: 0, end: 1, text: "" }]]), 3);
+  // Typed before a star that is escaped with it, and after one.
+  const at = (start, text, end = start) => ({ start, end, text });
+  assert.deepEqual(insertedAt([[at(1, "x"), at(1, "\\")]], 1), { start: 1, end: 2, aside: 0 });
+  assert.deepEqual(insertedAt([[at(1, "\\"), at(2, "x")]], 2), { start: 3, end: 4, aside: 0 });
+  // Inside bold text the caret stood behind, and after a deletion.
+  assert.deepEqual(insertedAt([[at(2, "x")]], 3), { start: 2, end: 3, aside: 1 });
+  assert.deepEqual(insertedAt([[at(1, "", 3)], [at(1, "x")]], 1), { start: 1, end: 2, aside: 0 });
+  assert.equal(insertedAt([], 1), null);
+  assert.equal(writtenAt([[at(1, "\\"), at(2, "#q[]")], [at(0, "é")]], "#q["), 5);
+  assert.equal(writtenAt([[at(1, "x")]], "#q["), null);
   // An insertion and a replacement at one offset: the insertion goes first.
   assert.equal(applyReplacements("0123456789", [{ start: 2, end: 2, text: "x" }, { start: 2, end: 4, text: "y" }]),
     "01xy456789");
@@ -253,6 +271,302 @@ test("clicks and drags select by the caret map", async () => {
   assert.equal(view.caret.y, 24);
 });
 
+test("a double click selects the word, and a drag on from it whole words (#2118)", async () => {
+  const { session, text } = await opened("The café don't stop, a_b 你好世界 $x$\nlast one\n");
+  const at = (column) => 10 + 6 * column;
+  const word = async (column, y = 15, extend = false) => {
+    if (!extend) await session.click(0, at(column), y);
+    await session.clickWord(0, at(column), y, extend);
+    return session.selectedText();
+  };
+  assert.equal(await word(5.5), "café");
+  assert.equal(session.focus.offset, 9, "the caret is at its end");
+  assert.equal(await word(7.9), "café", "on its last letter's right half");
+  assert.equal(await word(8.2), "café", "on the space, by the nearer word");
+  assert.equal(await word(8.8), "don't");
+  assert.equal(await word(19.5), ",", "a mark by itself");
+  assert.equal(await word(60, 29), "", "away from any text, the caret alone, as the click put it");
+  assert.equal(await word(4, 70), "", "below the text, as on an image");
+  // On to the next word, back over the first, and home again.
+  await word(5.5);
+  assert.equal(await word(10, 15, true), "café don't");
+  assert.equal(await word(1, 15, true), "The café");
+  assert.equal(session.focus.offset, 0);
+  assert.equal(await word(2, 29, true), "café don't stop, a_b 你好世界 $x$\nlast");
+  assert.equal(await word(6, 15, true), "café");
+  await session.typeOverSelection("tea");
+  await session.settled();
+  assert.equal(text(), "The tea don't stop, a_b 你好世界 $x$\nlast one\n");
+  // Typed at once, on pages laid out before the edit.
+  session.insertText("s ");
+  session.clickWord(0, at(9.5), 15);
+  session.insertText("do");
+  await session.settled();
+  assert.equal(text(), "The teas  do stop, a_b 你好世界 $x$\nlast one\n");
+});
+
+/** A map of `text` on one line, each part of it a glyph per character, or one for the whole (`one`). */
+function glyphsOf(text, parts) {
+  const segments = [];
+  const stops = [];
+  for (const [part, { one = false, stop = true } = {}] of parts) {
+    const from = text.indexOf(part);
+    for (let i = from; i < from + part.length; i += one ? part.length : 1) {
+      const end = one ? from + part.length : i + 1;
+      segments.push({ line: 0, file: 0, start: i, end, left: i, right: end });
+      if (stop) for (const at of [i, end]) stops.push({ page: 0, line: 0, x: at, file: 0, offset: at, rtl: false });
+    }
+  }
+  const map = new CaretMap({ paths: ["m"], lines: [{ page: 0, top: 0, bottom: 1, left: 0, right: 99, size: 1 }], stops, segments });
+  return (part, beside = 0) => {
+    const from = text.indexOf(part);
+    const glyph = map.segments.find((s) => s.start === from);
+    const found = map.word("m", text, glyph, beside);
+    return found && text.slice(found.start, found.end);
+  };
+}
+
+test("a word is text the pages show as written, across the glyphs that hold it (#2118)", () => {
+  const one = { one: true };
+  let word = glyphsOf("a *bold*er snake\\_case $xy$ -- #f() ex", [["a "], ["bold"], ["er snake"], ["\\_", one], ["case "],
+    ["xy", { stop: false }], ["--", one], ["#f()", one], ["ex"]]);
+  assert.equal(word("old"), "bold", "not the delimiters");
+  assert.equal(word("nake"), "snake\\_case", "over an escape");
+  assert.equal(word("xy"), null, "a formula's symbols");
+  assert.equal(word("--"), null);
+  assert.equal(word("#f"), null, "text a call writes");
+  assert.equal(word("ex"), "ex");
+  // Spaces of one glyph: a line break, two blanks and `~`.
+  word = glyphsOf("one\ntwo  six 5~km", [["one"], ["\n", one], ["two"], ["  ", one], ["six 5"], ["~", one], ["km"]]);
+  assert.equal(word("\n", 3), "one");
+  assert.equal(word("\n", 4), "two");
+  assert.equal(word("  ", 7), "two");
+  assert.equal(word("  ", 9), "six");
+  assert.equal(word("~", 15), "km");
+  // A hyphen a break may insert, shown or not.
+  word = glyphsOf("photo-?synthesis now", [["photo"], ["synthesis now"]]);
+  assert.equal(word("synth"), "photo-?synthesis");
+  word = glyphsOf("photo-?synthesis now", [["photo"], ["-?", one], ["synthesis now"]]);
+  assert.equal(word("photo"), "photo-?synthesis");
+});
+
+test("of text shown twice, the caret stays in the copy double clicked (#2118)", () => {
+  const line = (page, top) => ({ page, top, bottom: top + 10, left: 0, right: 40, size: 10 });
+  const stop = (page, l, offset) => ({ page, line: l, x: offset * 10, file: 0, offset, rtl: false });
+  const map = new CaretMap({ paths: ["m"], lines: [line(0, 0), line(2, 0), line(2, 50)], segments: [],
+    stops: [stop(0, 0, 4), stop(2, 1, 4), stop(2, 2, 4)] });
+  assert.equal(map.copyAt("m", 4, 2, 5), 1);
+  assert.equal(map.copyAt("m", 4, 2, 48), 2);
+  assert.equal(map.copyAt("m", 4, 1, 5), 0);
+  assert.equal(map.copyAt("m", 5, 2, 5), null);
+});
+
+test("a click in the space of content left out takes the caret away", async () => {
+  const core = toyCore({ "main.fol": "abcdef\nghij\n" });
+  const layout = core.layout.bind(core);
+  core.layout = () => {
+    const laid = layout();
+    return { ...laid, caret: { ...laid.caret, spaces: [{ page: 0, box: [10, 60, 200, 90] }] } };
+  };
+  const session = new EditorSession(core);
+  session.onError = (e) => failures.push(e);
+  await session.open("main.fol");
+  await session.click(0, 10 + 6 * 2, 15);
+  // Not where a selection is drawn into it.
+  await session.click(0, 50, 70, true);
+  assert.equal(session.focus.offset, 2);
+  await session.click(0, 50, 70);
+  assert.equal(session.focus, null);
+  assert.equal(session.view().caret, null);
+  await session.insertText("x");
+  assert.equal(core.files.get("main.fol"), "abcdef\nghij\n");
+  // Nor is a selection replaced that an input method names before the click's turn.
+  await session.select("main.fol", 0, 3);
+  void session.click(0, 50, 70);
+  assert.equal(await session.replaceAgainst("main.fol", "abcdef\nghij\n", 0, 3, "x"), false);
+  assert.equal(core.files.get("main.fol"), "abcdef\nghij\n");
+  assert.equal(session.focus, null);
+  // Undo and redo go on where the caret was, and put it back.
+  await session.click(0, 10 + 6 * 2, 15);
+  await session.insertText("x");
+  await session.click(0, 50, 70);
+  await session.undo();
+  assert.equal(core.files.get("main.fol"), "abcdef\nghij\n");
+  assert.equal(session.focus.offset, 2);
+  await session.click(0, 50, 70);
+  await session.redo();
+  assert.equal(core.files.get("main.fol"), "abxcdef\nghij\n");
+  await session.undo();
+  await session.click(0, 50, 70);
+  await session.selectAll();
+  assert.equal(session.selectedText(), "abcdef\nghij");
+  // Below it, the nearest line as before.
+  await session.click(0, 10, 95);
+  assert.equal(session.focus.offset, 7);
+});
+
+test("Backspace takes back a space or a break typed first in an empty body", async () => {
+  for (const [before, after] of [["[ ]", "[]"], ["[\n\n]", "[]"], ["[\n\n\n\n]", "[\n\n]"], ["[\n  ]", "[]"], ["[\u00a0]", "[]"], ["[\u2003]", "[]"], ["[]", "[]"]]) {
+    const source = (body) => `ab #c${body}\n`;
+    const core = toyCore({ "main.fol": source(before) });
+    // The pages show "ab" and the empty body's box, with one stop.
+    core.layout = () => {
+      const text = core.files.get("main.fol");
+      const line = (top, right, cell) => ({ page: 0, top, bottom: top + 12, left: 10, right, size: 10, ...(cell ? { cell } : {}) });
+      const stop = (line, x, offset) => ({ page: 0, line, x, file: 0, offset, rtl: false });
+      return {
+        lists: [blankList(PAGE.width, PAGE.height)],
+        caret: {
+          paths: ["main.fol"],
+          lines: [line(10, 22), line(30, 15, [10, 28, 200, 44])],
+          stops: [stop(0, 10, 0), stop(0, 16, 1), stop(0, 22, 2), stop(1, 15, Buffer.byteLength(text.slice(0, text.indexOf("]"))))],
+          segments: [
+            { line: 0, file: 0, start: 0, end: 1, left: 10, right: 16 },
+            { line: 0, file: 0, start: 1, end: 2, left: 16, right: 22 },
+            // The number of the element around both stands for its call.
+            { line: 0, file: 0, start: 0, end: Buffer.byteLength(text), left: 4, right: 10 },
+          ],
+        },
+      };
+    };
+    const session = new EditorSession(core);
+    session.onError = (e) => failures.push(e);
+    await session.open("main.fol");
+    await session.click(0, 100, 35);
+    await session.deleteBackward();
+    assert.equal(core.files.get("main.fol"), source(after), JSON.stringify(before));
+    assert.equal(session.focus.offset, source(after).indexOf("]"));
+  }
+});
+
+test("the glyph at a point is one of the line that holds it", async () => {
+  const core = toyCore({ "main.fol": "abcdef\n" });
+  const line = (top) => ({ page: 0, top, bottom: top + 12, left: 10, right: 40, size: 10 });
+  core.layout = () => ({
+    lists: [blankList(PAGE.width, PAGE.height)],
+    caret: {
+      paths: ["main.fol"],
+      lines: [line(10), line(21)],
+      stops: [{ page: 0, line: 0, x: 10, file: 0, offset: 0, rtl: false }],
+      segments: [
+        { line: 0, file: 0, start: 0, end: 3, left: 10, right: 40 },
+        { line: 1, file: 0, start: 3, end: 6, left: 12, right: 40 },
+      ],
+    },
+  });
+  const session = new EditorSession(core);
+  await session.open("main.fol");
+  // Just below the first line, inside the second, though beside its glyph.
+  assert.equal((await session.glyphAt(0, 11, 23)()).offset, 3);
+  assert.equal((await session.glyphAt(0, 20, 15)()).offset, 0);
+  assert.equal(await session.glyphAt(0, 60, 15)(), null);
+  assert.equal(await session.glyphAt(0, 20, 60)(), null);
+});
+
+test("a point is on the pages drawn last, not on a layout whose frame is still to come", async () => {
+  const session = new EditorSession(toyCore({ "main.fol": "abcdef\n" }), { autoLayout: false });
+  await session.open("main.fol");
+  session.drew();
+  await session.edit("main.fol", "Edit", [{ op: "editSource", range: { start: 0, end: 0 }, text: "xy" }]);
+  await session.settled();
+  // The "c" as drawn, where the new pages have the "a".
+  const c = [0, 10 + 6 * 2.4, 15];
+  assert.equal((await session.glyphAt(...c)()).offset, 4);
+  await session.click(...c);
+  assert.equal(session.focus.offset, 4);
+  await session.clickWord(...c);
+  assert.equal(session.selectedText(), "xyabcdef");
+  session.drew();
+  assert.equal((await session.glyphAt(...c)()).offset, 2);
+  // Without a view, the pages are those laid out last.
+  session.drew(false);
+  await session.edit("main.fol", "Edit", [{ op: "editSource", range: { start: 0, end: 0 }, text: "z" }]);
+  await session.settled();
+  assert.equal((await session.glyphAt(...c)()).offset, 2);
+});
+
+test("a point on a page the typing fast path set waits for the page's caret stops", async () => {
+  const core = toyCore({ "main.fol": "abcdef\n" });
+  const transact = core.transact.bind(core);
+  core.transact = (...args) => ({ ...transact(...args), page: { index: 0, list: blankList(PAGE.width, PAGE.height) } });
+  core.typedCaret = () => caretData(new Map([["main.fol", "xabcdef\n"]]));
+  const session = new EditorSession(core, { autoLayout: false });
+  await session.open("main.fol");
+  session.drew();
+  const c = [0, 10 + 6 * 2.4, 15];
+  let found = null;
+  const stop = session.subscribe((change) => {
+    if (change.kind !== "text") return;
+    stop();
+    // The page with the letter is drawn, and then pressed.
+    session.drew();
+    found = session.glyphAt(...c)();
+  });
+  await session.insertText("x");
+  assert.equal((await found).offset, 2);
+});
+
+test("a point on a typed page is found on it, though the pages are laid out before its turn", async () => {
+  const core = toyCore({ "main.fol": "abcdef\n" });
+  const transact = core.transact.bind(core);
+  core.transact = (...args) => ({ ...transact(...args), page: { index: 0, list: blankList(PAGE.width, PAGE.height) } });
+  core.typedCaret = () => caretData(new Map([["main.fol", "xabcdef\n"]]));
+  const session = new EditorSession(core, { autoLayout: false });
+  await session.open("main.fol");
+  session.drew();
+  await session.select("main.fol", 0, 0);
+  let glyph = null;
+  const stop = session.subscribe((change) => {
+    if (change.kind !== "text") return;
+    stop();
+    session.drew();
+    glyph = session.glyphAt(0, 10 + 6 * 2.4, 15);
+  });
+  await session.insertText("x");
+  await session.drained();
+  // The full layout puts the text a line down.
+  const layout = core.layout.bind(core);
+  core.layout = (...args) => {
+    const { caret, ...rest } = layout(...args);
+    return { ...rest, caret: { ...caret, lines: caret.lines.map((l) => ({ ...l, top: l.top + 40, bottom: l.bottom + 40 })) } };
+  };
+  await session.settled();
+  assert.equal((await glyph()).offset, 2);
+});
+
+test("in a table cell with an empty body, a click anywhere is the body's", () => {
+  const line = (left, top, extra) => ({ page: 0, top, bottom: top + 12, left, right: left + 40, size: 10, ...extra });
+  const stop = (line, x, offset) => ({ page: 0, line, x, file: 0, offset, rtl: false });
+  const map = new CaretMap({
+    paths: ["main.fol"],
+    lines: [line(10, 10), line(10, 60), line(105, 10, { cell: [100, 8, 200, 24] })],
+    stops: [stop(0, 10, 1), stop(1, 10, 9), stop(2, 105, 30)],
+    segments: [],
+    cells: [{ page: 0, box: [0, 0, 100, 80] }, { page: 0, box: [100, 0, 200, 80] }],
+  });
+  assert.equal(map.hit(0, 150, 65), 2);
+  assert.equal(map.hit(0, 90, 65), 1);
+  // The cell's own text keeps its clicks, also where a word is wider than the cell.
+  const wide = new CaretMap({
+    paths: ["main.fol"],
+    lines: [{ ...line(105, 10), right: 230 }, line(105, 30, { cell: [100, 28, 200, 44] })],
+    stops: [stop(0, 105, 20), stop(0, 230, 29), stop(1, 105, 40)],
+    segments: [],
+    cells: [{ page: 0, box: [100, 0, 200, 80] }],
+  });
+  assert.equal(wide.hit(0, 120, 15), 0);
+  assert.equal(wide.hit(0, 120, 70), 2);
+  // Tab goes to the end of a cell's text, not to an empty note's box in the margin.
+  const noted = new CaretMap({
+    paths: ["main.fol"],
+    lines: [line(10, 10), line(105, 10), line(305, 10, { cell: [300, 8, 380, 24] })],
+    stops: [stop(0, 10, 5), stop(1, 105, 20), stop(1, 145, 24), stop(2, 305, 35)],
+    segments: [],
+    cells: [{ page: 0, box: [0, 0, 100, 80] }, { page: 0, box: [100, 0, 200, 80] }],
+  });
+  assert.equal(noted.lastIn({ page: 0, file: 0, start: 19, end: 36, grid: 0 }, 0), 2);
+});
+
 test("a composition cancelled after an autosave split it leaves nothing", async () => {
   const { core, session, text } = await opened("ab\n");
   await session.move("right");
@@ -453,10 +767,115 @@ test("inline markup is skipped by deleting and left out of copied text", () => {
   assert.equal(map.shown("main.fol", text, 0, text.length), "A bold claim.\nNext");
 });
 
+test("text typed where an undo left the caret in no text goes in where the caret is drawn (#2042)", async () => {
+  const { core, session, text } = await opened("abc\n\n\nde\n");
+  const said = [];
+  session.onRefused = (why) => said.push(why);
+  // Bytes 4 to 5, between the lines, stand for a formula's: no stop of the
+  // pages is there and the core takes no text.
+  const transact = core.transact.bind(core);
+  core.transact = (path, label, ops, group) => {
+    if (ops[0].op === "insertText" && ops[0].at === 4) throw new Error("byte 4 is not in the text of markup");
+    return transact(path, label, ops, group);
+  };
+  await session.select("main.fol", 4, 4);
+  assert.equal(await session.insertText("x"), true);
+  assert.equal(await session.insertText("y"), true);
+  assert.equal(text(), "abc\n\n\nxyde\n");
+  assert.deepEqual(said, []);
+  await session.undo();
+  assert.equal(text(), "abc\n\n\nde\n");
+});
+
+test("an edit that is not made is told, once", async () => {
+  const { core, session, text } = await opened("abc\n\nde\n");
+  const said = [];
+  session.onRefused = (why) => said.push(why);
+  await session.undo();
+  assert.deepEqual(said.splice(0), [REFUSALS.undo]);
+  // At the file's start there is nothing to delete, which is no refusal.
+  await session.move("documentStart");
+  await session.deleteBackward();
+  assert.deepEqual(said.splice(0), []);
+  // Across blocks nothing is deleted.
+  await session.move("documentEnd");
+  await session.move("lineStart");
+  assert.equal(await session.deleteBackward(), false);
+  assert.deepEqual(said.splice(0), [REFUSALS.delete]);
+  // Text the core refuses where the caret is drawn is told, as no failure.
+  core.refuse = true;
+  assert.equal(await session.insertText("x"), false);
+  assert.deepEqual(said.splice(0), [REFUSALS.type]);
+  assert.equal(failures.splice(0).length, 0);
+  assert.equal(text(), "abc\n\nde\n");
+  // An edit that failed is told as the failure it is, and as nothing else.
+  core.refuse = false;
+  const transact = core.transact.bind(core);
+  core.transact = async () => { throw new Error("the core is gone"); };
+  assert.equal(await session.insertText("x"), false);
+  core.transact = transact;
+  assert.deepEqual(said.splice(0), []);
+  assert.deepEqual(failures.splice(0).map((e) => e.message), ["the core is gone"]);
+});
+
+test("lines refused after the first are told as such, and a failure is not typed again elsewhere", async () => {
+  const { core, session, text } = await opened("abc\n\nde\n");
+  const said = [];
+  session.onRefused = (why) => said.push(why);
+  const transact = core.transact.bind(core);
+  core.transact = (path, label, ops, group) => {
+    if (ops[0].op === "splitBlock") throw new Error("the edit would break the file's syntax");
+    return transact(path, label, ops, group);
+  };
+  await session.select("main.fol", 1, 1);
+  assert.equal(await session.insertText("x\ny"), false);
+  assert.equal(text(), "axbc\n\nde\n");
+  assert.deepEqual(said, [REFUSALS.part]);
+  let asked = 0;
+  core.transact = async () => { asked++; throw new Error("the core is gone"); };
+  await session.select("main.fol", 5, 5);
+  assert.equal(await session.insertText("z"), false);
+  assert.equal(asked, 1);
+  assert.equal(failures.splice(0).length, 1);
+});
+
+test("the delimiters that close a block's text at the caret are found", () => {
+  for (const [text, want] of [
+    ["the *bo|* w", "*"], ["*one\ntw|* y", "*"], ["*a _b|_* c", "_*"], ["a*b c|* d", ""], ["*a* b|* c", ""], ["#emph[a|] b", "]"],
+    ['#link("https://a.b/(x)")[tw|] y', "]"], ['#link("https://a.b", body: ")")[tw|] y', "]"], ["#note[a|] b", ""],
+    ["`*` a|* b", ""], ["*$x_1$ a|* b", "*"], ["*open\n\na|* b", ""], ["\\*a|* b", ""], ["a|* b", ""],
+  ]) {
+    const at = text.indexOf("|");
+    assert.equal(closers(text.replace("|", ""), at), want, text);
+  }
+});
+
+test("a selection the core keeps is neither typed over nor beside, and that is told", async () => {
+  const { session, text } = await opened("abc\n\nde\n");
+  const said = [];
+  session.onRefused = (why) => said.push(why);
+  await session.select("main.fol", 1, 6);
+  assert.equal(await session.typeOverSelection("x"), false);
+  assert.equal(text(), "abc\n\nde\n");
+  assert.equal(await session.typeOverSelection("y"), false, "the next letter is not typed beside it");
+  assert.equal(text(), "abc\n\nde\n");
+  assert.deepEqual(said.splice(0), [REFUSALS.replaceBlocks, REFUSALS.replaceBlocks]);
+  assert.equal(await session.paste("x"), false);
+  assert.equal(await session.deleteBackward(), false);
+  assert.equal(await session.deleteForward(), false);
+  assert.equal(await session.copy(true), "", "nothing goes on the clipboard");
+  assert.deepEqual(said.splice(0), [REFUSALS.pasteBlocks, REFUSALS.deleteBlocks, REFUSALS.deleteBlocks, REFUSALS.cutBlocks]);
+  assert.deepEqual([session.anchor.offset, session.focus.offset], [1, 6]);
+  await session.select("main.fol", 1, 2);
+  assert.equal(await session.typeOverSelection("x"), true);
+  assert.equal(text(), "axc\n\nde\n");
+  assert.deepEqual(said, []);
+});
+
 test("text the core refuses where the caret is leaves the source as it was", async () => {
   const { core, session, text } = await opened("abcd\n");
   const errors = [];
-  session.onError = (e) => errors.push(e);
+  session.onRefused = (why) => errors.push(why);
   await session.move("right");
   await session.move("right", true);
   core.refuse = true;
@@ -469,7 +888,7 @@ test("text the core refuses where the caret is leaves the source as it was", asy
   await session.compositionCommit("你"); // The provisional "ni" goes.
   await session.settled();
   assert.equal(text(), "abcd\n");
-  assert.equal(errors.length, 2);
+  assert.deepEqual(errors, [REFUSALS.type, REFUSALS.type]);
 });
 
 test("copied text keeps the breaks between list items, and a selection spans what is between", () => {
@@ -591,4 +1010,58 @@ test("a linked change is not redone once one of its files is edited", async () =
   await session.undo();
   await session.redo();
   assert.equal(core.files.get("overrides.fsty"), "", "the rule's step stays undone");
+});
+
+test("the caret after a space that ends a line stays on that line (#2040)", async () => {
+  const { session } = await opened("ab \n\ncd");
+  // The toy's pages show the space: a map without it, as real pages are.
+  const data = caretData(new Map([["main.fol", "ab\n\ncd"]]));
+  const next = data.stops.findIndex((s) => s.offset === 4);
+  data.stops.forEach((s, i) => { if (i >= next) s.offset++; });
+  data.segments.forEach((s) => { if (s.start >= 4) { s.start++; s.end++; } });
+  session.map = new CaretMap(data);
+  session.focus = { path: "main.fol", offset: 3 };
+  session.anchor = { ...session.focus };
+  const end = session.map.caret(session.map.at("main.fol", 2));
+  const { caret } = session.view();
+  assert.equal(caret.y, end.y);
+  assert.ok(caret.x > end.x);
+  await session.move("left");
+  assert.equal(session.focus.offset, 2);
+});
+
+test("text an input method commits with no caret is refused, and told", async () => {
+  const { session, text } = await opened("abc\n");
+  const said = [];
+  session.onRefused = (why) => said.push(why);
+  session.focus = null;
+  session.anchor = null;
+  await session.compositionStart();
+  await session.compositionUpdate("ni");
+  assert.equal(await session.compositionCommit("你"), false);
+  assert.equal(text(), "abc\n");
+  assert.deepEqual(said, [REFUSALS.type]);
+});
+
+test("an input method's lines refused after the first are told as such", async () => {
+  const { core, session, text } = await opened("abc\n");
+  const said = [];
+  session.onRefused = (why) => said.push(why);
+  const transact = core.transact.bind(core);
+  core.transact = (path, label, ops, group) => {
+    if (ops[0].op === "splitBlock") throw new Error("the edit would break the file's syntax");
+    return transact(path, label, ops, group);
+  };
+  await session.select("main.fol", 1, 1);
+  await session.compositionStart();
+  await session.compositionUpdate("x");
+  assert.equal(await session.compositionCommit("x\ny"), false);
+  assert.equal(text(), "axbc\n");
+  assert.deepEqual(said.splice(0), [REFUSALS.part]);
+  // Where the first line is empty, nothing went in.
+  await session.compositionStart();
+  await session.compositionUpdate("z");
+  assert.equal(await session.compositionCommit("\nz"), false);
+  assert.equal(text(), "axbc\n");
+  assert.deepEqual(said, [REFUSALS.type]);
 });

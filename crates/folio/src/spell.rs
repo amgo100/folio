@@ -194,9 +194,9 @@ pub fn marks(index: &Index, misspellings: &[Misspelling], page: usize) -> Vec<fo
 }
 
 /// Replaces a misspelling with a suggestion in a transaction on its file's
-/// buffer ([`crate::edit::Editor::transact`]): in markup, its bytes removed
-/// and the suggestion inserted as plain text, escaped where markup would
-/// read it; in a string, the suggestion written over it, escaped for the
+/// buffer ([`crate::edit::Editor::transact`]): in markup, the
+/// suggestion written over it as plain text, escaped where markup would read
+/// it; in a string, the suggestion written over it, escaped for the
 /// string ([`replacement`]).
 pub fn correct(
     transaction: &mut folio_edit::Transaction<'_>,
@@ -205,10 +205,7 @@ pub fn correct(
 ) -> Result<(), folio_edit::EditError> {
     match replacement(transaction.source(), misspelling.bytes.start, suggestion) {
         Some(escaped) => transaction.edit_source(misspelling.bytes.clone(), &escaped),
-        None => {
-            transaction.edit_source(misspelling.bytes.clone(), "")?;
-            transaction.insert_text(misspelling.bytes.start, suggestion)
-        }
+        None => transaction.replace_text(misspelling.bytes.clone(), suggestion),
     }
 }
 

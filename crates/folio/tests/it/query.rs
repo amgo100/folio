@@ -8,6 +8,8 @@ use folio::loader::Loader;
 use folio::query::{self, Match, Query};
 use folio::{BuildKey, Name, Target, World};
 
+use super::support::manifest;
+
 fn paper() -> World {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/paper");
     let mut loader = Loader::new(&root).unwrap();
@@ -115,6 +117,23 @@ fn numbers_parts_within_their_question() {
         ["1", "2"]
     );
     assert_eq!(numbers(&run(&world, "exam", "#{q:ball}")), ["1"]);
+    // `:not` leaves out what its compound matches (D-1342-1).
+    assert_eq!(
+        numbers(&run(&world, "exam", "question:not(:has(part))")),
+        ["3"]
+    );
+    assert_eq!(
+        numbers(&run(&world, "exam", "part:not([marks>=2])")),
+        ["(b)", "(i)", "(ii)"]
+    );
+    assert_eq!(
+        numbers(&run(&world, "exam", "question > part:not(:last)")),
+        ["(a)", "(a)"]
+    );
+    assert_eq!(
+        numbers(&run(&world, "exam", "question:has(part:not([marks>=2]))")),
+        ["2"]
+    );
     // A previous sibling is seen with its position and children.
     assert_eq!(
         numbers(&run(&world, "exam", "heading + question")),
@@ -152,13 +171,11 @@ fn finds_what_the_variant_shows() {
 /// from the grid's `column-tracks` and the cells' spans (#644).
 #[test]
 fn columns_are_the_style_stages() {
-    let mut world =
-        World::new("[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n")
-            .unwrap();
+    let mut world = World::new(manifest!("")).unwrap();
     world
         .set_source(
             "main.fol",
-            "#grid(column-tracks: (1fr, 1fr, 1fr))[\n  #cell[a] #cell[b] #cell[c]\n  \
+            "#grid(column-tracks: (1fr, 1fr, 1fr), header-rows: 1)[\n  #cell[a] #cell[b] #cell[c]\n  \
              #cell(colspan: 2)[d] #cell[e]\n  #cell[f] #cell[g] #cell[h]\n]\n",
         )
         .unwrap();
@@ -172,6 +189,9 @@ fn columns_are_the_style_stages() {
         ("cell:nth-col(2)", vec!["b", "g"]),
         ("cell:nth-col(3)", vec!["c", "e", "h"]),
         ("cell:nth-col(4)", vec![]),
+        ("cell:nth-row(2)", vec!["d", "e"]),
+        ("cell:header", vec!["a", "b", "c"]),
+        ("cell:not(:header):nth-col(1)", vec!["d", "f"]),
     ] {
         let query = Query::new(&world, selector).unwrap();
         let queried = query::run(&world, &build, &query).unwrap();
@@ -185,12 +205,12 @@ fn columns_are_the_style_stages() {
         assert_eq!(texts, expected, "{selector}");
     }
     assert!(Query::check("cell:nth-col(0)").is_err());
+    assert!(Query::check("cell:nth-row(0)").is_err());
 
     // Where the stylesheet tests columns too, and hides a cell, the query
     // finds the cells the rule styles: the hidden cell takes no column, so
     // the cells after it move one column back.
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    styles = [\"main.fsty\"]\n";
+    let manifest = manifest!("styles = [\"main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(
@@ -236,8 +256,7 @@ fn columns_are_the_style_stages() {
 /// back, for `:nth-col(n)` rules and for queries alike.
 #[test]
 fn a_cell_a_scoped_rule_hides_takes_no_column() {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    styles = [\"main.fsty\"]\n";
+    let manifest = manifest!("styles = [\"main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("main.fsty", "cell:nth-col(1) { color: #d62728; }\n")

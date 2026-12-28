@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
 use ecow::{EcoString, EcoVec};
@@ -159,7 +159,15 @@ impl ExportKey {
 
 /// A box exported ([`Cache::export`]): its SVG drawing and PNG fallback,
 /// or `None` where it cannot be exported.
-pub type Exported = Option<Arc<(Vec<u8>, Vec<u8>)>>;
+pub type Exported = Option<Arc<(Vec<u8>, LaterBytes)>>;
+
+/// Bytes made when they are first read, on any thread, and kept, or the
+/// message of the panic that making them ended in: the fallback of a box
+/// exported, which the writers have made in the background (D-1907-2).
+pub type LaterBytes = Arc<LazyLock<MadeBytes, Box<dyn FnOnce() -> MadeBytes + Send>>>;
+
+/// What making [`LaterBytes`] gave.
+pub type MadeBytes = Result<Vec<u8>, String>;
 
 /// The fonts of text in SVG images that an export read, by identity: the
 /// font database the writer was given, or `None` for none.
@@ -929,6 +937,7 @@ mod tests {
                 kind: SegmentKind::Object,
                 lang: None,
                 hyphenate: false,
+                anchor: false,
             }]),
         })
     }
@@ -938,6 +947,7 @@ mod tests {
             shaped,
             style: ParagraphStyle {
                 leading: Abs::pt(2.0),
+                strut: None,
                 indent: Abs::zero(),
                 align: super::super::Align::Start,
                 justify: false,
@@ -945,6 +955,8 @@ mod tests {
                 font_size: Abs::pt(10.0),
                 hang: None,
                 hung_from: None,
+                looser: false,
+                from: None,
             },
             segments: EcoVec::from([SegmentMetrics {
                 size: Abs::pt(10.0),
@@ -952,6 +964,9 @@ mod tests {
                 ascent: Abs::pt(8.0),
                 descent: Abs::pt(2.0),
                 shift: Abs::zero(),
+                cap_height: Abs::pt(7.0),
+                x_height: Abs::pt(5.0),
+                gap: None,
             }]),
             objects: EcoVec::from([ObjectMetrics {
                 width: Abs::pt(20.0),
@@ -960,6 +975,7 @@ mod tests {
                 shift: Abs::zero(),
                 after: None,
                 binds: false,
+                place: None,
             }]),
             boxes: EcoVec::new(),
         }
@@ -1091,12 +1107,14 @@ mod tests {
                 kind: SegmentKind::Object,
                 lang: None,
                 hyphenate: false,
+                anchor: false,
             }]),
         });
         let input = |ascent: f64| ParagraphInput {
             shaped: &shaped,
             style: ParagraphStyle {
                 leading: Abs::pt(2.0),
+                strut: None,
                 indent: Abs::zero(),
                 align: super::super::Align::Start,
                 justify: false,
@@ -1104,6 +1122,8 @@ mod tests {
                 font_size: Abs::pt(10.0),
                 hang: None,
                 hung_from: None,
+                looser: false,
+                from: None,
             },
             segments: EcoVec::from([SegmentMetrics {
                 size: Abs::pt(10.0),
@@ -1111,6 +1131,9 @@ mod tests {
                 ascent: Abs::pt(8.0),
                 descent: Abs::pt(2.0),
                 shift: Abs::zero(),
+                cap_height: Abs::pt(7.0),
+                x_height: Abs::pt(5.0),
+                gap: None,
             }]),
             objects: EcoVec::from([ObjectMetrics {
                 width: Abs::pt(20.0),
@@ -1119,6 +1142,7 @@ mod tests {
                 shift: Abs::zero(),
                 after: None,
                 binds: false,
+                place: None,
             }]),
             boxes: EcoVec::new(),
         };
@@ -1148,6 +1172,7 @@ mod tests {
             kind: SegmentKind::Object,
             lang: None,
             hyphenate: true,
+            anchor: false,
         };
         cache.hyphen(&segment(()), '-');
         cache.hyphen(&segment(()), '\u{2010}');

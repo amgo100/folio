@@ -61,7 +61,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Use a black pen.</w:t>
@@ -74,7 +74,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Show your working in every calculation.</w:t>
@@ -87,7 +87,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Give numerical answers to an appropriate number of significant figures.</w:t>
@@ -108,7 +108,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="2"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A ball is thrown vertically upwards at 12 m/s from the edge of a cliff 30 m high. Calculate the time it takes to reach the sea below, and its speed just before it does.</w:t>
@@ -121,7 +121,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="2"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A trolley of mass 2.0 kg is pushed along a smooth horizontal track by a constant force. Its speed doubles from 1.5 m/s to 3.0 m/s in 4.0 s. Find the force on it and the work done.</w:t>
@@ -134,7 +134,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="2"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">State Newton’s third law of motion, and explain why the forces in a pair never cancel each other.</w:t>
@@ -147,7 +147,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="2"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A car of mass 1200 kg rounds a bend of radius 50 m at a constant speed of 15 m/s. Calculate the resultant force on the car and state its direction.</w:t>

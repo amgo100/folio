@@ -50,6 +50,7 @@ pub mod explain;
 pub mod export_json;
 mod first_party_sheets;
 pub mod float_drag;
+mod formulas;
 pub mod ghosts;
 pub mod graphic;
 mod grid;
@@ -63,10 +64,15 @@ pub mod loader;
 pub mod manifest_edit;
 pub mod margin_note;
 pub mod mirror;
+mod missing;
+mod off_slides;
 mod office_backdrops;
+mod office_pictures;
 mod office_shapes;
+mod one_column;
 pub mod outline;
 pub mod outputs;
+pub mod pin;
 mod pipeline;
 pub mod portable;
 mod pptx;
@@ -75,12 +81,14 @@ pub mod promote;
 pub mod query;
 pub mod regions;
 pub mod rename;
+mod scope;
 pub mod served;
 pub mod span_map;
 pub mod spell;
 pub mod step_edit;
 pub mod store;
 pub mod style_edit;
+mod switches;
 pub mod table_columns;
 pub mod templates;
 pub mod toolchain;
@@ -119,7 +127,7 @@ pub use folio_core::pipeline::steps::{
     ControlKind, Effect, Effects, SlideSteps, StepControl, StepSet, StepStyle, StepStyles,
 };
 pub use folio_core::project::{
-    Date, FormattingMode, Lockfile, Manifest, OutputPattern, ProjectError, ProjectPath,
+    Date, FormattingMode, Lockfile, Manifest, OfficeMode, OutputPattern, ProjectError, ProjectPath,
 };
 pub use folio_core::resolve::{
     Entry, Labelled, Marker, Number, Query, QueryResult, Reference, Resolution,
@@ -129,8 +137,8 @@ pub use folio_core::style;
 pub use folio_core::text::{SegmentStyle, Text, TextBlock, TextFlow, TextParagraph, TextSource};
 pub use folio_fonts::{
     BUNDLED_FAMILIES, FaceKey, FontCache, FontFile, FontHash, FontOrigin, FontSettings, FontStyle,
-    FontVariant, PROJECT_FONT_DIR, SystemFont, bundled as bundled_fonts, project_fonts,
-    system_fonts,
+    FontVariant, PROJECT_FONT_DIR, SystemFont, bundled as bundled_fonts, is_font_path,
+    project_fonts, system_fonts,
 };
 pub use folio_pdf::SvgFonts;
 pub use folio_syntax::{FileId, NodeId, Source, Span};
@@ -146,6 +154,18 @@ pub use self::world::{Canceller, Event, Snapshot, World, WorldBuilder, WorldErro
 /// The version of this compiler, which `folio.toml` pins for byte-identical
 /// output (SPEC §2.4).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// This compiler as people name it when they report a problem: its
+/// version and, when its build named one ([`portable::COMMIT`]), the first
+/// twelve digits of its commit, `0.1.0-alpha.1 (0123456789ab)`.
+pub fn version_with_commit() -> &'static str {
+    static TEXT: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| match portable::COMMIT {
+            Some(commit) => format!("{VERSION} ({})", commit.get(..12).unwrap_or(commit)),
+            None => VERSION.to_owned(),
+        });
+    &TEXT
+}
 
 /// Compiles a variant of the world's document for a target, through
 /// every stage of SPEC §2.1. The variant is `None` only for a project that
@@ -227,11 +247,14 @@ fn compile_now(world: &World, target: Target, variant: Option<&Name>) -> Compile
     let found = pipeline::compile_build::accumulated::<ReportedShown>(db, build);
     add_shown(db, build, found, &mut diagnostics);
     diagnostics.extend(pairing(world, variant));
+    let off_slides = off_slides::check(world, build, &diagnostics);
+    diagnostics.extend(off_slides.warning);
     diagnostics.extend(default_leaks(world, build, true));
     strict_a11y(world, build, &mut diagnostics);
     let mut read = pipeline::compile_build::accumulated::<Read>(db, build);
     read.extend(leak_reads(world, build, true));
     read.extend(pairing_reads(world, variant));
+    read.extend(off_slides.reads);
     let key = BuildKey {
         variant: variant.cloned(),
         version: None,
@@ -385,6 +408,8 @@ fn check_now(world: &World, target: Target, variant: Option<&Name>) -> Checked {
     let found = pipeline::check_build::accumulated::<ReportedShown>(db, build);
     add_shown(db, build, found, &mut diagnostics);
     diagnostics.extend(pairing(world, variant));
+    let off_slides = off_slides::check(world, build, &diagnostics);
+    diagnostics.extend(off_slides.warning);
     diagnostics.extend(default_leaks(world, build, false));
     strict_a11y(world, build, &mut diagnostics);
     // A check computes the packages' files as the build would, to report
@@ -402,6 +427,7 @@ fn check_now(world: &World, target: Target, variant: Option<&Name>) -> Checked {
             let mut read = pipeline::check_build::accumulated::<Read>(db, build);
             read.extend(leak_reads(world, build, false));
             read.extend(pairing_reads(world, variant));
+            read.extend(off_slides.reads);
             read.extend(found.reads);
             read
         }),
@@ -866,10 +892,8 @@ pub fn select(
         )
         .clone()
         .unwrap_or_default();
-        folio_core::pipeline::selected_root(db, build).map(|root| model::Document {
-            root: root.clone(),
-            uses,
-        })
+        folio_core::pipeline::selected_root(db, build)
+            .map(|root| model::Document::new(root.clone(), uses))
     })
 }
 
@@ -1208,9 +1232,25 @@ pub fn lines(
     })
 }
 
+/// [`lines`] in a region `width` wide other than the default page master's
+/// body, with each grid as wide as its block is there
+/// (`folio_core::layout::lines_in`).
+pub fn lines_in(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    width: Abs,
+) -> Result<Option<Lines>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
+        layout::lines_in(db, build, width).cloned()
+    })
+}
+
 /// Lays out a variant of the world's document for a target into pages
 /// (SPEC §7.1): its blocks and lines broken into pages of the default page
-/// master, strictly forward, each page a fragment holding nested
+/// master, front to back, each page a fragment holding nested
 /// fragments for its blocks, with their glyph runs, backgrounds, borders,
 /// baselines and keep data; or `None` when the document could not be
 /// styled. The variant is `None` only for a project that declares no
@@ -1517,11 +1557,14 @@ pub fn compile_versioned(
         let found = pipeline::compile_build::accumulated::<ReportedShown>(db, build);
         add_shown(db, build, found, &mut diagnostics);
         diagnostics.extend(version_pairing(world, variant, version));
+        let off_slides = off_slides::check(world, build, &diagnostics);
+        diagnostics.extend(off_slides.warning);
         diagnostics.extend(default_leaks(world, build, true));
         strict_a11y(world, build, &mut diagnostics);
         let mut read = pipeline::compile_build::accumulated::<Read>(db, build);
         read.extend(leak_reads(world, build, true));
         read.extend(version_pairing_reads(world, variant, version));
+        read.extend(off_slides.reads);
         let key = BuildKey {
             variant: variant.cloned(),
             version: Some(version.clone()),
@@ -1583,6 +1626,8 @@ pub fn check_versioned(
         let found = pipeline::check_build::accumulated::<ReportedShown>(db, build);
         add_shown(db, build, found, &mut diagnostics);
         diagnostics.extend(version_pairing(world, variant, version));
+        let off_slides = off_slides::check(world, build, &diagnostics);
+        diagnostics.extend(off_slides.warning);
         diagnostics.extend(default_leaks(world, build, false));
         strict_a11y(world, build, &mut diagnostics);
         let key = BuildKey {
@@ -1595,6 +1640,7 @@ pub fn check_versioned(
         let mut read = pipeline::check_build::accumulated::<Read>(db, build);
         read.extend(leak_reads(world, build, false));
         read.extend(version_pairing_reads(world, variant, version));
+        read.extend(off_slides.reads);
         read.extend(found.reads);
         Checked {
             sources: checked.sources.clone(),
@@ -1824,18 +1870,18 @@ pub fn text_versioned(
     })
 }
 
-/// The faces, as indices into [`fonts`]' faces, that a build's page backdrops
-/// set their labels in (SPEC §7.1), which [`text_versioned`] does not hold.
-///
-/// # Errors
-///
-/// As [`text_versioned`].
-pub fn page_backdrop_faces(
+/// The faces, as indices into [`fonts`]' faces, that a build would set its
+/// text, its formulas and the labels of its page backdrops in if
+/// `folio.lock` locked none of their families: what `folio fonts lock` locks
+/// (SPEC §2.5). A face the lock lacks is among them where this machine has
+/// one closer to the look a text asks for than the locked ones. `None` when
+/// the document could not be styled.
+pub fn faces_to_lock(
     world: &World,
     target: Target,
     variant: Option<&Name>,
     version: Option<&Name>,
-) -> Result<std::collections::BTreeSet<usize>, Failed> {
+) -> Result<Option<std::collections::BTreeSet<usize>>, Failed> {
     stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::versioned(
@@ -1845,7 +1891,7 @@ pub fn page_backdrop_faces(
             variant.cloned(),
             version.cloned(),
         );
-        folio_core::fonts::page_backdrop_faces(db, build)
+        folio_core::fonts::faces_to_lock(db, build)
     })
 }
 
@@ -1907,7 +1953,7 @@ fn catch<T>(world: &World, f: impl FnOnce() -> T) -> Result<T, Cancelled> {
         Err(payload) => match payload.downcast::<salsa::Cancelled>() {
             Ok(cancelled) => match *cancelled {
                 salsa::Cancelled::PropagatedPanic => {
-                    let message = propagated_panic(world)?;
+                    let message = propagated_panic(world);
                     panic!("{message}")
                 }
                 _ => Err(Cancelled),
@@ -1920,14 +1966,8 @@ fn catch<T>(world: &World, f: impl FnOnce() -> T) -> Result<T, Cancelled> {
     }
 }
 
-/// Whether an edit has cancelled the world's revision.
-///
-/// A query that an edit stops on one thread gives up its claim as if it
-/// had panicked, so the queries on other threads that wait for it see a
-/// panic on another thread: this tells the two apart. The edit waits for
-/// this handle, so the revision stays cancelled while it is asked. A real
-/// panic that an edit happens to follow is taken for a cancellation; the
-/// next compilation meets it again.
+/// Whether an edit has cancelled the world's revision. The edit waits for
+/// this handle, so the revision stays cancelled while it is asked.
 fn cancelled_by_edit(world: &World) -> bool {
     salsa::Cancelled::catch(AssertUnwindSafe(|| {
         salsa::Database::unwind_if_revision_cancelled(world.db())
@@ -1943,7 +1983,7 @@ fn isolate<T>(world: &World, f: impl FnOnce() -> T) -> Result<Result<T, EcoStrin
         Ok(value) => Ok(Ok(value)),
         Err(payload) => match payload.downcast::<salsa::Cancelled>() {
             Ok(cancelled) => match *cancelled {
-                salsa::Cancelled::PropagatedPanic => Ok(Err(propagated_panic(world)?)),
+                salsa::Cancelled::PropagatedPanic => Ok(Err(propagated_panic(world))),
                 _ => Err(Cancelled),
             },
             Err(payload) => {
@@ -1973,32 +2013,28 @@ const PANIC_WAIT: Duration = Duration::from_secs(2);
 /// What a query that this thread waited for and that panicked said: salsa
 /// gives the waiting thread no payload, so it is the first panic recorded
 /// in the current revision ([`record_panic`]), when there is one in time,
-/// or else a message that says only that a query panicked. Fails when an
-/// edit has cancelled the revision, since a query that an edit stopped
-/// gives up its claim as a panicking one does ([`cancelled_by_edit`]).
-fn propagated_panic(world: &World) -> Result<EcoString, Cancelled> {
+/// or else a message that says only that a query panicked. A query that an
+/// edit stopped tells the queries waiting for it that it was cancelled
+/// (the patched salsa of `third_party/salsa`, D-486-1), so they see the
+/// edit's cancellation themselves and never come here: this is always a
+/// panic, an edit pending or not.
+fn propagated_panic(world: &World) -> EcoString {
     const UNKNOWN: &str = "a query panicked earlier or on another thread";
     let Some(kept) = world.kept() else {
-        return if cancelled_by_edit(world) {
-            Err(Cancelled)
-        } else {
-            Ok(UNKNOWN.into())
-        };
+        return UNKNOWN.into();
     };
     let revision = salsa::plumbing::current_revision(world.db());
-    // In slices, so that an edit that waits for this handle waits little.
+    // In slices, so that an edit that waits for this handle waits little:
+    // once one is pending, the record is taken if it is there already.
     const SLICE: Duration = Duration::from_millis(10);
     let mut waited = Duration::ZERO;
     loop {
-        if cancelled_by_edit(world) {
-            return Err(Cancelled);
-        }
         if let Some(message) = kept.panic_of(revision, SLICE) {
-            return Ok(message);
+            return message;
         }
         waited += SLICE;
-        if waited >= PANIC_WAIT {
-            return Ok(UNKNOWN.into());
+        if waited >= PANIC_WAIT || cancelled_by_edit(world) {
+            return UNKNOWN.into();
         }
     }
 }
@@ -2176,6 +2212,7 @@ impl ExportReport {
             sum.motions += c.motions;
             sum.flipbooks += c.flipbooks;
             sum.timed += c.timed;
+            sum.interactive += c.interactive;
             sum.frame_slides += c.frame_slides;
             sum.samples += c.samples;
             sum.transitions += u32::from(c.transition.is_some());
@@ -2213,6 +2250,8 @@ pub struct CoverageSummary {
     pub flipbooks: u32,
     /// The dynamic elements played on one slide.
     pub timed: u32,
+    /// The dynamic elements that clicks on them play on one slide.
+    pub interactive: u32,
     /// The slides of flipbooks' frames.
     pub frame_slides: u32,
     /// The slides of live regions' samples.
@@ -2314,6 +2353,9 @@ pub fn export_report(
                         span: (!span.is_detached()).then_some(span),
                     },
                 ));
+                if pptx::on_template(db, build) {
+                    items.extend(pipeline::line_heights(db, build));
+                }
             }
             out.push(ExportReport {
                 build: key.clone(),
@@ -2334,13 +2376,7 @@ pub use folio_core::lint::{PRESENTATIONAL_CLASS, STRICT_MODE};
 /// `folio build --strict` does. It is the one source of truth for what
 /// strict builds do, such as checking content for local overrides and
 /// leaks. `--strict=report` leaves it as it is and only lists the
-/// violations ([`strict_report`]).
+/// violations (`formatting.report` of [`World::manifest`]).
 pub fn strict_mode(world: &World) -> FormattingMode {
     world.manifest().formatting.mode.v
-}
-
-/// Whether strict mode's violations are listed as warnings, whatever the
-/// mode: `folio build --strict=report` (SPEC §5.5).
-pub fn strict_report(world: &World) -> bool {
-    world.manifest().formatting.report
 }

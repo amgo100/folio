@@ -241,9 +241,24 @@ impl ProjectPath {
         }
     }
 
+    /// The path of a content file, as `project.entry` names one, or why
+    /// `text` is not one.
+    pub fn content_file(text: &str) -> Result<Self, EcoString> {
+        Self::parse_file(text, "fol", "a content file").map_err(|e| match e.hints.first() {
+            Some(hint) => eco_format!("{}: {hint}", e.message),
+            None => e.message,
+        })
+    }
+
     /// The normalised path.
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// The directory the file is in, without a final `/`: `a/b` for
+    /// `a/b/c.fol`, and empty at the top of the project.
+    pub fn directory(&self) -> &str {
+        self.0.rsplit_once('/').map_or("", |(dir, _)| dir)
     }
 
     /// The last segment.

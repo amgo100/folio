@@ -7,12 +7,7 @@ use std::sync::Arc;
 
 use folio::{BreakKind, ItemKind, Severity, Target, Text, TextParagraph, World, mark_breaks};
 
-fn manifest(lang: &str) -> String {
-    format!(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-         lang = \"{lang}\"\nstyles = [\"styles/main.fsty\"]\n"
-    )
-}
+use super::support::{self, manifest_in as manifest, text};
 
 /// There is no built-in stylesheet yet, so the inline elements are styled
 /// here.
@@ -22,14 +17,10 @@ const SERIF: &str = "doc { font: \"Source Serif 4\", \"New Computer Modern\"; }\
      raw { font: \"Source Code Pro\"; }\n";
 
 fn world(lang: &str, style: &str, text: &str) -> World {
-    let mut world = World::new(&manifest(lang)).unwrap();
-    world.set_source("styles/main.fsty", style).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
-}
-
-fn text(world: &World) -> Text {
-    folio::text(world, Target::Pdf, None).unwrap().unwrap()
+    support::world(
+        &manifest(lang),
+        &[("styles/main.fsty", style), ("main.fol", text)],
+    )
 }
 
 fn paragraph_texts(text: &Text) -> Vec<String> {
@@ -116,6 +107,100 @@ fn english_quotation_marks_and_apostrophes() {
     // German quotes for a German document.
     let world = self::world("de", SERIF, "Er sagte: \"Ja.\"\n");
     assert_eq!(paragraph_texts(&text(&world)), ["Er sagte: „Ja.“"]);
+}
+
+/// A mark after a formula, a quantity, an image or an icon closes, and one
+/// after a space, an opening bracket or a dash opens, in nested quotations
+/// too (D-1853-1).
+#[test]
+fn quotation_marks_beside_objects() {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">\
+               <rect width=\"10\" height=\"10\"/></svg>";
+    let sources = [
+        "He said \"maths $x$\" and on.",
+        "\"$x$\"",
+        "A \"$x$ and $y$\", (\"$x$\") or—\"$x$\".",
+        "Of \"$qty(5, \"kg\")$\" now.",
+        "The \"#image(\"dot.svg\", alt: \"dot\")\" mark.",
+        "Say \"they wrote '$x$'\" and \"'$x$' first\".",
+        "Half of $x$ \"or so\".",
+        "Bold \"*$x$*\" text.",
+        "Noted \"$x$#footnote[Why.]\" here.",
+    ];
+    let english = [
+        "He said “maths ¤” and on.",
+        "“¤”",
+        "A “¤ and ¤”, (“¤”) or—“¤”.",
+        "Of “¤” now.",
+        "The “¤” mark.",
+        "Say “they wrote ‘¤’” and “‘¤’ first”.",
+        "Half of ¤ “or so”.",
+        "Bold “¤” text.",
+        "Noted “¤1” here.",
+    ];
+    let polish = [
+        "He said „maths ¤” and on.",
+        "„¤”",
+        "A „¤ and ¤”, („¤”) or—„¤”.",
+        "Of „¤” now.",
+        "The „¤” mark.",
+        "Say „they wrote ‚¤’” and „‚¤’ first”.",
+        "Half of ¤ „or so”.",
+        "Bold „¤” text.",
+        "Noted „¤1” here.",
+    ];
+    for (lang, expected) in [("en", english), ("pl", polish)] {
+        let manifest = format!("{}\n[components]\nunits = {{}}\n", manifest(lang));
+        let mut world = World::new(&manifest).unwrap();
+        world.set_source("styles/main.fsty", SERIF).unwrap();
+        world.set_file("dot.svg", svg.as_bytes().to_vec()).unwrap();
+        world
+            .set_source("main.fol", &format!("{}\n", sources.join("\n\n")))
+            .unwrap();
+        // The chunks of one formula are as many objects.
+        let shown: Vec<String> = paragraph_texts(&text(&world))
+            .into_iter()
+            .map(|t| {
+                let mut t = t.replace('\u{FFFC}', "¤");
+                while t.contains("¤¤") {
+                    t = t.replace("¤¤", "¤");
+                }
+                t
+            })
+            .collect();
+        assert_eq!(shown[..expected.len()], expected, "{lang}");
+    }
+    // A letter after a formula makes `'` an apostrophe, in every language.
+    let world = world("de", SERIF, "$x$'s \"'$x$'\"\n");
+    assert_eq!(paragraph_texts(&text(&world)), ["\u{FFFC}’s „‚\u{FFFC}‘“"]);
+}
+
+/// What a render template draws before a field is no part of its text: a
+/// mark that starts the field opens, and one after the element closes.
+#[test]
+fn quotation_marks_after_what_a_template_draws() {
+    let style = format!(
+        "{SERIF}render strong {{ body: shape(rect((0, 0), (1, 1))) slot(body) \
+         shape(rect((0, 0), (1, 1))); }}\n\
+         render emph {{ body: slot(body); }}\n\
+         render example {{ body: shape(rect((0, 0), (1, 1))) field(title); }}\n"
+    );
+    let text_of = |source: &str| paragraph_texts(&text(&world("en", &style, source)));
+    assert_eq!(
+        text_of("See \"*\"one\" two*\" now.\n"),
+        ["See “\u{FFFC}“one” two\u{FFFC}” now."]
+    );
+    // The mark between two elements with templates is in neither.
+    assert_eq!(
+        text_of("See \"*one*\"_two_.\n"),
+        ["See “\u{FFFC}one\u{FFFC}”two."]
+    );
+    assert_eq!(
+        text_of(
+            "#element example(title: content) { kind: block }\n\n#example(title: [\"One\" two.])\n"
+        ),
+        ["\u{FFFC}“One” two."]
+    );
 }
 
 #[test]

@@ -14,6 +14,8 @@ use crate::ns;
 use crate::theme::{ColorSlot, Rgb};
 use crate::xml::XmlWriter;
 
+use super::tables::LineStyle;
+
 /// A font a run is set in: a theme font, which a theme change in Word
 /// restyles, or a family by name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -73,6 +75,11 @@ pub struct RunFormat {
     /// Space added after every character, in twentieths of a point
     /// (`w:spacing`): negative for text set tighter.
     pub tracking: Option<i32>,
+    /// How far what the run holds is raised above the baseline, in
+    /// half-points (`w:position`), or lowered where negative: a picture in
+    /// its line (SPEC §7.1, D-965-4). Word lowers a picture by its own
+    /// height at most.
+    pub position: Option<i32>,
     /// The border around the text (`w:bdr`), with the space between it and
     /// the text in points: the border of the inline element's box it is
     /// in, or of a piece of page furniture (D-1331-1). Word draws one
@@ -100,6 +107,7 @@ impl RunFormat {
             border: self.border.or(base.border),
             caps: self.caps.or(base.caps),
             tracking: self.tracking.or(base.tracking),
+            position: self.position.or(base.position),
         }
     }
 
@@ -120,6 +128,7 @@ impl RunFormat {
             border: alike(&self.border, &other.border),
             caps: alike(&self.caps, &other.caps),
             tracking: alike(&self.tracking, &other.tracking),
+            position: alike(&self.position, &other.position),
         }
     }
 
@@ -150,6 +159,7 @@ impl RunFormat {
             border: differs(&self.border, &base.border),
             caps: flag(self.caps, base.caps),
             tracking: differs(&self.tracking, &base.tracking),
+            position: differs(&self.position, &base.position),
         }
     }
 
@@ -186,6 +196,9 @@ impl RunFormat {
         }
         if self.tracking.is_some() {
             out.push("tracking");
+        }
+        if self.position.is_some() {
+            out.push("align-point");
         }
         out
     }
@@ -237,6 +250,9 @@ impl RunFormat {
         if let Some(tracking) = self.tracking {
             w.empty("w:spacing", &[("w:val", &tracking.to_string())]);
         }
+        if let Some(position) = self.position {
+            w.empty("w:position", &[("w:val", &position.to_string())]);
+        }
         if let Some(size) = self.size {
             let size = size.to_string();
             w.empty("w:sz", &[("w:val", &size)]);
@@ -248,7 +264,7 @@ impl RunFormat {
             w.empty(
                 "w:bdr",
                 &[
-                    ("w:val", "single"),
+                    ("w:val", side.border.style.val()),
                     ("w:sz", &width),
                     ("w:space", &space),
                     ("w:color", &side.border.color.hex()),
@@ -334,6 +350,8 @@ pub struct Border {
     pub width: u32,
     /// Its colour.
     pub color: Rgb,
+    /// Its style.
+    pub style: LineStyle,
 }
 
 /// A side of a paragraph's frame: its border and the space between it and
@@ -344,6 +362,32 @@ pub struct FrameSide {
     pub border: Border,
     /// The space between the border and the text, in points (0 to 31).
     pub space: u32,
+}
+
+/// A line below a paragraph, such as an answer line's (SPEC §6.3). Word
+/// draws it between paragraphs that say the same of it too.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub struct Rule {
+    /// The line.
+    pub border: Border,
+    /// The space between the text and the line, in points (0 to 31), which
+    /// Word adds to the paragraph's height, whatever its line spacing says.
+    pub space: u32,
+    /// The space on both sides of the line between two paragraphs that say
+    /// the same. Two that differ in it alone have each a line of its own,
+    /// with [`Self::space`] above it and none below.
+    pub between: u32,
+}
+
+impl Rule {
+    /// A line right below the text.
+    pub const fn new(border: Border) -> Self {
+        Self {
+            border,
+            space: 0,
+            between: 0,
+        }
+    }
 }
 
 /// The borders around a paragraph, side by side: Word draws one frame
@@ -360,27 +404,109 @@ pub struct ParagraphBorders {
     pub bottom: Option<FrameSide>,
     /// At the end.
     pub right: Option<FrameSide>,
+    /// Whether shapes behind the text draw the frame, whose sides then only
+    /// say how far it stands from the text: they indent the paragraph and
+    /// none is written.
+    pub behind: bool,
+    /// Whether such a frame's top is written after all, as a line its
+    /// colour hides: Word keeps it at the top of a page, where it drops the
+    /// space before a paragraph.
+    pub held_top: bool,
+    /// How far below the top edge of such a frame its first paragraph
+    /// starts, below its space before, in twentieths of a point.
+    pub below_top: u32,
+    /// Whether its sides stand closer to the text than the paragraph's
+    /// indents make room for ([`Self::in_cell`]).
+    pub drawn_in: bool,
 }
 
+/// How much closer to the text the sides of a frame in a table's cell are
+/// written, in points: Word draws them 1.5pt further out than their space
+/// and width say, and a cell cuts off what is drawn past its edge (#1884).
+const DRAWN_IN: u32 = 2;
+
 impl ParagraphBorders {
+    /// The same frame in a table's cell: its sides 2pt closer to
+    /// the text, which stays where it is, so that Word draws them inside
+    /// the cell. A frame that shapes draw, or without sides, is as it was.
+    pub fn in_cell(self) -> Self {
+        if self.behind || self.drawn_in || (self.left.is_none() && self.right.is_none()) {
+            return self;
+        }
+        let most = self.most_space();
+        let closer = |side: FrameSide| FrameSide {
+            space: side.space.min(most).saturating_sub(DRAWN_IN),
+            ..side
+        };
+        Self {
+            left: self.left.map(closer),
+            right: self.right.map(closer),
+            drawn_in: true,
+            ..self
+        }
+    }
+
+    /// The most space between a side and the text, in points: what Word
+    /// sets, or any where shapes draw the frame.
+    pub fn most_space(&self) -> u32 {
+        match self.behind {
+            true => 1584,
+            false => 31,
+        }
+    }
+
+    /// How far a side stands out from the text, in twentieths of a point.
+    fn side(&self, side: Option<FrameSide>) -> i32 {
+        side.map_or(0, |s| {
+            let width = s.border.width.clamp(2, 96);
+            // Eighths of a point in twentieths, rounded.
+            (s.space.min(self.most_space()) * 20 + (width * 5).div_ceil(2)) as i32
+        })
+    }
+
+    /// Writes the top of a frame that shapes draw as the thinnest line,
+    /// inside its border ([`Self::held_top`]), and returns how far below the
+    /// frame's edge that is, in twentieths of a point; `None` where Word sets
+    /// no line that far from the text.
+    pub fn hold_top(&mut self) -> Option<u32> {
+        let whole = self.side(self.top) as u32;
+        let most = self.most_space();
+        let top = self.top.as_mut().filter(|_| self.behind)?;
+        // Half a point below the frame's own border, which it would hide.
+        let above = (top.border.width.clamp(2, 96) * 5).div_ceil(2) + 10;
+        let space = (whole.saturating_sub(above + 5) + 10) / 20;
+        if space > most.min(31) {
+            return None;
+        }
+        top.border.width = 2;
+        top.border.style = LineStyle::Single;
+        top.space = space;
+        self.held_top = true;
+        Some(above)
+    }
+
+    /// How far its sides stand out from the text above and below, as
+    /// [`Self::inset`] says of the others.
+    pub fn height(&self) -> (i32, i32) {
+        (self.side(self.top), self.side(self.bottom))
+    }
+
     /// How far its sides stand out from the text at the start and the
     /// end, in twentieths of a point: each side's space and width, as
     /// they are written ([`ParagraphFormat`]'s `w:pBdr`). A framed
     /// paragraph is indented by them, so that its frame stands inside the
-    /// column as Folio's box does (#1100).
+    /// column as Folio's box does (#1100), and in a cell by what its sides
+    /// are drawn in too ([`Self::in_cell`]).
     pub fn inset(&self) -> (i32, i32) {
-        let side = |side: Option<FrameSide>| {
-            side.map_or(0, |s| {
-                let width = s.border.width.clamp(2, 96);
-                // Eighths of a point in twentieths, rounded.
-                (s.space.min(31) * 20 + (width * 5).div_ceil(2)) as i32
-            })
+        let across = |side: Option<FrameSide>| match side {
+            Some(_) if self.drawn_in => self.side(side) + DRAWN_IN as i32 * 20,
+            _ => self.side(side),
         };
-        (side(self.left), side(self.right))
+        (across(self.left), across(self.right))
     }
 }
 
-/// The height of a paragraph's lines, which a line that needs more passes.
+/// The height of a paragraph's lines, as a style gives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LineHeight {
     /// At least this high, in twentieths of a point: a line whose text or
@@ -391,6 +517,20 @@ pub enum LineHeight {
     /// This many 240ths of the font's single spacing: Word sets what that
     /// has beyond the text below it, inside a frame.
     Multiple(u32),
+    /// Exactly this high, in twentieths of a point, whatever stands on them:
+    /// Word sets the baseline four fifths down, in every font, and cuts off
+    /// what reaches out of the line.
+    Exact(u32),
+}
+
+/// The tab stops of a header that reaches past the text, in twentieths of a
+/// point from the start of the text (D-2051-2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct HeaderStops {
+    /// A centred stop at its middle.
+    pub center: Option<i32>,
+    /// The stops of its style that it does not take.
+    pub cleared: Vec<i32>,
 }
 
 /// The formatting of a paragraph: each field `None` (or `false`) where it
@@ -427,11 +567,24 @@ pub struct ParagraphFormat {
     /// How far the first line hangs back from the indent, in twentieths of
     /// a point, as a list item's does to leave room for its label.
     pub hanging: Option<i32>,
+    /// How much further in the first line starts than the others, or
+    /// further out where negative, in twentieths of a point.
+    /// [`Self::hanging`] wins where both are set.
+    pub first_line: Option<i32>,
+    /// A tab stop for a label that starts with a tab, in twentieths of a
+    /// point from the start of the first line: Word measures a tab in a
+    /// label from there, not from the margin as it does others (#1741,
+    /// `tests/office`), so a frame's side does not move it.
+    pub label_tab: Option<i32>,
+    /// A tab stop for text that starts with a tab, in twentieths of a point
+    /// from where [`Self::indent_start`] counts, a frame's side moving it
+    /// as it moves the indent.
+    pub text_tab: Option<i32>,
     /// Alignment.
     pub align: Option<Align>,
     /// A line below, such as an answer line's; a frame's bottom side,
     /// where it has one, is drawn instead.
-    pub border_bottom: Option<Border>,
+    pub border_bottom: Option<Rule>,
     /// Its frame: borders on its sides, which a block's `border` and
     /// `padding` give.
     pub borders: Option<ParagraphBorders>,
@@ -446,6 +599,9 @@ pub struct ParagraphFormat {
     /// twentieths of a point, for text set flush with the end of the line
     /// (a block trailer, SPEC §5.2).
     pub end_tab: Option<u32>,
+    /// The tab stops beside [`ParagraphFormat::end_tab`] of a header that
+    /// reaches past the text.
+    pub header_stops: Option<Box<HeaderStops>>,
     /// Dot leaders before [`ParagraphFormat::end_tab`], as Word's
     /// contents entries have before their page numbers.
     pub end_tab_dots: bool,
@@ -464,6 +620,9 @@ pub struct ParagraphFormat {
     /// Whether Word's automatic hyphenation, where the document turns it
     /// on, hyphenates it: off is `w:suppressAutoHyphens`.
     pub hyphenate: Option<bool>,
+    /// Whether the space between it and a paragraph of the same style is
+    /// left out (`w:contextualSpacing`), as between the items of a list.
+    pub contextual: Option<bool>,
 }
 
 impl ParagraphFormat {
@@ -487,6 +646,7 @@ impl ParagraphFormat {
                 self.indent_start.is_some() || self.hanging.is_some(),
                 "padding-start",
             ),
+            (self.first_line.is_some(), "indent"),
             (self.indent_end.is_some(), "width"),
             (self.align.is_some(), "align"),
             (self.border_bottom.is_some(), "border-bottom"),
@@ -496,6 +656,7 @@ impl ParagraphFormat {
             (self.overhang.is_some(), "trailer-position"),
             (self.numbering.is_some(), "numbering"),
             (self.hyphenate.is_some(), "hyphenate"),
+            (self.contextual.is_some(), "space-after"),
         ];
         for (set, name) in flags {
             if set {
@@ -520,19 +681,29 @@ impl ParagraphFormat {
         if let Some(numbering) = self.numbering {
             numbering.write(w);
         }
-        if self.borders.is_some() || self.border_bottom.is_some() {
-            let frame = self.borders.unwrap_or_default();
-            // Without space from the text, as Word adds a border's space to
-            // the height of its paragraph, on both sides of one between
-            // two, whatever the line spacing says (#1730).
-            let rule = self
-                .border_bottom
-                .map(|border| FrameSide { border, space: 0 });
-            let bottom = frame.bottom.or(rule);
+        // The sides written: none of a frame that shapes draw.
+        let written = |borders: &ParagraphBorders| match borders.behind {
+            true => ParagraphBorders {
+                top: borders.top.filter(|_| borders.held_top),
+                ..ParagraphBorders::default()
+            },
+            false => *borders,
+        };
+        let unchanged = match (&self.borders, &self.borders_base) {
+            (Some(borders), Some(base)) => written(borders) == written(base),
+            _ => false,
+        };
+        if self.borders.is_some() && !unchanged || self.border_bottom.is_some() {
+            let frame = self.borders.as_ref().map(written).unwrap_or_default();
+            let rule = self.border_bottom;
+            let bottom = frame.bottom.or(rule.map(|rule| FrameSide {
+                border: rule.border,
+                space: rule.space,
+            }));
             // A frame says each side, a side without a border as none; a
             // rule alone says only its own.
             let framed = self.borders.is_some();
-            let base = self.borders_base.as_ref().filter(|_| framed);
+            let base = self.borders_base.as_deref().filter(|_| framed).map(written);
             w.start("w:pBdr", &[]);
             for (name, side, base) in [
                 ("w:top", frame.top, base.map(|b| b.top)),
@@ -547,7 +718,7 @@ impl ParagraphFormat {
                     Some(side) => w.empty(
                         name,
                         &[
-                            ("w:val", "single"),
+                            ("w:val", side.border.style.val()),
                             ("w:sz", &side.border.width.clamp(2, 96).to_string()),
                             ("w:space", &side.space.min(31).to_string()),
                             ("w:color", &side.border.color.hex()),
@@ -565,9 +736,9 @@ impl ParagraphFormat {
                 w.empty(
                     "w:between",
                     &[
-                        ("w:val", "single"),
+                        ("w:val", rule.border.style.val()),
                         ("w:sz", &rule.border.width.clamp(2, 96).to_string()),
-                        ("w:space", &rule.space.min(31).to_string()),
+                        ("w:space", &rule.between.min(31).to_string()),
                         ("w:color", &rule.border.color.hex()),
                     ],
                 );
@@ -581,15 +752,35 @@ impl ParagraphFormat {
                 &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &fill)],
             );
         }
-        if let Some(at) = self.end_tab {
+        if self.end_tab.is_some()
+            || self.label_tab.is_some()
+            || self.text_tab.is_some()
+            || self.header_stops.is_some()
+        {
             w.start("w:tabs", &[]);
-            let at = at.to_string();
-            let mut attrs = vec![("w:val", "right")];
-            if self.end_tab_dots {
-                attrs.push(("w:leader", "dot"));
+            let stops = self.header_stops.as_deref();
+            for at in stops.into_iter().flat_map(|stops| &stops.cleared) {
+                w.empty("w:tab", &[("w:val", "clear"), ("w:pos", &at.to_string())]);
             }
-            attrs.push(("w:pos", &at));
-            w.empty("w:tab", &attrs);
+            if let Some(at) = self.label_tab {
+                w.empty("w:tab", &[("w:val", "left"), ("w:pos", &at.to_string())]);
+            }
+            if let Some(at) = self.text_tab {
+                let at = at + self.borders.map_or(0, |b| b.inset().0);
+                w.empty("w:tab", &[("w:val", "left"), ("w:pos", &at.to_string())]);
+            }
+            if let Some(at) = stops.and_then(|stops| stops.center) {
+                w.empty("w:tab", &[("w:val", "center"), ("w:pos", &at.to_string())]);
+            }
+            if let Some(at) = self.end_tab {
+                let at = at.to_string();
+                let mut attrs = vec![("w:val", "right")];
+                if self.end_tab_dots {
+                    attrs.push(("w:leader", "dot"));
+                }
+                attrs.push(("w:pos", &at));
+                w.empty("w:tab", &attrs);
+            }
             w.end("w:tabs");
         }
         if let Some(hyphenate) = self.hyphenate {
@@ -599,6 +790,7 @@ impl ParagraphFormat {
             (Some(line), _) => Some((line.to_string(), "exact")),
             (None, Some(LineHeight::AtLeast(line))) => Some((line.to_string(), "atLeast")),
             (None, Some(LineHeight::Multiple(line))) => Some((line.to_string(), "auto")),
+            (None, Some(LineHeight::Exact(line))) => Some((line.to_string(), "exact")),
             (None, None) => None,
         };
         if self.space_before.is_some() || self.space_after.is_some() || line.is_some() {
@@ -637,10 +829,16 @@ impl ParagraphFormat {
             Some(over) => Some(end.unwrap_or(0) - over.min(31_680) as i32),
             None => end,
         };
-        if start.is_some() || end.is_some() || self.hanging.is_some() {
+        // Word takes a first line further in and one that hangs as one
+        // setting: the paragraph's stands in for its style's.
+        let first = match (self.hanging, self.first_line) {
+            (Some(hanging), _) => Some(("w:hanging", hanging.to_string())),
+            (None, Some(first)) if first < 0 => Some(("w:hanging", (-first).to_string())),
+            (None, first) => first.map(|v| ("w:firstLine", v.to_string())),
+        };
+        if start.is_some() || end.is_some() || first.is_some() {
             let left = start.map(|v| v.to_string());
             let right = end.map(|v| v.to_string());
-            let hanging = self.hanging.map(|v| v.to_string());
             let mut attrs: Vec<(&str, &str)> = Vec::new();
             if let Some(left) = &left {
                 attrs.push(("w:left", left));
@@ -648,10 +846,13 @@ impl ParagraphFormat {
             if let Some(right) = &right {
                 attrs.push(("w:right", right));
             }
-            if let Some(hanging) = &hanging {
-                attrs.push(("w:hanging", hanging));
+            if let Some((name, first)) = &first {
+                attrs.push((name, first));
             }
             w.empty("w:ind", &attrs);
+        }
+        if let Some(contextual) = self.contextual {
+            on_off(w, "w:contextualSpacing", contextual);
         }
         if let Some(align) = self.align {
             let value = match align {
@@ -810,6 +1011,9 @@ pub struct ParagraphStyle {
     /// back: a paragraph style and a character style that Word keeps in
     /// one look, as its own `Heading 1` and `Heading 1 Char`.
     pub link: Option<String>,
+    /// The id of the style of the paragraph after one of it (`w:next`),
+    /// which Enter gives; `None` for the usual one (`next_style`).
+    pub next: Option<String>,
     /// Its paragraph formatting; none for a character style.
     pub paragraph: ParagraphFormat,
     /// Its text formatting.
@@ -825,6 +1029,7 @@ impl ParagraphStyle {
             kind: StyleKind::Paragraph,
             based_on: None,
             link: None,
+            next: None,
             paragraph: ParagraphFormat::default(),
             run: RunFormat::default(),
         }
@@ -967,6 +1172,9 @@ pub(crate) fn next_style<'a>(
 ) -> &'a str {
     if style.kind != StyleKind::Paragraph {
         return "Normal";
+    }
+    if let Some(next) = &style.next {
+        return next;
     }
     let mut numbered = listed.contains(&style.id);
     let mut at = style;

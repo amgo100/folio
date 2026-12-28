@@ -9,7 +9,7 @@
 import type { Build } from "@folio/panels";
 
 import type {
-  BufferChange, Changes, CoreMessage, EditEvent, ProjectFile, ProjectInfo,
+  BufferChange, Changes, CoreMessage, EditEvent, ProjectFile, ProjectInfo, Saved, Unsaved,
 } from "../shared/messages.ts";
 
 /** A store of the project's files, as folio-node's `Project.open` reads one. */
@@ -26,6 +26,8 @@ export interface AddonPages {
   readonly lists: Uint8Array[];
   /** The caret map of the pages, as JSON or as its object. */
   readonly caret: unknown;
+  /** The caret maps of some pages, as JSON text (API 0.2.53, #1906). */
+  caretPages?(request: object): string;
   /** A key of the faces the lists' font ids name. */
   readonly fonts?: string;
   glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
@@ -39,6 +41,8 @@ export interface AddonPages {
   floatTargets?(page: number, element: number): unknown[];
   /** The margin column of a page (API 0.2.29, #150). */
   marginColumn?(page: number): unknown;
+  /** The instances of the margin notes on the pages (API 0.2.50, #1614). */
+  marginNotes?(): string[];
   /** The parts of the pages that show bytes of a source, where a comment is drawn (API 0.2.23, #173). */
   find?(path: string, start: number, end: number): CommentArea[];
 }
@@ -50,7 +54,10 @@ export interface CommentArea { page: number; x: number; y: number; width: number
 export interface ShownComment { start: number; end: number; resolved: boolean; areas: CommentArea[] }
 
 /** The compiler a project pins and the one that builds it. */
-export interface Pin { pinned: string; compiler: string; matches: boolean }
+export interface Pin { pinned: string; compiler: string; matches: boolean; movable?: boolean }
+
+/** A file of the project a build read, as folio-node answers it (API 0.2.52). */
+export interface ReadFile { path: string; kind: string }
 
 /** A build compiled in memory, as folio-node's `Built` answers it. */
 export interface AddonBuilt {
@@ -62,6 +69,8 @@ export interface AddonBuilt {
   diagnostics: string;
   /** The export report of a DOCX or PPTX build that wrote its file, as JSON (API 0.2.0). */
   report?: string | null;
+  /** The files the build read or tried to read (API 0.2.52, #1826). */
+  files?: ReadFile[];
 }
 
 /**
@@ -228,6 +237,8 @@ export interface AddonProject {
   outputPath?(target: string, variant: string | null, version: string | null): string | null;
   /** Whether every build runs the leak check, from API 0.2.41 (#1571). */
   checksLeaks?(): boolean;
+  /** The files evaluating any build reads, from API 0.2.52 (#1826). */
+  filesRead?(): ReadFile[];
   /** What a screen reader says of a formula a maths editor has open, from API 0.2.26 (#155). */
   formulaSpeech?(target: string, variant: string | null, version: string | null, path: string, at: number): string | null;
   /** The compiler version the project pins and the addon's (API 0.1.0). */
@@ -264,6 +275,8 @@ export interface AddonEditor {
   open(project: AddonProject, path: string): BufferState;
   text(path: string): string;
   transact(project: AddonProject, path: string, label: string, ops: unknown[], group?: number | null): EditEvent;
+  /** The markup of a selection, for a copy (SPEC §12.4), from API 0.2.70. */
+  copyMarkup?(project: AddonProject, path: string, start: number, end: number, shown: unknown[]): unknown;
   undo(project: AddonProject, path: string): EditEvent;
   redo(project: AddonProject, path: string): EditEvent;
   /** Structural maths editing (SPEC §12.4), from API 0.2.13. */
@@ -293,7 +306,7 @@ export interface AddonTyping {
 
 /** What Studio needs of folio-node. */
 export interface Addon {
-  version(): { api: string; compiler: string };
+  version(): { api: string; compiler: string; commit?: string | null };
   /** Loads a language's spelling dictionary, from API 0.2.47 (D-1587-1; `dictionaries.ts`). */
   loadDictionary?(name: string, aff: Uint8Array, dic: Uint8Array): void;
   /** The project templates `folio new` writes, from API 0.2.31 (#160). */
@@ -331,10 +344,25 @@ const KEPT = 512;
  * The project's files in memory, as the main process read them. A write
  * (a save) is kept here and sent to the main process, which writes it to
  * the folder; when the watcher reports it back, the editor finds the same
- * bytes and knows it for its own write (SPEC §12.4).
+ * bytes and knows it for its own write (SPEC §12.4). Until the main process
+ * says that it is written, the watcher may still report what stood there
+ * before (#1968).
  */
 export class FileStore implements Store {
   readonly files = new Map<string, Uint8Array>();
+  /** What each file holds on disk, as last read there or written. */
+  readonly disk = new Map<string, Uint8Array>();
+  /** Whether writes replace only what `disk` says, as an autosave's do. */
+  guarded = false;
+  /** The last write of each file that is not on disk yet, by its id. */
+  private readonly writing = new Map<string, number>();
+  /** What each write not answered yet writes. */
+  private readonly sent = new Map<number, Uint8Array>();
+  /** What waits for writes to end: of one file, or of every file (null). */
+  private waiting: { path: string | null; resolve: () => void }[] = [];
+  /** Why the last write of a file failed, until it is written again. */
+  private readonly refused = new Map<string, string>();
+  private lastWrite = 0;
   private readonly send: (message: CoreMessage) => void;
 
   constructor(send: (message: CoreMessage) => void) {
@@ -346,21 +374,86 @@ export class FileStore implements Store {
   write(path: string, bytes: Uint8Array): void {
     const copy = new Uint8Array(bytes);
     this.files.set(path, copy);
-    this.send({ type: "write", path, bytes: new Uint8Array(copy) });
-  }
-  /**
-   * Writes a build's output to the folder. It is not a source, so it is
-   * not kept here: the project leaves outputs out (SPEC §6.4).
-   */
-  output(path: string, bytes: Uint8Array): void {
-    this.send({ type: "write", path, bytes: new Uint8Array(bytes) });
+    const id = ++this.lastWrite;
+    this.writing.set(path, id);
+    this.refused.delete(path);
+    this.sent.set(id, copy);
+    this.send({ type: "write", path, bytes: new Uint8Array(copy), id,
+      ...(this.guarded ? { over: this.disk.get(path) ?? null } : {}) });
   }
   remove(path: string): boolean {
     const had = this.files.delete(path);
+    this.disk.delete(path);
+    this.writing.delete(path);
+    this.refused.delete(path);
+    this.settle();
     if (had) this.send({ type: "remove", path });
     return had;
   }
+
+  /** Write `id` of a file is on disk, or failed with `error`. Whether it was the file's last write. */
+  wrote(path: string, id: number, error: string | null = null): boolean {
+    const bytes = this.sent.get(id);
+    this.sent.delete(id);
+    // One forgotten: another project's, or of a file removed since.
+    if (!this.writing.has(path) || !bytes) return false;
+    if (error === null) this.disk.set(path, bytes);
+    if (this.writing.get(path) !== id) return false;
+    this.writing.delete(path);
+    if (error !== null) this.refused.set(path, error);
+    this.settle();
+    return true;
+  }
+
+  /** Settles once every write so far is on disk, or failed. */
+  idle(): Promise<void> { return this.ended(null); }
+
+  /** Settles once no write of a file is on its way: why the last one failed, or null. */
+  async landed(path: string): Promise<string | null> {
+    // Written again before this went on: that write counts.
+    while (this.isWriting(path)) await this.ended(path);
+    return this.refused.get(path) ?? null;
+  }
+
+  /** The files with a write that is not on disk yet. */
+  onTheirWay(): string[] { return [...this.writing.keys()]; }
+
+  private ended(path: string | null): Promise<void> {
+    if (!this.busy(path)) return Promise.resolve();
+    return new Promise((resolve) => this.waiting.push({ path, resolve }));
+  }
+
+  private busy(path: string | null): boolean {
+    return path === null ? this.writing.size > 0 : this.writing.has(path);
+  }
+
+  private settle(): void {
+    const done = this.waiting.filter((w) => !this.busy(w.path));
+    this.waiting = this.waiting.filter((w) => !done.includes(w));
+    for (const { resolve } of done) resolve();
+  }
+
+  /** The write of a file that is not on disk yet, by its id. */
+  writeOf(path: string): number | null { return this.writing.get(path) ?? null; }
+
+  /** Whether a write of a file is not on disk yet. */
+  isWriting(path: string): boolean { return this.writing.has(path); }
+
+  /** Forgets every file, as when another project opens. */
+  clear(): void {
+    this.files.clear();
+    this.disk.clear();
+    this.writing.clear();
+    this.refused.clear();
+    this.sent.clear();
+    this.settle();
+  }
 }
+
+/** How long after the last edit an autosave writes the files (SPEC §12.4), in ms. */
+export const AUTOSAVE_IDLE = 1000;
+/** How long after a save that failed the next autosave tries again, in ms. */
+const AUTOSAVE_RETRY = 5000;
 
 /** A change kept for windows, with the window that made it (0 for none). */
 interface Logged { origin: number; change: BufferChange }
@@ -370,6 +463,17 @@ export class StudioCore {
   private project: AddonProject | null = null;
   /** Whether each buffer edited has changes not saved, as its last event said. */
   private readonly modified = new Map<string, boolean>();
+  /**
+   * The buffers whose last save did not reach the disk, with why (#2033):
+   * the editor takes them for saved, and they are not.
+   */
+  private readonly unwritten = new Map<string, string>();
+  /** The buffers whose file changed on disk under unsaved edits: only a save asked for writes over it. */
+  private readonly conflicts = new Set<string>();
+  /** The windows with an input method's composition open, which an autosave would write half made. */
+  private readonly composing = new Set<number>();
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private readonly autosaves: number | null;
   /**
    * The files on disk the project's read left out (too large, links out of
    * the folder), case-folded: a new or renamed file must not replace one.
@@ -393,13 +497,18 @@ export class StudioCore {
   private floor = 0;
   private waiters: { since: number; resolve: () => void }[] = [];
 
+  /** The project's paths as the windows last heard of them, sorted. */
+  private listed: string[] = [];
+
   /** Steps on disk sent to the main process, by id, waiting for its answer. */
   private readonly asked = new Map<number, (error: string | null) => void>();
   private asks = 0;
   private readonly send: (message: CoreMessage) => void;
 
-  constructor(addon: Addon, send: (message: CoreMessage) => void) {
+  /** `autosaves`: how long after the last edit files are saved, in ms, or null for never. */
+  constructor(addon: Addon, send: (message: CoreMessage) => void, autosaves: number | null = null) {
     this.addon = addon;
+    this.autosaves = autosaves;
     this.send = send;
     this.store = new FileStore(send);
   }
@@ -412,7 +521,8 @@ export class StudioCore {
   }
 
   /** Sends a step on disk to the main process, settled when it is done there. */
-  private onDisk(step: { type: "create"; path: string; bytes: Uint8Array } | { type: "rename"; from: string; to: string }): Promise<void> {
+  private onDisk(step: { type: "create"; path: string; bytes: Uint8Array }
+    | { type: "export"; path: string; bytes: Uint8Array; read: ReadFile[] } | { type: "rename"; from: string; to: string }): Promise<void> {
     const id = ++this.asks;
     return new Promise((resolve, reject) => {
       this.asked.set(id, (error) => (error === null ? resolve() : reject(new Error(error))));
@@ -425,11 +535,19 @@ export class StudioCore {
     this.held = new Set(held.map((p) => p.normalize("NFC").toLowerCase()));
     this.heldPaths = held;
     this.modified.clear();
+    this.unwritten.clear();
+    this.conflicts.clear();
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
     // Steps on disk still waiting were the other project's.
     for (const answer of this.asked.values()) answer("another project opened");
     this.asked.clear();
-    this.store.files.clear();
-    for (const file of files) this.store.files.set(file.path, file.bytes);
+    this.store.clear();
+    for (const file of files) {
+      this.store.files.set(file.path, file.bytes);
+      this.store.disk.set(file.path, file.bytes);
+    }
+    this.listed = this.store.paths().sort();
     this.name = name;
     this.epoch += 1;
     this.sources += 1;
@@ -452,13 +570,27 @@ export class StudioCore {
   changed(files: { path: string; bytes: Uint8Array | null }[]): void {
     const changed: string[] = [];
     for (const { path, bytes } of files) {
-      if (this.renaming.has(path)) continue;
+      // Read before a write that is on its way: the watcher reads the file
+      // again once that is on disk.
+      if (this.renaming.has(path) || this.store.isWriting(path)) continue;
       const before = this.store.files.get(path);
       if (bytes === null) {
         // A path that is gone may have been a directory: its files go too.
-        const gone = [...this.store.files.keys()].filter((p) => p === path || p.startsWith(`${path}/`));
-        for (const p of gone) this.store.files.delete(p);
-        changed.push(...gone);
+        const gone = [...this.store.files.keys()].filter((p) => p === path || (p.startsWith(`${path}/`) && !this.store.isWriting(p)));
+        for (const p of gone) {
+          this.store.disk.delete(p);
+          if (!this.unwritten.has(p)) this.store.files.delete(p);
+          else if (!this.conflicts.has(p)) this.conflict(p);
+        }
+        changed.push(...gone.filter((p) => !this.unwritten.has(p)));
+        continue;
+      }
+      const held = this.store.disk.get(path);
+      this.store.disk.set(path, bytes);
+      if (this.unwritten.has(path)) {
+        // The editor takes this buffer for saved, and would give its text
+        // up for the disk's.
+        if (!(held && equal(held, bytes)) && !this.conflicts.has(path)) this.conflict(path);
         continue;
       }
       if (before && equal(before, bytes)) continue;
@@ -469,6 +601,127 @@ export class StudioCore {
     this.took(changed);
   }
 
+  /**
+   * The main process has written a file (`write`), or could not: a buffer
+   * whose save failed has unsaved changes again, and every window hears of
+   * it. `changed`: the file on disk was not the one an autosave was to
+   * replace, a conflict.
+   */
+  wrote(path: string, id: number, error: string | null = null, changed = false): void {
+    const last = this.store.wrote(path, id, error);
+    const saved = this.saves.delete(id);
+    if (error === null || !last || !saved || !this.project) return;
+    this.modified.set(path, true);
+    this.unwritten.set(path, error);
+    if (changed) this.conflict(path);
+    else this.unsaved("unsaved", path);
+    // A conflict waits for its user; the rest is tried again.
+    if (!changed && !this.timer) this.saveLater(AUTOSAVE_RETRY);
+  }
+
+  /** A file changed on disk under unsaved edits, which its buffer keeps. */
+  private conflict(path: string): void {
+    this.conflicts.add(path);
+    this.unsaved("conflict", path);
+  }
+
+  /** Tells every window that a buffer has unsaved changes, though it was saved. */
+  private unsaved(kind: "unsaved" | "conflict", path: string): void {
+    const state = { ...this.editor!.open(this.need(), path), modified: true };
+    this.bump();
+    this.record(0, { revision: this.revision, kind, path, event: { path, changes: [], state } });
+  }
+
+  // ---- Autosave, and saving before the session ends (SPEC §12.4, #2033) ----
+
+  /** The writes that saved buffers, by id. */
+  private readonly saves = new Set<number>();
+
+  /** The buffers with changes that are not on disk, or not on their way there. */
+  private dirty(): string[] {
+    return [...this.modified].filter(([, modified]) => modified).map(([path]) => path).sort();
+  }
+
+  /** Saves the buffers `ms` from now, unless an edit puts it off. */
+  private saveLater(ms = this.autosaves): void {
+    if (this.autosaves === null || ms === null) return;
+    if (this.timer) clearTimeout(this.timer);
+    const timer = setTimeout(() => {
+      // Keystrokes that came while the core was busy are taken first, and
+      // put the save off.
+      setTimeout(() => {
+        if (this.timer !== timer) return;
+        this.timer = null;
+        this.autosave();
+      });
+    }, ms);
+    this.timer = timer;
+  }
+
+  /**
+   * Saves every buffer with unsaved changes, but one whose file changed on
+   * disk: that one waits for a save asked for. Not while an input method
+   * composes: what stands in the text then is not yet the writer's.
+   */
+  private autosave(): void {
+    if (!this.project || this.composing.size > 0) return;
+    let again: number | null = null;
+    for (const path of this.dirty()) {
+      if (this.conflicts.has(path)) continue;
+      if (this.store.isWriting(path) || this.renaming.has(path)) {
+        again ??= this.autosaves;
+        continue;
+      }
+      try {
+        this.save(path, false);
+      } catch {
+        // Still modified, and shown so.
+        again = AUTOSAVE_RETRY;
+      }
+    }
+    if (again !== null) this.saveLater(again);
+  }
+
+  /** Whether a window has an input method's composition open. */
+  setComposing(window: number, open: boolean): void {
+    if (open) {
+      this.composing.add(window);
+    } else if (this.composing.delete(window) && this.dirty().length > 0) {
+      this.saveLater();
+    }
+  }
+
+  /** A window is gone, its composition with it. */
+  left(window: number): void { this.setComposing(window, false); }
+
+  /**
+   * Saves every buffer with unsaved changes before the session ends, those
+   * named in `over` even where their file changed on disk: what is still
+   * not saved, once every write is on disk or failed.
+   */
+  async saveAll(over: string[]): Promise<Unsaved[]> {
+    // An autosave on its way first, so that this one knows what is on disk.
+    await this.store.idle();
+    const refused = new Map<string, Unsaved>();
+    // Again for a buffer edited while it was saved.
+    for (let tries = 0; tries < 3; tries++) {
+      const paths = this.dirty().filter((path) => !refused.has(path) && (tries === 0 || !this.unwritten.has(path))
+        && (over.includes(path) || !this.conflicts.has(path)));
+      if (paths.length === 0) break;
+      for (const path of paths) {
+        try {
+          this.save(path, over.includes(path));
+        } catch (e) {
+          refused.set(path, { path, reason: "failed", message: e instanceof Error ? e.message : String(e) });
+        }
+      }
+      await this.store.idle();
+    }
+    return this.dirty().map((path) => refused.get(path) ?? (this.conflicts.has(path)
+      ? { path, reason: "changed", message: "it changed on disk after these edits began" }
+      : { path, reason: "failed", message: this.unwritten.get(path) ?? "it was edited while it was saved" }));
+  }
+
   /** Tells the project of files changed in the store, and every window of it. */
   private took(changed: string[]): void {
     const answer = this.editor!.storeChanged(this.project!, this.store, changed) as StoreEvent | null;
@@ -477,6 +730,7 @@ export class StudioCore {
     if (changed.includes("folio.toml")) {
       this.record(0, { revision: this.revision, kind: "settings", path: "folio.toml", event: null });
     }
+    this.list();
     // Open buffers that took the disk's text, kept theirs or closed: every
     // window hears of it.
     for (const buffer of answer?.buffers ?? []) {
@@ -485,7 +739,25 @@ export class StudioCore {
       if (kind) this.record(0, { revision: this.revision, kind, path: buffer.path, event: buffer.event });
       // A buffer that took the disk's text, or closed, has nothing unsaved.
       if (buffer.change === "reloaded" || buffer.change === "removed") this.modified.delete(buffer.path);
+      if (buffer.change === "conflict") this.conflicts.add(buffer.path);
+      else if (this.conflicts.delete(buffer.path) && this.modified.get(buffer.path)) {
+        // The disk holds what it held before the edits again.
+        this.saveLater();
+      }
     }
+  }
+
+  /**
+   * Tells every window when files came or went since they last heard. The
+   * watcher may report a file it read just before it was deleted here, and
+   * that it is gone only after a window listed it again, so each change of
+   * the list is told (#1859).
+   */
+  private list(): void {
+    const paths = this.store.paths().sort();
+    if (paths.length === this.listed.length && paths.every((p, i) => p === this.listed[i])) return;
+    this.listed = paths;
+    this.record(0, { revision: this.revision, kind: "files", path: "", event: null });
   }
 
   // ---- What a window calls, through `windowApi` ----
@@ -522,6 +794,7 @@ export class StudioCore {
     await this.onDisk({ type: "create", path: checked, bytes });
     if (this.epoch !== epoch) throw new Error("another project opened");
     this.store.files.set(checked, bytes);
+    this.store.disk.set(checked, bytes);
     this.took([checked]);
     return checked;
   }
@@ -569,8 +842,10 @@ export class StudioCore {
       this.renaming.delete(from);
       this.renaming.delete(checked);
     }
-    this.store.files.delete(from);
-    this.store.files.set(checked, bytes);
+    for (const kept of [this.store.files, this.store.disk]) {
+      kept.delete(from);
+      kept.set(checked, bytes);
+    }
     this.modified.delete(from);
     this.took([from, checked]);
     return checked;
@@ -668,8 +943,14 @@ export class StudioCore {
    */
   openBuffer(path: string): { text: string; state: BufferState; revision: number } {
     const project = this.need();
-    const state = this.editor!.open(project, path);
+    const state = this.marked(path, this.editor!.open(project, path));
     return { text: this.editor!.text(path), state, revision: this.revision };
+  }
+
+  /** The markup of a selection of a source's buffer (`Editor.copyMarkup`), or null for plain text. */
+  copyMarkup(path: string, range: { start: number; end: number }, shown: unknown[]): unknown {
+    this.openIfClosed(path);
+    return this.editor!.copyMarkup?.(this.need(), path, range.start, range.end, shown) ?? null;
   }
 
   /**
@@ -801,16 +1082,41 @@ export class StudioCore {
     return this.edited(origin, editor.graphicEdit(this.need(), path, label, op, group));
   }
 
-  /** Saves a buffer through the store: the main process writes the file. Its state. */
-  save(path: string): BufferState {
+  /**
+   * Saves a buffer through the store: the main process writes the file. Its
+   * state. An autosave is not `over` what changed on disk meanwhile.
+   */
+  save(path: string, over = true): BufferState {
     if (this.renaming.has(path)) throw new Error(`${path} is being renamed: save it again in a moment`);
     this.openIfClosed(path);
-    const state = this.editor!.save(this.need(), this.store, path) as BufferState;
+    let state: BufferState;
+    this.store.guarded = !over;
+    try {
+      state = this.editor!.save(this.need(), this.store, path) as BufferState;
+    } finally {
+      this.store.guarded = false;
+    }
+    const write = this.store.writeOf(path);
+    if (write !== null) this.saves.add(write);
     this.modified.set(path, state.modified);
+    this.unwritten.delete(path);
+    this.conflicts.delete(path);
     this.bump();
     // Every window hears that it was saved, the one that saved it too.
     this.record(-1, { revision: this.revision, kind: "saved", path, event: { path, changes: [], state } });
+    // A file deleted on disk under its unsaved edits is there again.
+    this.list();
     return state;
+  }
+
+  /**
+   * Whether files reached the disk, once that is known: `paths`, just saved
+   * (`save` answers before), and every other file on its way there, each
+   * with why its last write failed, or null.
+   */
+  async saved(paths: string[]): Promise<Saved[]> {
+    const all = [...new Set([...paths, ...this.store.onTheirWay()])];
+    return Promise.all(all.map(async (path) => ({ path, why: await this.store.landed(path) })));
   }
 
   /** The pages of a build, laid out for editing; with `ghosts`, with what its variant hides faded in. */
@@ -835,7 +1141,8 @@ export class StudioCore {
    * Exports builds (SPEC §12.4, #158): each compiled with the addon's
    * compiler and written where `[output] path` puts it, as `folio build`
    * writes it; every declared build but the live one where `builds` is
-   * null. A build with errors writes nothing. The answer says which
+   * null. A build with errors writes nothing, and none is written over a
+   * file that it, or the evaluation of any build, reads (#1826). The answer says which
    * compiler built them and the one the project pins, which the window
    * shows where they differ (SPEC §2.4, D-1385-2).
    */
@@ -877,7 +1184,10 @@ export class StudioCore {
         // was written and searched whole; a build that failed for another
         // reason was not checked.
         const wrote = !built.hasErrors && built.output !== null;
+        // A PDF the check could not read back whole is an error (#1841).
+        const unread = diagnostics.some((d) => d.code === UNSEARCHED && d.severity === "error");
         const leaks: LeakState | null = found.length > 0 ? "leaked"
+          : unread ? "incomplete"
           : !wrote ? null
           : checks !== true ? "unchecked"
           : unsearched.length > 0 ? "incomplete"
@@ -891,8 +1201,15 @@ export class StudioCore {
             leaks, leakMessages, diagnostics, report, ms });
           continue;
         }
-        this.store.output(path, built.output);
-        files.push({ build, path, errors, warnings, problem: null, leaks, leakMessages, diagnostics, report, ms });
+        // An output is no source, so the store does not keep it: the
+        // project leaves outputs out (SPEC §6.4).
+        // Refused by the main process where a build reads the file: this
+        // one or any other, as each is exported by itself (#1826).
+        const read = [...built.files ?? [], ...project.filesRead?.() ?? []];
+        const refused = await this.onDisk({ type: "export", path, bytes: new Uint8Array(built.output), read })
+          .then(() => null, problem);
+        files.push({ build, path: refused === null ? path : null, errors, warnings, problem: refused, leaks, leakMessages,
+          diagnostics, report, ms });
       } catch (e) {
         files.push({ build, path: null, errors: 0, warnings: 0, problem: problem(e), ...nothing,
           ms: Math.round(performance.now() - started) });
@@ -962,8 +1279,15 @@ export class StudioCore {
     };
   }
 
+  /** A buffer's state as it is on disk: modified too where its last save did not get there. */
+  private marked(path: string, state: BufferState): BufferState {
+    return this.unwritten.has(path) ? { ...state, modified: true } : state;
+  }
+
   private edited(origin: number, event: EditEvent): EditEvent {
+    event = { ...event, state: this.marked(event.path, event.state) };
     this.modified.set(event.path, event.state.modified);
+    this.saveLater();
     this.sources += 1;
     this.bump();
     this.record(origin, { revision: this.revision, kind: "edit", path: event.path, event });
@@ -1026,437 +1350,12 @@ export class StudioCore {
   }
 }
 
-/**
- * The calls a window may make over its port, as an object for
- * @folio/client's `serve`: methods only, so that nothing else of the core
- * is reachable. Each window is numbered, so that it is not told of its own
- * edits; glyphs come from the pages a layout's token names, as
- * @folio/editor's `KeptPages` keeps them: the latest pages of each font key.
- */
-export function windowApi(core: StudioCore, window: number): object {
-  const fonts = new Map<number, string>();
-  const byFonts = new Map<string, AddonPages>();
-  let pages: AddonPages | null = null;
-  let token = 0;
-  // The typing fast path of the build this window laid out last.
-  let typing: WindowTyping | null = null;
-  // The sources' revision when the window's last pages were laid out.
-  let laidAt = -1;
-  let laidOut: { target: string; variant: string | null; version: string | null } | null = null;
-  // Whether those pages hold what the variant hides, faded (#153).
-  let ghosted = false;
-  // The words the last spelling check found, and the layout it was of.
-  let spelled: { token: number; places: Place[] } | null = null;
-  // A build as a panel or the editor names it, its parts left out filled in.
-  const build = (b: Partial<Build>) => ({ target: b.target ?? "pdf", variant: b.variant ?? null, version: b.version ?? null });
-  return Object.assign(Object.create(null) as object, {
-    info: () => core.info(),
-    addFile: (name: string, bytes: Uint8Array, taken: string[]) => core.addFile(name, bytes, taken),
-    filePaths: () => core.filePaths(),
-    // The navigator's Files tab (#1568).
-    newFile: (path: string, text: string) => core.newFile(path, text),
-    renameFile: (from: string, to: string) => core.renameFile(from, to),
-    deleteFile: (path: string) => core.deleteFile(path),
-    // Project settings (#160).
-    settings: () => core.settings(),
-    editSettings: (change: unknown) => core.editSettings(change),
-    changes: (since: number, epoch: number) => core.changes(window, since, epoch),
-    save: (path: string) => core.save(path),
-    // @folio/editor's core.
-    open: (path: string) => core.openBuffer(path),
-    transact: (path: string, label: string, ops: unknown[], group: number | null) =>
-      core.transact(window, path, label, correction(core, path, ops), group, typing),
-    undo: (path: string) => core.undo(window, path),
-    redo: (path: string) => core.redo(window, path),
-    // The graphic editor (#156): a drawing read as parts, and its drags.
-    graphic: (b: Build, path: string, at: number) => {
-      // An addon before 0.2.16 reads no drawing: a double click on the pages
-      // finds none; one before 0.2.29 none on a version's pages, which it
-      // would read on the variant's.
-      const project = core.panels;
-      const { target, variant, version } = build(b);
-      if (version !== null && !apiAtLeast(core.info().api, "0.2.29")) return null;
-      return project.graphic ? project.graphic(target, variant, path, at, version) : null;
-    },
-    graphicLabel: (b: Build, path: string, at: number, part: number, x: number, y: number) => {
-      const project = core.panels;
-      if (!project.graphicLabel) throw new Error("this addon cannot edit drawings: it needs folio-node 0.2.16 or later");
-      const { target, variant, version } = build(b);
-      return project.graphicLabel(target, variant, path, at, part, x, y, version);
-    },
-    graphicEdit: (path: string, label: string, op: unknown, group: number | null) =>
-      core.graphicEdit(window, path, label, op, group),
-    // The maths editor (#155).
-    mathFormula: (path: string, at: number) => core.mathFormula(path, at),
-    mathText: (path: string) => core.bufferText(path),
-    mathEdit: (path: string, label: string, op: unknown, group: number | null) =>
-      core.mathEdit(window, path, label, op, group),
-    // An addon before 0.2.26 says nothing of a formula: its caret is still said.
-    formulaSpeech: (b: Build, path: string, at: number) => {
-      const { target, variant, version } = build(b);
-      return core.panels.formulaSpeech?.(target, variant, version, path, at) ?? null;
-    },
-    layout: (b: Build & { ghosts?: boolean }) => {
-      const built = build(b);
-      // Pages with what the variant hides faded in (#153) type through
-      // the full path: the fast path lays out the variant's own pages.
-      const ghosts = b.ghosts === true;
-      pages = core.pages(built, ghosts);
-      ghosted = ghosts;
-      laidAt = core.sourcesRevision;
-      laidOut = built;
-      // The fast path goes on from these pages.
-      typing = ghosts ? null : core.settleTyping(built, typing);
-      // Without a font key, pages answer only for themselves.
-      const key = pages.fonts ?? `#${token + 1}`;
-      fonts.set(++token, key);
-      if (fonts.size > 1024) fonts.delete(fonts.keys().next().value!);
-      byFonts.delete(key);
-      byFonts.set(key, pages);
-      if (byFonts.size > 4) byFonts.delete(byFonts.keys().next().value!);
-      const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) as unknown : pages.caret;
-      return { lists: pages.lists.map((l) => new Uint8Array(l)), caret, token };
-    },
-    glyphs: (font: number, size: number, glyphs: string[], of?: number) => {
-      if (of === undefined) return pages?.glyphs(font, size, glyphs) ?? null;
-      // Fonts no longer kept: the viewer asks again later.
-      const kept = byFonts.get(fonts.get(of) ?? "\0");
-      if (!kept) throw new Error("the pages of that layout are no longer kept: ask again");
-      return kept.glyphs(font, size, glyphs);
-    },
-    typedCaret: () => core.typedCaret(typing),
-    canShowHidden: () => core.canShowHidden,
-    // Block handles (#150) over the pages the window laid out last; a drop
-    // on pages of an older revision of the sources is refused by the addon.
-    blockAt: (page: number, x: number, y: number) => pages?.blockAt?.(page, x, y) ?? null,
-    handles: (page: number, request: { block: number | null; dragged: number | null }) => {
-      if (!pages?.overlay) throw new Error("the addon draws no handles");
-      // The addon takes a field left out, not null, for none.
-      return new Uint8Array(pages.overlay(page, { block: request.block ?? undefined, dragged: request.dragged ?? undefined }));
-    },
-    dropBlock: (dragged: { source: bigint; instance: bigint }, target: { source: bigint; instance: bigint }) => {
-      const shown = pages;
-      const project = core.panels;
-      if (!shown?.elementOf || !project.dropBlock) return null;
-      const block = shown.elementOf(`${dragged.source}:${dragged.instance}`);
-      const index = shown.elementOf(`${target.source}:${target.instance}`);
-      return block === null || index === null ? null : project.dropBlock(shown, block, index);
-    },
-    // The navigator's outline (#1568) of the pages the window laid out
-    // last, named by their layout's token; null where the addon has none,
-    // the pages show what the variant hides, or the sources have changed
-    // since (the next layout reads it again).
-    outline: () => {
-      const shown = pages;
-      const project = core.panels;
-      if (!shown || ghosted || !project.outline || laidAt !== core.sourcesRevision) return null;
-      return { token, entries: project.outline(shown) };
-    },
-    // An outline entry dragged onto another: a drop as the page's handles make it.
-    outlineDrop: (of: number, dragged: number, target: number) => {
-      const shown = pages;
-      const project = core.panels;
-      if (of !== token || !shown || !project.dropBlock) return null;
-      return project.dropBlock(shown, dragged, target);
-    },
-    // Floats (#150): their placements and widths, as style changes.
-    floatTargets: (page: number, ref: { source: bigint; instance: bigint }) => {
-      const shown = pages;
-      if (!shown?.floatTargets || !shown.elementOf) return [];
-      const index = shown.elementOf(`${ref.source}:${ref.instance}`);
-      return index === null ? [] : shown.floatTargets(page, index);
-    },
-    formatFloat: (ref: { source: bigint; instance: bigint }, set: [string, string | null][]) => {
-      const shown = pages;
-      const index = shown?.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
-      if (!shown || index === null || !core.panels.formatFloat) throw new Error("the float is not on the pages laid out last");
-      return core.panels.formatFloat(shown, index, set);
-    },
-    resizeObject: (ref: { source: bigint; instance: bigint }, page: number, width: number) => {
-      const shown = pages;
-      const index = shown?.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
-      if (!shown || index === null || !core.panels.resizeObject) throw new Error("the float is not on the pages laid out last");
-      return core.panels.resizeObject(shown, index, page, width);
-    },
-    // Inputs and live regions chosen on the page for the step editor.
-    selectableAt: (page: number, x: number, y: number, anywhere: boolean) => {
-      const shown = pages;
-      if (!shown || !core.panels.selectableAt) return null;
-      return core.panels.selectableAt(shown, page, x, y, anywhere);
-    },
-    // Margin notes (#150): added by a click in the margin column, moved by
-    // a drag to the body line they are anchored after.
-    marginColumn: (page: number) => pages?.marginColumn?.(page) ?? null,
-    noteAnchor: (page: number, x: number, y: number, ref?: { source: bigint; instance: bigint }) => {
-      const shown = pages;
-      if (!shown || !core.panels.noteAnchor) return null;
-      const index = ref ? shown.elementOf?.(`${ref.source}:${ref.instance}`) ?? null : undefined;
-      if (index === null) return null;
-      return core.panels.noteAnchor(shown, page, x, y, index);
-    },
-    addNote: (page: number, x: number, y: number, kind: string) => {
-      const shown = pages;
-      if (!shown || !core.panels.addNote) return null;
-      return core.panels.addNote(shown, page, x, y, kind);
-    },
-    moveNote: (ref: { source: bigint; instance: bigint }, page: number, x: number, y: number) => {
-      const shown = pages;
-      const index = shown?.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
-      if (!shown || index === null || !core.panels.moveNote) return null;
-      return core.panels.moveNote(shown, index, page, x, y);
-    },
-    // Table columns (#150): a grid's column edges on the page, and the
-    // `column-tracks` a drag of one writes, as a style change.
-    tableColumns: (page: number, x: number, y: number) => {
-      const shown = pages;
-      const found = shown && core.panels.tableColumns ? core.panels.tableColumns(shown, page, x, y) : null;
-      if (!found) return null;
-      const [source, instance] = found.span.split(":");
-      return { grid: { source: BigInt(source!), instance: BigInt(instance!) }, x: found.x, y: found.y,
-        width: found.width, height: found.height, edges: found.edges };
-    },
-    resizeColumn: (ref: { source: bigint; instance: bigint }, page: number, edge: number, x: number) => {
-      const shown = pages;
-      const index = shown?.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
-      if (!shown || index === null || !core.panels.resizeColumn) throw new Error("the table is not on the pages laid out last");
-      return core.panels.resizeColumn(shown, index, page, edge, x);
-    },
-    // Spell checking (#148): the misspelled words of the build the window
-    // laid out last, with each page's squiggles over those pages, while
-    // the sources are as they were laid out (a save changes none); null
-    // otherwise, or with an addon before API 0.2.9.
-    spelling: async () => {
-      const project = core.panels;
-      const fresh = () => pages !== null && laidOut !== null && laidAt === core.sourcesRevision;
-      if (!fresh() || !pages!.overlay || !project.spelling) return null;
-      const asked = token;
-      const { target, variant, version } = laidOut!;
-      // Off the core's thread where the addon can, so that a keystroke
-      // meanwhile is answered at once; an edit cancels it.
-      // Any change of the project cancels the job, a save or a buffer
-      // opened too: while the pages are still the sources', it is asked
-      // again, and at last checked here.
-      let misspellings: Misspelling[] | null = null;
-      for (let attempt = 0; misspellings === null; attempt++) {
-        try {
-          misspellings = project.spellingAsync && attempt < 3
-            ? await project.spellingAsync(target, variant, version)
-            : project.spelling(target, variant, version);
-        } catch (e) {
-          if (!fresh() || token !== asked) return null;
-          if (!project.spellingAsync || attempt >= 3) throw e;
-        }
-      }
-      if (!fresh() || token !== asked) return null;
-      spelled = { token: asked, places: misspellings.map(({ path, start, end }) => ({ path, start, end })) };
-      return { token: asked, misspellings };
-    },
-    // The squiggles over one page of the layout `of` names, for the words
-    // `spelling` found in it: a page a call, so that a keystroke waits for
-    // one page's at most. Null once that layout is no longer the last.
-    squiggles: (of: number, page: number) => {
-      if (!pages?.overlay || !spelled || spelled.token !== of || token !== of || laidAt !== core.sourcesRevision
-        || page < 0 || page >= pages.lists.length) {
-        return null;
-      }
-      return new Uint8Array(pages.overlay(page, { misspellings: spelled.places }));
-    },
-    suggest: (lang: string, word: string) => core.panels.suggest?.(lang, word) ?? [],
-    // @folio/panels' core.
-    builds: () => core.panels.builds(),
-    complete: (path: string, byte: number) => core.panels.complete(path, byte),
-    hover: (path: string, byte: number) => core.panels.hover(path, byte),
-    inspect: (b: Build, path: string, byte: number, end?: number) =>
-      core.panels.inspect(build(b).target, build(b).variant, path, byte, end ?? null),
-    styles: (b: Build, path: string, byte: number, end?: number) =>
-      core.panels.styles(build(b).target, build(b).variant, path, byte, end ?? null),
-    insertable: () => core.panels.insertable(),
-    // An addon before API 0.2.12 has no forms or menu: the panels fall
-    // back to a form of the fields' types and to `insertable`.
-    inspectorForm: (b: Build, path: string, byte: number, end?: number, lang?: string) => {
-      const project = core.panels;
-      if (!project.inspectorForm) return null;
-      return project.inspectorForm(build(b).target, build(b).variant, path, byte, end ?? null, lang ?? null);
-    },
-    insertMenu: (lang?: string) => core.panels.insertMenu?.(lang ?? null) ?? [],
-    // What the project's components add to the window (#1563): none from
-    // an addon before API 0.2.47.
-    contributions: (b: Build, lang?: string) =>
-      core.panels.contributions?.(build(b).target, build(b).variant, build(b).version, lang ?? null) ?? null,
-    // The source pane (#157): an addon before API 0.2.14 finds no
-    // definitions, renames nothing and finds no source on the pages.
-    definition: (path: string, byte: number) => core.panels.definition?.(path, byte) ?? [],
-    // The labels a reference can name (#160).
-    labels: (b: Build) => {
-      const project = core.panels;
-      if (!project.labels) throw new Error("this addon lists no labels: it needs folio-node 0.2.33 or later");
-      const { target, variant } = build(b);
-      return project.labels(target, variant);
-    },
-    rename: (path: string, byte: number, to: string) => {
-      const project = core.panels;
-      if (!project.rename) throw new Error("this addon cannot rename labels: it needs folio-node 0.2.14 or later");
-      return project.rename(path, byte, to);
-    },
-    // A point of the pages the window laid out last, with what the variant
-    // hides where they hold it (#153).
-    sourceAt: (b: Build, page: number, x: number, y: number) => {
-      const { target, variant, version } = build(b);
-      const project = core.panels;
-      if (ghosted) return project.ghostSourceAt?.(target, variant, version, page, x, y) ?? null;
-      return project.sourceAt?.(target, variant, version, page, x, y) ?? null;
-    },
-    // The accessible mirror of the page a window shows (#158).
-    pageMirror: (b: Build, page: number) => {
-      const { target, variant, version } = build(b);
-      return core.panels.pageMirror?.(target, variant, version, page) ?? null;
-    },
-    // Comments (#173): the comments in a source and the edits that change
-    // them, which the window applies through its session.
-    comments: (path: string) => {
-      const project = core.panels;
-      if (!project.comments) throw new Error("this addon reads no comments: it needs folio-node 0.2.23 or later");
-      return project.comments(path);
-    },
-    commentEdits: (path: string, change: unknown) => {
-      const project = core.panels;
-      if (!project.commentEdits) throw new Error("this addon reads no comments: it needs folio-node 0.2.23 or later");
-      return project.commentEdits(path, change);
-    },
-    // Definitions (#160): the project's top-level `#let` constants and
-    // functions, and the changes that edit them, which the window makes
-    // through its session.
-    definitions: (variant: string | null, version: string | null) => {
-      const project = core.panels;
-      if (!project.definitions) throw new Error("this addon lists no definitions: it needs folio-node 0.2.34 or later");
-      return project.definitions(variant, version);
-    },
-    definitionEdit: (change: unknown) => {
-      const project = core.panels;
-      if (!project.definitionEdit) throw new Error("this addon lists no definitions: it needs folio-node 0.2.34 or later");
-      return project.definitionEdit(change);
-    },
-    // Where the pages of the layout `of` names show each comment of a
-    // source, read while the sources are as they were laid out, so that
-    // the comments' bytes are the pages'; null once that layout is not the
-    // last, or with an addon before API 0.2.23.
-    commentAreas: (of: number, path: string): ShownComment[] | null => {
-      const shown = pages;
-      const project = core.panels;
-      if (!shown?.find || !project.comments || token !== of || laidAt !== core.sourcesRevision) return null;
-      const comments = project.comments(path) as { start: number; end: number; resolved: boolean }[];
-      return comments.map(({ start, end, resolved }) => ({ start, end, resolved, areas: shown.find!(path, start, end) }));
-    },
-    // Where the pages of the layout `of` names show bytes `start`..`end` of
-    // a source: the object the floating toolbar stands beside (#1569); null
-    // once that layout is not the last.
-    sourceAreas: (of: number, path: string, start: number, end: number): CommentArea[] | null => {
-      const shown = pages;
-      if (!shown?.find || token !== of || laidAt !== core.sourcesRevision) return null;
-      return shown.find(path, start, end);
-    },
-    // The first page of the pages laid out last that shows bytes of a
-    // source, where a summary row of a component leads (#1563); null where
-    // none does, or with an addon before API 0.2.23.
-    pageOf: (path: string, start: number, end: number): number | null => {
-      // Only pages laid out from the sources as they are: bytes of an
-      // earlier revision would name other places.
-      if (laidAt !== core.sourcesRevision) return null;
-      const areas = pages?.find?.(path, start, end) ?? [];
-      return areas.length === 0 ? null : Math.min(...areas.map((a) => a.page));
-    },
-    // Export (#158): the builds written where the manifest puts them.
-    exportBuilds: (builds: Build[] | null) => core.exportBuilds(builds),
-    // The export dialog's list (#1571).
-    exportPlan: () => core.exportPlan(),
-    // The target views (#153): what a variant's Word document holds.
-    docxOutline: (variant: string | null, version: string | null) => {
-      const project = core.panels;
-      if (!project.docxOutline) throw new Error("this addon has no DOCX outline: it needs folio-node 0.2.15 or later");
-      return project.docxOutline(variant, version);
-    },
-    check: (b: Build) => {
-      const { target, variant, version } = build(b);
-      return JSON.parse(core.panels.check(target, variant, version).diagnostics) as unknown;
-    },
-    deckManifest: (b: Build) => core.panels.deckManifest(build(b).target, build(b).variant),
-    // @folio/panels' style and master editors (#152): the changes they
-    // answer, which the window makes through its session.
-    stylesheets: () => styling(core).stylesheets!(),
-    styleRules: (path: string) => styling(core).styleRules!(path),
-    setDeclaration: (rule: unknown, property: string, value: string | null) =>
-      styling(core).setDeclaration!(rule, property, value),
-    elementStyle: (b: Build, path: string, byte: number, end?: number) =>
-      styling(core).elementStyle!(build(b).target, build(b).variant, path, byte, end ?? null),
-    formatElement: (b: Build, path: string, byte: number, end: number | undefined, property: string,
-      value: string | null) =>
-      styling(core).formatElement!(build(b).target, build(b).variant, path, byte, end ?? null, property, value),
-    promote: (path: string, byte: number, to: unknown) => styling(core).promote!(path, byte, to),
-    masters: () => styling(core).masters!(),
-    setMasterProperty: (sheet: string | null, target: unknown, property: string, value: string | null) =>
-      styling(core).setMasterProperty!(sheet, target, property, value),
-    // @folio/panels' step editor (#154): the changes it answers, which the
-    // window makes through its session, as the style editor's.
-    deckSteps: (b: Build) => stepping(core).deckSteps!(build(b).target, build(b).variant),
-    moveStep: (b: Build, path: string, byte: number, end: number | undefined, to: number) =>
-      stepping(core).moveStep!(build(b).target, build(b).variant, path, byte, end ?? null, to),
-    setSteps: (b: Build, path: string, byte: number, end: number | undefined, steps: string) =>
-      stepping(core).setSteps!(build(b).target, build(b).variant, path, byte, end ?? null, steps),
-    liveSamples: (b: Build, path: string, byte: number, end?: number) =>
-      stepping(core).liveSamples!(build(b).target, build(b).variant, path, byte, end ?? null),
-    setSamples: (b: Build, path: string, byte: number, end: number | undefined, samples: unknown) =>
-      stepping(core).setSamples!(build(b).target, build(b).variant, path, byte, end ?? null, samples),
-  });
-}
-
-/** The project, where its addon edits steps (API 0.2.17); else why not. */
-function stepping(core: StudioCore): AddonProject {
-  const project = core.panels;
-  const calls = ["deckSteps", "moveStep", "setSteps", "liveSamples", "setSamples"] as const;
-  if (calls.some((call) => typeof project[call] !== "function")) {
-    throw new Error("this addon does not edit steps: it needs folio-node 0.2.17 or later");
-  }
-  return project;
-}
-
-/** The project, where its addon edits styles (API 0.2.11); else why not. */
-function styling(core: StudioCore): AddonProject {
-  const project = core.panels;
-  const calls = ["stylesheets", "styleRules", "setDeclaration", "elementStyle", "formatElement", "promote",
-    "masters", "setMasterProperty"] as const;
-  if (calls.some((call) => typeof project[call] !== "function")) {
-    throw new Error("this addon does not edit styles: it needs folio-node 0.2.11 or later");
-  }
-  return project;
-}
-
-/**
- * A spelling correction, as a window's session sends it through its queue
- * of calls: one operation `{ op: "correctSpelling", misspelling,
- * suggestion }`, expanded here into the operations that make it
- * (`Project.correction`), checked against the source as it stands, whatever
- * other windows did since, and made in the same step. Other operations as
- * they are.
- */
-function correction(core: StudioCore, path: string, ops: unknown[]): unknown[] {
-  const [op] = ops;
-  const asked = op as { op?: string; misspelling?: Misspelling; suggestion?: unknown } | undefined;
-  if (ops.length !== 1 || asked?.op !== "correctSpelling") return ops;
-  const { misspelling, suggestion } = asked;
-  if (!misspelling || typeof suggestion !== "string" || misspelling.path !== path) {
-    throw new Error("a spelling correction names a misspelling of the file it edits and a suggestion");
-  }
-  const project = core.panels;
-  if (!project.correction) throw new Error("this addon does not correct spelling");
-  return project.correction(misspelling, suggestion);
-}
-
 /** The text edit an operation makes, where the typing fast path may read it. */
 function typedEdit(op: unknown): { start: number; end: number; text: string } | null {
   const o = op as { op?: string; at?: number; range?: { start: number; end: number }; text?: string };
   if (typeof o.text !== "string") return null;
   if (o.op === "insertText" && typeof o.at === "number") return { start: o.at, end: o.at, text: o.text };
-  if (o.op === "editSource" && o.range) return { start: o.range.start, end: o.range.end, text: o.text };
+  if ((o.op === "editSource" || o.op === "replaceText" || o.op === "replaceSelection") && o.range) return { start: o.range.start, end: o.range.end, text: o.text };
   return null;
 }
 

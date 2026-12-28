@@ -1,0 +1,104 @@
+#doc(title: [Formulas in a row])
+
+#in-variant("notes")[
+= Formulas in a row
+
+Three paragraphs of one line.
+
+One.
+
+Two.
+
+Three.
+
+Three formulas.
+
+$ a = b $
+
+$ x = c $
+
+$ y = d $
+
+Tall ones keep the same room between them.
+
+$ v = frac(s, t) $
+
+$ E = frac(1, 2) m v^2 $
+
+$ A = mat(1, 2; 3, 4) $
+
+#section(class: "numbered")[
+Numbered ones.
+
+$ F = m a $
+
+$ p = m v $
+]
+
+#section(class: "own")[
+With a space of their own.
+
+$ a = b $
+
+$ x = c $
+]
+
+- $ a = b $
+- $ x = c $
+- Text in an item.
+
+#grid(column-tracks: (1fr, 1fr))[
+  #cell[
+    $ a = b $
+
+    $ x = c $
+  ]
+  #cell[
+    One.
+
+    Two.
+  ]
+]
+
+A note.#footnote[
+  Two formulas.
+
+  $ a = b $
+
+  $ x = c $
+]
+
+$ a = b $
+
+#styled(break-before: page)[$ x = c $]
+
+$ y = d $
+]
+
+#in-variant("slides")[
+#slide[
+= Formulas in a row
+
+$ a = b $
+
+$ x = c $
+
+$ y = d $
+]
+
+#slide[
+= Step by step
+
+$ v = frac(s, t) $
+
+#pause
+
+$ s = v t $
+
+#pause
+
+$ t = frac(s, v) $
+
+And text.
+]
+]

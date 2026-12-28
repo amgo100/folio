@@ -73,8 +73,7 @@ jobs:
       # namespaces for Chromium's sandbox.
       - name: Tools the tests look for
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends \
+          .github/scripts/apt-install.sh \
             libreoffice-writer libreoffice-impress poppler-utils xvfb
           npm ci --ignore-scripts --no-audit --no-fund
           echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"

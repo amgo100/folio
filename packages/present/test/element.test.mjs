@@ -9,58 +9,12 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
-import { createRequire, stripTypeScriptTypes } from "node:module";
-import { join, normalize } from "node:path";
-
-const require = createRequire(import.meta.url);
-let chromium = null;
-try {
-  const playwright = require("playwright");
-  if (require("node:fs").existsSync(playwright.chromium.executablePath())) chromium = playwright.chromium;
-} catch {
-  // No Playwright: skipped.
-}
-
-const here = import.meta.dirname;
-const roots = { present: join(here, "../src"), viewer: join(here, "../../viewer/dist") };
-
-// A display list of a 100 × 50 point slide with a red rectangle over its
-// left half, as `folio_render::wire` writes it.
-function slideList() {
-  const b = [];
-  const u8 = (v) => b.push(v);
-  const f32 = (v) => {
-    const x = new Uint8Array(4);
-    new DataView(x.buffer).setFloat32(0, v, true);
-    b.push(...x);
-  };
-  const body = [];
-  const bu8 = (v) => body.push(v);
-  const bf32 = (v) => {
-    const x = new Uint8Array(4);
-    new DataView(x.buffer).setFloat32(0, v, true);
-    body.push(...x);
-  };
-  bu8(0); bu8(0); // Its span.
-  bu8(5); // Five segments: a closed rectangle.
-  for (const [seg, x, y] of [[0, 0, 0], [1, 50, 0], [1, 50, 50], [1, 0, 50]]) { bu8(seg); bf32(x); bf32(y); }
-  bu8(3);
-  bu8(1); bu8(0); bu8(255); bu8(0); bu8(0); bu8(255); // A red fill.
-  bu8(0); bu8(0); // Non-zero; no stroke.
-  for (const v of [0x46, 0x44, 0x4c, 3, 0]) u8(v);
-  f32(100); f32(50);
-  u8(0); u8(0); // The list's span.
-  u8(1); // One item: a path.
-  u8(1); u8(body.length);
-  b.push(...body);
-  return b;
-}
+import { crc32, deflateSync } from "node:zlib";
+import { chromium, imports, serve } from "./browser.mjs";
+import { slideList } from "./lists.mjs";
 
 const page = `<!doctype html>
-<script type="importmap">{"imports": {
-  "@folio/viewer": "/viewer/index.js", "@folio/viewer/element": "/viewer/element.js"}}</script>
+${imports}
 <style>body { margin: 0 } folio-slide { width: 400px } #b { width: 200px; margin-top: 20px }</style>
 <folio-slide id="a" interactive></folio-slide>
 <folio-slide id="b" interactive></folio-slide>
@@ -70,18 +24,22 @@ const page = `<!doctype html>
   import { defineFolioSlide } from "/present/element.ts";
   defineFolioSlide();
   const list = Uint8Array.from(${JSON.stringify(slideList())});
+  const second = Uint8Array.from(${JSON.stringify(slideList(50))});
   const log = [];
+  // One step longer than its page: its second page is a place of its own.
+  let part = 0;
   const core = {
     isStale: false,
     outline: () => ({ slides: [{ steps: 1 }] }),
-    step: () => ({ width: 100, height: 50, lists: [list.slice()] }),
+    step: () => ({ width: 100, height: 50, lists: [list.slice(), second.slice()] }),
     painted: () => null,
-    goTo: () => true, next: () => false, previous: () => false,
+    goTo: () => true, next: () => part === 0 && ((part = 1), true), previous: () => false,
     start() {}, pause() {}, tick() {}, key() {}, tab() {}, blur() {},
     pointer: (kind, x, y, vp) => log.push({ kind, x: (x - vp.x) / vp.width * 100, y: (y - vp.y) / vp.height * 50 }),
     frame: (took, painted) => (log.push({ frame: painted }), true),
-    audience: () => ({ place: { slide: 0, step: 1 }, now: 0, elements: [] }),
-    presenter: () => ({ place: { slide: 0, step: 1 }, next: null, now: 0, elements: [], waiting: [],
+    audience: () => ({ place: { slide: 0, step: 1, part }, now: 0, elements: [] }),
+    presenter: () => ({ place: { slide: 0, step: 1, part },
+      next: part === 0 ? { slide: 0, step: 1, part: 1 } : null, now: 0, elements: [], waiting: [],
       held: false, missed_count: 0, missed: [] }),
     checkLeaks: () => ({ hasErrors: false, diagnostics: "[]" }),
   };
@@ -99,8 +57,8 @@ const page = `<!doctype html>
   // A tick of the host's clock right away: a state that keeps the step
   // reaches the windows before they paint, and their paints still count.
   controller.tick(1);
-  // A next-step view attached after its window had its first state: the
-  // deck has no next step, so it shows nothing.
+  // A next-place view attached after its window had its first state: it
+  // shows the second page, and nothing once that page is on screen.
   setTimeout(() => {
     const next = document.getElementById("c");
     next.source = { glyphs: async () => null };
@@ -109,35 +67,8 @@ const page = `<!doctype html>
   window.test = { log, windows, controller };
 </script>`;
 
-function serve() {
-  const server = createServer((req, res) => {
-    const url = new URL(req.url, "http://127.0.0.1");
-    if (url.pathname === "/") {
-      res.writeHead(200, { "content-type": "text/html" });
-      return res.end(page);
-    }
-    const [, root, ...rest] = url.pathname.split("/");
-    const base = roots[root];
-    const file = base && normalize(join(base, ...rest));
-    if (!file || !file.startsWith(base)) {
-      res.writeHead(404);
-      return res.end();
-    }
-    try {
-      let text = readFileSync(file, "utf8");
-      if (file.endsWith(".ts")) text = stripTypeScriptTypes(text);
-      res.writeHead(200, { "content-type": "text/javascript" });
-      res.end(text);
-    } catch {
-      res.writeHead(404);
-      res.end();
-    }
-  });
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
-}
-
 test("two <folio-slide> windows stay in step", { skip: !chromium && "Playwright's Chromium is not installed" }, async () => {
-  const server = await serve();
+  const server = await serve(page);
   const browser = await chromium.launch();
   try {
     const tab = await browser.newPage();
@@ -169,6 +100,19 @@ test("two <folio-slide> windows stay in step", { skip: !chromium && "Playwright'
       assert.deepEqual(left, [255, 0, 0, 255]);
       assert.deepEqual(right, [255, 255, 255, 255]);
     }
+    // The next-place view shows the step's second page (#2044), and the next
+    // press brings it on screen in both windows.
+    const secondPage = (id) => tab.waitForFunction((id) => {
+      const canvas = document.getElementById(id).shadowRoot?.querySelector("folio-page")?.shadowRoot?.querySelector("canvas");
+      if (!canvas?.width) return false;
+      const at = (fx) => [...canvas.getContext("2d")
+        .getImageData(Math.floor(canvas.width * fx), Math.floor(canvas.height / 2), 1, 1).data].join();
+      return at(0.75) === "255,0,0,255" && at(0.25) === "255,255,255,255";
+    }, id, { timeout: 10000 });
+    await secondPage("c");
+    await tab.evaluate(() => window.test.windows.b.send({ type: "next" }));
+    await secondPage("a");
+    await secondPage("b");
     // A press on the small window at three quarters of the slide reaches the
     // core as that point of the slide.
     const box = await tab.locator("#b").boundingBox();
@@ -177,6 +121,16 @@ test("two <folio-slide> windows stay in step", { skip: !chromium && "Playwright'
     const presses = await tab.evaluate(() => window.test.log.filter((e) => e.kind));
     assert.deepEqual(presses.map((p) => p.kind), ["down", "up", "click"]);
     assert.ok(Math.abs(presses[0].x - 75) < 1 && Math.abs(presses[0].y - 25) < 1, JSON.stringify(presses[0]));
+    // Another button than the main one presses nothing (#2120): the next
+    // events are those of the click after it.
+    const point = [box.x + box.width * 0.75, box.y + box.height * 0.5];
+    await tab.mouse.click(...point, { button: "right" });
+    await tab.mouse.click(...point);
+    await tab.waitForFunction(() => window.test.log.filter((e) => e.kind).length >= 6);
+    assert.deepEqual(
+      await tab.evaluate(() => window.test.log.filter((e) => e.kind).map((e) => e.kind)),
+      ["down", "up", "click", "down", "up", "click"],
+    );
     // The presenter blanks the screen and points: both windows show it.
     await tab.evaluate(() => {
       window.test.windows.b.blank(true);
@@ -199,6 +153,83 @@ test("two <folio-slide> windows stay in step", { skip: !chromium && "Playwright'
       document.getElementById("c").shadowRoot.querySelector("folio-page").classList.contains("empty"));
     assert.equal(nextHidden, true, "the next-step view shows nothing at the deck's end");
     assert.deepEqual(problems, []);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
+/** A PNG of one green pixel. */
+function greenPng() {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type, "latin1"), Buffer.from(data)]);
+    const [length, crc] = [Buffer.alloc(4), Buffer.alloc(4)];
+    length.writeUInt32BE(data.length);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]), chunk("IDAT", deflateSync(Buffer.from([0, 0, 255, 0]))),
+    chunk("IEND", []),
+  ]);
+}
+
+const picturePage = `<!doctype html>
+${imports}
+<style>body { margin: 0 } folio-slide { width: 400px }</style>
+<folio-slide id="a"></folio-slide>
+<folio-slide id="b"></folio-slide>
+<script type="module">
+  import { SessionController, PresentWindow } from "/present/index.ts";
+  import { defineFolioSlide } from "/present/element.ts";
+  defineFolioSlide();
+  const file = Uint8Array.from(${JSON.stringify([...greenPng()])});
+  // The step without the picture; painted with it, under rectangles that move.
+  const lists = ${JSON.stringify([slideList(), slideList(0, undefined, "00000000000000aa"), slideList(50, undefined, "00000000000000aa")])}
+    .map((list) => Uint8Array.from(list));
+  let painted = null;
+  let files = 0;
+  const state = { place: { slide: 0, step: 1 }, now: 0, elements: [] };
+  const controller = new SessionController({
+    outline: () => ({}), step: () => ({ width: 100, height: 50, lists: [lists[0].slice()] }),
+    painted: () => painted, picture: () => (files++, file), tick() {}, frame: () => true,
+    audience: () => state, presenter: () => ({ ...state, next: null, waiting: [], held: false }),
+    checkLeaks: () => ({ hasErrors: false, diagnostics: "[]" }),
+  });
+  const channel = new MessageChannel();
+  controller.attachAudience(channel.port1);
+  const w = new PresentWindow(channel.port2);
+  const show = (id) => {
+    const el = document.getElementById(id);
+    el.source = { glyphs: async () => null };
+    el.presentWindow = w;
+  };
+  show("a");
+  // Two painted pages before a frame is drawn: the second draws the
+  // picture that came with the first.
+  for (const at of [1, 2]) {
+    painted = lists[at];
+    controller.tick(at);
+  }
+  // A view of the window that comes later draws what the window has.
+  setTimeout(() => show("b"), 100);
+  window.files = () => files;
+</script>`;
+
+test("a <folio-slide> draws pictures sent before", { skip: !chromium && "Playwright's Chromium is not installed" }, async () => {
+  const server = await serve(picturePage);
+  const browser = await chromium.launch();
+  try {
+    const tab = await browser.newPage();
+    await tab.goto(`http://127.0.0.1:${server.address().port}/`);
+    await tab.waitForFunction(() => ["a", "b"].every((id) => {
+      const canvas = document.getElementById(id).shadowRoot?.querySelector("folio-page").shadowRoot.querySelector("canvas");
+      if (!canvas?.width) return false;
+      const { data } = canvas.getContext("2d").getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1);
+      return data.join() === "0,255,0,255";
+    }), null, { timeout: 10000 });
+    assert.equal(await tab.evaluate(() => window.files()), 1);
   } finally {
     await browser.close();
     server.close();

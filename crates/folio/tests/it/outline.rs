@@ -2,24 +2,11 @@
 //! slides, questions and their parts, with numbers, titles and where each
 //! starts on the pages.
 
-use std::path::{Path, PathBuf};
-
 use folio::handles::Handles;
-use folio::loader::Loader;
 use folio::outline::{EntryKind, OutlineEntry, outline};
 use folio::{Name, Target, World};
 
-fn corpus(name: &str) -> World {
-    let dir: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/corpus")
-        .join(name);
-    let mut loader = Loader::new(&dir).unwrap();
-    let mut world = loader.world(World::builder()).unwrap();
-    let mut warnings = Vec::new();
-    loader.load(&mut world, &mut warnings).unwrap();
-    world.load_fonts(&dir, None).unwrap();
-    world
-}
+use super::support::{self, corpus, manifest};
 
 fn entries(world: &World, target: Target, variant: Option<&Name>) -> (Vec<OutlineEntry>, Handles) {
     let document = folio::document(world, variant).unwrap().unwrap();
@@ -71,8 +58,14 @@ fn a_paper_lists_its_questions_and_their_parts() {
         ]
     );
     assert_eq!(
-        lines.last().unwrap(),
-        "Section section - | Data and formulae"
+        &lines[lines.len() - 5..],
+        [
+            "Section section - | Data and formulae",
+            "  Section section - | Uniformly accelerated motion",
+            "  Section section - | Forces and work",
+            "  Section section - | Electricity",
+            "  Section section - | Waves",
+        ]
     );
     // Each entry names its element among the pages' handles, and where it
     // starts, in document order.
@@ -125,19 +118,16 @@ fn a_deck_lists_its_sections_and_slides() {
 
 #[test]
 fn headings_nest_by_level_with_their_numbers() {
-    let mut world = World::new(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nstyles = [\"s.fsty\"]\n",
-    )
-    .unwrap();
-    world
-        .set_source("s.fsty", "heading { numbering: \"1.1\"; }\n")
-        .unwrap();
-    world
-        .set_source(
-            "main.fol",
-            "= Forces\n\nText.\n\n== Weight\n\nMore.\n\n= Energy\n\nEnd.\n",
-        )
-        .unwrap();
+    let world = support::world(
+        manifest!("styles = [\"s.fsty\"]\n"),
+        &[
+            ("s.fsty", "heading { numbering: \"1.1\"; }\n"),
+            (
+                "main.fol",
+                "= Forces\n\nText.\n\n== Weight\n\nMore.\n\n= Energy\n\nEnd.\n",
+            ),
+        ],
+    );
     let (entries, _) = entries(&world, Target::Pdf, None);
     assert_eq!(
         brief(&entries),
@@ -209,4 +199,27 @@ fn a_title_never_shows_what_the_build_leaves_out() {
         2,
         "the mark scheme's own section is listed there only: {out:#?}"
     );
+}
+
+/// A title's quotation marks are those its heading shows on the page, after
+/// a formula too (D-1853-1).
+#[test]
+fn a_title_quotes_a_formula_as_its_heading_does() {
+    let source = "On \"the $x$\" and '$y$'";
+    for (lang, source, title) in [
+        ("en", source, "On “the x” and ‘y’"),
+        ("pl", source, "On „the x” and ‚y’"),
+        ("en", "Of $x$ #h(1em) \"law\"", "Of x “law”"),
+    ] {
+        let mut world = World::new(&format!(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+             lang = \"{lang}\"\n"
+        ))
+        .unwrap();
+        world
+            .set_source("main.fol", &format!("= {source}\n\nText.\n"))
+            .unwrap();
+        let (entries, _) = entries(&world, Target::Pdf, None);
+        assert_eq!(entries[0].title, title);
+    }
 }

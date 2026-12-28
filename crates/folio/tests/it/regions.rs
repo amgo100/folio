@@ -3,23 +3,17 @@
 //! them, with an element broken across pages as slices of one.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
 
-use folio::loader::Loader;
 use folio::regions::element_regions;
 use folio::style::{NodeName, StyledNode};
 use folio::{Name, Target, World};
 use folio_component::Location;
 
+use super::support;
+
 /// The acceptance exam, read as `folio build` reads it.
 fn acceptance() -> World {
-    let dir: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/acceptance");
-    let mut loader = Loader::new(&dir).unwrap();
-    let mut world = loader.world(World::builder()).unwrap();
-    let mut warnings = Vec::new();
-    loader.load(&mut world, &mut warnings).unwrap();
-    world.load_fonts(&dir, None).unwrap();
-    world
+    support::corpus("acceptance")
 }
 
 /// The locations of the instances of the elements `names` in the

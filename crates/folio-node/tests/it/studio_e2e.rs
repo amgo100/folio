@@ -16,7 +16,7 @@ fn repository() -> PathBuf {
 #[test]
 fn studio_passes_its_end_to_end_tests() {
     let root = repository();
-    let skip = |why: &str| eprintln!("{why}: Studio's end-to-end tests are skipped");
+    let skip = |why: &str| crate::skip_studio(why, "Studio's end-to-end tests are skipped");
     let Some(addon) = crate::node::addon() else {
         return skip("the addon was not built beside the tests");
     };
@@ -47,6 +47,7 @@ fn studio_passes_its_end_to_end_tests() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let copy = dir.path().join("folio.node");
     std::fs::copy(&addon, &copy).expect("the addon copies");
+    let _screen = crate::studio_screen();
     let output = command
         .current_dir(&root)
         // One file at a time: each starts its own Studio.

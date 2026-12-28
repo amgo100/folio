@@ -5,6 +5,8 @@ use std::fmt::{self, Debug, Display, Formatter};
 
 use ecow::EcoString;
 
+use crate::paragraph::OBJECT;
+
 /// A BCP 47 language tag, such as `en`, `pl` or `en-GB`.
 ///
 /// Tags compare without regard to case, as BCP 47 says: the tag is stored
@@ -157,11 +159,13 @@ impl Quotes {
     /// The mark for a quote in markup, given the character before it and
     /// the one after it: an apostrophe for `'` between two letters, an
     /// opening mark at the start, after a space or an opening bracket, dash
-    /// or quotation mark, and a closing mark otherwise.
+    /// or quotation mark, and a closing mark otherwise. An object of the
+    /// line, such as a formula, is before a mark as a letter is: the mark
+    /// after it closes.
     pub fn mark(&self, double: bool, before: Option<char>, after: Option<char>) -> char {
         let (open, close) = if double { self.double } else { self.single };
         if !double
-            && before.is_some_and(char::is_alphanumeric)
+            && before.is_some_and(|c| c.is_alphanumeric() || c == OBJECT)
             && after.is_some_and(char::is_alphabetic)
         {
             return '’';
@@ -170,18 +174,93 @@ impl Quotes {
             None => true,
             Some(c) => {
                 c.is_whitespace()
-                    || matches!(c, '(' | '[' | '{' | '\u{FFFC}' | '–' | '—' | '-' | '/')
+                    || matches!(c, '(' | '[' | '{' | '–' | '—' | '-' | '/')
                     || c == open
-                    || is_opening_quote(c)
+                    || self.opens_quotation(c)
             }
         };
         if opens { open } else { close }
     }
+
+    /// Whether a character is an opening quotation mark in some language,
+    /// and not one that closes in this one, as `“` does in German.
+    fn opens_quotation(&self, c: char) -> bool {
+        matches!(c, '“' | '‘' | '„' | '‚' | '«') && c != self.double.1 && c != self.single.1
+    }
 }
 
-/// Whether a character is an opening quotation mark in some language.
-fn is_opening_quote(c: char) -> bool {
-    matches!(c, '“' | '‘' | '„' | '‚' | '«')
+/// Chooses the quotation marks of a text that is read piece by piece, by
+/// the characters around each ([`Quotes::mark`]). A mark waits for the
+/// character after it: each method gives the mark that waited, if any,
+/// which stands before what the method is told of.
+#[derive(Debug, Clone, Default)]
+pub struct QuoteReader {
+    /// The character read last; `None` at a start.
+    last: Option<char>,
+    /// The mark that waits.
+    waiting: Option<Waiting>,
+}
+
+/// A quotation mark that waits for the character after it.
+#[derive(Debug, Clone)]
+struct Waiting {
+    quotes: Quotes,
+    double: bool,
+    before: Option<char>,
+}
+
+impl QuoteReader {
+    /// Reads a quotation mark of markup, in a language's marks.
+    pub fn quote(&mut self, quotes: Quotes, double: bool) -> Option<char> {
+        let mark = self.settle(None);
+        self.waiting = Some(Waiting {
+            quotes,
+            double,
+            before: self.last,
+        });
+        mark
+    }
+
+    /// Reads text.
+    pub fn text(&mut self, text: &str) -> Option<char> {
+        let mark = self.settle(Some(text.chars().next()?));
+        self.last = text.chars().next_back();
+        mark
+    }
+
+    /// Reads an object of the line, such as a formula or an image.
+    pub fn object(&mut self) -> Option<char> {
+        let mark = self.settle(Some(OBJECT));
+        self.last = Some(OBJECT);
+        mark
+    }
+
+    /// Reads the anchor of a note: what follows it reads as if it did not
+    /// stand there (SPEC §7.2, D-1833-1).
+    pub fn anchor(&mut self) -> Option<char> {
+        self.settle(Some(OBJECT))
+    }
+
+    /// Leaves the line at the anchor of a note to read the note, a text of
+    /// its own; gives the line's state too, to go on with after it.
+    pub fn aside(&mut self) -> (Option<char>, Self) {
+        let mark = self.anchor();
+        (mark, std::mem::take(self))
+    }
+
+    /// Ends the text; what is read next starts another.
+    pub fn end(&mut self) -> Option<char> {
+        let mark = self.settle(None);
+        self.last = None;
+        mark
+    }
+
+    fn settle(&mut self, after: Option<char>) -> Option<char> {
+        let waiting = self.waiting.take()?;
+        let mark = waiting.quotes.mark(waiting.double, waiting.before, after);
+        self.last = Some(mark);
+        Some(mark)
+    }
 }
 
 /// A language's hyphenation patterns, with the fewest letters a
@@ -250,6 +329,19 @@ mod tests {
         assert_eq!(en.mark(false, Some('“'), Some('a')), '‘');
         assert_eq!(en.mark(false, Some('n'), Some('t')), '’');
         assert_eq!(en.mark(false, Some('s'), Some(' ')), '’');
+        // Straight after an opening bracket or dash.
+        assert_eq!(en.mark(true, Some('('), Some(OBJECT)), '“');
+        assert_eq!(pl.mark(true, Some('—'), Some('a')), '„');
+        // After a formula, an image or another object.
+        assert_eq!(en.mark(true, Some(OBJECT), Some(' ')), '”');
+        assert_eq!(en.mark(false, Some(OBJECT), Some('"')), '’');
+        assert_eq!(pl.mark(true, Some(OBJECT), None), '”');
+        // One quotation closed inside another.
+        assert_eq!(en.mark(true, Some('’'), None), '”');
+        let de = Lang::new("de").unwrap().quotes();
+        assert_eq!(de.mark(true, Some('‘'), None), '“');
+        assert_eq!(de.mark(true, Some('‚'), None), '„');
+        assert_eq!(de.mark(false, Some(OBJECT), Some('s')), '’');
     }
 
     #[test]

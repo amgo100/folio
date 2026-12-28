@@ -45,9 +45,9 @@
                   <wp:posOffset>3276000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>282810</wp:posOffset>
+                  <wp:posOffset>336032</wp:posOffset>
                 </wp:positionV>
-                <wp:extent cx="1440000" cy="1388970"/>
+                <wp:extent cx="1440000" cy="1482474"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
                 <wp:wrapSquare wrapText="bothSides"/>
                 <wp:docPr descr="" id="1" name="project.equipment"/>
@@ -59,7 +59,7 @@
                       <wps:spPr>
                         <a:xfrm>
                           <a:off x="0" y="0"/>
-                          <a:ext cx="1440000" cy="1388970"/>
+                          <a:ext cx="1440000" cy="1482474"/>
                         </a:xfrm>
                         <a:prstGeom prst="rect">
                           <a:avLst/>
@@ -86,7 +86,10 @@
                                 <w:ilvl w:val="0"/>
                                 <w:numId w:val="2"/>
                               </w:numPr>
-                              <w:ind w:hanging="360" w:left="470"/>
+                              <w:tabs>
+                                <w:tab w:pos="256" w:val="left"/>
+                              </w:tabs>
+                              <w:ind w:hanging="513" w:left="623"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">a stand and clamp</w:t>
@@ -99,7 +102,10 @@
                                 <w:ilvl w:val="0"/>
                                 <w:numId w:val="3"/>
                               </w:numPr>
-                              <w:ind w:hanging="360" w:left="470"/>
+                              <w:tabs>
+                                <w:tab w:pos="256" w:val="left"/>
+                              </w:tabs>
+                              <w:ind w:hanging="513" w:left="623"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">a bob on 1.5 m of thread</w:t>
@@ -112,7 +118,10 @@
                                 <w:ilvl w:val="0"/>
                                 <w:numId w:val="4"/>
                               </w:numPr>
-                              <w:ind w:hanging="360" w:left="470"/>
+                              <w:tabs>
+                                <w:tab w:pos="256" w:val="left"/>
+                              </w:tabs>
+                              <w:ind w:hanging="513" w:left="623"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">a stopwatch</w:t>
@@ -149,7 +158,7 @@
                   <wp:posOffset>3276000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>1277327</wp:posOffset>
+                  <wp:posOffset>1370800</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="415374"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -202,6 +211,32 @@
     </w:p>
     <w:p>
       <w:r>
+        <w:t xml:space="preserve">Time twenty swings, and divide by twenty for the period. Repeat for five lengths between 0.4 m and 1.4 m, as in </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;swing&quot; </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Figure 1</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, and record each length with its period in a table.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading2"/>
+      </w:pPr>
+      <w:r>
         <mc:AlternateContent>
           <mc:Choice Requires="wps">
             <w:drawing>
@@ -211,7 +246,7 @@
                   <wp:posOffset>3276000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>900875</wp:posOffset>
+                  <wp:posOffset>253640</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="239008"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -308,32 +343,6 @@
         </mc:AlternateContent>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Time twenty swings, and divide by twenty for the period. Repeat for five lengths between 0.4 m and 1.4 m, as in </w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;swing&quot; </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">Figure 1</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">, and record each length with its period in a table.</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Heading2"/>
-      </w:pPr>
-      <w:r>
         <w:t xml:space="preserve">Analysis</w:t>
       </w:r>
     </w:p>
@@ -348,7 +357,7 @@
                   <wp:posOffset>3276000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>126640</wp:posOffset>
+                  <wp:posOffset>177923</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="1250795"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -468,9 +477,9 @@
                   <wp:posOffset>3276000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>103081</wp:posOffset>
+                  <wp:posOffset>186114</wp:posOffset>
                 </wp:positionV>
-                <wp:extent cx="1440000" cy="1139961"/>
+                <wp:extent cx="1440000" cy="1233465"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
                 <wp:wrapSquare wrapText="bothSides"/>
                 <wp:docPr descr="" id="6" name="project.equipment"/>
@@ -482,7 +491,7 @@
                       <wps:spPr>
                         <a:xfrm>
                           <a:off x="0" y="0"/>
-                          <a:ext cx="1440000" cy="1139961"/>
+                          <a:ext cx="1440000" cy="1233465"/>
                         </a:xfrm>
                         <a:prstGeom prst="rect">
                           <a:avLst/>
@@ -509,7 +518,10 @@
                                 <w:ilvl w:val="0"/>
                                 <w:numId w:val="5"/>
                               </w:numPr>
-                              <w:ind w:hanging="360" w:left="470"/>
+                              <w:tabs>
+                                <w:tab w:pos="256" w:val="left"/>
+                              </w:tabs>
+                              <w:ind w:hanging="513" w:left="623"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">graph paper</w:t>
@@ -522,7 +534,10 @@
                                 <w:ilvl w:val="0"/>
                                 <w:numId w:val="6"/>
                               </w:numPr>
-                              <w:ind w:hanging="360" w:left="470"/>
+                              <w:tabs>
+                                <w:tab w:pos="256" w:val="left"/>
+                              </w:tabs>
+                              <w:ind w:hanging="513" w:left="623"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">a sharp pencil and a ruler</w:t>
@@ -644,9 +659,9 @@
     <w:pPr>
       <w:pBdr>
         <w:top w:color="000000" w:space="12" w:sz="4" w:val="single"/>
-        <w:left w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:left w:color="000000" w:space="3" w:sz="4" w:val="single"/>
         <w:bottom w:color="000000" w:space="6" w:sz="4" w:val="single"/>
-        <w:right w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:right w:color="000000" w:space="3" w:sz="4" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="F3F5F8" w:val="clear"/>
       <w:spacing w:after="86" w:before="0" w:line="366" w:lineRule="auto"/>
@@ -665,9 +680,9 @@
     <w:pPr>
       <w:pBdr>
         <w:top w:color="000000" w:space="12" w:sz="4" w:val="single"/>
-        <w:left w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:left w:color="000000" w:space="3" w:sz="4" w:val="single"/>
         <w:bottom w:color="000000" w:space="6" w:sz="4" w:val="single"/>
-        <w:right w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:right w:color="000000" w:space="3" w:sz="4" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="F3F5F8" w:val="clear"/>
       <w:spacing w:after="34" w:before="86" w:line="366" w:lineRule="auto"/>
@@ -686,9 +701,9 @@
     <w:pPr>
       <w:pBdr>
         <w:top w:color="000000" w:space="12" w:sz="4" w:val="single"/>
-        <w:left w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:left w:color="000000" w:space="3" w:sz="4" w:val="single"/>
         <w:bottom w:color="000000" w:space="6" w:sz="4" w:val="single"/>
-        <w:right w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:right w:color="000000" w:space="3" w:sz="4" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="F3F5F8" w:val="clear"/>
       <w:spacing w:after="34" w:before="34" w:line="366" w:lineRule="auto"/>
@@ -707,9 +722,9 @@
     <w:pPr>
       <w:pBdr>
         <w:top w:color="000000" w:space="12" w:sz="4" w:val="single"/>
-        <w:left w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:left w:color="000000" w:space="3" w:sz="4" w:val="single"/>
         <w:bottom w:color="000000" w:space="6" w:sz="4" w:val="single"/>
-        <w:right w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:right w:color="000000" w:space="3" w:sz="4" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="F3F5F8" w:val="clear"/>
       <w:spacing w:after="0" w:before="34" w:line="366" w:lineRule="auto"/>
@@ -927,8 +942,8 @@
     <w:name w:val="Bulleted list"/>
     <w:lvl w:ilvl="0">
       <w:start w:val="1"/>
-      <w:numFmt w:val="bullet"/>
-      <w:lvlText w:val="•"/>
+      <w:numFmt w:val="decimal"/>
+      <w:lvlText w:val="&#9;•"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>
   </w:abstractNum>
@@ -967,6 +982,6 @@
   </w:num>
 </w:numbering>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-4166 bytes, sha256 0fc615f834993056c2a5f946d82589c32bac7de0a82978248162960f2e0700f3
+1642 bytes, sha256 e4fbbdcedf5520c0566206c3069076deb3042a4d604a8eccf60dadb79389f789
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 692 bytes, sha256 318af0a163cc263a656a020a241ae2ea5b4b94c27ba857f3d3b7563faebe35ea

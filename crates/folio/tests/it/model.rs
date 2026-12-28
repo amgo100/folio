@@ -5,33 +5,21 @@ use ecow::EcoVec;
 use folio::diag;
 use folio::eval::Value;
 use folio::model::Document;
-use folio::{Name, Registry, Target, World};
+use folio::{Registry, Target, World};
 use folio_component::{
     Body, Component, ComponentManifest, ComponentName, ContentKind, CounterDecl, Declarations,
     ElementKind, ElementSchema, FieldDecl, FieldType, LocaleString, SlotDecl,
 };
 
-const MANIFEST: &str = "\
-[components]
-exam = {}
-units = {}
+use super::support::manifest;
 
-[project]
-entry = \"main.fol\"
-edition = \"2027\"
-compiler = \"0.0.0\"
-styles = [\"page.fsty\"]
+use super::support::name;
 
-[variants.exam]
-targets = [\"pdf\"]
-
-[variants.markscheme]
-targets = [\"pdf\"]
-";
-
-fn name(text: &str) -> Name {
-    Name::new(text).unwrap()
-}
+const MANIFEST: &str = manifest!(
+    "[components]\nexam = {}\nunits = {}\n\n",
+    "styles = [\"page.fsty\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n\
+     [variants.markscheme]\ntargets = [\"pdf\"]\n"
+);
 
 /// A test stand-in for the exam component (SPEC §13.1), and an element with
 /// slots (SPEC §4.3).
@@ -617,8 +605,8 @@ fn schema_violations() {
             "error: `override` takes a dictionary of properties, such as `(space-before: 24pt)`",
         ),
         (
-            "#image(\"missing.svg\")",
-            "error: file `missing.svg` not found",
+            "#icon(\"missing.svg\")",
+            "error[missing-image]: file `missing.svg` not found",
         ),
         (
             "#image(\"../x.svg\")",

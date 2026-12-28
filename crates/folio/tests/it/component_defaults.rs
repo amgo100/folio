@@ -2,11 +2,13 @@
 
 use ecow::EcoVec;
 use folio::style::{NodeName, Styled, StyledNode};
-use folio::{Name, Registry, Target, World};
+use folio::{Registry, Target, World};
 use folio_component::{
     Abs, Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
     ElementSchema, PropertyDecl, PropertyType, Value,
 };
+
+use super::support::{self, name, pt};
 
 const MANIFEST: &str = r#"
 [components]
@@ -25,10 +27,6 @@ targets = ["pdf"]
 [variants.markscheme]
 targets = ["pdf"]
 "#;
-
-fn name(text: &str) -> Name {
-    Name::new(text).unwrap()
-}
 
 /// A component with an element `item` and a property `gap`, which another
 /// component also has, and a default stylesheet.
@@ -114,10 +112,6 @@ fn first<'a>(styled: &'a Styled, element: &str) -> &'a StyledNode {
 fn get(styled: &Styled, element: &str, property: &str) -> Value {
     let node = first(styled, element);
     styled.value(node, property).cloned().unwrap_or(Value::None)
-}
-
-fn pt(value: f64) -> Value {
-    Value::Length(Abs::pt(value))
 }
 
 #[test]
@@ -323,9 +317,10 @@ fn errors_in_a_component_sheet_name_the_component() {
 /// its own, builds without errors (#386).
 #[test]
 fn first_party_component_sheets_conform() {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fol", "Text.\n").unwrap();
-    world.set_source("styles/main.fsty", "").unwrap();
+    let world = support::world(
+        MANIFEST,
+        &[("main.fol", "Text.\n"), ("styles/main.fsty", "")],
+    );
     let compiled = folio::compile(&world, Target::Pdf, Some(&name("exam"))).unwrap();
     let errors: Vec<_> = compiled
         .diagnostics

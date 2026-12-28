@@ -214,10 +214,22 @@ impl Lines<String> {
         let start_utf16 = self.byte_to_utf16(start_byte).unwrap();
         let line = self.byte_to_line(start_byte).unwrap();
 
+        // Update the text itself. Where it is shared, as when a world holds
+        // the source that is typed into, the new text is copied together
+        // once: a clone has no room to grow and would be copied again.
+        if let Some(inner) = Arc::get_mut(&mut self.0) {
+            inner.text.replace_range(replace, with);
+        } else {
+            let old = self.text();
+            let len = old.len() - old[replace.clone()].len() + with.len();
+            let mut text = String::with_capacity(len);
+            text.push_str(&old[..replace.start]);
+            text.push_str(with);
+            text.push_str(&old[replace.end..]);
+            let lines = self.0.lines.clone();
+            self.0 = Arc::new(LinesInner { lines, text });
+        }
         let inner = Arc::make_mut(&mut self.0);
-
-        // Update the text itself.
-        inner.text.replace_range(replace.clone(), with);
 
         // Keep the line starts before the edit (line 0 always starts at 0).
         // Whether a line starts at the edit itself depends on the new text:
@@ -416,6 +428,15 @@ mod tests {
             edited.edit(range.clone(), with);
             assert_eq!(edited.text(), reference.text());
             assert_eq!(edited.0.lines, reference.0.lines);
+
+            // Text that is shared is copied, and the copy it is shared with
+            // stays as it is.
+            let shared = Lines::new(prev.to_string());
+            let mut edited = shared.clone();
+            edited.edit(range.clone(), with);
+            assert_eq!(edited.text(), reference.text());
+            assert_eq!(edited.0.lines, reference.0.lines);
+            assert_eq!(shared.text(), prev);
 
             let mut replaced = Lines::new(prev.to_string());
             replaced.replace(&{

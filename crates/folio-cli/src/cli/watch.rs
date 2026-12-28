@@ -29,8 +29,9 @@ use folio::{Date, Diagnostic, FileRead, Manifest, World};
 use folio_preview::{Event, Options, Outputs, Preview};
 use semver::Version;
 
-use super::build::{Written, build_name_text, declares, error, print, try_write};
-use super::{Color, FAILURE, parse_date, project, toolchain};
+use super::build::{Written, build_name_text, error, print, refuse, try_write};
+use super::project::{self, Served};
+use super::{Color, FAILURE, parse_date, toolchain};
 
 /// The arguments of `folio watch`.
 #[derive(Debug, Args)]
@@ -45,6 +46,12 @@ pub(crate) struct WatchArgs {
     /// Spelled as for `folio build` and `folio check`
     #[arg(long = "versions", value_name = "VERSION")]
     version: Option<String>,
+
+    /// The content file to build, in place of `project.entry` of
+    /// folio.toml: one document of a project that holds several, such as
+    /// lessons/forces/slides.fol
+    #[arg(long, value_name = "FILE")]
+    entry: Option<String>,
 
     /// The project directory, which holds folio.toml [default: the current
     /// directory or the nearest one above it that holds folio.toml]
@@ -83,27 +90,24 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
         print(&TextFiles::new(), &[error(message)], color);
         ExitCode::from(FAILURE)
     };
-    let root = match project::find_root(args.root.as_deref()) {
-        Ok(root) => root,
-        Err(message) => return fail(message),
-    };
     let current = args.compiler.is_some();
-    let Ok(pin) = check_pin(&root, current, color) else {
-        return ExitCode::from(FAILURE);
+    let served = project::serve(
+        args.root.as_deref(),
+        args.entry.as_deref(),
+        current,
+        args.variant.as_slice(),
+        args.version.as_slice(),
+        |warning| print(&warning.files, &warning.diagnostics, color),
+    );
+    let Served { root, entry, pin } = match served {
+        Ok(served) => served,
+        Err(errors) => return refuse(&errors, color),
     };
-    // A variant or version the manifest does not declare is an error, as
-    // for `folio build`. A manifest with errors is the preview's to report.
-    if let Ok(text) = std::fs::read_to_string(root.join(project::MANIFEST))
-        && let Ok(manifest) = Manifest::parse(&text, World::MANIFEST)
-        && let Err(error) = declares(&manifest, args.variant.as_slice(), args.version.as_slice())
-    {
-        print(&TextFiles::new(), &[error], color);
-        return ExitCode::from(FAILURE);
-    }
     // Whether writing has stopped; held while a revision's outputs are
     // checked and written, since quiet revisions write on threads that may
     // overlap.
     let stopped = Mutex::new(false);
+    let pin = Mutex::new(pin);
     // The revision whose outputs were last handed over, with the builds
     // whose outputs could not be written.
     let failed: Mutex<Option<(u64, HashMap<String, String>)>> = Mutex::new(None);
@@ -112,6 +116,7 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
     let mut options = Options::new(&root)
         .port(args.port)
         .today(args.today)
+        .entry(entry)
         .on_event({
             let shown = shown.clone();
             move |event| updated(event, &shown, color)
@@ -128,7 +133,8 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
                 if *stopped {
                     return;
                 }
-                if !current && pin_changed(&root, pin.as_ref(), color) {
+                let mut pin = pin.lock().unwrap_or_else(|e| e.into_inner());
+                if !current && pin_changed(&root, &mut pin, color) {
                     *stopped = true;
                     return;
                 }
@@ -164,34 +170,12 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
     }
 }
 
-/// Checks the compiler version that the manifest pins, as `folio build`
-/// does when it runs the build itself (`toolchain::check`), and prints the
-/// result. It is an error, `Err`, for another pin without `--compiler
-/// current`, which `folio` hands to the pinned version when it is
-/// installed. Otherwise returns the pin, or `None` for a manifest without a
-/// valid one, which the preview reports.
-fn check_pin(root: &Path, current: bool, color: bool) -> Result<Option<Version>, ()> {
-    let Ok(text) = std::fs::read_to_string(root.join(project::MANIFEST)) else {
-        return Ok(None);
-    };
-    let Some(pin) = Manifest::compiler_pin(&text, World::MANIFEST) else {
-        return Ok(None);
-    };
-    if let Some(diagnostic) = toolchain::check_version(&pin, current) {
-        let failed = diagnostic.is_error();
-        let mut files = TextFiles::new();
-        files.insert(World::MANIFEST, project::MANIFEST, text);
-        print(&files, &[diagnostic], color);
-        if failed {
-            return Err(());
-        }
-    }
-    Ok(Some(pin.v))
-}
-
 /// Whether the manifest on disk pins another compiler version than it did
 /// when the command started (or, without a valid pin then, another than this
 /// version); if so, prints an error that the outputs are no longer written.
+/// A pin moved to a pre-release stops nothing: it becomes `started`, with
+/// the warning of `folio build` once (D-2029-1), unless the toolchain cache
+/// holds that version, to which `folio build` would hand over.
 /// A manifest without a valid pin has not changed it: the preview keeps the
 /// last valid manifest and reports the new one's errors.
 ///
@@ -199,18 +183,23 @@ fn check_pin(root: &Path, current: bool, color: bool) -> Result<Option<Version>,
 /// outputs were compiled with: what matters is that the project no longer
 /// asks for this version, and writing stops at the first revision that
 /// sees so.
-fn pin_changed(root: &Path, started: Option<&Version>, color: bool) -> bool {
+fn pin_changed(root: &Path, started: &mut Option<Version>, color: bool) -> bool {
     let Ok(text) = std::fs::read_to_string(root.join(project::MANIFEST)) else {
         return false;
     };
     let Some(pin) = Manifest::compiler_pin(&text, World::MANIFEST) else {
         return false;
     };
-    let unchanged = match started {
-        Some(started) => *started == pin.v,
-        None => pin.v.to_string() == folio::VERSION,
-    };
-    if unchanged {
+    if started.as_ref() == Some(&pin.v) || pin.v.to_string() == folio::VERSION {
+        return false;
+    }
+    let mut files = TextFiles::new();
+    files.insert(World::MANIFEST, project::MANIFEST, text);
+    if !toolchain::is_installed(&pin.v)
+        && let Some(warning) = folio::pin::prerelease_warning(&pin)
+    {
+        print(&files, &[warning], color);
+        *started = Some(pin.v);
         return false;
     }
     let error = Diagnostic::error(
@@ -236,8 +225,6 @@ fn pin_changed(root: &Path, started: Option<&Version>, color: bool) -> bool {
             pin.v
         ),
     });
-    let mut files = TextFiles::new();
-    files.insert(World::MANIFEST, project::MANIFEST, text);
     print(&files, &[error], color);
     true
 }

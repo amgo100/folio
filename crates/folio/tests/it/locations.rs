@@ -8,18 +8,16 @@ use folio::model::Document;
 use folio::style::{NodeName, Styled, StyledNode};
 use folio::{Fragment, FragmentItem, Target, TextFlow, World};
 
+use super::support::{self, manifest};
+
 const STYLE: &str = "doc { font: \"Source Serif 4\"; }\n\
                      heading { font-size: 20pt; }\n\
                      paragraph { color: #c00; }\n\
                      strong { font-weight: bold; }\n";
 
 fn world(text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_source("styles/main.fsty", STYLE).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n");
+    support::world(manifest, &[("styles/main.fsty", STYLE), ("main.fol", text)])
 }
 
 fn document(world: &World) -> Document {
@@ -322,10 +320,7 @@ fn grouped(text: &str) -> World {
                     [variants.markscheme]\ntargets = [\"pdf\"]\n\n\
                     [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
                     shared-counters = [\"heading\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_source("styles/main.fsty", STYLE).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(manifest, &[("styles/main.fsty", STYLE), ("main.fol", text)])
 }
 
 const BANK: &str = "#let bank = ((t: \"Forces\", hidden: false), \
@@ -397,6 +392,23 @@ fn a_loop_over_different_items_is_an_error() {
          .map(q => [*#q.t*\n\n]).join()\n"
     ));
     assert!(loop_errors(&world, "exam").is_empty());
+}
+
+/// Items that are long strings alike but at their ends are told apart, in
+/// each of the loops (#1802).
+#[test]
+fn a_loop_over_long_texts_in_another_order_is_an_error() {
+    for makes in [
+        "#for t in texts [= #t.slice(3000)\n\n]\n",
+        "#texts.map(t => [= #t.slice(3000)\n\n]).join()\n",
+        "#texts.fold([], (all, t) => all + [= #t.slice(3000)\n\n])\n",
+    ] {
+        let world = grouped(&format!(
+            "#let start = \"x\" * 3000\n#let texts = (start + \"a\", start + \"b\")\n\
+             #if variant == \"markscheme\" {{ texts = texts.rev() }}\n{makes}"
+        ));
+        assert_eq!(loop_errors(&world, "exam").len(), 1, "{makes}");
+    }
 }
 
 #[test]

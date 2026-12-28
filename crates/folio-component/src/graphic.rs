@@ -289,6 +289,13 @@ pub struct Graphic {
     /// fall on the squares of graph paper: `width`, `height` and `aspect`
     /// do not size it (SPEC §9.2). `None`, the default, for one they size.
     pub unit: Option<(Abs, Abs)>,
+    /// Its own centre, in its coordinates, which `align: center` puts in
+    /// the middle of its line and `align-point: center` level with the text
+    /// (SPEC §7.1). `None`, the default: the middle of its box.
+    pub center: Option<(f64, f64)>,
+    /// The height, in its coordinates, that stands on the baseline of its
+    /// line (SPEC §7.1). `None`, the default: its foot.
+    pub baseline: Option<f64>,
 }
 
 impl Graphic {
@@ -306,6 +313,16 @@ impl Graphic {
     /// page and one along `y` is `y` long, both above zero.
     pub fn set_unit(&mut self, x: Abs, y: Abs) {
         self.unit = Some((x, y));
+    }
+
+    /// Gives it a centre of its own at `(x, y)`.
+    pub fn set_center(&mut self, x: f64, y: f64) {
+        self.center = Some((x, y));
+    }
+
+    /// Gives it a baseline of its own at the height `y`.
+    pub fn set_baseline(&mut self, y: f64) {
+        self.baseline = Some(y);
     }
 
     /// Reports a problem at child `within`, or at the instance.
@@ -371,6 +388,13 @@ pub struct GraphicItem {
     /// drawing that `legend-position` names. `false` by default; any other
     /// primitive marked so is drawn as an ordinary one, with a warning.
     pub legend: bool,
+    /// Whether it is drawn over the drawing's other primitives, wherever it
+    /// stands among them, as the points of a data series are over every
+    /// line of a plot: those on top are drawn after the others, in their
+    /// order, and only legends ([`Self::legend`]) after them. Its place in
+    /// the document, by which selectors count (`:nth`), stays.
+    /// For a group, all it holds is on top. `false` by default.
+    pub on_top: bool,
     /// The primitive.
     pub primitive: Primitive,
 }
@@ -387,6 +411,7 @@ impl GraphicItem {
             minor_ticks: EcoVec::new(),
             side: None,
             legend: false,
+            on_top: false,
             primitive,
         }
     }
@@ -401,6 +426,12 @@ impl GraphicItem {
     /// sample primitive and a label.
     pub fn legend(mut self) -> Self {
         self.legend = true;
+        self
+    }
+
+    /// The same, drawn over the drawing's other primitives.
+    pub fn on_top(mut self) -> Self {
+        self.on_top = true;
         self
     }
 

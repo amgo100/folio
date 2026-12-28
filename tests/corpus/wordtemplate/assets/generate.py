@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Writes `school.dotx`, the Word template of the `wordtemplate` corpus
-project (SPEC §11.2, `docx-template`, issue #111).
+"""Writes `school.dotx` and `pictures.dotx`, the Word templates of the
+`wordtemplate` corpus project (SPEC §11.2, `docx-template`, issue #111).
 
 A hand-made template of a made-up school, in the form Word writes one: its
 own styles (some named as the project's export names are, in another case
 and under other ids), a theme, a bulleted list, Letter pages with a header,
 a first-page header with a small picture, and a footer with the page
-number. Standard library only; the zip entries are stored, with fixed
+number. `pictures.dotx` is the same template with a picture for the bullet
+of its list and pictures in its theme's fills (issue #1855), which its
+numbering and theme parts name. Standard library only; the zip entries are stored, with fixed
 timestamps and order, so running the script again gives the same bytes:
 
     python3 tests/corpus/wordtemplate/assets/generate.py
@@ -283,16 +285,73 @@ PARTS: dict[str, str | bytes] = {
     "word/media/crest.png": png(8, 8, (0x1F, 0x38, 0x64)),
 }
 
+VML = "urn:schemas-microsoft-com:vml"
+OFFICE = "urn:schemas-microsoft-com:office:office"
+# Two picture bullets, as Word writes one, in VML, and as a drawing, which
+# the schema allows too. The list's first level shows the first and its
+# second level the other.
+BULLETS = (
+    '<w:numPicBullet w:numPicBulletId="0"><w:pict>'
+    '<v:shape id="_x0000_i1025" style="width:9pt;height:9pt" o:bullet="t">'
+    '<v:imagedata r:id="rId1" o:title="tick"/></v:shape></w:pict></w:numPicBullet>'
+    '<w:numPicBullet w:numPicBulletId="1">'
+    + LOGO.removeprefix("<w:r>").removesuffix("</w:r>").replace("rId1", "rId2")
+    + "</w:numPicBullet>"
+)
+PICTURE_NUMBERING = (
+    f'{DECL}<w:numbering xmlns:w="{W}" xmlns:r="{R}" xmlns:v="{VML}" xmlns:o="{OFFICE}"'
+    f' xmlns:wp="{WP}" xmlns:a="{A}" xmlns:pic="{PIC}">{BULLETS}'
+    '<w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/>'
+    + "".join(
+        f'<w:lvl w:ilvl="{level}"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/>'
+        f'<w:lvlPicBulletId w:val="{level}"/><w:lvlJc w:val="left"/>'
+        f'<w:pPr><w:ind w:left="{360 * (level + 1)}" w:hanging="360"/></w:pPr></w:lvl>'
+        for level in (0, 1)
+    )
+    + "</w:abstractNum>"
+    '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>'
+    "</w:numbering>"
+)
+PICTURE_FILL = (
+    f'<a:blipFill rotWithShape="1"><a:blip xmlns:r="{R}" r:embed="rId1"/>'
+    '<a:tile tx="0" ty="0" sx="100000" sy="100000" flip="none" algn="tl"/></a:blipFill>'
+)
+PICTURE_THEME = THEME.replace(
+    f"<a:bgFillStyleLst>{FILL * 3}", f"<a:bgFillStyleLst>{FILL * 2}{PICTURE_FILL}"
+)
+PICTURES: dict[str, str | bytes] = {
+    **PARTS,
+    "word/numbering.xml": PICTURE_NUMBERING,
+    # The drawn bullet is the crest, which the first page's header shows.
+    "word/_rels/numbering.xml.rels": rels(
+        [
+            ("rId1", f"{R}/image", "media/tick.png"),
+            ("rId2", f"{R}/image", "media/crest.png"),
+        ]
+    ),
+    "word/media/tick.png": png(6, 6, (0x54, 0x82, 0x35)),
+    "word/theme/theme1.xml": PICTURE_THEME,
+    "word/theme/_rels/theme1.xml.rels": rels(
+        [("rId1", f"{R}/image", "../media/paper.png")]
+    ),
+    "word/media/paper.png": png(4, 4, (0xF5, 0xF1, 0xE6)),
+}
 
-def main() -> None:
-    with zipfile.ZipFile(HERE / "school.dotx", "w", zipfile.ZIP_STORED) as z:
-        for name, data in PARTS.items():
+
+def write(file: str, parts: dict[str, str | bytes]) -> None:
+    with zipfile.ZipFile(HERE / file, "w", zipfile.ZIP_STORED) as z:
+        for name, data in parts.items():
             info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_STORED
             info.external_attr = 0o644 << 16
             if isinstance(data, str):
                 data = data.encode("utf-8")
             z.writestr(info, data)
+
+
+def main() -> None:
+    write("school.dotx", PARTS)
+    write("pictures.dotx", PICTURES)
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use svgtypes::{Length, LengthUnit as Unit};
 
 use super::svgtree::{AId, EId, SvgNode};
-use super::{OptionLog, converter};
+use super::{OptionLog, converter, folio_work};
 use crate::{Group, Mask, MaskType, Node, NonEmptyString, NonZeroRect, Transform, Units};
 
 pub(crate) fn convert(
@@ -38,6 +38,12 @@ pub(crate) fn convert(
         if let Some(mask) = cache.masks.get(node.element_id()) {
             return Some(mask.clone());
         }
+    }
+
+    // Folio: within limits (#1814).
+    let _inside = folio_work::inside(folio_work::LINK)?;
+    if !folio_work::element(&node) {
+        return None;
     }
 
     let rect = NonZeroRect::from_xywh(

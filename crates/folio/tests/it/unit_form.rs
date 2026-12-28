@@ -4,27 +4,17 @@
 //! value, keeps `m s⁻²`. The choice follows the stylesheets, so one source
 //! gives both forms in two variants.
 
-use std::io::{Cursor, Read};
-
 use folio::eval::{Content, Node, Value};
 use folio::{Name, Target, World};
 
-const MANIFEST: &str = "\
-[components]
-units = {}
+use super::support::{self, manifest, name as variant};
 
-[project]
-entry = \"main.fol\"
-edition = \"2027\"
-compiler = \"0.0.0\"
-styles = [\"main.fsty\"]
-
-[variants.ial]
-targets = [\"pdf\", \"docx\", \"pptx\"]
-
-[variants.gcse]
-targets = [\"pdf\", \"docx\", \"pptx\"]
-";
+const MANIFEST: &str = manifest!(
+    "[components]\nunits = {}\n\n",
+    "styles = [\"main.fsty\"]\n\n\
+     [variants.ial]\ntargets = [\"pdf\", \"docx\", \"pptx\"]\n\n\
+     [variants.gcse]\ntargets = [\"pdf\", \"docx\", \"pptx\"]\n"
+);
 
 const SHEET: &str = "@variant gcse { doc { unit-form: solidus; } }\n";
 
@@ -35,14 +25,7 @@ Its density is $rho = qty(1000, \"kg m^-3\")$, at #qty(50, \"s^-1\") and #unit(\
 ";
 
 fn world(main: &str) -> World {
-    let mut world = World::builder().build(MANIFEST, None).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world.set_source("main.fsty", SHEET).unwrap();
-    world
-}
-
-fn variant(name: &str) -> Name {
-    Name::new(name).unwrap()
+    support::world(MANIFEST, &[("main.fol", main), ("main.fsty", SHEET)])
 }
 
 /// The plain text of each maths call of the selected document, in order,
@@ -127,16 +110,7 @@ fn parts(world: &World, target: Target, name: &str) -> Vec<(String, String)> {
     let compiled = folio::compile(world, target, Some(&variant(name))).unwrap();
     assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
     let bytes = compiled.output.expect("an Office build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    (0..archive.len())
-        .map(|i| {
-            let mut file = archive.by_index(i).unwrap();
-            let name = file.name().unwrap().into_owned();
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).unwrap();
-            (name, String::from_utf8_lossy(&data).into_owned())
-        })
-        .collect()
+    support::parts(&bytes)
 }
 
 /// Word writes a lone quantity as text with a solidus, and a formula's
@@ -194,23 +168,11 @@ fn a_sliders_unit_follows_the_form_on_a_live_slide() {
     // A slider's caption writes its unit as `qty` does, in the form its
     // text's `unit-form` chooses, at its defaults and at a value painted
     // live.
-    let manifest = "\
-[components]
-units = {}
-inputs = {}
-
-[project]
-entry = \"main.fol\"
-edition = \"2027\"
-compiler = \"0.0.0\"
-styles = [\"main.fsty\"]
-
-[variants.ial]
-targets = [\"live\"]
-
-[variants.gcse]
-targets = [\"live\"]
-";
+    let manifest = manifest!(
+        "[components]\nunits = {}\ninputs = {}\n\n",
+        "styles = [\"main.fsty\"]\n\n[variants.ial]\ntargets = [\"live\"]\n\n\
+         [variants.gcse]\ntargets = [\"live\"]\n"
+    );
     let mut world = World::builder().build(manifest, None).unwrap();
     world
         .set_source(

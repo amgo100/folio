@@ -67,8 +67,8 @@ async function main() {
     const place = await page.evaluate(() => at);
     if (place.slide !== 0) throw new Error('dragging the slider moved the deck');
 
-    // Keys: Tab to the slider, the left arrow.
-    await page.keyboard.press('Tab');
+    // Keys: the slider kept the focus, though the drag ended past its box
+    // (#2120), and takes the left arrow.
     await mirror('slider', 'aria-current', 'true', 'the slider focused');
     await wait(() => document.querySelector('#runtime .dynamic.focused') !== null, null, 'the focus ring');
     await page.keyboard.press('ArrowLeft');
@@ -155,6 +155,38 @@ async function main() {
       }, first, { timeout: TIMEOUT }).catch(() => {
         throw new Error('timed out waiting for the presenter view to show the countdown counting down');
       });
+      // #2166: an update that missed its frame warns the presenter, as do
+      // elements stopped setting each other off; what was missed before the
+      // view opened does not, nor the same count again.
+      const warnings = await presenter.evaluate(() => {
+        const element = document.getElementById('overflow');
+        const views = (missed, cut, slide = lastViews.slide) => {
+          showRuntime({ ...lastViews, slide, missed, cut });
+          return element.hidden ? '' : element.textContent;
+        };
+        counted = null;
+        for (const what of Object.keys(warned)) {
+          clearTimeout(warned[what]);
+          warned[what] = 0;
+        }
+        const other = lastViews.slide + 1;
+        return {
+          opened: views(3, 0),
+          same: views(3, 0),
+          slow: views(4, 0),
+          still: views(4, 0),
+          // Another slide is not the slow one.
+          moved: views(4, 0, other),
+          // The worse warning stays while updates come late too.
+          stopped: views(5, 1, other),
+          both: views(6, 1, other),
+        };
+      });
+      const { opened, same, slow, still, moved, stopped, both } = warnings;
+      if (opened || same || moved || !/late/.test(slow) || still !== slow
+        || !/stopped/.test(stopped) || both !== stopped) {
+        throw new Error(`the presenter view's warnings of late updates: ${JSON.stringify(warnings)}`);
+      }
     }
     if (problems.length) throw new Error(problems.join('\n'));
   } finally {

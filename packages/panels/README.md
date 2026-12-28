@@ -70,8 +70,9 @@ Seven layers:
   `MasterEditor` lists the page masters with their headers and footers,
   slide masters with their placeholders and layouts (`entries`), and sets
   their properties (`setProperty`, `setRuleProperty`, `addPageMaster`,
-  `addSlideMaster`). `./style-element` draws them as
-  `<folio-style-editor>` and `<folio-master-editor>`
+  `addSlideMaster`); a package's masters are `readOnly`.
+  `./style-element` draws them as `<folio-style-editor>` and
+  `<folio-master-editor>`
   (`defineStyleEditors()`).
 - Step editing (`step-edit.ts`, SPEC §10.7, #154). `StepCore` is what the
   step editor asks of a core (`folio-node`'s `Project` from API 0.2.17,
@@ -126,6 +127,9 @@ Seven layers:
   `StyleEditor.format`, one undo step. `./formatting-element` draws it as
   `<folio-local-formatting>` (`defineLocalFormatting()`), which hides
   itself where the panel is not shown.
+- `PressGate` (`press.ts`): puts a redraw off while a control of its hosts
+  is pressed, so that the control is still there for its click; every panel
+  element has one, and hosts use it for lists of their own.
 - Web components (`./element`): `<folio-build-switcher>`,
   `<folio-diagnostics>`, `<folio-inspector>`, `<folio-style-panel>`,
   `<folio-insert-menu>`, `<folio-step-strip>` (each given its model) and

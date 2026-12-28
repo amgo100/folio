@@ -180,12 +180,13 @@ cpSync(addon, join(app, "node_modules", "@folio", "node"), { recursive: true, de
 
 // electron-builder, on Electron as the workspace pins it; for the running
 // system's targets, Electron's own unpacked build is used, not downloaded.
+// It is of one architecture, and a Mac's targets are of two.
 const electron = join(root, "node_modules", "electron");
 const builder = ["--config", "electron-builder.yml", "--publish", "never", `-c.electronVersion=${packageVersion(electron)}`];
 if (builderArgs === null) {
   builderArgs = [{ linux: "--linux", win32: "--win", darwin: "--mac" }[process.platform]];
   if (!builderArgs[0]) fail(`no installers are configured for ${process.platform}`);
-  if (existsSync(join(electron, "dist"))) builder.push(`-c.electronDist=${join(electron, "dist")}`);
+  if (process.platform !== "darwin" && existsSync(join(electron, "dist"))) builder.push(`-c.electronDist=${join(electron, "dist")}`);
 }
 const cli = join(root, "node_modules", "electron-builder", "cli.js");
 run(process.execPath, [cli, ...builder, ...builderArgs], { cwd: studio });

@@ -1,0 +1,15 @@
+doc { font: "Source Serif 4"; font-size: 18pt; }
+
+slide-master "Plain" { slide-size: 720pt 405pt; }
+slide-layout "Text" { title: area(5%, 5%, 90%, 14%); body: area(5%, 22%, 90%, 70%); }
+slide-layout "Text and picture" {
+  title: area(5%, 5%, 90%, 14%);
+  body: area(5%, 22%, 45%, 70%);
+  picture: area(55%, 22%, 40%, 70%);
+}
+
+slide { slide-layout: "Text"; }
+slide.beside { slide-layout: "Text and picture"; }
+heading { slide-role: title; }
+figure { slide-role: picture; }
+grid.table { pptx-grid: table; }

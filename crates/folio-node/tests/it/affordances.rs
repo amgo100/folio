@@ -9,7 +9,7 @@ const MAIN: &str = "#exam.question(marks: 2)[Why?]\n";
 
 fn host() -> Host {
     let mut host = Host::new(
-        "[components]\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n",
+        "[components]\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.7\"\n",
         None,
     )
     .expect("a manifest");
@@ -34,6 +34,37 @@ fn a_questions_form() {
     assert_eq!(marks["written"]["text"], "2");
     assert!(form["handles"].as_array().unwrap().is_empty());
     assert!(form["grid"].is_null());
+}
+
+/// A picture's own centre and baseline are fields of its form (#965).
+#[test]
+fn a_pictures_form_has_its_points() {
+    let mut host = host();
+    host.set_file(
+        "a.svg",
+        b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"40\"/>".to_vec(),
+    )
+    .unwrap();
+    host.set_source(
+        "main.fol",
+        "#image(\"a.svg\", alt: \"A box.\", center: (35%, 50%))\n",
+    )
+    .unwrap();
+    let form = host
+        .inspector_form("pdf", None, "main.fol", 2, None, None)
+        .unwrap()
+        .unwrap();
+    let field = |name: &str| {
+        (form["fields"].as_array().unwrap().iter())
+            .find(|f| f["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {form}"))
+            .clone()
+    };
+    // Two boxes for the point written, and a box to write the other in.
+    let center = field("center");
+    assert_eq!(center["widget"]["kind"], "items");
+    assert_eq!(center["widget"]["items"][0]["text"], "35%");
+    assert_eq!(field("baseline")["widget"]["kind"], "source");
 }
 
 #[test]

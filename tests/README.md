@@ -18,6 +18,7 @@ and how to update expected output. Every check runs from the scripts in
 | `crates/folio-syntax/tests/corpus/` | The parser's own corpus of `.fol` and `.fsty` files (round trips and incremental reparsing). |
 | `fuzz/` | The `cargo fuzz` targets (nightly Rust), a workspace of its own; `fuzz/regressions/<target>/` keeps inputs that once failed. |
 | `tests/golden/ooxml/` | OOXML golden files: `<name>.<docx or pptx>.txt`, the normalised text of each Office output of the corpus and of `folio-ooxml`'s minimal packages (below, Office checks). |
+| `tests/golden/ooxml-editable/` | The same for some of the corpus's DOCX and PPTX outputs written easy to edit (`office = "editable"`). |
 | `tests/pdf/`, `tests/office/` | The prototypes that verified the PDF and Office assumptions of SPEC §16.2, with their own READMEs; `tests/office` also holds the Office check (`check.py`, the Open XML SDK validator in `validator/`, the Windows probe `probe-outputs.ps1`). |
 
 ## Integration tests: one executable per crate
@@ -49,6 +50,19 @@ Chromium and so run beside no other test. Crates with
 one other test file (`folio-lsp`, `folio-preview`, `folio-release`) keep it
 as it is.
 
+**Shared helpers.** `crates/folio/tests/it/support.rs` holds what `folio`'s
+test files share (#2148): worlds from a manifest and sources
+(`support::world`, `match_pdf_world`, `corpus`), the parts of a written
+Office file (`parts`, `read_part`), and readers of a build's pages,
+diagnostics and styles (`pages`, `runs`, `diagnostics`, …). Look there
+before writing a helper, and move one there when a second file needs it.
+The check that a component depends on no workspace crate but the interface
+is `crates/folio-component/tests/support/component_dependencies.rs`, which
+each component's `tests/it/main.rs` includes as its module
+`dependency_direction`. The TypeScript packages' tests that draw in Chromium
+take the browser, the server of a page and its modules, React and the import
+map from `packages/test/browser.mjs`.
+
 **Adding a test file.** Put it in `tests/it/<name>.rs` and add `mod
 <name>;` to `tests/it/main.rs`, in alphabetical order. A file left at
 `tests/<name>.rs` still builds and runs, as an executable of its own,
@@ -68,7 +82,7 @@ and say why in `tests/it/main.rs`. A branch cut before #1029 that adds
 | On a branch that changes what a frame of the live target evaluates (`#animate` frames, live regions' update path); in the passes of the live epics | `scripts/bench.sh --live` | The same for the group `live`: one frame of the acceptance lesson's animation and of its live region at a new value (#1307). |
 | On a schedule (nightly or weekly) | `scripts/fuzz.sh [seconds]` | The fuzz smoke job: each target for 60 s by default. Needs nightly Rust and `cargo-fuzz`. |
 | Nightly, on the reference machine; on a branch that is performance work; and on main at the end of each epic | `scripts/bench.sh --wall` | Wall-clock times of the M0 exit check (gated: 200 ms), the M1 exit check through `folio watch` (gated: 80 ms) and of the reference document against the targets of SPEC §14.1 (reported). |
-| After changes to PDF output | `python tests/pdf/corpus.py` | veraPDF's PDF/UA-1 profile and text extraction (`tests/pdf/README.md`). |
+| After changes to PDF output | `python tests/pdf/corpus.py` | veraPDF's profile of the PDF/UA part each PDF claims and text extraction; with `--ua2` every project as PDF/UA-2 (`tests/pdf/README.md`). |
 | After changes to `folio-ooxml` or to what the DOCX and PPTX writers write | `python tests/office/check.py` | Every Office output of the corpus and `folio-ooxml`'s minimal packages: read as packages, the Open XML SDK validator (needs the .NET SDK; skipped with a note without it) and LibreOffice headless (below, Office checks). |
 | When an epic or a milestone closes, on Windows with Microsoft 365 | `tests/office/probe-outputs.ps1` | Word and PowerPoint open the same packages without a repair and read them the same after a save; decks play their animations into a video (`tests/office/README.md`). |
 | At each milestone close, and after moving a crate in `third_party/` to a new release | The aarch64 check (below) | The corpus gives the recorded digests on aarch64 as on x86-64, and `cargo test -p folio-pdf --test it colour::` passes there and on x86-64 without AVX2 (SPEC §2.4). |
@@ -82,7 +96,7 @@ failure is reproduced locally by the command in the table:
 
 | Job | Command | Steps |
 | --- | --- | --- |
-| format and licences | `scripts/check.sh --only format` | rustfmt, cargo-deny for the three workspaces |
+| format and licences | `scripts/check.sh --only format` | rustfmt, cargo-deny for the three workspaces, RustSec advisories against the crates of `third_party/` |
 | clippy and rustdoc | `scripts/check.sh --only lint` | clippy, rustdoc |
 | build and test | `scripts/check.sh --only test` | the TypeScript packages and Folio Studio, the build of every target, every test in its per-PR form, Studio in Electron and the browser tests in Chromium among them |
 | WebAssembly | `scripts/check.sh --only wasm` | the wasm32 builds, the module in Chromium against the native digests |
@@ -94,13 +108,33 @@ the Rust version `RUST_TOOLCHAIN` names in the workflow; raise it there,
 with the lints a newer clippy brings fixed in the same pull request. Tests
 that are skipped where a tool is missing must run there, so the jobs fail
 when Playwright, its Chromium, Electron, `xvfb-run`, LibreOffice or
-Poppler is missing.
+Poppler is missing. Ubuntu's packages are installed by
+`.github/scripts/apt-install.sh`, which gives up on a slow mirror and
+tries the next.
 
 Before a push, run `cargo fmt --all --check`, clippy on the crates you
-changed and the tests your change affects. CI has no Windows, macOS or
-aarch64 job and does not run the other rows of the table above: the full
-tests, the benchmarks, fuzzing, `tests/pdf/corpus.py` and
-`tests/office/check.py`. Run those locally when the table says so.
+changed and the tests your change affects. On Windows and macOS, CI runs
+only Folio Studio's tests (below), it has no aarch64 Linux job, and it does
+not run the other rows of the table above: the full tests, the benchmarks,
+fuzzing, `tests/pdf/corpus.py` and `tests/office/check.py`. Run those
+locally when the table says so.
+
+Two more workflows run Folio Studio on Windows and macOS. On Windows they
+run on every push to `main` that concerns them and on the pull requests
+that change what they check, so that other pull requests do not wait for
+them:
+
+| Workflow | On pull requests that change | What it does |
+| --- | --- | --- |
+| `studio.yml` | `studio/`, `packages/` | the TypeScript packages' checks, then `cargo test -p folio-node --all-features --test it studio`: Studio's smoke test and its end-to-end tests (`studio/e2e`) in Electron |
+| `studio-installers.yml` | Studio's packaging, `scripts/addon/`, `scripts/release/build-windows.ps1` | `folio.exe` and the unsigned installer built by `scripts/release/build-windows.ps1`, the installer installed on the runner and opened on the acceptance exam, and on the acceptance lesson, which it presents (`studio/scripts/check-package.mjs`; `scripts/release/check-present.mjs` checks `folio present`), then thrown away: nothing is published (`docs/studio-packaging.md`) |
+
+A pull request on which they run merges when they passed too.
+
+On macOS both run once a day on `main`, and by hand (*Run workflow* on the
+Actions page). GitHub has few macOS runners and cancels a job that finds
+none in a quarter of an hour, so a macOS run never holds back a merge: one
+that was cancelled says nothing, and one that failed is filed as a bug.
 
 ### Per-PR and full tests
 
@@ -129,6 +163,14 @@ Run a single test in full with `FOLIO_TEST_FULL=1 cargo test -p folio
 Spell checking's tests load the repository's `dictionaries/`, as a host
 loads them (SPEC §12.4, D-1587-1); Studio's smoke and end-to-end tests
 name the folder in `FOLIO_DICTIONARIES`.
+
+`cargo test -p folio-node --all-features --test it editor_rules::` compares
+the rules that the editor has twice, in Rust and in the TypeScript packages:
+the caret's moves, clicks and selections, the moves in a formula, and the
+grid and hits of a drawing. It asks the core questions about the acceptance
+exam and other documents, and `crates/folio-node/tests/editor-rules.mjs`
+answers them with the packages (#2168). A rule changed on one side is changed
+on the other; one added to both gets a question there.
 
 `cargo test -p folio-testkit --test it roundtrip::` is the editor core's
 exit check (SPEC §12.4, §15; #149), the same per PR and in full: 1,000
@@ -250,8 +292,8 @@ since an edit inside an instance's markup gives it a new location; a
 
 ## Office checks
 
-Hosted CI runs only the normal test suite and has no Windows runner (SPEC
-§14.2, decision D-88-1), so the Office checks run in three places:
+Hosted CI runs only the normal test suite and has no Windows runner with
+Office (SPEC §14.2, decision D-88-1), so the Office checks run in three places:
 
 - **Golden files**, in the normal test suite: `cargo test -p folio-testkit
   --test it golden::ooxml` normalises every DOCX and PPTX output of every
@@ -264,9 +306,13 @@ Hosted CI runs only the normal test suite and has no Windows runner (SPEC
   white space between elements left out and tabs and line breaks in text
   written as references; any other part is its size and SHA-256 digest. A
   diff reads as "this run lost its bold" or "this image changed".
-  `scripts/bless.sh` rewrites them with the layout files.
+  `scripts/bless.sh` rewrites them with the layout files. `cargo test -p
+  folio-testkit --test it office_editable::` writes the corpus's DOCX and
+  PPTX outputs easy to edit (`office = "editable"`, SPEC §11.5), checks that
+  nothing in them is placed or sized by Folio's layout, that no element has
+  more than a few styles and that slides leave their placeholders alone, and compares some of them with `tests/golden/ooxml-editable/`.
 - **`python tests/office/check.py`**, after changes to `folio-ooxml` or to
-  what the writers write: it writes the same packages (through the test
+  what the writers write: it writes the same packages (through the tests
   above, with `FOLIO_OOXML_OUT`) and checks that each reads as a package,
   passes the Open XML SDK validator (`tests/office/validator`, a .NET 8
   console application on `DocumentFormat.OpenXml`) and opens in
@@ -464,6 +510,13 @@ with `cargo fuzz`, and runs each in turn. The targets' bodies are in
 | `lockfile` | Reading a `folio.lock` beside a fixed manifest finishes without a panic, and a valid one compiles. |
 | `wire` | Decoding a display list message of `folio-render`'s wire format finishes without a panic, and what decodes encodes to a message that decodes to the same. |
 | `tex` | Reading the body of a LaTeX equation (`$:tex …$`) into the math tree finishes without a panic, within the nesting limit, and every error of the build points into the file. |
+| `omml` | A LaTeX formula, in the line and as a display, is written to Word and PowerPoint as Office Math whose every part is well-formed XML. |
+| `image` | An image file of any bytes is read, written to PDF (embedded, or converted under PDF/UA) and rendered without a panic. |
+| `template` | A Word or PowerPoint template of any bytes is read, and a document written on a Word one, without a panic. |
+| `data` | A script reads a data file as text, JSON, TOML, CSV, YAML, BibTeX or CSL-JSON (the first byte chooses), and a bibliography is listed, without a panic. |
+| `font` | A document set in a project font of any bytes goes to PDF, to Word with its fonts embedded and to page images without a panic. |
+| `package` | A package's `folio-package.toml`, entry file and the document that uses it (separated by NUL bytes) check without a panic. |
+| `portable` | The zip of a portable project is read without a panic; what reads packs to the same files again and is imported, with every build and the leak check. |
 
 An input of `differential` is a project (by index, or `@name\0`) and up
 to six edits of five bytes, `[file, lo, hi, len, snippet]`
@@ -542,6 +595,8 @@ The instruction-count benchmarks (`cargo bench -p folio-testkit --bench compile`
 | `restyle reference` | `compile` | The preview path after a stylesheet edit: the reference document's body font size changes from 11pt to 12pt. |
 | `compile_variants one`, `three` | `compile` | The ten-page document with three variants from source to PDF in a fresh world: the teacher's variant alone, and all three one after another. |
 | `compile_paper exam_and_markscheme` | `compile` | The generated exam paper (15 questions, about ten pages) and its mark scheme from source to PDF, one after the other, in a fresh CI world, which runs the leak check in every compile: tables, render templates, answer space and hidden blocks measured in discarded layouts, the common tree, and the exam component's lints and aggregate. |
+| `export_docx markscheme` | `compile` | The first Word export of the generated mark scheme, in a world that has compiled its PDF: headings, tables whose cells hold formulas, render templates and answer space (#1999). |
+| `export_pptx lesson` | `compile` | The first PowerPoint export of the acceptance lesson's variant `native`, in a world that has compiled its PDF: steps, animations, live regions, and drawings and plots as shapes. In `slides`, whose drawings are pictures, drawing and compressing the pictures' PNG fallbacks is about 70% of the count and would hide the writer's own (#1999). |
 | `parse reference` | `compile` | Parsing the reference document's markup. |
 | `animate_frame lesson` | `live` | A frame of the acceptance lesson's animated slide while its animations run (SPEC §10.3): the projectile and the growing velocity graph called at a time no frame used before, redrawn on the step's page, the page's display list encoded (`folio_testkit::live_budget`). The setup compiles the lesson for the live target and draws one frame. |
 | `region_frame lesson` | `live` | The acceptance lesson's live region at a slider value not rendered before (SPEC §10.6): its sub-pipeline, its box composed into the page, the page's display list encoded. The setup compiles the lesson, warms the region's sub-pipeline and renders one value. |
@@ -565,7 +620,7 @@ and Valgrind 3.22 cannot always read the symbols of a binary LLD lays out
 without it (#662). Rustflags in Cargo's config files do not apply to the
 gate's builds.
 
-`folio-wall` (`scripts/bench.sh --wall`) prints three tables, each against
+`folio-wall` (`scripts/bench.sh --wall`) prints four reports, each against
 the limits of SPEC §14.1 and §15:
 
 - scenarios, each run 20 times after a warm-up and judged by its 95th
@@ -608,6 +663,23 @@ the limits of SPEC §14.1 and §15:
   page (`live-slider`, against one frame, limit three), reported only;
   the window's drawing of a step in Chromium is `present.cjs`'s check of
   one frame;
+- among the scenarios, the other rows of SPEC §14.1 (#165, D-165-1;
+  workloads in `folio_testkit::targets`), reported only: a structural edit
+  in the editor to all the core lays out for its pages, with the caret
+  maps of two of them, before it is handed to the window (`structural-question`, a
+  question inserted into the acceptance exam; `structural-figure`, a figure
+  dragged in the reference document); a paragraph inserted near the start
+  of the reference document, which reflows every page after it, to its own
+  page's display list (`reflow-first`); a word added in the multicol
+  project's balanced column set, the page stage alone (`rebalance`) and
+  from the edit (`columns-edit`); the reference document built from disk by
+  a new process, from its start to its exit, with the font cache and the
+  system's file cache warm (`cold-full`); and the first Office export of a
+  project that is open and laid out, the reference document to Word
+  (`docx-export`) and a deck of 40 slides to PowerPoint (`pptx-export`),
+  with the same in a fresh world beside them (`docx-full`, `pptx-full`).
+  Unless `--iterations` is given, a scenario whose runs have taken 20
+  seconds stops there, after five runs at least, and says so;
 - stages of the reference document's PDF build: the median and 95th
   percentile of applying the edit, `evaluate`, `document`, `style`,
   `text`, `lines`, `pages` and emit (with the build's checks), for a full
@@ -615,7 +687,28 @@ the limits of SPEC §14.1 and §15:
   public queries in pipeline order;
 - typing: one character every 100 ms into a paragraph in the middle of the
   reference document (40 by default, `--keystrokes N`), each timed from
-  the edit to the pages, against the M1 exit check's 80 ms.
+  the edit to the pages, against the M1 exit check's 80 ms;
+- peak memory (Linux only; `--only memory`): an editing session on the
+  reference document in three processes, one after another, and the most
+  any of them held after each part: compiled, laid out for the editor, 40
+  letters typed, a figure dragged and the font size changed, and exported
+  to PDF and Word. It is the core alone, without the memory Node.js and
+  Electron add in Studio's core process.
+
+The keystroke to the painted page is measured in Folio Studio, not here:
+
+```bash
+npm ci --ignore-scripts && node node_modules/electron/install.js
+npm run check                         # builds the packages and Studio
+cargo build --release -p folio-node
+cp target/release/libfolio_node.so /tmp/folio_node.node
+FOLIO_DICTIONARIES=$PWD/dictionaries FOLIO_NODE_ADDON=/tmp/folio_node.node \
+    xvfb-run -a node_modules/electron/dist/electron \
+    --no-sandbox studio/dist/main/smoke.js tests/corpus/acceptance exam
+```
+
+`typing.keyPressToPaint` in the JSON it prints has the median and the 95th
+percentile, against two frames (33 ms).
 
 ### Figures at milestone close
 
@@ -665,3 +758,52 @@ The typing session pauses 100 ms between keystrokes, and on this machine an
 edit after a pause takes 10–15 ms longer than the same edit back to back,
 with the same instruction count: the machine's caches or clock go cold
 while it idles. Its figures carry that.
+
+For #165, 24 December 2026, in a container of 4 cores: every row of SPEC
+§14.1. Runs 1 and 2 are M8's second profiling pass at `96df90cc`, one full
+run of the pass each, with nothing else running. The two exports are those
+of #1999 instead, 15 iterations a run, and the keystroke in Studio is from
+23 December (`d3dfb584`). The 95th percentiles:
+
+| Row of §14.1 | Measured by | Run 1 / 2 | Target | Limit | Status |
+| --- | --- | --- | --- | --- | --- |
+| Typing, the core's display list | `typing-fast` | 1.3 / 1.5 ms | 5 ms | 10 ms | met |
+| Typing, keystroke to the painted page | Studio's smoke test, three runs | 24.6 / 26.2 / 24.2 ms | 33 ms | 50 ms | met |
+| Structural edit, a question in the exam | `structural-question` | 26 / 21 ms | 50 ms | 120 ms | met |
+| Structural edit, a figure in 100 pages | `structural-figure` | 110 / 79 ms | 50 ms | 120 ms | over the target |
+| Edit in a paragraph, preview repaint | `watch-paint` | 31 / 29 ms | 30 ms | 80 ms | at the target |
+| Reflowing edit, first visible page | `reflow-first` | 70 / 62 ms | 150 ms | 600 ms | met |
+| Re-balance of one column set | `rebalance` | 2.8 / 2.6 ms | 2 ms | 10 ms | over the target |
+| Live: next step | `live-step` | 0.1 / 0.1 ms | 16.7 ms | 33.3 ms | met, in process |
+| Live: continuous animation, a frame | `live-animate` | 1.8 / 1.9 ms | 16.7 ms | 33.3 ms | met, in process |
+| Live: slider | `live-slider` | 5.9 / 5.4 ms | 16.7 ms | 50 ms | met |
+| Cold full compile | `cold-full` | 388 / 335 ms | 1,500 ms | 4,000 ms | met |
+| Warm full compile | `reference-full` | 288 / 279 ms | 400 ms | 1,000 ms | met |
+| Stylesheet edit | `stylesheet-edit` | 259 / 207 ms | 400 ms | 1,000 ms | met |
+| Word export, 100 pages | `docx-export` | 145 / 145 / 162 ms | 150 ms | 500 ms | at the target: over it in run 3 |
+| PowerPoint export, 40 slides | `pptx-export` | 344 / 358 / 349 ms | 150 ms | 500 ms | over the target |
+| Three variants against three apart | `variants-three` | 0.98× / 1.02× | 1.2× | 2× one variant | met |
+| Peak memory, an editing session | `memory` | 231 / 232 MB | 300 MB | 600 MB | met |
+
+Medians of one scenario differed by up to 40% between runs, and a 95th
+percentile by up to half (`rebalance`); peak memory did not differ. Before
+#1906 and #1907 the figure moved in 100 pages took 6 to 7 s, the PowerPoint
+export about 1.1 s and the editing session 1,675 MB, all over their limits.
+
+#1999 measured both exports before and after it on the same main
+(`4f4c05b1`), in turn, three runs each. Word: medians 172, 167 and 169 ms
+before, 137, 138 and 135 ms after; 95th percentiles 176, 172 and 175 ms
+before. PowerPoint did not move (medians 305, 300 and 300 ms before, 303,
+301 and 292 ms after): what is left there is mostly the builds of live
+regions' samples, their overflow check and the sampled animations, which
+run one after another.
+
+With #1906 (23 December 2026, in another container), an
+editor's caret maps are made for the pages it shows alone. Three runs of 20
+iterations give `structural-figure` 80 to 84 ms at the median and 88 to
+89 ms at the 95th percentile, over the target and within the limit, where
+the code before took 7,347 and 9,722 ms there (5 iterations);
+`structural-question` 20 and 23 ms; and the peak memory of the session
+233 MB, within the target. About half of `structural-figure`'s time is the
+compile of the pages, a fifth the index of the places they show, a tenth
+each their display lists and the caret maps of the two pages in view.

@@ -100,7 +100,8 @@ fn project(family: &str) -> tempfile::TempDir {
     .unwrap();
     fs::write(
         dir.path().join("main.fsty"),
-        format!("doc {{ font: \"{family}\"; }}\n"),
+        // Fira Math has one face, so the heading is not bold.
+        format!("doc {{ font: \"{family}\"; }}\nheading {{ font-weight: 400; }}\n"),
     )
     .unwrap();
     dir
@@ -322,4 +323,133 @@ fn skips_a_font_that_forbids_embedding() {
     );
     assert!(!dir.path().join("folio.lock").exists());
     assert!(!machine.cache.join("fonts").exists());
+}
+
+/// A face of the bundled Source Sans 3 under another family name of the
+/// same length, `Sample Sans 3`, which no bundled font has.
+fn sample(name: &str) -> Vec<u8> {
+    let utf16 = |s: &str| -> Vec<u8> { s.encode_utf16().flat_map(u16::to_be_bytes).collect() };
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../folio-fonts/bundled");
+    let mut data = fs::read(path.join(name)).unwrap();
+    let (from, to) = (utf16("Source"), utf16("Sample"));
+    for at in 0..data.len() - from.len() {
+        if data[at..].starts_with(&from) {
+            data[at..at + to.len()].copy_from_slice(&to);
+        }
+    }
+    data
+}
+
+/// A face that a document comes to need after its family was locked is
+/// reported by a build and added by `folio fonts lock` (#2055).
+#[test]
+fn locks_another_face_of_a_locked_family() {
+    let machine = Machine::new(&[
+        ("Regular.otf", sample("SourceSans3-Regular.otf")),
+        ("Italic.otf", sample("SourceSans3-It.otf")),
+    ]);
+    let dir = project("Sample Sans 3");
+    let main = dir.path().join("main.fol");
+    fs::write(&main, "Plain text.\n").unwrap();
+    let lock = || fs::read_to_string(dir.path().join("folio.lock")).unwrap();
+    let output = machine.folio(dir.path(), &["fonts", "lock"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(lock().matches("[[font]]").count(), 1);
+
+    fs::write(&main, "Plain _italic_ text.\n").unwrap();
+    let output = machine.folio(dir.path(), &["check"]);
+    let text = stderr(&output);
+    assert!(
+        text.contains("this text is italic, but `SampleSans3-Regular`"),
+        "{text}"
+    );
+    assert!(text.contains("`folio fonts lock` locks it"), "{text}");
+    let output = machine.folio(dir.path(), &["check", "--ci"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+
+    let output = machine.folio(dir.path(), &["fonts", "lock"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("locked `SampleSans3-It`"),
+        "{}",
+        stderr(&output)
+    );
+    assert_eq!(lock().matches("[[font]]").count(), 2);
+    let output = machine.folio(dir.path(), &["check", "--ci"]);
+    assert_eq!(stderr(&output), "");
+
+    // The family has no bold face: the build says so, and there is nothing
+    // more to lock.
+    fs::write(&main, "Plain *bold* text.\n").unwrap();
+    let output = machine.folio(dir.path(), &["check"]);
+    let text = stderr(&output);
+    assert!(
+        text.contains("Folio finds no bold face of `Sample Sans 3`"),
+        "{text}"
+    );
+    let before = lock();
+    let output = machine.folio(dir.path(), &["fonts", "lock"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("folio.lock already locks these fonts"),
+        "{}",
+        stderr(&output)
+    );
+    assert_eq!(lock(), before);
+}
+
+/// A package outside the project carries the fonts of its stylesheet, and
+/// its lock in `folio.lock` covers them (#2045).
+#[test]
+fn a_package_outside_the_project_carries_its_fonts() {
+    let machine = Machine::new(&[]);
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, data: &[u8]| {
+        let path = dir.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, data).unwrap();
+    };
+    write(
+        "theme/folio-package.toml",
+        b"[package]\nname = \"@school/theme\"\nversion = \"1.0.0\"\nfolio-component = \"1\"\n\
+          edition = \"2027\"\nstyle = \"theme.fsty\"\n",
+    );
+    write("theme/lib.fol", b"");
+    write("theme/theme.fsty", b"doc { font: \"Sample Sans 3\"; }\n");
+    write(
+        "theme/fonts/Regular.otf",
+        &sample("SourceSans3-Regular.otf"),
+    );
+    write(
+        "paper/folio.toml",
+        format!(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"{}\"\n\n\
+             [components]\n\"@school/theme\" = {{ path = \"../theme\" }}\n",
+            folio::VERSION
+        )
+        .as_bytes(),
+    );
+    write("paper/main.fol", b"Plain text.\n");
+    let paper = dir.path().join("paper");
+    let output = machine.folio(&paper, &["components", "update"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let output = machine.folio(&paper, &["check", "--ci"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stderr(&output), "");
+    // The package pins them, so there is nothing to lock.
+    let output = machine.folio(&paper, &["fonts", "lock"]);
+    assert!(
+        stderr(&output).contains("nothing to lock"),
+        "{}",
+        stderr(&output)
+    );
+    // Another file under the same version is a changed package.
+    write("theme/fonts/Regular.otf", &sample("SourceSans3-It.otf"));
+    let output = machine.folio(&paper, &["check", "--ci"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("the files of package `@school/theme` changed"),
+        "{}",
+        stderr(&output)
+    );
 }

@@ -15,7 +15,7 @@
 //! computed for an element ([`compute`]), so `1.2em` follows the element's
 //! own font size.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -28,6 +28,7 @@ use super::rules::Origin;
 use crate::db::{Db, Project};
 use crate::diag;
 use crate::eval::{self, Arg, Args, EvalError, Func, ops};
+use crate::layout::FILL;
 use crate::layout::MAX_ANSWER_SCALE;
 use crate::project::ProjectPath;
 
@@ -220,6 +221,16 @@ pub(crate) fn number(value: &Value) -> Option<f64> {
     }
 }
 
+/// The factor a computed value holds, for a property that takes a ratio or
+/// a number: `50%` and `0.5` are the same. `None` for a value of another
+/// kind.
+pub(crate) fn scale(value: &Value) -> Option<f64> {
+    match value {
+        Value::Ratio(r) => Some(r.get()),
+        value => number(value),
+    }
+}
+
 /// Coerces a computed value to a property's type where it is written in
 /// another form: a zero without a unit is a length (`indent: 0`), and a
 /// single item of a property that takes a list is a list of one
@@ -360,7 +371,7 @@ pub(super) fn warning(property: &Property, computed: &Value) -> Option<EcoString
     }
 }
 
-/// The border styles layout draws (`layout::master::stroke`).
+/// The border styles layout draws (`Stroke::from_border`).
 const BORDER_STYLES: [&str; 5] = ["solid", "dashed", "dotted", "none", "hidden"];
 
 /// The sign of a length wherever it applies: its absolute and relative
@@ -500,7 +511,16 @@ fn out_of_range(
             }
             _ => None,
         },
-        "widows" | "orphans" => match computed {
+        "line-height" => {
+            let positive = match signs(declared, computed) {
+                Some((abs, em)) => abs >= 0.0 && em >= 0.0 && (abs > 0.0 || em > 0.0),
+                None => number(computed).is_none_or(|n| n > 0.0),
+            };
+            (!positive).then(|| {
+                "a line height must be positive, whatever the size of the font".into()
+            })
+        }
+        "widows" | "orphans" | "break-min-lines" => match computed {
             Value::Int(n) if *n < 0 => Some(eco_format!(
                 "`{name}` counts lines and must not be negative"
             )),
@@ -696,13 +716,23 @@ fn out_of_range(
             )),
             _ => None,
         },
-        // SPEC §6.3, D-640-1: a scale of the answer's height.
-        "space-scale" => match number(computed) {
-            Some(n) if !(n > 0.0 && n <= MAX_ANSWER_SCALE) => Some(eco_format!(
-                "`space-scale` is above 0 and at most {MAX_ANSWER_SCALE}, not {n}"
-            )),
-            _ => None,
-        },
+        // SPEC §6.3, D-640-1, D-1336-1: scales of the space for writing.
+        "space-allowance" | "space-scale" => {
+            let percent = matches!(computed, Value::Ratio(_));
+            match scale(computed) {
+                Some(n) if n > 0.0 && n <= MAX_ANSWER_SCALE => None,
+                Some(n) if percent => Some(eco_format!(
+                    "`{name}` is above 0% and at most {}%, not {}%",
+                    MAX_ANSWER_SCALE * 100.0,
+                    // As written, without the float's last digits.
+                    (n * 100.0 * 1e6).round() / 1e6
+                )),
+                Some(n) => Some(eco_format!(
+                    "`{name}` is above 0 and at most {MAX_ANSWER_SCALE}, not {n}"
+                )),
+                None => None,
+            }
+        }
         // D-640-1: a number of line widths or a ratio of the width
         // available; zero or less lays the image out with no width.
         "width" => match computed {
@@ -723,6 +753,14 @@ fn out_of_range(
                 ),
                 _ => None,
             },
+            _ => None,
+        },
+        // SPEC §7.1: a part of what an empty page costs.
+        "break-cost" => match number(computed) {
+            Some(n) if !(0.0..=FILL).contains(&n) => Some(eco_format!(
+                "`break-cost` is at least 0, for nothing, and at most {FILL}, what an empty \
+                 page costs, not {n}"
+            )),
             _ => None,
         },
         "rule-lines" => match computed {
@@ -760,6 +798,26 @@ fn out_of_range(
             )),
             _ => None,
         },
+        "page-numbering" => match computed {
+            Value::Str(pattern) if crate::resolve::PagePattern::parse(pattern).is_none() => {
+                Some(eco_format!(
+                    "`page-numbering` holds a counting symbol, `1`, `i`, `I`, `a`, `A` or \
+                     `*`, as in `\"i\"` or `\"A-1\"`, or is `none`, not `\"{pattern}\"`"
+                ))
+            }
+            _ => None,
+        },
+        "align-point" => match computed {
+            Value::Call(_, args) => match args.as_slice() {
+                [Value::Keyword(_)] => None,
+                _ => Some(
+                    "`baseline(..)` names one part of the element, such as \
+                     `baseline(caption)`"
+                        .into(),
+                ),
+            },
+            _ => None,
+        },
         "break-before" => match computed {
             Value::Call(_, args) => match args.as_slice() {
                 [Value::Keyword(_)] => None,
@@ -789,8 +847,18 @@ fn out_of_range(
                 Value::Call(_, args) if crate::component::furniture_namespace(args).is_some() => {
                     None
                 }
-                // A document field and a styled piece (D-1331-1).
-                Value::Call(name, _) if matches!(name.as_str(), "field" | "piece") => None,
+                // A document field and a styled piece (D-1331-1), a word
+                // (D-2127-1) and a graphic primitive (D-2058-1).
+                Value::Call(name, _) if matches!(
+                    name.as_str(),
+                    "field"
+                        | "piece"
+                        | folio_component::WORD_FURNITURE
+                        | folio_component::DRAWING_FURNITURE
+                ) =>
+                {
+                    None
+                }
                 Value::Call(name, args) if !args.is_empty() => {
                     Some(eco_format!("`{name}()` takes no arguments"))
                 }
@@ -933,6 +1001,9 @@ pub(super) struct TokenDef {
     /// The origin of the stylesheet or block it is in: a definition from a
     /// higher origin wins over one from a lower origin (SPEC §5.1).
     pub(super) origin: Origin,
+    /// The namespace of the component whose stylesheet it is in: the
+    /// names its value writes resolve there.
+    pub(super) component: Option<Name>,
 }
 
 /// The tokens that the rules an element matches set for its subtree, by
@@ -948,18 +1019,22 @@ type Reach = std::sync::Arc<std::collections::BTreeSet<EcoString>>;
 
 /// The tokens of a build, evaluated when first used.
 pub(super) struct Tokens {
-    /// The definition of each name that wins in the build's own
-    /// stylesheets: from the highest origin, and the last there.
-    defs: HashMap<EcoString, TokenDef>,
-    /// The definitions in each component's default sheet, by the sheet's
-    /// path and the name, the last of each: what that sheet's `$name`
-    /// means unless the project defines the name (SPEC §5.1, D-385-1).
-    own: HashMap<(ProjectPath, EcoString), TokenDef>,
+    /// Every definition, by origin and then in source order, so that the
+    /// later of two is the one that wins.
+    table: Vec<(EcoString, TokenDef)>,
+    /// The definition of each name that wins in the build, in the table.
+    defs: HashMap<EcoString, usize>,
+    /// The same among the definitions in no component's stylesheet.
+    project: HashMap<EcoString, usize>,
+    /// The same among those and the definitions in one component's
+    /// stylesheets, for each name the component defines, by its namespace
+    /// and the name (SPEC §5.1, D-385-1).
+    own: HashMap<(Name, EcoString), usize>,
     /// The values of the definitions used, by their stylesheet and name.
     values: RefCell<HashMap<(ProjectPath, EcoString), Option<Declared>>>,
-    /// The namespaces of the components in use, read when a token is
-    /// first used: which stylesheets are components' sheets.
-    components: std::cell::OnceCell<std::collections::HashSet<Name>>,
+    /// The namespace of the component whose sheet each stylesheet is, if
+    /// it is one, found when first asked.
+    components: RefCell<HashMap<ProjectPath, Option<Name>>>,
     /// The definitions being evaluated, by stylesheet and name, to find
     /// cycles.
     active: RefCell<Vec<(ProjectPath, EcoString)>>,
@@ -977,19 +1052,29 @@ impl Tokens {
     /// of a name, the one from the highest origin wins, and among those
     /// the last (SPEC §5.1).
     pub(super) fn new(defs: impl IntoIterator<Item = (EcoString, TokenDef)>) -> Self {
-        let mut defs: Vec<_> = defs.into_iter().collect();
+        let mut table: Vec<_> = defs.into_iter().collect();
         // A stable sort keeps source order within an origin, so a later
-        // definition replaces an earlier one as the map is built.
-        defs.sort_by_key(|(_, def)| def.origin);
-        let own = defs
-            .iter()
-            .filter(|(_, def)| def.origin == Origin::ComponentDefault)
-            .map(|(name, def)| ((def.file.clone(), name.clone()), def.clone()))
-            .collect();
+        // definition replaces an earlier one as the maps are built.
+        table.sort_by_key(|(_, def)| def.origin);
+        let mut defs = HashMap::new();
+        let mut project = HashMap::new();
+        let mut own = HashMap::new();
+        for (i, (name, def)) in table.iter().enumerate() {
+            defs.insert(name.clone(), i);
+            match &def.component {
+                Some(component) => own.insert((component.clone(), name.clone()), i),
+                None => project.insert(name.clone(), i),
+            };
+        }
+        for ((_, name), i) in &mut own {
+            *i = (*i).max(project.get(name).copied().unwrap_or(0));
+        }
         let mut this = Self {
-            defs: defs.into_iter().collect(),
+            table,
+            defs,
+            project,
             own,
-            components: std::cell::OnceCell::new(),
+            components: RefCell::default(),
             values: RefCell::default(),
             active: RefCell::default(),
             cyclic: Vec::new(),
@@ -1022,11 +1107,11 @@ impl Tokens {
         // Every definition that a stylesheet can see: the build's, and
         // each component's own.
         let mut nodes: HashMap<Key, &TokenDef> = HashMap::new();
-        for (name, def) in self
-            .defs
-            .iter()
-            .chain(self.own.iter().map(|((_, n), d)| (n, d)))
+        for &i in (self.defs.values())
+            .chain(self.project.values())
+            .chain(self.own.values())
         {
+            let (name, def) = &self.table[i];
             nodes.insert((def.file.clone(), name.clone()), def);
         }
         let uses: HashMap<&Key, Vec<Key>> = nodes
@@ -1039,7 +1124,7 @@ impl Tokens {
                         names(value.to_untyped(), &mut written);
                     }
                 }
-                let scope = (def.origin == Origin::ComponentDefault).then_some(&def.file);
+                let scope = def.component.as_ref();
                 let targets = written
                     .iter()
                     .filter_map(|n| {
@@ -1083,8 +1168,9 @@ impl Tokens {
 
     /// The stylesheet of the definition a name stands for in `cx`'s file.
     pub(super) fn definition(&self, cx: &Values<'_>, name: &str) -> Option<ProjectPath> {
-        let scope = self.is_component_sheet(cx, &cx.file).then_some(&cx.file);
-        self.resolve(scope, name).map(|def| def.file.clone())
+        let scope = self.component_of(cx, &cx.file);
+        self.resolve(scope.as_ref(), name)
+            .map(|def| def.file.clone())
     }
 
     /// The token names a value written in `file` uses, directly or through
@@ -1097,10 +1183,10 @@ impl Tokens {
         file: &ProjectPath,
     ) -> std::collections::BTreeSet<EcoString> {
         let mut out = std::collections::BTreeSet::new();
-        let scope = self.is_component_sheet(cx, file).then_some(file);
+        let scope = self.component_of(cx, file);
         for name in token_names(node) {
-            if let Some(def) = self.resolve(scope, &name) {
-                out.extend(self.reach(cx, def, &name).iter().cloned());
+            if let Some(def) = self.resolve(scope.as_ref(), &name) {
+                out.extend(self.reach(def, &name).iter().cloned());
             }
             out.insert(name);
         }
@@ -1111,7 +1197,6 @@ impl Tokens {
     /// it uses (its own among them where it is in a cycle).
     fn reach(
         &self,
-        cx: &Values<'_>,
         def: &TokenDef,
         name: &str,
     ) -> std::sync::Arc<std::collections::BTreeSet<EcoString>> {
@@ -1126,8 +1211,7 @@ impl Tokens {
             if !seen.insert(key) {
                 continue;
             }
-            let scope = (def.origin == Origin::ComponentDefault).then_some(&def.file);
-            let scope = scope.filter(|file| self.is_component_sheet(cx, file));
+            let scope = def.component.as_ref();
             for value in def
                 .node
                 .cast::<ast::TokenDecl<'_>>()
@@ -1151,10 +1235,10 @@ impl Tokens {
     /// whether or not a rule uses it (SPEC §5.1, #591).
     pub(super) fn report_cycles(&self, db: &dyn Db) {
         for (file, name) in &self.cyclic {
-            let def = self
-                .resolve(Some(file), name)
-                .filter(|def| def.file == *file)
-                .unwrap_or(&self.defs[name]);
+            let last = (self.table.iter()).rfind(|(n, def)| n == name && def.file == *file);
+            let Some((_, def)) = last else {
+                continue;
+            };
             diag::report(
                 db,
                 EvalError::new(
@@ -1176,7 +1260,8 @@ impl Tokens {
     fn get_as(&self, cx: &Values<'_>, name: &str, span: Span, prefix: &str) -> VResult<Declared> {
         // A token a rule sets for the element's subtree (D-1636-1), where
         // the name here stands for the definition it sets.
-        let scope = self.is_component_sheet(cx, &cx.file).then_some(&cx.file);
+        let scope = self.component_of(cx, &cx.file);
+        let scope = scope.as_ref();
         let def = self.resolve(scope, name);
         if let Some((file, value)) = cx.scope.as_ref().and_then(|scope| scope.get(name))
             && def.is_some_and(|def| def.file == *file)
@@ -1205,7 +1290,7 @@ impl Tokens {
         // evaluated again there, quietly: its errors are the definition's,
         // reported where it is evaluated for the whole build.
         let scoped = cx.scope.as_ref().filter(|scope| {
-            let reach = self.reach(cx, def, name);
+            let reach = self.reach(def, name);
             scope.keys().any(|set| reach.contains(set))
         });
         if let Some(scope) = scoped {
@@ -1221,6 +1306,8 @@ impl Tokens {
                 applies: true,
                 sheet: cx.sheet_of(&def.file),
                 scope: Some(scope.clone()),
+                // A token holds no drawing.
+                drawings: Cell::new(None),
                 ..cx.clone()
             };
             self.active.borrow_mut().push(key);
@@ -1254,6 +1341,7 @@ impl Tokens {
             sheet: cx.sheet_of(&def.file),
             scope: None,
             quiet: false,
+            drawings: Cell::new(None),
         };
         let result = inner.items([decl.values().collect()].into(), decl.to_untyped().span());
         self.active.borrow_mut().pop();
@@ -1269,43 +1357,36 @@ impl Tokens {
         value.ok_or(Fail::Reported)
     }
 
-    /// Whether a stylesheet is the default sheet, or holds the templates,
-    /// of a component in use: the cascade gives each the path
-    /// `folio-component-<namespace>.fsty`, which no other stylesheet the
-    /// build reads has unless a project names one so for a namespace in
-    /// use.
-    fn is_component_sheet(&self, cx: &Values<'_>, file: &ProjectPath) -> bool {
-        let Some(namespace) = file
-            .as_str()
-            .strip_prefix("folio-component-")
-            .and_then(|rest| rest.strip_suffix(".fsty"))
-            .and_then(Name::new)
-        else {
-            return false;
-        };
+    /// The namespace of the component whose stylesheet, or templates, are
+    /// at `file`
+    /// ([`sheet_component`](crate::component::ComponentHost::sheet_component)).
+    fn component_of(&self, cx: &Values<'_>, file: &ProjectPath) -> Option<Name> {
+        if let Some(found) = self.components.borrow().get(file) {
+            return found.clone();
+        }
+        let found = crate::db::component_host(cx.db, cx.project)
+            .as_ref()
+            .and_then(|host| host.sheet_component(file));
         self.components
-            .get_or_init(|| {
-                crate::db::component_host(cx.db, cx.project)
-                    .as_ref()
-                    .map(|host| host.components().map(|c| c.manifest.namespace()).collect())
-                    .unwrap_or_default()
-            })
-            .contains(&namespace)
+            .borrow_mut()
+            .insert(file.clone(), found.clone());
+        found
     }
 
-    /// The definition that `$name` means in a stylesheet: in the default
-    /// sheet `component` of a component, the project's definition if it
-    /// has one (a project re-themes a component), else the component's
-    /// own, as another component's definition of the same name never
-    /// reaches it (SPEC §5.1, D-385-1); elsewhere (`None`), the build's.
-    fn resolve(&self, component: Option<&ProjectPath>, name: &str) -> Option<&TokenDef> {
-        let def = self.defs.get(name)?;
-        match component {
-            Some(file) if def.origin == Origin::ComponentDefault => {
-                self.own.get(&(file.clone(), EcoString::from(name)))
-            }
-            _ => Some(def),
-        }
+    /// The definition that `$name` means in a stylesheet: in a sheet of
+    /// the component with the namespace `component`, the project's
+    /// definition if it has one (a project re-themes a component), else the
+    /// component's own, as another component's definition of the same name
+    /// never reaches it (SPEC §5.1, D-385-1); elsewhere (`None`), the
+    /// build's.
+    fn resolve(&self, component: Option<&Name>, name: &str) -> Option<&TokenDef> {
+        let i = match component {
+            Some(namespace) => (self.own)
+                .get(&(namespace.clone(), EcoString::from(name)))
+                .or_else(|| self.project.get(name)),
+            None => self.defs.get(name),
+        }?;
+        Some(&self.table[*i].1)
     }
 }
 
@@ -1330,27 +1411,10 @@ pub(super) fn closest<'a>(
     names: impl Iterator<Item = &'a EcoString>,
 ) -> Option<&'a EcoString> {
     names
-        .map(|n| (distance(name, n), n))
+        .map(|n| (folio_component::edit_distance(name, n), n))
         .filter(|(d, _)| *d <= 2)
         .min()
         .map(|(_, n)| n)
-}
-
-/// The edit distance between two names.
-fn distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut prev = row[0];
-        row[0] = i + 1;
-        for (j, cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != *cb);
-            let next = (prev + cost).min(row[j] + 1).min(row[j + 1] + 1);
-            prev = row[j + 1];
-            row[j + 1] = next;
-        }
-    }
-    row[b.len()]
 }
 
 /// Evaluates the values of one stylesheet.
@@ -1385,6 +1449,10 @@ pub(super) struct Values<'a> {
     /// whose subtree sets tokens, whose errors their evaluation for the
     /// whole build reports (D-1636-1).
     pub(super) quiet: bool,
+    /// In the `content` of page furniture, how many graphic primitives its
+    /// value holds so far (D-2058-1); `None` elsewhere, where a primitive
+    /// is no value.
+    drawings: Cell<Option<usize>>,
 }
 
 impl<'a> Values<'a> {
@@ -1398,6 +1466,7 @@ impl<'a> Values<'a> {
             sheet: None,
             scope: None,
             quiet: false,
+            drawings: Cell::new(None),
         }
     }
 
@@ -1477,6 +1546,18 @@ impl<'a> Values<'a> {
     pub(super) fn declaration(&self, decl: ast::Declaration<'_>) -> Option<Declared> {
         let groups = decl.groups();
         self.report(self.items(groups, decl.to_untyped().span()))
+    }
+
+    /// Evaluates the `content` of page furniture, reporting errors, and
+    /// whether it holds graphic primitives (D-2058-1): each is a call of
+    /// [`DRAWING_FURNITURE`](folio_component::DRAWING_FURNITURE) with its
+    /// place among those of the declaration, which
+    /// [`furniture_drawings`](super::template::furniture_drawings) gives.
+    pub(super) fn content(&self, decl: ast::Declaration<'_>) -> Option<(Declared, bool)> {
+        self.drawings.set(Some(0));
+        let value = self.declaration(decl);
+        let drawings = self.drawings.take();
+        Some((value?, drawings.is_some_and(|n| n > 0)))
     }
 
     /// Evaluates one expression, as an attribute test's value, reporting
@@ -1759,7 +1840,7 @@ impl<'a> Values<'a> {
                 .collect();
             let candidates: Vec<&str> = names.iter().map(String::as_str).collect();
             // A name close to a component's is that component, misspelt.
-            let Some(close) = crate::project::suggest(namespace, &candidates) else {
+            let Some(close) = folio_component::suggest(namespace, &candidates) else {
                 return Ok(None);
             };
             return Err(EvalError::new(
@@ -1787,7 +1868,7 @@ impl<'a> Values<'a> {
                     component.name()
                 ),
             );
-            error = match crate::project::suggest(function, &declared) {
+            error = match folio_component::suggest(function, &declared) {
                 Some(close) => {
                     error.with_hint(eco_format!("did you mean `{namespace}.{close}()`?"))
                 }
@@ -1856,44 +1937,222 @@ impl<'a> Values<'a> {
     /// `page header piece.<class>` style (D-1331-1). The text and its
     /// classes, separated by spaces, as two strings.
     fn piece(&self, call: ast::FuncCall<'_>) -> VResult<Declared> {
-        let mut text = None;
+        let mut items = EcoVec::new();
         let mut classes = None;
-        let wrong = || {
+        let wrong = |span| {
             bail(
-                call.args().span(),
-                "`piece(..)` takes its text and its class: `piece(\"TEACHER COPY\", class: \"stamp\")`",
+                span,
+                "`piece(..)` takes text in quotes, fields, words, components' furniture \
+                 functions and graphic primitives, and its class: \
+                 `piece(\"TEACHER COPY\", class: \"stamp\")`",
             )
         };
         for arg in call.args().items() {
             match arg {
-                // Its text, or a field it prints (D-1638-1):
-                // `piece(field(slide.mode), class: "chip")`.
-                ast::Arg::Pos(ast::Expr::FuncCall(inner))
-                    if text.is_none()
-                        && matches!(inner.callee(), ast::Expr::Ident(i) if i.get() == "field") =>
-                {
-                    text = Some(self.doc_field(inner)?);
+                ast::Arg::Pos(expr) => {
+                    let parts: Vec<_> = match expr {
+                        ast::Expr::Sequence(seq) => seq.items().collect(),
+                        single => vec![single],
+                    };
+                    for part in parts {
+                        items.push(self.piece_item(part, &wrong)?);
+                    }
                 }
-                ast::Arg::Pos(expr) if text.is_none() => match self.operand(expr)? {
-                    eval::Value::Str(t) => text = Some(Declared::Value(eval::Value::Str(t))),
-                    _ => return wrong(),
-                },
                 ast::Arg::Named(named) if named.name().get() == "class" && classes.is_none() => {
                     match self.operand(named.expr())? {
                         eval::Value::Str(c) => classes = Some(c),
-                        _ => return wrong(),
+                        _ => return wrong(named.expr().span()),
                     }
                 }
-                _ => return wrong(),
+                _ => return wrong(call.args().span()),
             }
         }
-        let Some(text) = text else {
-            return wrong();
+        // One item stands alone, several as a list.
+        let shown = match items.len() {
+            0 => return wrong(call.args().span()),
+            1 => items.into_iter().next().expect("one item"),
+            _ => Declared::List(items),
         };
         let classes = classes.unwrap_or_default();
         Ok(Declared::Call(
             Name::new("piece").expect("a name"),
-            EcoVec::from([text, Declared::Value(eval::Value::Str(classes))]),
+            EcoVec::from([shown, Declared::Value(eval::Value::Str(classes))]),
+        ))
+    }
+
+    /// What a piece shows: text, a field (D-1638-1), as in
+    /// `piece(field(slide.mode), class: "chip")`, a word or the text of a
+    /// component's furniture function (D-2127-1), or a graphic primitive
+    /// (D-2058-1).
+    fn piece_item(
+        &self,
+        expr: ast::Expr<'_>,
+        wrong: &dyn Fn(Span) -> VResult<Declared>,
+    ) -> VResult<Declared> {
+        let shown = self.expr(expr)?;
+        let Declared::Call(name, args) = &shown else {
+            return match shown {
+                Declared::Value(eval::Value::Str(_)) => Ok(shown),
+                _ => wrong(expr.span()),
+            };
+        };
+        match name.as_str() {
+            "field" | folio_component::WORD_FURNITURE | folio_component::DRAWING_FURNITURE => {
+                Ok(shown)
+            }
+            // `check` sees the calls of the `content` itself, not those
+            // inside a piece.
+            function if self.declares_furniture(function) => {
+                // The one argument of a call qualified with its component
+                // is the compiler's own.
+                let qualified = matches!(args.as_slice(), [Declared::Call(marker, _)]
+                    if marker.as_str() == crate::component::FURNITURE_NAMESPACE);
+                if !args.is_empty() && !qualified {
+                    return bail(expr.span(), eco_format!("`{name}()` takes no arguments"));
+                }
+                Ok(shown)
+            }
+            _ => wrong(expr.span()),
+        }
+    }
+
+    /// Whether a component in use declares the page-furniture function
+    /// `name` (SPEC §3.2).
+    fn declares_furniture(&self, name: &str) -> bool {
+        crate::db::component_host(self.db, self.project)
+            .iter()
+            .flat_map(|host| host.components())
+            .any(|c| {
+                c.declarations
+                    .furniture
+                    .iter()
+                    .any(|f| f.name.as_str() == name)
+            })
+    }
+
+    /// `word(key)` in the `content` of page furniture (D-2127-1): the call
+    /// with its key and, for a component's word, the component's namespace.
+    /// `word(theme.key)` names the component. Else a component's stylesheet
+    /// takes its own word; then come the words of the project's elements,
+    /// the core's, and those of the first component in use that gives one.
+    /// Styling a page sets the word in the language of its text.
+    fn furniture_word(&self, call: ast::FuncCall<'_>) -> VResult<Declared> {
+        let mut args = call.args().items();
+        let (Some(ast::Arg::Pos(written)), None) = (args.next(), args.next()) else {
+            return bail(
+                call.args().span(),
+                "`word` takes one key, such as `word(page)`",
+            );
+        };
+        let host = crate::db::component_host(self.db, self.project);
+        let components: Vec<&folio_component::Registered> =
+            host.iter().flat_map(|h| h.components()).collect();
+        let gives = |c: &folio_component::Registered, key: &Name| {
+            c.declarations.locale_strings.iter().any(|s| s.key == *key)
+        };
+        let word = |key: Name, component: Option<Name>| {
+            let args = std::iter::once(key).chain(component);
+            Ok(Declared::Call(
+                Name::new(folio_component::WORD_FURNITURE).expect("a name"),
+                args.map(Declared::Keyword).collect(),
+            ))
+        };
+        let (key, at, among) = match written {
+            ast::Expr::Ident(key) => {
+                let name = keyword(key.get(), key.span())?;
+                let own = self.tokens.component_of(self, &self.file);
+                let of = |namespace: &str| {
+                    (components.iter().copied())
+                        .find(|c| c.manifest.namespace().as_str() == namespace)
+                        .filter(|c| gives(c, &name))
+                };
+                let first = own.as_ref().map_or(eval::PROJECT, Name::as_str);
+                if let Some(component) = of(first) {
+                    return word(name, Some(component.manifest.namespace()));
+                }
+                if crate::locale::word(&folio_text::Lang::english(), name.as_str()).is_some() {
+                    return word(name, None);
+                }
+                match own {
+                    // A component's sheet names another's word by its
+                    // component, as it does its elements.
+                    Some(own) => {
+                        let own = components.iter().filter(|c| c.manifest.namespace() == own);
+                        (name, key.span(), own.copied().collect())
+                    }
+                    None => {
+                        if let Some(component) = components.iter().find(|c| gives(c, &name)) {
+                            return word(name, Some(component.manifest.namespace()));
+                        }
+                        (name, key.span(), components)
+                    }
+                }
+            }
+            ast::Expr::FieldAccess(access) if let ast::Expr::Ident(target) = access.target() => {
+                let namespace = target.get().as_str();
+                let Some(component) = (components.iter().copied())
+                    .find(|c| c.manifest.namespace().as_str() == namespace)
+                else {
+                    // A first-party component the project does not declare
+                    // (D-1557-1).
+                    if let Some(undeclared) = host
+                        .as_ref()
+                        .and_then(|h| h.undeclared_namespace(namespace))
+                    {
+                        let at = crate::db::component_insertion(self.db, self.project);
+                        let undeclared = undeclared.at(at.as_ref());
+                        let message = undeclared.message(None, namespace);
+                        return Err(
+                            EvalError::undeclared(target.span(), &undeclared, message).into()
+                        );
+                    }
+                    return bail(
+                        target.span(),
+                        eco_format!("no component in use has the namespace `{namespace}`"),
+                    );
+                };
+                let key = keyword(access.field().get(), access.field().span())?;
+                if gives(component, &key) {
+                    return word(key, Some(component.manifest.namespace()));
+                }
+                (key, access.field().span(), vec![component])
+            }
+            other => {
+                return bail(
+                    other.span(),
+                    "`word` takes the key of a word, such as `word(page)` or \
+                     `word(theme.listen)`",
+                );
+            }
+        };
+        let known: Vec<&str> = among
+            .iter()
+            .flat_map(|c| &c.declarations.locale_strings)
+            .map(|s| s.key.as_str())
+            .collect();
+        let error = EvalError::new(at, eco_format!("no word `{key}`"));
+        Err(match folio_component::suggest(key.as_str(), &known) {
+            Some(close) => error.with_hint(eco_format!("did you mean `{close}`?")),
+            None => error.with_hint(
+                "a package gives its words in `[words.<key>]` of its manifest, and an \
+                 `#element` in its `words` (SPEC §4.5)",
+            ),
+        }
+        .into())
+    }
+
+    /// The call that stands for the graphic primitive `name` in the
+    /// `content` of page furniture (D-2058-1), counted; `None` for any
+    /// other name, and elsewhere.
+    fn drawing(&self, name: &str) -> Option<Declared> {
+        let n = self.drawings.get()?;
+        if !super::template::is_graphic(name) {
+            return None;
+        }
+        self.drawings.set(Some(n + 1));
+        Some(Declared::Call(
+            Name::new(folio_component::DRAWING_FURNITURE).expect("an identifier"),
+            EcoVec::from([Declared::Value(eval::Value::Int(n as i64))]),
         ))
     }
 
@@ -1909,7 +2168,12 @@ impl<'a> Values<'a> {
             match ident.get().as_str() {
                 "field" => return self.doc_field(call),
                 "piece" => return self.piece(call),
-                _ => {}
+                folio_component::WORD_FURNITURE => return self.furniture_word(call),
+                name => {
+                    if let Some(drawing) = self.drawing(name) {
+                        return Ok(drawing);
+                    }
+                }
             }
         }
         // A page-furniture function qualified with its component:
@@ -1947,6 +2211,15 @@ impl<'a> Values<'a> {
             let name = keyword(ident.get(), ident.span())?;
             // The argument by which a qualified furniture call records its
             // component is the compiler's own.
+            if name.as_str() == folio_component::DRAWING_FURNITURE {
+                return bail(
+                    ident.span(),
+                    eco_format!(
+                        "`{name}(..)` is not a value a stylesheet writes; write the graphic \
+                         primitive itself, such as `shape(circle((0, 0), 1))`"
+                    ),
+                );
+            }
             if name.as_str() == crate::component::FURNITURE_NAMESPACE {
                 return bail(
                     ident.span(),
@@ -2039,13 +2312,6 @@ fn collect(items: EcoVec<Declared>) -> Declared {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn edit_distance() {
-        assert_eq!(distance("accent", "acent"), 1);
-        assert_eq!(distance("a", "b"), 1);
-        assert_eq!(distance("", "abc"), 3);
-    }
 
     #[test]
     fn coercion_and_checks() {

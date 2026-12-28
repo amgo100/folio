@@ -5,6 +5,7 @@ use crate::font::glyph_simulator::GlyphSimulator;
 use crate::font::true_type::{Width, read_encoding, read_widths};
 use crate::font::{Encoding, Glyph, Type3Glyph, UNITS_PER_EM, read_to_unicode};
 use crate::interpret::state::TextState;
+use crate::pattern::bounded_paint;
 use crate::soft_mask::SoftMask;
 use crate::util::RectExt;
 use crate::{BlendMode, interpret};
@@ -17,7 +18,7 @@ use hayro_syntax::object::Dict;
 use hayro_syntax::object::Stream;
 use hayro_syntax::object::dict::keys::{CHAR_PROCS, FONT_BBOX, FONT_MATRIX, RESOURCES};
 use hayro_syntax::page::Resources;
-use kurbo::{Affine, BezPath, Rect};
+use kurbo::{Affine, BezPath, Rect, Shape};
 use skrifa::GlyphId;
 use std::collections::HashMap;
 
@@ -122,7 +123,7 @@ impl<'a> Type3<'a> {
         let name = self.glyph_simulator.glyph_to_string(glyph.glyph_id)?;
         let program = self.char_procs.get(&name)?;
         let decoded = program.decoded().ok()?;
-        let iter = TypedIter::new(decoded.as_ref());
+        let iter = TypedIter::limited(decoded.as_ref(), self.dict.limits());
 
         let is_shape_glyph = {
             let mut iter = iter.clone();
@@ -165,7 +166,7 @@ impl<'a> Type3<'a> {
         }
 
         if is_shape_glyph {
-            let mut device = Type3ShapeGlyphDevice::new(device, paint.clone());
+            let mut device = Type3ShapeGlyphDevice::new(device, paint.clone(), glyph);
             interpret(iter, &resources, &mut context, &mut device);
         } else {
             interpret(iter, &resources, &mut context, device);
@@ -184,13 +185,33 @@ impl CacheKey for Type3<'_> {
 struct Type3ShapeGlyphDevice<'a, 'b, T: Device<'a>> {
     inner: &'b mut T,
     paint: Paint<'a>,
+    glyph: &'b Type3Glyph<'a>,
 }
 
 impl<'a, 'b, T: Device<'a>> Type3ShapeGlyphDevice<'a, 'b, T> {
-    pub(crate) fn new(device: &'b mut T, paint: Paint<'a>) -> Self {
+    /// The glyph's paint for a shape, unless it is a shading too large to
+    /// draw (Folio).
+    fn paint(
+        &self,
+        bbox: impl FnOnce() -> Rect,
+        transform: Affine,
+        width: Option<f32>,
+    ) -> Paint<'a> {
+        bounded_paint(
+            self.paint.clone(),
+            bbox,
+            transform,
+            width,
+            &self.glyph.cache.object_cache,
+            &self.glyph.settings.warning_sink,
+        )
+    }
+
+    pub(crate) fn new(device: &'b mut T, paint: Paint<'a>, glyph: &'b Type3Glyph<'a>) -> Self {
         Self {
             inner: device,
             paint,
+            glyph,
         }
     }
 }
@@ -208,8 +229,12 @@ impl<'a, T: Device<'a>> Device<'a> for Type3ShapeGlyphDevice<'a, '_, T> {
         _: &Paint<'_>,
         draw_mode: &PathDrawMode,
     ) {
-        self.inner
-            .draw_path(path, transform, &self.paint, draw_mode);
+        let width = match draw_mode {
+            PathDrawMode::Fill(_) => None,
+            PathDrawMode::Stroke(stroke) => Some(stroke.line_width),
+        };
+        let paint = self.paint(|| path.bounding_box(), transform, width);
+        self.inner.draw_path(path, transform, &paint, draw_mode);
     }
 
     fn push_clip_path(&mut self, clip_path: &ClipPath) {
@@ -238,7 +263,9 @@ impl<'a, T: Device<'a>> Device<'a> for Type3ShapeGlyphDevice<'a, '_, T> {
 
     fn draw_image(&mut self, image: Image<'a, '_>, transform: Affine) {
         if let Image::Stencil(mut s) = image {
-            s.paint = self.paint.clone();
+            let (width, height) = (s.image_xobject.width(), s.image_xobject.height());
+            let bbox = || Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
+            s.paint = self.paint(bbox, transform, None);
             self.inner.draw_image(Image::Stencil(s), transform);
         }
     }

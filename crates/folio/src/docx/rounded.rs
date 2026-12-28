@@ -36,6 +36,7 @@ use folio_ooxml::docx::drawing::BoxLook;
 
 use super::Cx;
 use super::styles::twips;
+use crate::office_shapes::{emu, emu_pt};
 
 /// How Word draws a block with rounded corners.
 #[derive(Debug, Clone, PartialEq)]
@@ -135,11 +136,6 @@ const LAP: Abs = Abs::pt(1.0);
 /// The thickest border Word draws.
 const THICKEST: Abs = Abs::pt(12.0);
 
-/// EMU of a length in points.
-fn emu(length: Abs) -> i64 {
-    (length.to_pt() * EMU_PER_PT as f64).round() as i64
-}
-
 /// Whether a block's box rounds a corner it draws: it has a radius and a
 /// background or a border.
 pub(super) fn rounds(boxed: &BlockBox) -> bool {
@@ -155,7 +151,7 @@ pub(super) fn rounds(boxed: &BlockBox) -> bool {
 
 /// The one stroke of all four sides of a box, `Ok(None)` for none, or
 /// `Err` where its sides differ.
-fn outline(boxed: &BlockBox) -> Result<Option<&Stroke>, ()> {
+pub(super) fn outline(boxed: &BlockBox) -> Result<Option<&Stroke>, ()> {
     let sides = [
         boxed.border.top.as_ref(),
         boxed.border.left.as_ref(),
@@ -170,14 +166,12 @@ fn outline(boxed: &BlockBox) -> Result<Option<&Stroke>, ()> {
 
 /// A box's text-box look at its laid-out `size`, its text inset by its
 /// border and padding.
-fn look_of(boxed: &BlockBox, size: Size, line: Option<&Stroke>) -> BoxLook {
+pub(super) fn look_of(boxed: &BlockBox, size: Size, line: Option<&Stroke>) -> BoxLook {
     let inset = boxed.inset();
     BoxLook {
         fill: boxed.background.as_ref().map(crate::office_shapes::rgba),
         line: line.map(crate::office_shapes::stroke_line),
-        radii: boxed
-            .radii(size, true, true)
-            .map(|r| (r * EMU_PER_PT as f64).round() as i64),
+        radii: boxed.radii(size, true, true).map(emu_pt),
         insets: [
             emu(inset.left),
             emu(inset.top),
@@ -230,7 +224,7 @@ fn twentieths(length: u32) -> Abs {
 
 /// Whether a block holds what Word sets in no text box: a heading, a
 /// footnote or a margin note.
-fn holds_unboxable(block: &TextBlock) -> bool {
+pub(super) fn holds_unboxable(block: &TextBlock) -> bool {
     block.children.iter().any(|child| match child {
         TextFlow::Block(child) => {
             let name = child.element.name.as_str();
@@ -301,7 +295,7 @@ pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
 fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
     // A backdrop and a grid are drawn behind the text, below the shading; a
     // block that opens columns is a section, which no table holds.
-    if block.backdrop.is_some() || super::sections::column_set(cx.props, &block.style).is_some() {
+    if block.backdrop.is_some() || super::sections::opens(cx, block).is_some() {
         return None;
     }
     let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
@@ -574,7 +568,7 @@ pub(super) fn cap(
         );
     }
     let (width, height) = (emu(cap.size.width), emu(cap.size.height));
-    let image = cx.render.svg_of(&fragment, Some(""))?;
+    let image = cx.render.exporter.svg_of(&fragment, Some(""))?;
     let drawing = folio_ooxml::shapes::Drawing {
         width,
         height,
@@ -592,7 +586,11 @@ pub(super) fn cap(
         clip: None,
     };
     Some(Anchored {
-        content: Floated::Drawing(Box::new(InlineDrawing { drawing, fallback })),
+        content: Floated::Drawing(Box::new(InlineDrawing {
+            drawing,
+            fallback,
+            position: None,
+        })),
         width,
         height,
         horizontal: Position::Offset(Relative::Column, -inset),
@@ -605,6 +603,22 @@ pub(super) fn cap(
         look: None,
         provenance: id,
     })
+}
+
+/// Whether `block` stands in a float, a cell or a note, where Word anchors
+/// no drawing, or in the page furniture after the body, which no float
+/// leaves.
+pub(super) fn boxed_in(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    cx.render.floats.open > 0
+        || cx.render.floats.body.is_some()
+        || !cx.render.cells.is_empty()
+        || cx.note_style
+        || block.float
+        || super::notes::is_margin_note(block)
+        || cx.enclosing.iter().any(|b| {
+            super::notes::is_margin_note(b)
+                || b.element.namespace.is_none() && b.element.name.as_str() == "footnote"
+        })
 }
 
 /// How Word draws the rounded corners of a block on one page, and
@@ -635,19 +649,7 @@ fn on_one_page(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
     if cx.exports.is_some_and(|e| e.get(&block.location).is_some()) {
         return None;
     }
-    // In a float, a cell or a note, where Word anchors no drawing, or in
-    // the page furniture after the body, which no float leaves.
-    let boxed_in = cx.render.floats.open > 0
-        || cx.render.floats.body.is_some()
-        || !cx.render.cells.is_empty()
-        || cx.note_style
-        || block.float
-        || super::notes::is_margin_note(block)
-        || cx.enclosing.iter().any(|b| {
-            super::notes::is_margin_note(b)
-                || b.element.namespace.is_none() && b.element.name.as_str() == "footnote"
-        });
-    if boxed_in {
+    if boxed_in(cx, block) {
         return Some(Rounding::Square);
     }
     let behind = Some(Rounding::Behind);
@@ -734,9 +736,12 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
     // What it holds stays in its box, as in a float's.
     cx.render.floats.open += 1;
     let around = cx.enter_cell(super::styles::CellEdges::Kept);
+    // Its insets are the block's padding.
+    let place = std::mem::take(&mut cx.place);
     let start = cx.drafts.len();
     cx.block_inner(block);
     let end = cx.drafts.len();
+    cx.place = place;
     cx.leave_cell(around);
     cx.render.floats.open -= 1;
     let mid = cx.framed_mid.remove(&block.location).unwrap_or(start);
@@ -775,6 +780,7 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
             column,
         },
         space,
+        framed: true,
         look: Some(Box::new(look)),
     });
     if let Some(tab) = tab {
@@ -788,6 +794,7 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
                 size: tab.size,
             },
             space: (Abs::zero(), Abs::zero()),
+            framed: true,
             look: Some(Box::new(tab.look)),
         });
     }

@@ -46,7 +46,7 @@
 use std::collections::{HashMap, HashSet};
 
 use folio_component::Location;
-use folio_core::resolve::{NBSP, QueryResult, Resolution, Target, TitlePiece};
+use folio_core::resolve::{NBSP, PageRef, QueryResult, Resolution, Target, TitlePiece};
 use folio_core::text::{CollectedParagraph, TextBlock};
 use folio_ooxml::docx::fields::{self as field, Contents, Mark};
 use folio_ooxml::docx::{BuiltinStyle, Inline, ParagraphFormat, Run, RunFormat};
@@ -297,6 +297,47 @@ pub(super) fn paragraph(
     }
 }
 
+/// Puts the `number` after the word `term` in the text of `items` in a
+/// field. `false` where no run holds them.
+pub(super) fn number(items: &mut Vec<Item>, term: &str, number: &str, instruction: String) -> bool {
+    let found = items.iter().enumerate().find_map(|(i, item)| {
+        let Item::Styled { run, .. } = item else {
+            return None;
+        };
+        let after_term = |at: &usize| {
+            let (before, after) = (&run.text[..*at], &run.text[at + number.len()..]);
+            before.trim_end().ends_with(term) && !after.starts_with(char::is_alphanumeric)
+        };
+        let mut places = run.text.match_indices(number).map(|(at, _)| at);
+        Some((i, places.find(after_term)?))
+    });
+    let Some((i, at)) = found else {
+        return false;
+    };
+    let item = items.remove(i);
+    let piece = |range: std::ops::Range<usize>| {
+        let mut piece = item.clone();
+        if let Item::Styled { run, .. } = &mut piece {
+            run.text = run.text[range].to_owned();
+        }
+        piece
+    };
+    let end = at + number.len();
+    let Item::Styled { run, .. } = &item else {
+        return false;
+    };
+    let mut pieces = Vec::new();
+    if at > 0 {
+        pieces.push(piece(0..at));
+    }
+    pieces.extend([begin(instruction), piece(at..end), self::end()]);
+    if end < run.text.len() {
+        pieces.push(piece(end..run.text.len()));
+    }
+    items.splice(i..i, pieces);
+    true
+}
+
 /// Notes the outline level (from 0) Word gives a paragraph whose style
 /// the block at `location` gives, as the body's styles set it.
 pub(super) fn note_outline(cx: &mut Cx<'_>, location: Location, level: Option<u8>) {
@@ -362,7 +403,14 @@ fn references(cx: &mut Cx<'_>, resolution: &Resolution, items: &mut Vec<Item>) {
             })
             .collect();
         let text: String = texts.concat();
+        // Word would give another number (D-881-1).
+        let unnumbered = reference.page.is_some()
+            && reference
+                .target
+                .and_then(|t| resolution.pages.page(t.location))
+                .is_some_and(|page| numbered_apart(cx, page));
         let (kind, range) = match &reference.page {
+            Some(_) if unnumbered => (Kind::Link, 0..text.len()),
             Some(word) if word.is_empty() => (Kind::Page, 0..text.len()),
             Some(word) => {
                 let lead = format!("{word}{NBSP}");
@@ -512,12 +560,7 @@ fn bookmarks(
             continue;
         }
         // A display equation's is placed with it ([`display`]).
-        if cx
-            .collected
-            .maths
-            .iter()
-            .any(|m| m.display && m.location == location)
-        {
+        if cx.formulas.display(location).is_some() {
             continue;
         }
         // Its label's, and around it those the entries of outlines and
@@ -778,14 +821,22 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
             }
         }
     };
+    // Word would give such a page another number (D-881-1).
+    if (entries.iter())
+        .any(|e| (resolution.pages.page(e.target)).is_some_and(|page| numbered_apart(cx, page)))
+    {
+        return false;
+    }
     let provenance = cx.id(block.span, block.location);
     let last = entries.len() - 1;
+    let sides = cx.place.sides(false);
     // The page numbers' tab stop, at the end of the text: in a table's
     // cell, the cell's width, as Word measures tab stops from the margin.
     let tab = cx
         .page
         .text_width()
-        .min(super::styles::twips(cx.width))
+        .min(super::styles::twips(cx.width + cx.place.beside()))
+        .saturating_sub(u32::try_from(sides.1).unwrap_or(0))
         .max(1);
     let first_draft = cx.drafts.len();
     // The entries' styles are Word's for them, in the outline's look, among
@@ -793,15 +844,27 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
     // break, spaces and keeps (SPEC §11.2), as a heading's style is Word's
     // heading's.
     let run = super::styles::run_format(cx.props, &block.style, &cx.refs);
+    let line = super::styles::line_height(cx.props, &block.style, cx.faces);
     let look = ParagraphFormat {
         align: super::styles::paragraph_format(cx.props, &block.style).align,
-        line: Some(super::styles::line_height(cx.props, &block.style, cx.faces).at_least()),
+        first_line: super::styles::first_line(cx.props, &block.style),
+        indent_start: Some(sides.0),
+        indent_end: Some(sides.1),
         ..ParagraphFormat::default()
     };
+    let bold = run.bold == Some(true);
     for (k, entry) in entries.iter().enumerate() {
         let builtin = match &what {
             Contents::Headings(_) => BuiltinStyle::Toc(entry.level.clamp(1, 9) as u8),
             Contents::Sequence(_) => BuiltinStyle::TableOfFigures,
+        };
+        let formula = |piece: &TitlePiece| matches!(piece, TitlePiece::Formula { .. });
+        let look = ParagraphFormat {
+            line: Some(match entry.title.iter().any(formula) {
+                true => line.at_least(),
+                false => line.lines(),
+            }),
+            ..look.clone()
         };
         let signature = super::styles::Signature::new(&run, &look, &cx.defaults);
         let flow = super::styles::flow(
@@ -852,24 +915,26 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
             match piece {
                 TitlePiece::Text(text) => title.push(run(text)),
                 TitlePiece::Formula { math, reading } => {
-                    let formula = cx
-                        .collected
-                        .maths
-                        .iter()
-                        .find(|m| m.span == math.span && m.location == block.location)
+                    let formula = (cx.formulas.at(block.location))
+                        .map(|(_, m)| m)
+                        .find(|m| m.span == math.span)
                         .filter(|m| folio_ooxml::omml::fits(&m.formula));
                     title.push(match formula {
-                        Some(m) => Item::Inline(Inline::Math(
-                            folio_ooxml::docx::body::MathRun::new(folio_ooxml::omml::Math {
+                        Some(m) => Item::Inline(Inline::Math(super::body::math_run(
+                            folio_ooxml::omml::Math {
                                 formula: m.formula.clone(),
                                 number: m.settings.number,
                                 vector: m.settings.vector,
+                                bold: m.settings.bold,
                                 line: None,
                                 display: false,
+                                enlarge: super::body::enlarge(m),
+                                upright_text: false,
                                 paragraph: false,
                                 provenance,
-                            }),
-                        )),
+                            },
+                            bold,
+                        ))),
                         None => run(reading),
                     });
                 }
@@ -1096,6 +1161,12 @@ pub(super) fn finish(cx: &mut Cx<'_>) {
             }
         }
     }
+}
+
+/// Whether Word's fields give a page another number than it has: one
+/// without a number, or a first page numbered apart from its section.
+fn numbered_apart(cx: &Cx<'_>, page: &PageRef) -> bool {
+    page.label.is_empty() || (page.place == 1 && super::sections::first_page_apart(cx))
 }
 
 /// The end of the field that begins at `begin`, past the fields inside it.

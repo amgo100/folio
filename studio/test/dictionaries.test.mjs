@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 
 import { dictionaryFolder, loadDictionaries } from "../dist/core/dictionaries.js";
@@ -24,7 +24,7 @@ test("the dictionaries beside the addon or above it are loaded, each language on
 
   const addon = join(root, "target", "debug", "folio.node");
   assert.equal(dictionaryFolder(addon, undefined), folder);
-  assert.equal(dictionaryFolder(addon, "/elsewhere"), "/elsewhere");
+  assert.equal(dictionaryFolder(addon, "/elsewhere"), resolve("/elsewhere"));
   assert.equal(dictionaryFolder(join(tmpdir(), "folio.node"), undefined), null);
 
   const calls = [];

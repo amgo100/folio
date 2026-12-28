@@ -11,6 +11,7 @@ use folio_syntax::Span;
 
 use std::sync::Arc;
 
+use super::listed::EntrySize;
 use super::usage::Uses;
 use super::{is_block, schema};
 use crate::db::{Db, Project, source_file};
@@ -37,9 +38,20 @@ pub struct Document {
     pub root: Element,
     /// What the tree uses ([`super::uses`]), found as it was located.
     pub uses: Arc<Uses>,
+    /// What the entries of its lists with a body hold.
+    pub(crate) entries: EntrySize,
 }
 
 impl Document {
+    /// A tree on its own, such as the one a build selects.
+    pub fn new(root: Element, uses: Arc<Uses>) -> Self {
+        Self {
+            root,
+            uses,
+            entries: EntrySize::default(),
+        }
+    }
+
     /// The tree as indented text, one block per line, for snapshot tests
     /// and debugging. Inline content is written as
     /// [`Content::repr`] writes it; content of blocks is written below its
@@ -83,8 +95,9 @@ pub fn document(
         lists: 0,
     };
     let mut root = model.root(content, span);
+    let mut entries = EntrySize::default();
     if model.lists > 0 {
-        super::listed::expand(db, &mut root);
+        entries = super::listed::expand(db, &mut root);
     }
     let mut uses = Uses::default();
     locate(
@@ -99,6 +112,7 @@ pub fn document(
     Some(Document {
         root,
         uses: Arc::new(uses),
+        entries,
     })
 }
 
@@ -172,10 +186,7 @@ fn scoped_document(
     if !has_location(&root, scope.span, scope.slide) {
         return without_slides(db, project, variant, version);
     }
-    Some(Document {
-        root,
-        uses: Arc::new(uses),
-    })
+    Some(Document::new(root, Arc::new(uses)))
 }
 
 /// What the document of the live runtime's world scoped to a slide is made
@@ -378,10 +389,7 @@ fn without_slides(
         lists: 0,
     };
     let root = model.root(&doc, span);
-    Some(Document {
-        root,
-        uses: Arc::new(Uses::default()),
-    })
+    Some(Document::new(root, Arc::new(Uses::default())))
 }
 
 /// Whether `element` or an element inside it has span `span` and location
@@ -417,13 +425,7 @@ fn render_regions(
         if given.is_empty() {
             return Some(true);
         }
-        let file = element.span.id().and_then(|id| {
-            project
-                .sources(db)
-                .iter()
-                .find(|(_, file)| file.source(db).id() == id)
-                .map(|(path, _)| path.clone())
-        })?;
+        let file = crate::db::path_of(db, project, element.span)?;
         let body =
             crate::eval::live_body_at(db, project, file, mode.clone(), origin?, element, given)?;
         let Some(body) = body else {
@@ -721,6 +723,11 @@ impl Model<'_> {
                 self.unplaced += 1;
             }
         }
+        if super::collected::is_collected(&element) {
+            // A slide alone does not hold what it prints ([`scoped_document`]).
+            self.lists += 1;
+            super::collected::prepare(self.db, &mut element);
+        }
         self.fields(element)
     }
 
@@ -931,7 +938,7 @@ impl Blocks<'_> {
             return;
         }
         let run = std::mem::take(&mut self.run);
-        let span = run.iter().find_map(node_span).unwrap_or(Span::detached());
+        let span = run.iter().find_map(Node::span).unwrap_or(Span::detached());
         let body: Content = run.into_iter().collect();
         let paragraph = match self.memo {
             Some(db) => made_paragraph(db, body, span).clone(),
@@ -1482,16 +1489,6 @@ fn doc_name() -> QualifiedName {
     QualifiedName::unqualified(Name::new("doc").expect("built-in names are identifiers"))
 }
 
-fn node_span(node: &Node) -> Option<Span> {
-    match node {
-        Node::Text { span, .. } => Some(*span),
-        Node::Element(element) => Some(element.span),
-        Node::Slot(slot) => Some(slot.span),
-        Node::Rule(rule) => Some(rule.span()),
-        Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) | Node::Quote { .. } => None,
-    }
-}
-
 /// Reports labels that more than one element has: a reference to one could
 /// not say which it means.
 fn check_labels(db: &dyn Db, root: &Element) {
@@ -1610,6 +1607,6 @@ fn is_blocks(content: &Content) -> bool {
 }
 
 /// Whether an element is the built-in one of a name.
-pub(super) fn is_builtin_named(element: &Element, name: &str) -> bool {
+pub(crate) fn is_builtin_named(element: &Element, name: &str) -> bool {
     element.name.namespace.is_none() && element.name.name.as_str() == name
 }

@@ -142,6 +142,11 @@ pub enum InterpreterWarning {
     /// decoded than `hayro_syntax::MAX_IMAGE_BYTES`; it is not drawn
     /// (Folio).
     ImageTooLarge,
+    /// A shading fills an area so large that the raster a device such as
+    /// `hayro-svg` makes of it would take more than
+    /// `hayro_syntax::MAX_IMAGE_BYTES`, or all shadings together more than
+    /// four times that; it is not drawn (Folio).
+    ShadingTooLarge,
 }
 
 /// interpret the contents of the page and render them into the device.

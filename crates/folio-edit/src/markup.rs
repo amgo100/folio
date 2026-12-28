@@ -17,7 +17,7 @@ use folio_syntax::{LinkedNode, Side, SyntaxKind, SyntaxNode};
 
 use crate::EditError;
 use crate::patch::check_range;
-use crate::transaction::{Transaction, ancestors, is_block_item, is_marker};
+use crate::transaction::{Transaction, ancestors, is_block_item, is_marker, moved};
 
 /// Inline emphasis that markup writes with delimiters.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
@@ -177,18 +177,16 @@ impl Transaction<'_> {
         } else {
             wrap_candidates(&region, &owners, emphasis)
         };
-        let length = self.text().len();
         for edits in candidates {
-            if self.edit_checked(edits).is_err() {
+            let Ok(made) = self.edit_checked(edits) else {
                 continue;
-            }
-            let grown = self.text().len() as isize - length as isize;
-            let end = region.end.wrapping_add_signed(grown);
-            let after: Vec<(char, bool)> =
-                flags(self.source().root(), &(region.start..end), emphasis)
-                    .into_iter()
-                    .map(|(_, c, on)| (c, on))
-                    .collect();
+            };
+            // Markup beside the region may have been written otherwise.
+            let now = moved(&made, region.start)..moved(&made, region.end);
+            let after: Vec<(char, bool)> = flags(self.source().root(), &now, emphasis)
+                .into_iter()
+                .map(|(_, c, on)| (c, on))
+                .collect();
             if after == expected {
                 return Ok(());
             }

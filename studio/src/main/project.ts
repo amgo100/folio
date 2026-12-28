@@ -7,7 +7,7 @@
 
 import { type FSWatcher, watch } from "node:fs";
 import { link, lstat, mkdir, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import type { ProjectFile } from "../shared/messages.js";
 
@@ -37,19 +37,30 @@ export function diskPath(root: string, path: string): string | null {
   return join(root, ...parts);
 }
 
+/** Whether a real path is a real folder or inside it, a drive's root among them. */
+export function within(folder: string, target: string): boolean {
+  const rel = relative(folder, target);
+  return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`);
+}
+
 /**
  * Every file of a project folder, by project path, in a stable order.
  * Links are followed where they stay inside the folder, as Folio's loader
  * follows them, except a link to a directory the walk is inside of. The
  * paths of what is left out but there (a file over `MAX_FILE`, a link out
- * of the folder) go into `held`, where one is given.
+ * of the folder) go into `held`, where one is given. `root` may be a
+ * folder inside the project's, which `project` names: links may lead
+ * anywhere in that. With `watched`, a file or folder that goes while the
+ * folder is read is left out (#1859): the watcher hears of it if it comes
+ * back. Without it, as when a project opens, the read fails.
  */
-export async function readProject(root: string, held?: string[]): Promise<ProjectFile[]> {
+export async function readProject(root: string, held?: string[], project = root, watched = false): Promise<ProjectFile[]> {
   const out: ProjectFile[] = [];
-  const real = await realpath(root);
-  const inside = (target: string) => target === real || target.startsWith(real + sep);
+  const real = await realpath(project);
+  const inside = (target: string) => within(real, target);
   // The real directories the walk is inside of, so that a link back up ends.
   const walking = new Set<string>();
+  for (let at = root; at !== project; at = dirname(at)) walking.add(await realpath(dirname(at)));
   const walk = async (dir: string) => {
     const target = await realpath(dir);
     if (walking.has(target)) return;
@@ -75,11 +86,15 @@ export async function readProject(root: string, held?: string[]): Promise<Projec
           continue;
         }
       }
-      if (directory) await walk(file);
-      else if (plain && (await stat(file)).size <= MAX_FILE) {
-        out.push({ path, bytes: new Uint8Array(await readFile(file)) });
-      } else if (plain) {
-        held?.push(path);
+      try {
+        if (directory) await walk(file);
+        else if (plain && (await stat(file)).size <= MAX_FILE) {
+          out.push({ path, bytes: new Uint8Array(await readFile(file)) });
+        } else if (plain) {
+          held?.push(path);
+        }
+      } catch (e) {
+        if (!watched || (e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
       }
     }
     walking.delete(target);
@@ -106,28 +121,39 @@ export class ProjectWatcher {
    */
   private readonly root: string;
   private readonly report: (files: { path: string; bytes: Uint8Array | null }[]) => void;
+  private readonly onError: (problem: string) => void;
 
   constructor(root: string, report: (files: { path: string; bytes: Uint8Array | null }[]) => void,
     onError: (problem: string) => void = () => {}) {
     this.root = root;
     this.report = report;
+    this.onError = onError;
     this.watcher = watch(root, { recursive: true }, (_event, name) => {
       if (!name) return;
       const path = projectPath(root, join(root, name.toString()));
       if (path === null || skipped(path)) return;
-      this.pending.add(path);
-      if (this.timer) clearTimeout(this.timer);
-      this.timer = setTimeout(() => {
-        this.timer = null;
-        this.flushing = this.flushing.then(() => this.flush()).catch((e: unknown) => {
-          onError(`A change in the project folder was not read: ${e instanceof Error ? e.message : String(e)}`);
-        });
-      }, SETTLE);
+      this.touch(path);
     });
     this.watcher.on("error", (e) => {
       this.close();
       onError(`The project folder is no longer watched: ${e.message}`);
     });
+  }
+
+  /**
+   * Reads a file again once the burst of changes it is part of settles.
+   * What a read under way has of it is older, and is not reported.
+   */
+  touch(path: string): void {
+    if (!this.watcher) return;
+    this.pending.add(path);
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.flushing = this.flushing.then(() => this.flush()).catch((e: unknown) => {
+        this.onError(`A change in the project folder was not read: ${e instanceof Error ? e.message : String(e)}`);
+      });
+    }, SETTLE);
   }
 
   close(): void {
@@ -144,10 +170,16 @@ export class ProjectWatcher {
       const file = diskPath(this.root, path);
       if (!file) continue;
       try {
+        // A link that leads out of the project is left out, as when it is
+        // opened: gone, for what stood there before.
+        if (!within(await realpath(this.root), await realpath(file))) {
+          files.push({ path, bytes: null });
+          continue;
+        }
         const info = await stat(file);
         if (info.isDirectory()) {
           // A directory that appeared: its files, as a fresh read finds them.
-          for (const inner of await readProject(file)) {
+          for (const inner of await readProject(file, undefined, this.root, true)) {
             files.push({ path: `${path}/${inner.path}`, bytes: inner.bytes });
           }
         } else if (!(await readdir(dirname(file))).some((n) => n.normalize("NFC") === basename(file).normalize("NFC"))) {
@@ -162,36 +194,115 @@ export class ProjectWatcher {
       }
       if (!this.watcher) return;
     }
-    if (files.length > 0 && this.watcher) this.report(files);
+    // One that changed while these were read is read again by the next flush.
+    const latest = files.filter((f) => !this.pending.has(f.path));
+    if (latest.length > 0 && this.watcher) this.report(latest);
   }
 }
 
 let written = 0;
 
 /**
- * Writes a file a save made, through a hidden temporary file beside it,
- * which the watcher leaves out.
+ * Writes a file a save or an export made, through a hidden temporary file
+ * beside it, which the watcher leaves out. Refused where a link on the way
+ * leads out of the project's folder, as `folio build` refuses its outputs
+ * there: the project names where its builds write (`[output] path`), and
+ * may be someone else's. A link at the file itself is replaced.
  */
 export async function writeProjectFile(root: string, path: string, bytes: Uint8Array): Promise<void> {
   const file = diskPath(root, path);
   if (!file) throw new Error(`not a path in the project: ${path}`);
-  await mkdir(dirname(file), { recursive: true });
-  const temporary = join(dirname(file), `.${basename(file)}.folio-${process.pid}-${++written}.tmp`);
-  await writeFile(temporary, bytes);
-  await rename(temporary, file);
+  await folderInside(root, file);
+  for (;;) {
+    const temporary = join(dirname(file), `.${basename(file)}.folio-${process.pid}-${++written}.tmp`);
+    try {
+      // Only a new file: a link planted at the name is not followed.
+      await writeFile(temporary, bytes, { flag: "wx" });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+      await rm(temporary, { force: true }).catch(() => {});
+      throw error;
+    }
+    try {
+      return await rename(temporary, file);
+    } catch (error) {
+      // An autosave tries again and again: it leaves no copy each time.
+      await rm(temporary, { force: true }).catch(() => {});
+      throw error;
+    }
+  }
+}
+
+/** Why an autosave did not write a file: it changed on disk since it was last read. */
+export class ChangedOnDisk extends Error {}
+
+/**
+ * Writes a file an autosave made (#2033), as `writeProjectFile` does, but
+ * only over what the file was last known to hold (`over`, null for no
+ * file): the watcher may not have told of a change yet.
+ */
+export async function autosaveProjectFile(root: string, path: string, bytes: Uint8Array, over: Uint8Array | null): Promise<void> {
+  const file = diskPath(root, path);
+  if (!file) throw new Error(`not a path in the project: ${path}`);
+  const held = await readFile(file).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  });
+  if (held === null ? over !== null : !held.equals(bytes) && !(over !== null && held.equals(over))) {
+    throw new ChangedOnDisk(`${path} changed on disk`);
+  }
+  await writeProjectFile(root, path, bytes);
+}
+
+/** What a build reads a file as, by folio-node's kinds, in the command line's words. */
+const READ_AS: Record<string, string> = {
+  content: "a content file", stylesheet: "a stylesheet", data: "a data file", image: "an image", template: "an Office template",
+};
+
+/**
+ * Writes a build's output as `writeProjectFile` does, but never over a file
+ * that a build reads or tries to read (`read`), as `folio build` refuses it
+ * (#1826): by its path, whatever its case, or on disk, through a link on
+ * the way or as the target of a link that a build reads.
+ */
+export async function writeOutput(root: string, path: string, bytes: Uint8Array,
+  read: { path: string; kind: string }[]): Promise<void> {
+  const file = diskPath(root, path);
+  if (!file) throw new Error(`not a path in the project: ${path}`);
+  const folded = (p: string) => p.normalize("NFC").toLowerCase();
+  // Where a file's name stands, through the links to its folder; null
+  // where the folder is not there.
+  const place = (p: string) => realpath(dirname(p)).then((dir) => folded(join(dir, basename(p))), () => null);
+  const output = await place(file);
+  for (const { path: other, kind } of read) {
+    let same = folded(other) === folded(path);
+    const source = diskPath(root, other);
+    if (!same && output !== null && source) {
+      const target = await realpath(source).then(folded, () => null);
+      same = target === output || await place(source) === output;
+    }
+    if (same) throw new Error(`cannot write \`${path}\`: a build reads \`${other}\` as ${READ_AS[kind] ?? "a file"}`);
+  }
+  await writeProjectFile(root, path, bytes);
 }
 
 /**
- * Where a new file goes: its folder made, and refused where a link on the
- * way leads out of the project's folder, as reads refuse it.
+ * Refuses a file of the project whose folder a link on the way leads out
+ * of the project's, as reads refuse it. A folder that is not there is one
+ * inside the last on the way that is.
  */
-async function folderInside(root: string, file: string): Promise<void> {
+async function checkInside(root: string, file: string): Promise<void> {
   const real = await realpath(root);
   // The nearest folder on the way that is there, through its links.
   let at = dirname(file);
   while (at !== root && !(await lstat(at).then(() => true, () => false))) at = dirname(at);
   const reached = await realpath(at);
-  if (reached !== real && !reached.startsWith(real + sep)) throw new Error(`${relative(root, file)} would be outside the project`);
+  if (!within(real, reached)) throw new Error(`${relative(root, file)} would be outside the project`);
+}
+
+/** Where a file goes: its folder made, and refused outside the project (`checkInside`). */
+async function folderInside(root: string, file: string): Promise<void> {
+  await checkInside(root, file);
   await mkdir(dirname(file), { recursive: true });
 }
 
@@ -222,6 +333,7 @@ export async function renameProjectFile(root: string, from: string, to: string):
   const source = diskPath(root, from);
   const target = diskPath(root, to);
   if (!source || !target) throw new Error(`not a path in the project: ${source ? to : from}`);
+  await checkInside(root, source);
   const refused = () => new Error(`${to} is there already: ${from} was not renamed`);
   const there = await lstat(target).catch(() => null);
   const self = await lstat(source);
@@ -253,10 +365,11 @@ export async function renameProjectFile(root: string, from: string, to: string):
   await rm(source);
 }
 
-/** Removes a file of the project. */
+/** Removes a file of the project, not one a link on the way leads out to. */
 export async function removeProjectFile(root: string, path: string): Promise<void> {
   const file = diskPath(root, path);
   if (!file) throw new Error(`not a path in the project: ${path}`);
+  await checkInside(root, file);
   await rm(file, { force: true });
 }
 

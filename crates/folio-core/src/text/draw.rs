@@ -140,7 +140,10 @@ pub struct TextDrawing {
     pub fraction: Option<LineFraction>,
     /// The ratio of its `y` unit to its `x` unit: `aspect`, 1 by default.
     pub aspect: Scalar,
-    /// Its primitives, in document order: groups are flattened.
+    /// Its primitives, in the order they are drawn: document order, with
+    /// those a generator drew on top ([`DrawItem::on_top`]) after the
+    /// others and those of legends ([`DrawItem::legend`]) last. Groups are
+    /// flattened.
     pub items: EcoVec<DrawItem>,
     /// Its `alt` text, the description PDF/UA-1 asks for (SPEC §9.4).
     pub alt: Option<EcoString>,
@@ -278,6 +281,9 @@ pub struct DrawItem {
     pub held_back: bool,
     /// Its place in the palette (`:nth`), if it takes a colour of it.
     pub nth: Option<usize>,
+    /// Whether its generator draws it over the drawing's other primitives
+    /// (`GraphicItem::on_top`, SPEC §3.2).
+    pub on_top: bool,
 }
 
 /// A primitive's place in a legend.
@@ -531,6 +537,7 @@ impl Collector<'_> {
             return;
         }
         let mut drawing = self.drawing_of(element, node);
+        self.picture_points(element, node);
         // A state that draws nothing keeps its place among the states, as
         // a drawing of no primitives, so that each frame shows the state
         // sampled for it.
@@ -693,6 +700,10 @@ impl Collector<'_> {
             if within.is_some() && !drawn.items.is_empty() {
                 items = self.drawn_from_children(items, drawn);
             }
+            // What the generator draws on top after the rest, and legends
+            // over both, so that no line or point crosses a legend's text
+            // where it has to stand on them; each in the order written.
+            items.sort_by_key(|item| (item.legend.is_some(), item.on_top));
         }
         let style = &node.style;
         let unit = match element.field("unit") {
@@ -1572,6 +1583,7 @@ impl Collector<'_> {
                 Some(eval::Value::Bool(true))
             ),
             nth,
+            on_top: element.field(eval::DRAWN_ON_TOP).is_some(),
         })
     }
 
@@ -1688,8 +1700,10 @@ impl Collector<'_> {
     }
 
     /// Collects paragraphs in a block of their own that joins no block of
-    /// the document, and returns the first: what only a drawing draws.
-    fn detached(
+    /// the document, and returns the first: what only a drawing, or the box
+    /// of a missing image, draws. Content may hold more such paragraphs, as
+    /// a label that shows a missing image does, which are not its own.
+    pub(super) fn detached(
         &mut self,
         style: &ComputedStyle,
         element: &Element,
@@ -1719,13 +1733,16 @@ impl Collector<'_> {
                 .with_hint("put the footnote in the text around the drawing"),
             );
         }
-        if self.pending.len() > before + 1 {
+        let own: Vec<usize> = (before..self.pending.len())
+            .filter(|index| self.apart.insert(*index))
+            .collect();
+        if own.len() > 1 {
             self.draw_warning(
                 element.span,
                 "a drawing's label is one paragraph, so only its first is drawn".into(),
             );
         }
-        (self.pending.len() > before).then_some(before)
+        own.first().copied()
     }
 
     /// The look of a primitive from its computed style ([`look`]), with the
@@ -1750,14 +1767,17 @@ impl Collector<'_> {
     /// animation (SPEC §10.3), which it has not seen, as far as its
     /// variant decides: not content for other variants.
     fn selects(&self, child: &Element) -> bool {
-        if is_variant_block(child)
-            && let Some(eval::Value::Str(name)) = child.field("variant")
-        {
-            let this = self.build.variant(self.db).as_ref().map(|v| v.as_str());
-            let inside = is_builtin(&child.name, "in-variant");
-            return (this == Some(name.as_str())) == inside;
-        }
-        true
+        crate::variants::condition::shows(
+            || {
+                crate::variants::condition::values(
+                    self.db,
+                    self.build.project(self.db),
+                    self.build.variant(self.db).clone(),
+                )
+            },
+            self.build.variant(self.db).as_ref(),
+            child,
+        )
     }
 
     /// Whether Select would leave out an element of a sampled state of an
@@ -1847,8 +1867,10 @@ pub(crate) fn look(
             .collect(),
         _ => Vec::new(),
     };
+    // The primitive's entry, by its place (SPEC §9.2).
+    let entry = nth.and_then(|n| palette.get(n % palette.len().max(1)).copied());
     let color = color
-        .or_else(|| nth.and_then(|n| palette.get(n % palette.len().max(1)).copied()))
+        .or(entry)
         .or_else(|| match value("color") {
             Some(Value::Color(c)) => Some(*c),
             _ => None,
@@ -1889,6 +1911,10 @@ pub(crate) fn look(
     };
     let fill = match value("fill") {
         Some(Value::Color(c)) => Some(fade(*c)),
+        // The palette's entry, whatever colour the line has; a primitive
+        // that takes none, such as a legend's frame, is not filled, so
+        // that no ink covers what it holds.
+        Some(Value::Keyword(k)) if k.as_str() == "palette" => entry.map(fade),
         _ => None,
     };
     let hatch = match value("hatch").cloned() {

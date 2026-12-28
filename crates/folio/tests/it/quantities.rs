@@ -8,24 +8,14 @@
 
 use folio::eval::{Content, Node, Value};
 use folio::style::{NodeName, Styled, StyledNode};
-use folio::{Lang, Severity, Target, World, diag};
+use folio::{Lang, Target, World};
 
-const MANIFEST: &str = "\
-[components]
-units = {}
+use super::support::{self, error, errors_in, manifest};
 
-[project]
-entry = \"main.fol\"
-edition = \"2027\"
-compiler = \"0.0.0\"
-styles = [\"main.fsty\"]
-";
+const MANIFEST: &str = manifest!("[components]\nunits = {}\n\n", "styles = [\"main.fsty\"]\n");
 
 fn world(main: &str, sheet: &str) -> World {
-    let mut world = World::builder().build(MANIFEST, None).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world.set_source("main.fsty", sheet).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fol", main), ("main.fsty", sheet)])
 }
 
 /// A formula as `folio_math::Formula::repr` writes it, but each maths
@@ -88,29 +78,8 @@ fn formulas(main: &str) -> Vec<String> {
     out
 }
 
-/// The errors of a build, each with the source text its span points at.
-fn errors_in(world: &World) -> Vec<(String, String)> {
-    let compiled = folio::compile(world, Target::Pdf, None).unwrap();
-    let main = world.source("main.fol").unwrap();
-    compiled
-        .diagnostics
-        .iter()
-        .filter(|d| d.severity == Severity::Error)
-        .map(|d| {
-            let at = diag::locate(world, d.span)
-                .map(|location| main.text()[location.bytes].to_string())
-                .unwrap_or_default();
-            (d.message.to_string(), at)
-        })
-        .collect()
-}
-
 fn errors(main: &str) -> Vec<(String, String)> {
     errors_in(&world(main, ""))
-}
-
-fn error(message: &str, at: &str) -> (String, String) {
-    (message.to_string(), at.to_string())
 }
 
 #[test]

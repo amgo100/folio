@@ -1,0 +1,78 @@
+#doc(title: [Measuring g], subject: "Year 12 physics")
+
+// SPEC §11.4, D-2044-1: each slide but the first and the last is longer
+// than its page.
+
+#slide[
+  = Measuring g
+
+  A ball falls, and a camera takes its picture sixty times a second.
+]
+
+// The second step changes the first page: its steps come before the second
+// page.
+
+#slide[
+  = Before you start
+
+  - Clamp the camera so that it does not move.
+  - #alert("2")[Put the metre rule in the plane of the fall.]
+  - Drop the ball beside the rule, not in front of it.
+  - Take the first picture before you let go.
+  - Read each position at the bottom of the ball.
+  - Write each reading down with its uncertainty.
+  - Repeat the fall five times.
+  - Look for a reading that does not fit.
+  - Keep the pictures until the report is marked.
+]
+
+// The second step adds text to the second page: the page is shown before it
+// changes. The slider there is dragged where it stands, and the live region
+// beside it follows.
+
+#slide[
+  = What the camera sees
+
+  The ball starts from rest, so the distance it has fallen grows with the square of the time.
+
+  Between two pictures the time is always the same, one sixtieth of a second.
+
+  So the gaps between the pictures of the ball grow evenly, each longer than the one before by the same length.
+
+  That length gives the acceleration.
+
+  #slider("time", label: [Time], min: 0, max: 60, step: 1, value: 30, unit: "ms")
+
+  #live(reserve: (100%, 2cm), samples: ((time: 60),), (time) => [Gaps so far: #calc.floor(time / 10)])
+
+  #uncover("2-")[The gaps are even only without air.]
+]
+
+// The animation on the second page starts when that page is shown.
+
+#slide[
+  = The fall
+
+  At first the ball hardly moves, and its pictures lie almost on top of each other.
+
+  Later it covers more than its own width between two pictures.
+
+  The camera's shutter is open for a thousandth of a second, so even the last picture is sharp enough to read.
+
+  The room is dark but for one lamp, which stands beside the camera and lights the ball from the front.
+
+  Watch one fall, slowed down ten times.
+
+  #animate(from: 0s, to: 0.4s, duration: 2s, start: on-step(1), t => [
+    #draw(unit: 0.5cm, alt: "A ball falling beside a rule.")[
+      #path((0, 0), (0, 4))
+      #shape(circle((1, 4 - 24.5 * (t / 1s) * (t / 1s)), 0.2))
+    ]
+  ])
+]
+
+#slide[
+  = Next lesson
+
+  Bring your five readings.
+]

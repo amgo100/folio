@@ -5,6 +5,8 @@
 use folio::{Fragment, FragmentItem, Target, World};
 use folio_component::Point;
 
+use super::support;
+
 const MANIFEST: &str = r#"
 [project]
 entry = "main.fol"
@@ -22,12 +24,13 @@ const PAGE: &str = "page { page-size: (300pt, 400pt); margin-inner: 72pt; margin
 const LEFT: f64 = 72.0;
 
 fn world(main: &str, sheet: &str) -> World {
-    let mut world = World::builder().build(MANIFEST, None).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world
-        .set_source("styles/main.fsty", &format!("{PAGE}{sheet}"))
-        .unwrap();
-    world
+    support::match_pdf_world(
+        MANIFEST,
+        &[
+            ("main.fol", main),
+            ("styles/main.fsty", &format!("{PAGE}{sheet}")),
+        ],
+    )
 }
 
 /// Each glyph run the first page draws: its text and where it starts.
@@ -170,20 +173,10 @@ fn inside_markers_stay_in_the_line() {
 
 /// The parts of a Word or PowerPoint build, by name.
 fn office(main: &str, sheet: &str, target: Target) -> Vec<(String, String)> {
-    use std::io::{Cursor, Read};
     let w = world(main, sheet);
     let compiled = folio::compile(&w, target, None).unwrap();
     let bytes = compiled.output.expect("a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    (0..archive.len())
-        .map(|i| {
-            let mut file = archive.by_index(i).unwrap();
-            let name = file.name().unwrap_or_default().into_owned();
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).unwrap();
-            (name, String::from_utf8_lossy(&data).into_owned())
-        })
-        .collect()
+    support::parts(&bytes)
 }
 
 fn part<'a>(parts: &'a [(String, String)], name: &str) -> &'a str {
@@ -239,4 +232,43 @@ fn right_to_left_items_keep_their_markers_in_the_line_and_no_gutter() {
     let text = folio::text(&hung, Target::Pdf, None).unwrap().unwrap();
     assert!(text.paragraphs.iter().all(|p| p.hang.is_none()));
     assert_eq!(runs(&hung), runs(&inside));
+}
+
+#[test]
+fn an_element_with_a_template_has_no_gutter() {
+    // The template says where the number stands (D-1924-1).
+    let left = |template: &str| {
+        let w = world(
+            "#element task() {\n  kind: block\n  body: blocks\n  counter: auto\n}\n\n\
+             #task[Alpha]\n",
+            &format!(
+                "task {{ numbering: \"1\"; marker-position: hanging 20pt; }}\n\
+                 task > grid > cell {{ padding: 0pt; }}\n\
+                 render task {{ {template} }}\n"
+            ),
+        );
+        at(&runs(&w), "Alpha").0
+    };
+    assert!(close(
+        left("body: grid(counter(), slot(), columns: 30pt 1fr);"),
+        30.0
+    ));
+    // Nor one that shows no number, as no marker is set.
+    assert!(close(left("body: box(slot());"), 0.0));
+    // A backdrop alone leaves the content, and its gutter, as they are.
+    let backdrop = "backdrop: shape(rect((0%, 0%), (0% + 6pt, 100%)));";
+    assert!(close(left(backdrop), 20.0));
+}
+
+#[test]
+fn a_placeholder_for_an_element_with_a_template_keeps_the_gutter() {
+    // No template shows it, and its marker is set beside the text (D-1924-1).
+    let w = world(
+        "#element task() {\n  kind: block\n  body: blocks\n  counter: auto\n}\n\n\
+         #task[Alpha]\n",
+        "task { numbering: \"1\"; marker-position: hanging 20pt;\n\
+               display: placeholder(\"Withheld\"); }\n\
+         render task { body: grid(counter(), slot(), columns: 30pt 1fr); }\n",
+    );
+    assert!(close(at(&runs(&w), "Withheld").0, 20.0));
 }

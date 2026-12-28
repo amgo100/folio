@@ -63,6 +63,7 @@ test("a toolbar shown again is placed from its offset parent", () => {
     offsetWidth: 200,
     offsetHeight: 40,
     get offsetParent() { return this.hidden ? null : parent; },
+    addEventListener() {},
     querySelector: () => null,
     contains: () => false,
   };

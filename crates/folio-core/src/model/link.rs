@@ -7,17 +7,19 @@ use ecow::EcoString;
 use crate::db::{Build, Db};
 use crate::eval::{Content, Element};
 use crate::pipeline::{resolution, step_styled};
+use crate::style::{TextPlace, languages};
 
 /// Content as a shown block of it would read ([`Content::reading`]): its
 /// formulas by their readings, its images by their `alt` text, its links
 /// by their text or else their addresses, its
 /// references, citations and totals by the text Resolve gave them, and its
-/// numbers and quotation marks as the document's language writes them,
-/// with the `decimal-marker` of its root (SPEC §4.4, §11.1).
-pub fn reading(db: &dyn Db, build: Build<'_>, content: &Content) -> EcoString {
+/// numbers as the document's language writes them, with the
+/// `decimal-marker` of its root, and its quotation marks as the language of
+/// each text does (SPEC §4.4, §7.2, §11.1). The content is `at`.
+pub fn reading(db: &dyn Db, build: Build<'_>, at: &TextPlace<'_>, content: &Content) -> EcoString {
     let default = folio_text::Lang::new(build.project(db).manifest(db).project.lang.v.as_str())
         .unwrap_or_else(folio_text::Lang::english);
-    let (lang, number) = match step_styled(db, build) {
+    let number = match step_styled(db, build) {
         Some(styled) => {
             let props = &styled.properties;
             let style = &styled.root.style;
@@ -28,13 +30,9 @@ pub fn reading(db: &dyn Db, build: Build<'_>, content: &Content) -> EcoString {
                 _ => default,
             };
             let marker = style.value(props, props.builtin("decimal-marker"));
-            let number = crate::locale::number_format(&lang, marker);
-            (lang, number)
+            crate::locale::number_format(&lang, marker)
         }
-        None => {
-            let number = crate::locale::number_format(&default, None);
-            (default, number)
-        }
+        None => crate::locale::number_format(&default, None),
     };
     let resolution = resolution(db, build);
     // As the text stage shows them: what Resolve gave them, or `??`.
@@ -65,10 +63,10 @@ pub fn reading(db: &dyn Db, build: Build<'_>, content: &Content) -> EcoString {
     };
     let reader = crate::eval::Reader {
         number,
-        quotes: lang.quotes(),
+        quotes: &|at| languages(db, build).quotes(at),
         shown: &shown,
     };
-    content.reading(&reader)
+    content.reading(&reader, at)
 }
 
 /// The text a `link` element shows: its body as it reads ([`reading`]),
@@ -86,7 +84,10 @@ pub fn link_text(db: &dyn Db, build: Build<'_>, element: &Element) -> Option<Eco
         return None;
     };
     match element.field(folio_component::BODY) {
-        Some(Value::Content(body)) => Some(reading(db, build, body)),
+        Some(Value::Content(body)) => {
+            let at = TextPlace::new(element.location, folio_component::BODY);
+            Some(reading(db, build, &at, body))
+        }
         _ => None,
     }
 }

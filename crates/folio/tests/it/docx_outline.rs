@@ -4,50 +4,26 @@
 //! the outline names are the `w:pStyle` of the written document's
 //! paragraphs, in order, with the names its `styles.xml` gives them.
 
-use std::io::{Cursor, Read};
-use std::path::{Path, PathBuf};
-
 use folio::docx_outline::docx_outline;
-use folio::loader::Loader;
 use folio::{Name, Target, World};
+
+use super::support::{self, match_pdf_corpus as project};
 
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.notes]\ntargets = [\"pdf\", \"docx\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_source("styles/main.fsty", styles).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
-}
-
-/// A corpus project, read as `folio build` reads it.
-fn project(name: &str) -> World {
-    let dir: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/corpus")
-        .join(name);
-    let mut loader = Loader::new(&dir).unwrap();
-    let mut world = loader.world(World::builder()).unwrap();
-    let mut warnings = Vec::new();
-    loader.load(&mut world, &mut warnings).unwrap();
-    world.load_fonts(&dir, None).unwrap();
-    world
+    support::match_pdf_world(
+        manifest,
+        &[("styles/main.fsty", styles), ("main.fol", text)],
+    )
 }
 
 /// The written document's and styles' XML.
 fn written(world: &World, variant: &Name) -> (String, String) {
     let compiled = folio::compile(world, Target::Docx, Some(variant)).unwrap();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut read = |name: &str| {
-        let mut data = String::new();
-        archive
-            .by_name(name)
-            .unwrap()
-            .read_to_string(&mut data)
-            .unwrap();
-        data
-    };
+    let read = |name: &str| support::read_part(&bytes, name);
     (read("word/document.xml"), read("word/styles.xml"))
 }
 
@@ -61,7 +37,8 @@ fn written_styles(document: &str) -> Vec<String> {
         rest = &rest[start..];
         // The paragraph's own properties come first, before its content
         // (and any text box anchored in it).
-        let own = rest.split("<w:r").next().unwrap_or(rest);
+        let own = rest.split("</w:p>").next().unwrap_or(rest);
+        let own = own.split("<w:r").next().unwrap_or(own);
         let id = own
             .split_once(r#"<w:pStyle w:val=""#)
             .and_then(|(_, r)| r.split_once('"'))
@@ -237,5 +214,38 @@ fn the_outline_follows_a_word_template() {
             assert_eq!(heading.id, "Heading1");
             assert!(!heading.reused);
         }
+    }
+}
+
+/// The empty paragraph that balances a set of columns before another
+/// master's page is one the outline lists too, after a table as well.
+#[test]
+fn the_paragraph_after_a_set_of_columns_is_listed() {
+    for last in ["Two.", "#grid(column-tracks: 2)[\n| a | b |\n]"] {
+        let text = format!(
+            "#element notes() {{\n  kind: block\n  body: blocks\n}}\n\n\
+             #notes(class: \"two\")[\nOne.\n\n{last}\n]\n\n#notes(class: \"wide\")[Wide.]\n"
+        );
+        let mut world = World::new(
+            "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+             compiler = \"0.0.0\"\nstyles = [\"styles/main.fsty\"]\n\n\
+             [variants.notes]\ntargets = [\"docx\"]\n",
+        )
+        .unwrap();
+        world.set_office_mode(folio::OfficeMode::MatchPdf);
+        let styles = "doc { font: \"Source Serif 4\"; }\n.two { columns: 2; }\n\
+                      .wide { break-before: page(wide); }\npage.wide { page-size: A5; }\n";
+        world.set_source("styles/main.fsty", styles).unwrap();
+        world.set_source("main.fol", &text).unwrap();
+        let notes = Name::new("notes").unwrap();
+        let outline = docx_outline(&world, Some(&notes), None)
+            .unwrap()
+            .expect("an outline");
+        let (document, _) = written(&world, &notes);
+        assert!(document.contains("w:line=\"20\""), "{document}");
+        let ids: Vec<&str> = (outline.paragraphs.iter())
+            .map(|p| p.style.as_str())
+            .collect();
+        assert_eq!(ids, written_styles(&document), "{last}");
     }
 }

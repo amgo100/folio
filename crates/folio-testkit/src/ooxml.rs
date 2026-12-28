@@ -21,7 +21,7 @@
 use std::fmt::Write as _;
 use std::io::{Cursor, Read};
 
-use folio::{BuildMode, Target};
+use folio::{BuildMode, OfficeMode, Target};
 use folio_ooxml::ZipOptions;
 use folio_ooxml::content::{EMU_PER_PT, Picture, Run};
 use folio_ooxml::deck::{Deck, DeckSlide, Layout, Shape as DeckShape};
@@ -56,27 +56,29 @@ pub struct Package {
     pub bytes: Vec<u8>,
 }
 
-/// Every package the Office check covers: [`corpus_outputs`], then
-/// [`samples`], with notes on the corpus builds that wrote nothing.
+/// Every package the Office check covers but the easy-to-edit ones
+/// ([`corpus_outputs`] of [`OfficeMode::Editable`]): those of the corpus,
+/// then [`samples`], with notes on the corpus builds that wrote nothing.
 pub fn outputs() -> (Vec<Package>, Vec<String>) {
-    let (mut packages, notes) = corpus_outputs();
+    let (mut packages, notes) = corpus_outputs(OfficeMode::MatchPdf);
     packages.extend(samples());
     (packages, notes)
 }
 
 /// The DOCX and PPTX outputs of every corpus build, in every variant and
-/// version, in corpus order. A build whose target has no writer yet gives
-/// no file: it is left out with a note, and is picked up without a change
-/// here once `folio::compile` writes it.
+/// version, in corpus order, written in `mode` (SPEC §11.5). A build whose
+/// target has no writer yet gives no file: it is left out with a note, and is
+/// picked up without a change here once `folio::compile` writes it.
 ///
 /// # Panics
 ///
 /// When the corpus cannot be read or a build is cancelled.
-pub fn corpus_outputs() -> (Vec<Package>, Vec<String>) {
+pub fn corpus_outputs(mode: OfficeMode) -> (Vec<Package>, Vec<String>) {
     let mut packages = Vec::new();
     let mut notes = Vec::new();
     for project in corpus::projects() {
-        let world = project.world(BuildMode::Ci);
+        let mut world = project.world(BuildMode::Ci);
+        world.set_office_mode(mode);
         for build in world.versioned_builds() {
             let (variant, version, target) = (build.variant, build.version, build.target);
             if !matches!(target, Target::Docx | Target::Pptx) {
@@ -194,6 +196,7 @@ pub fn sample_drawing() -> shapes::Drawing {
         italic: false,
         caps: false,
         baseline: 0,
+        spacing: 0,
         hidden: false,
     };
     let span = folio_syntax::Span::detached();
@@ -209,8 +212,11 @@ pub fn sample_drawing() -> shapes::Drawing {
         formula,
         number: folio_math::NumberFormat::POINT,
         vector: folio_math::layout::VectorStyle::BoldUpright,
+        bold: false,
         line: None,
         display: false,
+        enlarge: None,
+        upright_text: false,
         paragraph: false,
         provenance: ProvenanceId(31),
     };
@@ -362,6 +368,8 @@ pub fn sample_drawing() -> shapes::Drawing {
                 height: 14 * EMU_PER_PT,
                 turns: 0,
                 baseline: 0,
+                line: 0,
+                stands: shapes::Stands::Beside,
                 pieces: vec![Piece::Run {
                     text: "Box & ball <1>".into(),
                     look: Look {
@@ -392,6 +400,8 @@ pub fn sample_drawing() -> shapes::Drawing {
                     height: 10 * EMU_PER_PT,
                     turns: 0,
                     baseline: 0,
+                    line: 0,
+                    stands: shapes::Stands::Beside,
                     pieces: vec![Piece::Run {
                         text: "3".into(),
                         look: Look {
@@ -414,6 +424,8 @@ pub fn sample_drawing() -> shapes::Drawing {
                 height: 14 * EMU_PER_PT,
                 turns: 0,
                 baseline: 0,
+                line: 0,
+                stands: shapes::Stands::Beside,
                 pieces: vec![
                     Piece::Math {
                         math,
@@ -446,7 +458,11 @@ fn word_drawing() -> InlineDrawing {
         provenance: drawing.provenance,
         clip: None,
     };
-    InlineDrawing { drawing, fallback }
+    InlineDrawing {
+        drawing,
+        fallback,
+        position: None,
+    }
 }
 
 /// A Word document whose header holds a picture and a drawing in the
@@ -505,7 +521,7 @@ fn headers_docx() -> Docx {
 
 /// A Word document of a paragraph and the sample drawing in the line.
 fn shapes_docx() -> Docx {
-    let InlineDrawing { drawing, fallback } = word_drawing();
+    let drawing = word_drawing();
     Docx {
         theme: theme(),
         ..Docx::of_paragraphs(vec![
@@ -514,10 +530,7 @@ fn shapes_docx() -> Docx {
                 ..Paragraph::new(BuiltinStyle::Title)
             },
             Paragraph {
-                content: vec![Inline::Drawing(Box::new(InlineDrawing {
-                    drawing,
-                    fallback,
-                }))],
+                content: vec![Inline::Drawing(Box::new(drawing))],
                 ..Paragraph::new(BuiltinStyle::Normal)
             },
         ])
@@ -564,7 +577,7 @@ const BODY: &str = "A ball leaves the ground at 12 m/s & 50° <above> the horizo
 fn svg() -> Image {
     Image::Svg {
         svg: br##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="18" fill="#2563EB"/></svg>"##.to_vec(),
-        fallback: PNG.to_vec(),
+        fallback: PNG.to_vec().into(),
     }
 }
 

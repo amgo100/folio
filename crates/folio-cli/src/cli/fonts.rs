@@ -4,25 +4,26 @@
 //! text in the same faces.
 //!
 //! Without families, it locks every system face that a build of the
-//! project, in any of its versions, sets text or formulas in; with
-//! families, every system face of them (D-396-1 = A). It rewrites `folio.lock` whole, in the form Folio
+//! project, in any of its versions, sets text or formulas in, and, of a
+//! family that is locked, every one it would set them in if the family were
+//! not (#2055); with families, every system face of them (D-396-1 = A). It rewrites `folio.lock` whole, in the form Folio
 //! writes (D-396-2 = A). It stores files in the font cache only, never in
 //! the project, and skips a face whose licence forbids embedding (D-396-3 =
 //! C). It never changes an existing lock unless `--update` asks: a face
 //! whose installed file no longer has its locked hash is an error, and a
 //! locked face found nowhere is kept and reported (D-396-4 = A).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
 use folio::diag::TextFiles;
-use folio::{Diagnostic, FontCache, FontHash, FontOrigin, FontStyle, FontVariant, Pin, World};
+use folio::{Diagnostic, FontCache, FontHash, FontOrigin, Pin, World};
 
-use super::build::{error, print, replace};
-use super::project::{self, LOCKFILE, MANIFEST};
+use super::build::{error, print, refuse, replace};
+use super::project::{self, LOCKFILE, Opened};
 use super::{Color, FAILURE};
 
 /// The arguments of `folio fonts`.
@@ -51,6 +52,12 @@ struct LockArgs {
     /// locked by
     #[arg(long)]
     update: bool,
+
+    /// The content file to build, in place of `project.entry` of
+    /// folio.toml: one document of a project that holds several, such as
+    /// lessons/forces/slides.fol
+    #[arg(long, value_name = "FILE")]
+    entry: Option<String>,
 
     /// The project directory, which holds folio.toml [default: the current
     /// directory or the nearest one above it that holds folio.toml]
@@ -84,30 +91,14 @@ fn lock(args: &LockArgs) -> ExitCode {
         print(&TextFiles::new(), &[error(message)], color);
         ExitCode::from(FAILURE)
     };
-    let root = match project::find_root(args.root.as_deref()) {
-        Ok(root) => root,
-        Err(message) => return fail(message),
-    };
-    let manifest = match fs::read_to_string(root.join(MANIFEST)) {
-        Ok(text) => text,
-        Err(e) => return fail(format!("cannot read {MANIFEST}: {e}")),
-    };
-    let lockfile = match project::read_lockfile(&root) {
-        Ok(text) => text,
-        Err(e) => return fail(format!("cannot read {LOCKFILE}: {e}")),
-    };
-    let mut world = match World::builder().build(&manifest, lockfile.as_deref()) {
-        Ok(world) => world,
-        Err(errors) => {
-            let mut files = TextFiles::new();
-            files.insert(World::MANIFEST, MANIFEST, manifest);
-            if let Some(lockfile) = lockfile {
-                files.insert(World::LOCKFILE, LOCKFILE, lockfile);
-            }
-            let errors: Vec<Diagnostic> = errors.into_iter().map(Diagnostic::from).collect();
-            print(&files, &errors, color);
-            return ExitCode::from(FAILURE);
-        }
+    let opened = project::open(
+        args.root.as_deref(),
+        args.entry.as_deref(),
+        World::builder(),
+    );
+    let mut project = match opened {
+        Ok(project) => project,
+        Err(errors) => return refuse(&errors, color),
     };
     let Some(cache) = FontCache::default_dir().map(FontCache::new) else {
         return fail(
@@ -115,13 +106,13 @@ fn lock(args: &LockArgs) -> ExitCode {
         );
     };
     let mut warnings = Vec::new();
-    if let Err(message) = project::load(&root, &mut world, &mut warnings) {
-        return fail(message);
+    if let Err(errors) = project
+        .load(&mut warnings)
+        .and_then(|()| project.load_fonts(Some(&cache)))
+    {
+        return refuse(&errors, color);
     }
-    if let Err(e) = world.load_fonts(&root, Some(&cache)) {
-        return fail(format!("cannot read the project's fonts: {e}"));
-    }
-    world.set_system_fonts(folio::system_fonts());
+    let Opened { root, world, .. } = project;
     print(&world, &warnings, color);
 
     let fonts = match folio::fonts(&world) {
@@ -165,13 +156,13 @@ fn lock(args: &LockArgs) -> ExitCode {
                 Some(variant) => format!("{variant} ({target})"),
                 None => format!("the document ({target})"),
             };
-            let text = match folio::text_versioned(
+            let used = match folio::faces_to_lock(
                 &world,
                 target,
                 variant.as_ref(),
                 build.version.as_ref(),
             ) {
-                Ok(Some(text)) => text,
+                Ok(Some(used)) => used,
                 // Its text is unknown, so are its fonts.
                 Ok(None) => {
                     let index = match unstyled.iter().position(|(n, _)| *n == name) {
@@ -187,32 +178,6 @@ fn lock(args: &LockArgs) -> ExitCode {
                 }
                 Err(e) => return fail(e.to_string()),
             };
-            let mut used = BTreeSet::new();
-            for paragraph in &text.paragraphs {
-                used.extend(paragraph.segments.iter().filter_map(|s| s.face));
-            }
-            // The labels of page backdrops (SPEC §7.1).
-            match folio::page_backdrop_faces(
-                &world,
-                target,
-                variant.as_ref(),
-                build.version.as_ref(),
-            ) {
-                Ok(faces) => used.extend(faces),
-                Err(e) => return fail(e.to_string()),
-            }
-            // Formulas are set in the first available family of their
-            // `math-font` chain (SPEC §8.2).
-            for math in &text.maths {
-                if let Some(face) = math
-                    .settings
-                    .families
-                    .iter()
-                    .find_map(|family| fonts.select(family, FontVariant::default()))
-                {
-                    used.insert(face);
-                }
-            }
             for face in used {
                 want(face);
             }
@@ -232,7 +197,7 @@ fn lock(args: &LockArgs) -> ExitCode {
         }
     } else {
         for family in &args.families {
-            let of_family = family_faces(&fonts, family);
+            let of_family = fonts.family(family);
             if of_family.is_empty() {
                 problems.push(error(format!(
                     "there is no font family `{family}` on this machine or in the project"
@@ -370,33 +335,6 @@ fn lock(args: &LockArgs) -> ExitCode {
         errln!("the project's builds use no system font, so there is nothing to lock");
     }
     ExitCode::SUCCESS
-}
-
-/// The faces of a family, found as builds find them ([`folio::Fonts::select`],
-/// which knows every name a face has, not only the first): the face it
-/// gives for each weight and style, and every face whose first family
-/// name it is.
-fn family_faces(fonts: &folio::Fonts, family: &str) -> Vec<usize> {
-    let mut out = BTreeSet::new();
-    for weight in (100..=900).step_by(100) {
-        for style in [FontStyle::Normal, FontStyle::Italic, FontStyle::Oblique] {
-            let variant = FontVariant {
-                weight,
-                style,
-                stretch: 1000,
-            };
-            out.extend(fonts.select(family, variant));
-        }
-    }
-    out.extend(
-        fonts
-            .faces()
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| f.family.eq_ignore_ascii_case(family))
-            .map(|(i, _)| i),
-    );
-    out.into_iter().collect()
 }
 
 /// Whether the font cache holds a file with this hash: one that a lock of

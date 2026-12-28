@@ -520,6 +520,7 @@ pub const TALL: ObjectMetrics = ObjectMetrics {
     shift: Abs::zero(),
     after: None,
     binds: false,
+    place: None,
 };
 
 /// The size of the raised test box: the second inline maths of [`BOXES`],
@@ -531,6 +532,7 @@ pub const RAISED: ObjectMetrics = ObjectMetrics {
     shift: Abs::pt(5.0),
     after: None,
     binds: false,
+    place: None,
 };
 
 /// Where the raised test box stands in its paragraph's text: after "A line

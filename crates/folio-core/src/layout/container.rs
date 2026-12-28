@@ -6,10 +6,13 @@
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec};
-use folio_component::{Abs, LayoutContainer, Location, Name, QualifiedName, Registered, Value};
+use folio_component::{
+    Abs, ChildFlow, LayoutContainer, Location, Name, QualifiedName, Registered, Target, Value,
+};
 use folio_syntax::Span;
 
 use super::flow::Flow;
+use super::grid::MeasureCx;
 use super::master::BreakBefore;
 use crate::component::ComponentHost;
 use crate::style::{ComputedStyle, PropId, Properties, Styled};
@@ -21,8 +24,12 @@ pub(crate) struct Containers {
     list: Vec<Host>,
     /// The build's properties, which containers read values of.
     props: Option<Arc<Properties>>,
-    /// The named page masters whose page opens one for the body (#1120).
-    masters: EcoVec<EcoString>,
+    /// The page masters whose page opens one for the body (#1120), the
+    /// default's `None`, each with the container and the page's style.
+    masters: Vec<(Option<EcoString>, usize, Value, ComputedStyle)>,
+    /// Whether the build's layout only measures: for Word and PowerPoint,
+    /// which set their own pages.
+    measures_only: bool,
 }
 
 /// A container in use.
@@ -40,7 +47,7 @@ struct Host {
 impl Containers {
     /// The containers the components in use declare whose trigger the
     /// build's properties know.
-    pub(crate) fn new(host: Option<&ComponentHost>, styled: &Styled) -> Self {
+    pub(crate) fn new(host: Option<&ComponentHost>, styled: &Styled, target: Target) -> Self {
         let props = &styled.properties;
         let mut list = Vec::new();
         for component in host.into_iter().flat_map(ComponentHost::components) {
@@ -61,13 +68,21 @@ impl Containers {
         let mut containers = Self {
             list,
             props: Some(props.clone()),
-            masters: EcoVec::new(),
+            masters: Vec::new(),
+            measures_only: matches!(target, Target::Docx | Target::Pptx),
         };
         // A later page's style, on the right, as the page builder reads it.
-        for name in styled.masters.iter().filter_map(|m| m.name.as_ref()) {
-            let page = &styled.master(Some(name), false, false).page;
-            if !containers.masters.contains(name) && containers.find(page, props).is_some() {
-                containers.masters.push(name.clone());
+        let names = styled.masters.iter().filter_map(|m| m.name.as_ref());
+        for name in std::iter::once(None).chain(names.map(Some)) {
+            if containers.masters.iter().any(|(n, ..)| n.as_ref() == name) {
+                continue;
+            }
+            let page = &styled
+                .master(name.map(EcoString::as_str), false, false)
+                .page;
+            if let Some((index, trigger)) = containers.find(page, props) {
+                let master = (name.cloned(), index, trigger, page.clone());
+                containers.masters.push(master);
             }
         }
         containers
@@ -77,7 +92,39 @@ impl Containers {
     /// master whose page opens a container, which the block's content is
     /// then laid out in (#1120).
     pub(super) fn opens_on(&self, before: &BreakBefore) -> bool {
-        matches!(before, BreakBefore::Named(name) if self.masters.contains(name))
+        matches!(before, BreakBefore::Named(name) if self.on_master(Some(name)).is_some())
+    }
+
+    /// The container the page of master `name` opens for the body (`None`
+    /// for the default master), with its trigger's value and the page's
+    /// style (#1120).
+    pub(super) fn on_master(
+        &self,
+        name: Option<&EcoString>,
+    ) -> Option<(usize, &Value, &ComputedStyle)> {
+        self.masters
+            .iter()
+            .find(|(n, ..)| n.as_ref() == name)
+            .map(|(_, index, trigger, style)| (*index, trigger, style))
+    }
+
+    /// The width container `index`, opened by `trigger` on an element at
+    /// `location` of `style`, sets its flow's blocks at in a content box
+    /// `width` wide (`LayoutContainer::flow_width`), where that is
+    /// narrower.
+    pub(super) fn flow_width(
+        &self,
+        index: usize,
+        trigger: &Value,
+        location: Location,
+        style: &ComputedStyle,
+        width: Abs,
+    ) -> Option<Abs> {
+        let cx = MeasureCx::values(self, index, style);
+        let flow = ChildFlow::new(location, trigger.clone(), 0);
+        self.get(index)?
+            .flow_width(&flow, width, &cx)
+            .filter(|w| w.to_pt().is_finite() && *w >= Abs::zero() && *w < width)
     }
 
     /// The container an element with `style` opens, with the computed
@@ -96,6 +143,12 @@ impl Containers {
     /// Whether an element with `style` opens a container.
     pub(crate) fn opened_by(&self, style: &ComputedStyle, props: &Properties) -> bool {
         self.find(style, props).is_some()
+    }
+
+    /// Whether the build's layout only measures, for a target that sets
+    /// its own pages.
+    pub(super) fn measures_only(&self) -> bool {
+        self.measures_only
     }
 
     /// How many containers the components in use declare.
@@ -286,6 +339,15 @@ pub(super) struct ContainerLeaf {
     /// Over such lines, how tall the container sets the whole of it in one
     /// region, which the lines left empty below it are counted by.
     pub alone: Option<Abs>,
+    /// Whether its container is to keep to the width its flow was built
+    /// for ([`LayoutCx::keeps_width`](folio_component::LayoutCx::keeps_width)).
+    pub keeps_width: bool,
+    /// Whether it stands in a note, whose lines the page reports at the width
+    /// it sets them at (SPEC §7.8, D-1988-1).
+    pub in_note: bool,
+    /// Whether the build's layout only measures ([`Containers::measures_only`]),
+    /// so that the core finds no ways to stretch the flow.
+    pub measured: bool,
 }
 
 /// A block of a child flow as [`ContainerLeaf::blocks`] holds it.
@@ -361,6 +423,8 @@ impl ContainerLeaf {
             || self.body != other.body
             || self.style != other.style
             || self.over != other.over
+            || self.keeps_width != other.keeps_width
+            || self.measured != other.measured
         {
             return false;
         }
@@ -448,6 +512,9 @@ impl ContainerLeaf {
             height,
             over: None,
             alone: None,
+            keeps_width: false,
+            in_note: false,
+            measured: false,
         }
     }
 }

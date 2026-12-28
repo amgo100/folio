@@ -8,38 +8,13 @@
 // `cargo test -p folio-node --test it present::` runs it where `node` is on
 // the path.
 
-import { createRequire } from "node:module";
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative, sep } from "node:path";
 import { MessageChannel, settle } from "./channel.mjs";
+import { openSession } from "./lesson.mjs";
 import assert from "node:assert/strict";
 
 import { PresentWindow, SessionController } from "../src/index.ts";
 
-const [addonPath, root] = process.argv.slice(2);
-const { Project, PresentSession } = createRequire(import.meta.url)(addonPath);
-
-function files(dir) {
-  return readdirSync(dir)
-    .sort()
-    .flatMap((name) => {
-      const path = join(dir, name);
-      return statSync(path).isDirectory() ? files(path) : [path];
-    });
-}
-const all = files(root).map((path) => [relative(root, path).split(sep).join("/"), path]);
-const text = (name) => {
-  const found = all.find(([p]) => p === name);
-  return found ? readFileSync(found[1], "utf8") : null;
-};
-const project = new Project(text("folio.toml"), text("folio.lock"));
-for (const [path, disk] of all) {
-  if (path === "folio.toml" || path === "folio.lock") continue;
-  if (path.endsWith(".fol") || path.endsWith(".fsty")) project.setSource(path, readFileSync(disk, "utf8"));
-  else project.setFile(path, readFileSync(disk));
-}
-
-const core = new PresentSession(project, "slides");
+const { core, project, text } = openSession(...process.argv.slice(2));
 assert.equal(core.checkLeaks().hasErrors, false);
 const controller = new SessionController(core);
 const a = new MessageChannel();
@@ -96,6 +71,29 @@ const right = value(audience);
 assert.ok(right > left, `the presenter drag moved it on: ${left} -> ${right}`);
 assert.equal(value(presenter), right);
 assert.equal(audience.state.seq, presenter.state.seq);
+
+// Let go past the slider's end, where a browser sends the click of a
+// captured drag: the slider keeps the focus and takes the arrow keys (#2120).
+const focused = (w) => w.state.state.elements.find((e) => e.id === slider.id).focused;
+audience.send({ type: "blur" });
+await settle();
+assert.equal(focused(audience), false);
+const past = at(big, (sx + sw + 5) / width, mid);
+audience.pointer("down", ...at(big, (sx + sw / 2) / width, mid), big);
+audience.pointer("move", ...past, big);
+audience.pointer("up", ...past, big);
+audience.pointer("click", ...past, big);
+await settle();
+assert.equal(focused(audience), true, "the slider dragged has the focus");
+assert.equal(value(audience), right);
+audience.send({ type: "key", key: "ArrowLeft" });
+await settle();
+assert.ok(value(audience) < right, "the arrow key moves the slider");
+// A click beside every element takes the focus away.
+const beside = at(big, 1 / width, 1 / height);
+for (const kind of ["down", "up", "click"]) audience.pointer(kind, ...beside, big);
+await settle();
+assert.equal(focused(audience), false);
 
 // The audience heard nothing only the presenter sees: no speaker notes.
 const notes = outline.slides.flatMap((s) => s.notes).filter((n) => n.length > 12);

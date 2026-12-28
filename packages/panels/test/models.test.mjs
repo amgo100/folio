@@ -352,6 +352,20 @@ async function setupWithForms() {
   return { session, panels };
 }
 
+test("steps asked for before the caret moved are made one on the other, on their element", async () => {
+  const { session, panels } = await setupWithForms();
+  await session.select("main.fol", 1, 1);
+  await panels.settled();
+  const text = session.text("main.fol");
+  const steps = [panels.inspector.step("marks", 1), panels.inspector.step("marks", 1)];
+  const at = new TextEncoder().encode(text.slice(0, text.indexOf("Find"))).length;
+  await session.select("main.fol", at, at);
+  assert.deepEqual(await Promise.all(steps), [true, true]);
+  await panels.settled();
+  assert.ok(session.text("main.fol").startsWith("#question(marks: 5)["), session.text("main.fol"));
+  assert.equal(panels.inspector.inspection.element.name, "part");
+});
+
 test("the inspector's form: a marks spinner, inputs written as source", async () => {
   const { session, panels } = await setupWithForms();
   await session.select("main.fol", 1, 1);
@@ -393,6 +407,27 @@ test("the insert menu's entries insert their calls, indented, the placeholder te
   assert.equal(session.text("main.fol").slice(range.start, range.end), "Question text.");
   assert.ok(start >= range.start);
   assert.equal(session.state("main.fol").undoLabel, "Insert Zadanie z częściami");
+});
+
+test("what is typed while an item is inserted goes where the caret is put", async () => {
+  const { session, panels } = await setupWithForms();
+  const table = {
+    name: "grid", label: "Table", detail: "built in", kind: "block", required: [], body: "blocks", entry: null,
+    fields: [], text: "\n|   |   |\n|   |   |\n", caret: 3, wraps: false, source: null,
+  };
+  await session.select("main.fol", offset(MAIN, "TODO"), offset(MAIN, "TODO"));
+  const { edit } = session;
+  let typed;
+  // A key pressed as soon as the edit is asked for, before it is made.
+  session.edit = (...args) => {
+    const made = edit.apply(session, args);
+    typed = session.insertText("5 m/s");
+    return made;
+  };
+  assert.equal(await panels.insert.insert(table), true);
+  await typed;
+  await panels.settled();
+  assert.equal(session.text("main.fol"), MAIN + "\n#grid[\n| 5 m/s  |   |\n|   |   |\n]\n");
 });
 
 test("definitions, renames across files and Edit source go through the session", async () => {

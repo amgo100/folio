@@ -723,18 +723,7 @@ impl Lexer<'_> {
     }
 
     fn in_word(&self) -> bool {
-        let wordy = |c: Option<char>| {
-            c.is_some_and(|c| {
-                c.is_alphanumeric()
-                    && !matches!(
-                        c.script(),
-                        Script::Han | Script::Hiragana | Script::Katakana | Script::Hangul
-                    )
-            })
-        };
-        let prev = self.s.scout(-2);
-        let next = self.s.peek();
-        wordy(prev) && wordy(next)
+        is_in_word(self.s.scout(-2), self.s.peek())
     }
 
     fn space_or_end(&self) -> bool {
@@ -1514,6 +1503,22 @@ fn ref_name_len(text: &str) -> usize {
         .find(|c| !is_valid_in_label_literal(c))
         .unwrap_or(text.len());
     text[..end].trim_end_matches([':', '-']).len()
+}
+
+/// Whether a `*` or `_` between two characters of markup stands inside a
+/// word, where it is a character and not a delimiter (SPEC §4.2): between two
+/// letters or digits of scripts that put spaces between words.
+pub fn is_in_word(before: Option<char>, after: Option<char>) -> bool {
+    let wordy = |c: Option<char>| {
+        c.is_some_and(|c| {
+            c.is_alphanumeric()
+                && !matches!(
+                    c.script(),
+                    Script::Han | Script::Hiragana | Script::Katakana | Script::Hangul
+                )
+        })
+    };
+    wordy(before) && wordy(after)
 }
 
 /// Whether a string is a valid label name (without the angle brackets).

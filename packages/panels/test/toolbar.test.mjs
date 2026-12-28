@@ -34,6 +34,8 @@ test("a line of markup is a heading, an item or a paragraph", () => {
 test("a rule's selectors give an element their subject's classes", () => {
   assert.deepEqual(classesOf(rule("question.long, question.short:step(2)"), "exam.question"), ["long", "short"]);
   assert.deepEqual(classesOf(rule("exam.question.wide"), "exam.question"), ["wide"]);
+  assert.deepEqual(classesOf(rule("question.long:not(:has(part)), question.wide:not([marks > 2]):not(:nth(2))"), "exam.question"), ["long", "wide"]);
+  assert.deepEqual(classesOf(rule("question:not(.long)"), "exam.question"), []);
   assert.deepEqual(classesOf(rule(".note"), "paragraph"), ["note"]);
   assert.deepEqual(classesOf(rule("question.long part.tight"), "exam.question"), []);
   assert.deepEqual(classesOf(rule("paragraph.note"), "exam.question"), []);

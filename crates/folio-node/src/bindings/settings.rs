@@ -9,9 +9,13 @@ use super::{JsProject, json};
 #[napi]
 impl JsProject {
     /// What an editor shows of the project's `folio.toml`: `{ entry, lang,
-    /// styles, variants: [{ name, targets, styles }], groups: [{ name,
-    /// variants, counters }], output, embedFonts, targets }`, `targets`
-    /// every target a variant may name.
+    /// styles, switches: [{ name, values }], variants: [{ name, targets,
+    /// styles, switches, office }], groups: [{ name, variants, counters }],
+    /// output, embedFonts, office, targets }`: a switch's `values` the
+    /// default first, a variant's `switches` the value of each switch in it
+    /// by name, `office` how Word and PowerPoint files are written
+    /// (`editable` or `match-pdf`; a variant's is null where it leaves it to
+    /// the project), and `targets` every target a variant may name.
     #[napi]
     pub fn settings(&self) -> Result<serde_json::Value> {
         json(&folio::manifest_edit::settings(self.host.world()))
@@ -19,10 +23,14 @@ impl JsProject {
 
     /// The text of `folio.toml` after one change, `{ op, .. }`: `setLang`
     /// `{ lang }`, `setStyles` `{ variant, styles }` (`variant` null for
-    /// the project's), `addVariant` `{ name, targets }`, `removeVariant`
+    /// the project's), `setSwitch` `{ name, values }`, `removeSwitch`
+    /// `{ name }`, `setSwitchValue` `{ variant, switch, value }`, `addVariant` `{ name, targets }`, `removeVariant`
     /// `{ name }`, `setTargets` `{ variant, targets }`, `setGroup` `{ name,
     /// variants, counters }`, `removeGroup` `{ name }`, `setOutput`
-    /// `{ path }` and `setEmbedFonts` `{ on }`, as `{ text, label }`. The
+    /// `{ path }`, `setEmbedFonts` `{ on }`, `setOffice` `{ mode }`
+    /// (`editable` or `match-pdf`) and `pinCompiler`, which pins
+    /// the addon's compiler in place of an older pre-release
+    /// (`Project.pin()`'s `movable`), as `{ text, label }`. The
     /// file's comments and layout are kept. The project is not changed:
     /// the host writes the text to its store. Throws why where the change
     /// would leave a manifest that does not read. `text`, where given, is

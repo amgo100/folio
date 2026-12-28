@@ -6,6 +6,8 @@ use std::io::{Cursor, Read};
 
 use folio::{Name, Severity, Target, World};
 
+use super::support;
+
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                         [variants.slides]\ntargets = [\"pdf\", \"pptx\"]\n";
@@ -25,10 +27,7 @@ fn growing(start: &str, before: &str, after: &str) -> String {
 }
 
 fn world(style: &str, text: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("styles/main.fsty", style).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::match_pdf_world(MANIFEST, &[("styles/main.fsty", style), ("main.fol", text)])
 }
 
 /// The slides of a PPTX build, as XML, and how many PNG pictures its
@@ -250,9 +249,10 @@ fn every_frame_passes_the_leak_check() {
         "class: \"line\")\n",
         "class: \"line\")\n      #in-variant(\"key\")[#label((1, 1))[confidential]]\n",
     );
-    let mut w = World::new(&manifest).unwrap();
-    w.set_source("styles/main.fsty", FRAMES).unwrap();
-    w.set_source("main.fol", &text).unwrap();
+    let w = support::match_pdf_world(
+        &manifest,
+        &[("styles/main.fsty", FRAMES), ("main.fol", &text)],
+    );
     let slides = Name::new("slides").unwrap();
     let leaks = folio::check_leaks(&w, Target::Pptx, Some(&slides), None).unwrap();
     assert!(leaks.is_empty(), "{leaks:?}");

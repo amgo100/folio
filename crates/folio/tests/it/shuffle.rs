@@ -4,8 +4,9 @@
 
 use folio::{Fragment, FragmentItem, Name, Severity, Target, World};
 
-const PLAIN: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                     compiler = \"0.0.0\"\nlang = \"en\"\n";
+use super::support::manifest;
+
+const PLAIN: &str = manifest!("[components]\nexam = {}\n\n", "lang = \"en\"\n");
 
 const GROUPED: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\n\

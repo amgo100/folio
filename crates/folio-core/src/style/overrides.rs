@@ -256,13 +256,7 @@ impl Collector {
     }
 
     fn rule(&mut self, rule: ast::ScopedRule<'_>) {
-        let scopes: Vec<EcoString> = rule
-            .scopes()
-            .map(|scope| {
-                let names: Vec<&str> = scope.names().map(|n| n.get().as_str()).collect();
-                eco_format!("{} {}", scope.kind(), names.join(", "))
-            })
-            .collect();
+        let scopes: Vec<EcoString> = rule.scopes().map(ast::RuleScope::text).collect();
         let properties = rule
             .declarations()
             .map(|decl| match decl.namespace() {
@@ -310,10 +304,7 @@ fn id_rule_text(
     let mut parent = node.parent();
     while let Some(ancestor) = parent {
         if let Some(overlay) = ancestor.get().cast::<ast::Overlay<'_>>() {
-            for scope in overlay.scopes().rev() {
-                let names: Vec<&str> = scope.names().map(|n| n.get().as_str()).collect();
-                scopes.push(eco_format!("{} {}", scope.kind(), names.join(", ")));
-            }
+            scopes.extend(overlay.scopes().rev().map(ast::RuleScope::text));
         }
         parent = ancestor.parent();
     }

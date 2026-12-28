@@ -19,6 +19,8 @@ use folio_component::{Abs, Fragment, Point, Target};
 mod columns;
 use columns::Columns;
 
+use super::support::{diagnostics, mixed_prose as prose, page_runs, page_text, pages, pdf, x_of};
+
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
                         [components]\ncols = { version = \"0.0.0\" }\n";
@@ -29,33 +31,6 @@ const SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm
                      margin-inner: 15mm; margin-outer: 15mm; }\n\
                      doc { font: \"Source Serif 4\"; font-size: 11pt; }\n\
                      .two { cols.count: 2; }\n";
-
-const WORDS: &[&str] = &[
-    "force",
-    "energy",
-    "momentum",
-    "the",
-    "of",
-    "a",
-    "field",
-    "charge",
-    "is",
-    "and",
-    "wave",
-    "particle",
-    "mass",
-    "velocity",
-    "in",
-    "acceleration",
-];
-
-/// `words` words of prose, different for each seed.
-fn prose(seed: usize, words: usize) -> String {
-    (0..words)
-        .map(|i| WORDS[(seed * 7 + i * 3 + i / 5) % WORDS.len()])
-        .collect::<Vec<_>>()
-        .join(" ")
-}
 
 /// A paragraph before a column set of `paragraphs` paragraphs, and one
 /// after it.
@@ -87,59 +62,6 @@ fn world_with(main: &str, broken: bool) -> World {
 
 fn world(main: &str) -> World {
     world_with(main, false)
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
-}
-
-fn pdf(world: &World) -> Vec<u8> {
-    let compiled = folio::compile(world, Target::Pdf, None).unwrap();
-    compiled.output.expect("a PDF").to_vec()
-}
-
-/// The glyph runs of a fragment and its descendants, with their origins on
-/// the page.
-fn runs(fragment: &Fragment, at: Point, out: &mut Vec<(Point, String)>) {
-    for (pos, item) in &fragment.items {
-        let p = Point::new(at.x + pos.x, at.y + pos.y);
-        match item {
-            folio::FragmentItem::Group(group) => runs(group, p, out),
-            folio::FragmentItem::Text(run) => out.push((p, run.text.to_string())),
-            _ => {}
-        }
-    }
-}
-
-fn page_runs(page: &Page) -> Vec<(Point, String)> {
-    let mut out = Vec::new();
-    runs(&page.fragment, Point::zero(), &mut out);
-    out
-}
-
-/// The text of a page's runs, in drawing order.
-fn page_text(page: &Page) -> String {
-    page_runs(page)
-        .into_iter()
-        .map(|(_, t)| t)
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// The leftmost x of the runs of a page that hold `needle`.
-fn x_of(page: &Page, needle: &str) -> Option<Abs> {
-    page_runs(page)
-        .into_iter()
-        .filter(|(_, t)| t.contains(needle))
-        .map(|(p, _)| p.x)
-        .reduce(Abs::min)
 }
 
 fn overflows(diags: &[Diagnostic]) -> Vec<String> {
@@ -1536,6 +1458,75 @@ fn a_body_in_columns_sets_each_pages_running_marks() {
     assert!(distinct.len() > 2, "{heads:?}");
 }
 
+/// The header each page prints: the first and last heading that it sets,
+/// or that the pages before it set last.
+fn headers(main: &str) -> Vec<String> {
+    let mut world = world(main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!(
+                "{SHEET}page header {{ content: \"Head \" first-mark(heading) \" to \" \
+                 last-mark(heading); }}\n"
+            ),
+        )
+        .unwrap();
+    let pages = pages(&world);
+    (pages.pages.iter())
+        .map(|page| {
+            page_runs(page)
+                .into_iter()
+                .find(|(_, t)| t.starts_with("Head"))
+                .map(|(_, t)| t)
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+/// A page sets the marks of a container nested in another's child flow
+/// that it sets, each once, at whatever depth (SPEC §7.8, #1207).
+#[test]
+fn a_nested_container_sets_running_marks() {
+    let main = format!(
+        "= Early\n\n#cols.set(class: \"two\")[\n{}\n\n#cols.set(class: \"two\")[\n{}\n\n#cols.set(class: \"two\")[\n= Middle\n\n{}\n]\n\n\
+         = Late\n\nThe end.\n]\n]\n",
+        prose(1, 200),
+        prose(2, 200),
+        prose(3, 500),
+    );
+    let heads = headers(&main);
+    let (first, last) = (heads.first().unwrap(), heads.last().unwrap());
+    assert_eq!(first, "Head Early to Early", "{heads:?}");
+    assert_eq!(last, "Head Late to Late", "{heads:?}");
+    let set = heads.iter().filter(|h| h.contains(" to Middle"));
+    assert!(set.count() >= 2, "{heads:?}");
+}
+
+/// The marks of a page stand in document order, whether they are set in a
+/// container, nested or not, or beside one (SPEC §7.8, #1207).
+#[test]
+fn marks_in_and_beside_containers_keep_document_order() {
+    let after = "#cols.set(class: \"two\")[\n= One\n\nWords.\n]\n\n= Two\n\nWords.\n";
+    assert_eq!(headers(after), ["Head One to Two"]);
+    let between = "= One\n\n#cols.set(class: \"two\")[\n= Two\n\n#cols.set(class: \"two\")[\n= Three\n\nWords.\n]\n\n\
+                   = Four\n\nWords.\n]\n";
+    assert_eq!(headers(between), ["Head One to Four"]);
+}
+
+/// The marks of a container in a table's cell are set where its row
+/// starts, as the cell's own are, in document order (SPEC §7.8, #1207).
+#[test]
+fn a_container_in_a_cell_sets_running_marks() {
+    let grid = "#grid(column-tracks: (1fr, 1fr))[\n\
+                #cell[#cols.set(class: \"two\")[\n= One\n\n#cols.set(class: \"two\")[\n= Two\n\nWords.\n]\n]\n\nMore.]\n\
+                #cell[Beside.]\n]\n";
+    assert_eq!(headers(grid), ["Head One to Two"]);
+    let nested = format!("= Zero\n\n#cols.set(class: \"two\")[\n{grid}\n= Three\n\nWords.\n]\n");
+    assert_eq!(headers(&nested), ["Head Zero to Three"]);
+    let last = format!("= Zero\n\n#cols.set(class: \"two\")[\n{grid}\n]\n");
+    assert_eq!(headers(&last), ["Head Zero to Two"]);
+}
+
 /// A world with the column container `columns` (#1122).
 fn world_of(main: &str, columns: &Columns) -> World {
     let mut registry = Registry::new();
@@ -1793,6 +1784,14 @@ fn a_column_break_inside_a_cell_ends_the_column() {
     );
     let (_, before) = find(&pages, "Before the break.");
     assert!(before.x < Abs::mm(74.0), "{before:?}");
+    // The cell beside it stays in the row's first part, level with what
+    // comes before the break (#1206).
+    let (on, beside) = find(&pages, "Beside.");
+    assert_eq!(on, 0);
+    assert!(
+        (beside.y - before.y).to_pt().abs() < 0.01,
+        "{beside:?} {before:?}"
+    );
     // At the start of a later row's cell.
     let world = make(
         "#cell[The first row.]\n#cell[Its other cell.]\n\

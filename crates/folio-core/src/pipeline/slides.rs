@@ -72,12 +72,6 @@ impl SlideSheet {
         self.layouts.iter().rev().find(|l| l.name == name)
     }
 
-    /// The layout a slide without `slide-layout` takes: the first one the
-    /// stylesheets define.
-    pub fn default_layout(&self) -> Option<&SlideLayout> {
-        self.layouts.first()
-    }
-
     /// The index in [`Self::masters`] of the master of a name: the last
     /// one the stylesheets define of that name.
     pub fn named(&self, name: &str) -> Option<usize> {
@@ -133,7 +127,7 @@ impl SlideMaster {
                     _ => None,
                 }
             }
-            crate::style::DeclValue::Template(_) => None,
+            crate::style::DeclValue::Template(_) | crate::style::DeclValue::Drawn(..) => None,
         }
     }
 
@@ -170,6 +164,13 @@ pub struct Placeholder {
     pub declarations: EcoVec<Decl>,
 }
 
+/// The declaration of a slide layout that is no area: where the areas that
+/// share a top stand as one row (SPEC §11.3, D-2059-1).
+pub const ALIGN_AREAS: &str = "align-areas";
+
+/// The keywords [`ALIGN_AREAS`] takes, the initial one first.
+pub const ALIGN_AREAS_VALUES: [&str; 4] = ["auto", "start", "center", "end"];
+
 /// A slide layout (SPEC §11.3): `slide-layout "Title and Content" { title:
 /// area(5%, 5%, 90%, 15%); body: area(5%, 22%, 90%, 70%); }`.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -180,6 +181,9 @@ pub struct SlideLayout {
     pub span: Span,
     /// Its areas, in source order.
     pub areas: EcoVec<Area>,
+    /// Where the areas that share a top stand as one row (`align-areas`,
+    /// D-2059-1); `None` where each stands by itself.
+    pub align_areas: Option<AlignContent>,
 }
 
 impl SlideLayout {
@@ -200,6 +204,35 @@ impl SlideLayout {
             Point::new(size.width * x0, size.height * y0),
             Size::new(size.width * (x1 - x0), size.height * (y1 - y0)),
         ))
+    }
+
+    /// Where the row an area is in starts (`align-areas`, SPEC §11.3,
+    /// D-2059-1): the place in [`Self::areas`] of the first area as high as
+    /// it on the slide. `None` for one that stands by itself: `title`, one
+    /// with a rule of its own, one no other shares its top with, and any on
+    /// a layout without `align-areas`. An area with a rule of its own still
+    /// makes a row of those beside it.
+    fn row(&self, area: &Area) -> Option<usize> {
+        const SLACK: f64 = 1e-9;
+        self.align_areas?;
+        if area.name.as_str() == "title" || area.align.is_some() {
+            return None;
+        }
+        let mut beside = self.areas.iter().enumerate().filter(|(_, other)| {
+            other.name.as_str() != "title"
+                && (other.y.get() - area.y.get()).abs() <= SLACK
+                // The last of its name is the area.
+                && self
+                    .area(other.name.as_str())
+                    .is_some_and(|last| std::ptr::eq(last, *other))
+        });
+        let (first, _) = beside.next()?;
+        beside.next().map(|_| first)
+    }
+
+    /// Whether `align-areas` places any of its areas as a row.
+    pub(crate) fn has_rows(&self) -> bool {
+        self.areas.iter().any(|area| self.row(area).is_some())
     }
 
     /// Its area of a name: the last one it declares.
@@ -241,11 +274,11 @@ pub struct Area {
 }
 
 impl Area {
-    /// Whether it is an area of a name every layout may have, whose slides
-    /// set their content in the box around the layout's areas unless they
-    /// ask for an area (D-1640-2).
-    fn is_standard(&self) -> bool {
-        matches!(self.name.as_str(), "title" | "body" | "picture")
+    /// Whether it is one of the two areas whose content flows in the box
+    /// around them where the layout has no other and no block asks for one
+    /// (D-1640-2).
+    fn flows(&self) -> bool {
+        matches!(self.name.as_str(), "title" | "body")
     }
 }
 
@@ -363,8 +396,9 @@ pub struct Slide {
     /// [`Self::moments`].
     pub steps: u32,
     /// The moments after its last step at which the dynamic elements that
-    /// PowerPoint plays by time restyle others (SPEC §10.5, D-1712-2), each
-    /// a step after it. Empty in every other build.
+    /// PowerPoint plays restyle others (SPEC §10.5, D-1712-2), each a step
+    /// after it: those of a clock in the order of their times, then those of
+    /// each element that clicks change, one element after another. Empty in every other build.
     pub moments: EcoVec<Moment>,
     /// What the dynamic elements of a slide with [`Self::moments`] hide
     /// before the first of them, its space kept.
@@ -398,14 +432,23 @@ pub struct Slide {
     pub areas: Option<Arc<SlideAreas>>,
 }
 
-/// A moment of a slide's dynamic elements that PowerPoint plays by time
+/// A moment of a slide's dynamic elements that PowerPoint plays
 /// ([`Slide::moments`]).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Moment {
-    /// How long after the elements start.
-    pub at: std::time::Duration,
+    /// What brings it.
+    pub cause: Cause,
     /// What their states hide at it, its space kept.
     pub hidden: EcoVec<Location>,
+}
+
+/// What brings a [`Moment`].
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+pub enum Cause {
+    /// The clock, this long after the elements start.
+    Time(std::time::Duration),
+    /// A click on the dynamic element at a location, by its number from 1.
+    Click(Location, u32),
 }
 
 impl Slide {
@@ -416,14 +459,15 @@ impl Slide {
         self.steps.saturating_sub(moments).max(1)
     }
 
-    /// Whether layout aligns any of its content (`align-content`).
+    /// Whether layout aligns any of its content (`align-content`), or
+    /// starts areas at one height (`align-areas`).
     pub fn aligns(&self) -> bool {
         self.align_content != AlignContent::Start
             || self
                 .areas
                 .iter()
                 .flat_map(|areas| &areas.areas)
-                .any(|area| area.align != AlignContent::Start)
+                .any(|area| area.align != AlignContent::Start || area.row.is_some())
     }
 }
 
@@ -448,6 +492,13 @@ impl SlideAreas {
             .map(|&(_, area)| area)
     }
 
+    /// Whether an area shares its row with another that holds something, so
+    /// that its content stands where the row's does.
+    pub fn in_row(&self, area: usize) -> bool {
+        let row = self.areas.get(area).and_then(|a| a.row);
+        row.is_some() && self.areas.iter().filter(|a| a.row == row).count() > 1
+    }
+
     /// The area `body`, which holds what no other does, if it holds
     /// anything.
     pub fn body(&self) -> Option<usize> {
@@ -462,8 +513,12 @@ pub struct PlacedArea {
     pub name: Name,
     /// Its box, from the top left of [`SlideLayout::content`].
     pub rect: Rect,
-    /// Where its content stands in it.
+    /// Where its content stands in it; for an area in a row, where the
+    /// tallest content of the row does.
     pub align: AlignContent,
+    /// The row it is in, by a number the areas of a row share
+    /// (`align-areas`, D-2059-1): their contents start at one height.
+    pub row: Option<usize>,
 }
 
 /// A deck section (SPEC §11.3, D-1014-3): a heading outside the slides and
@@ -517,16 +572,6 @@ pub fn master_name(master: Option<usize>, layout: Option<usize>, odd: bool) -> E
     }
     name
 }
-
-/// A page master of slides made again in their tokens or for their deck
-/// section: its name, the name of the master it is made from, the tokens
-/// and the section (D-1638-1, D-1638-2).
-type ScopedName = (
-    EcoString,
-    EcoString,
-    Option<Arc<crate::style::TokenScope>>,
-    Option<usize>,
-);
 
 /// Whether `name` is one of the named fields a `#slide` says of itself
 /// (D-1638-1): not its body, a field every element has or a target's
@@ -626,13 +671,6 @@ pub(crate) fn outer_section(
         .map(|n| n + 1)
 }
 
-/// The name of the page master of [`master_name`] whose pages are filled
-/// with the `index`th of the slide backgrounds a build's slides set
-/// (`slide-background`, SPEC §11.3).
-fn background_name(base: &str, index: usize) -> EcoString {
-    eco_format!("{base}-b{index}")
-}
-
 /// Splits the selected tree of a build into slides (SPEC §2.1, §11.3): the
 /// styled tree with every block of each slide on the slide's page master,
 /// and speaker notes and what stands outside the slides left out, and the
@@ -649,12 +687,90 @@ pub(crate) fn split(
     styled: &Styled,
     root: &Element,
 ) -> Option<(Styled, Option<Slides>)> {
+    let uses = slide_uses(db, build);
+    let find = find_slides(db, build, styled, root, &uses)?;
+    let mut elements = HashMap::new();
+    collect_elements(root, &mut HashSet::new(), &mut elements);
+    let mut plan = Plan::new(db, build, styled, &elements, &find);
+    plan.visit(&styled.root);
+    // A handout is a document build (D-1014-6): its slides are blocks of
+    // its pages, each shown as a picture of the slide that its deck lays
+    // out ([`Build::deck`], SPEC §10.4).
+    if is_handout(styled) && !build.deck(db) {
+        let root = handout_breaks(db, styled, &plan.slides, &plan.sections);
+        return Some((
+            Styled {
+                root,
+                ..styled.clone()
+            },
+            None,
+        ));
+    }
+    // The nodes that hold section-header slides hold slides too.
+    let mut holds = find.holds.clone();
+    holds.extend(plan.holds_headers.iter().cloned());
+    number_steps(db, &mut plan, &holds);
+    unread_fields(db, build, &plan.slides, &elements, &styled.slides);
+    warn_nested_areas(db, &plan.nested);
+
+    let deck = styled
+        .slides
+        .deck_master(styled.value(&styled.root, "slide-master"));
+    // Slides are the size of the deck's master.
+    let size = deck.map_or(DEFAULT_SLIDE_SIZE, |i| styled.slides.masters[i].size);
+    let slide_masters = resolve_masters(db, styled, deck, size, &mut plan.slides);
+    let mut pages = PageMasters::new(db, build, styled, &elements, &plan.sections);
+    let masters = place_slides(db, build, &mut plan, &slide_masters, size, &mut pages);
+
+    let on = Rewriting {
+        styled,
+        holds: &holds,
+        slide_of: &plan.slide_of,
+        masters: &masters,
+        floats: &find.floats,
+        aligned: &flowing_alignment(&plan.slides),
+        starts: &plan.slides.iter().map(|s| s.start).collect(),
+    };
+    let mut restyler = Restyler::new(db, styled);
+    let root = rewrite(&styled.root, &on, &mut restyler);
+    restyler.finish();
+    let all = pages.styles();
+    // The page the paragraph builder breaks lines for first: that of the
+    // first slide's master, which the slides of its layout share.
+    let page = all
+        .iter()
+        .find(|m| m.name.as_ref() == Some(&masters[0]) && m.first && !m.left)
+        .map_or_else(|| styled.page.clone(), |m| m.page.clone());
+    Some((
+        Styled {
+            root,
+            page,
+            masters: all,
+            ..styled.clone()
+        },
+        Some(Slides {
+            master: deck.map(|i| styled.slides.masters[i].name.clone()),
+            size,
+            slides: plan.slides.into_iter().collect(),
+            sections: plan.sections.into_iter().collect(),
+            handout_notes: plan.deck_notes.into_iter().collect(),
+        }),
+    ))
+}
+
+/// Finds the slides of a build's selected tree, whose document holds
+/// `uses` of them before Select; `None` where no slide stands in it.
+fn find_slides<'a>(
+    db: &'a dyn Db,
+    build: Build<'_>,
+    styled: &Styled,
+    root: &Element,
+    uses: &'a SlideUses,
+) -> Option<Find<'a>> {
     // A document that holds no element of the kind `slide`, and no
     // element a component declares a slide in a deck build of it, has no
     // slides (#967). Select keeps the names of the elements it changes,
     // and the only element it adds, `script-number`, is inline.
-    let project = build.project(db);
-    let uses = slide_uses(db, build);
     let explicit = uses.explicit;
     let declarable = uses.unknown || !uses.declared.is_empty();
     let presentation = presentation(styled);
@@ -673,8 +789,8 @@ pub(crate) fn split(
     let find = |declared: bool| {
         let mut find = Find {
             db,
-            project,
-            uses: &uses,
+            project: build.project(db),
+            uses,
             declared,
             starts: HashSet::new(),
             components: HashSet::new(),
@@ -683,80 +799,38 @@ pub(crate) fn split(
         };
         let siblings = [Child::Element(root)];
         find.visit(&siblings, 0, &mut Vec::new(), false);
-        find
+        (!find.starts.is_empty()).then_some(find)
     };
     // An `auto` build whose target makes no deck is one where a `#slide`
     // stands in the selected tree: one the variant hides does not count.
-    let find = if declared && presentation == Presentation::Auto && !deck_target(db, build) {
-        let only = find(false);
-        if only.starts.is_empty() {
-            return None;
-        }
-        find(true)
-    } else {
-        find(declared)
-    };
-    if find.starts.is_empty() {
-        return None;
+    if declared && presentation == Presentation::Auto && !deck_target(db, build) {
+        find(false)?;
     }
-    let sheet = &styled.slides;
-    let mut elements = HashMap::new();
-    collect_elements(root, &mut HashSet::new(), &mut elements);
-    let mut plan = Plan {
-        styled,
-        elements: &elements,
-        starts: &find.starts,
-        components: &find.components,
-        holds: &find.holds,
-        slides: Vec::new(),
-        sections: Vec::new(),
-        deck_notes: Vec::new(),
-        owner: Owner::Deck,
-        slide_of: HashMap::new(),
-        shown: Vec::new(),
-        above: Vec::new(),
-        holds_headers: HashSet::new(),
-        asks: Vec::new(),
-        nested: Vec::new(),
-        containers: Containers::new(component_host(db, build.project(db)).as_ref(), styled),
-    };
-    plan.visit(&styled.root);
-    // A handout is a document build (D-1014-6): its slides are blocks of
-    // its pages, each shown as a picture of the slide that its deck lays
-    // out ([`Build::deck`], SPEC §10.4).
-    if is_handout(styled) && !build.deck(db) {
-        let root = handout_breaks(db, styled, &plan.slides, &plan.sections);
-        return Some((
-            Styled {
-                root,
-                ..styled.clone()
-            },
-            None,
-        ));
-    }
-    // The nodes that hold section-header slides hold slides too.
-    let mut holds = find.holds.clone();
-    holds.extend(plan.holds_headers.iter().cloned());
+    find(declared)
+}
+
+/// Numbers the steps of the slides of `plan` and records their controls
+/// ([`Numbering`]); `holds` are the nodes that hold slides.
+fn number_steps(db: &dyn Db, plan: &mut Plan<'_>, holds: &HashSet<Key>) {
     let mut numbering = Numbering {
         db,
-        styled,
+        styled: plan.styled,
         slide_of: &plan.slide_of,
-        holds: &holds,
-        elements: &elements,
+        holds,
+        elements: plan.elements,
         counters: plan.slides.iter().map(|_| Counter::new()).collect(),
         slides: &mut plan.slides,
     };
-    numbering.visit(&styled.root, None, 1, false);
+    numbering.visit(&plan.styled.root, None, 1, false);
     for (slide, counter) in numbering.slides.iter_mut().zip(&numbering.counters) {
         slide.steps = counter.highest;
     }
-    let mut slides = plan.slides;
-    unread_fields(db, build, &slides, &elements, sheet);
-    let slide_of = plan.slide_of;
-    let shown = plan.shown;
-    let asks = plan.asks;
-    let headers: HashSet<usize> = plan.sections.iter().filter_map(|s| s.slide).collect();
-    for span in plan.nested {
+}
+
+/// Warns of the elements that ask for an area where none is given
+/// ([`Plan::nested`]).
+fn warn_nested_areas(db: &dyn Db, nested: &[Span]) {
+    for &span in nested {
         diag::report(
             db,
             Diagnostic::warning(
@@ -766,13 +840,20 @@ pub(crate) fn split(
             .with_hint("only a block at the top of a slide stands in an area of its layout"),
         );
     }
-    let mut unknown_areas = HashSet::new();
+}
 
-    // Each slide's slide master (SPEC §11.3, D-1014-2): the one its
-    // `slide-master` names, else the deck's. Slides are the size of the
-    // deck's master.
-    let deck = sheet.deck_master(styled.value(&styled.root, "slide-master"));
-    let deck_size = deck.map_or(DEFAULT_SLIDE_SIZE, |i| sheet.masters[i].size);
+/// Finds each slide's slide master (SPEC §11.3, D-1014-2), as an index in
+/// [`SlideSheet::masters`], and records its name on the slide: the one its
+/// `slide-master` names, else the deck's, `deck`, whose slides are of the
+/// size `size`.
+fn resolve_masters(
+    db: &dyn Db,
+    styled: &Styled,
+    deck: Option<usize>,
+    size: Size,
+    slides: &mut [Slide],
+) -> Vec<Option<usize>> {
+    let sheet = &styled.slides;
     // Each name that no master has is warned of once, where it is first
     // met: on `doc`, which the slides inherit it from, or on a slide.
     let mut unknown: HashSet<EcoString> = HashSet::new();
@@ -783,168 +864,84 @@ pub(crate) fn split(
         diag::report(db, undefined_master(styled.root.span, name));
     }
     let mut sized = HashSet::new();
-    let slide_master: Vec<Option<usize>> = slides
-        .iter()
-        .map(|slide| {
-            let Some(name) = &slide.master else {
-                return deck;
-            };
-            let Some(found) = sheet.named(name) else {
-                if unknown.insert(name.clone()) {
-                    diag::report(db, undefined_master(slide.span, name));
-                }
-                return deck;
-            };
-            let master = &sheet.masters[found];
-            if master.size != deck_size && sized.insert(found) {
-                diag::report(
-                    db,
-                    Diagnostic::warning(
-                        slide.span,
-                        eco_format!(
-                            "the slide master `{}` has another `slide-size` than the deck's, \
-                             so its slides are the deck's size",
-                            master.name
-                        ),
-                    )
-                    .with_hint("a deck's slides are one size, its own slide master's (SPEC §11.3)"),
-                );
-            }
-            Some(found)
-        })
-        .collect();
-    for (slide, master) in slides.iter_mut().zip(&slide_master) {
-        slide.master = master.map(|i| sheet.masters[i].name.clone());
-    }
-
-    // Each slide's page master, by its slide master and layout (SPEC
-    // §11.3), and its background. The names alternate between the slides
-    // that show something, so that one that shows nothing does not join
-    // the slides around it on one page.
-    let mut masters = Vec::with_capacity(slides.len());
-    // The slide backgrounds other than their masters', each with the page
-    // masters it fills: their names, and those they are made from.
-    let mut backgrounds: Vec<folio_component::Color> = Vec::new();
-    let mut filled: Vec<(EcoString, EcoString, folio_component::Color)> = Vec::new();
-    // The token scopes of the slides that set tokens, each with the page
-    // masters styled in it: their names, those they are made from, and
-    // the scope.
-    let mut scopes: Vec<Arc<crate::style::TokenScope>> = Vec::new();
-    let mut scoped: Vec<ScopedName> = Vec::new();
-    // Where the slides' masters draw backdrops and the deck has sections,
-    // each slide's backdrop is told its outermost section (D-1638-2).
-    let backdrop = crate::style::builtin_id_of("backdrop");
-    let on_page = !plan.sections.is_empty()
-        && slide_masters(db, build).iter().any(|m| {
-            matches!(
-                m.page.get(&styled.properties, backdrop),
-                crate::style::Computed::Template(_)
-            )
-        });
-    let outer = outer_sections(&plan.sections);
-    let section_titles: EcoVec<EcoString> = if on_page {
-        outer
-            .iter()
-            .map(|&i| {
-                let heading = elements.get(&plan.sections[i].heading);
-                let text = match heading.and_then(|h| h.field("body")) {
-                    Some(crate::eval::Value::Content(body)) => body.plain_text(),
-                    _ => EcoString::new(),
-                };
-                let words: Vec<&str> = text.split_whitespace().collect();
-                EcoString::from(words.join(" "))
-            })
-            .collect()
-    } else {
-        EcoVec::new()
-    };
-    let mut odd = false;
-    for (i, slide) in slides.iter_mut().enumerate() {
-        let layout = match &slide.layout {
-            Some(name) => {
-                let found = sheet.layouts.iter().rposition(|l| l.name == *name);
-                if found.is_none() {
-                    diag::report(
-                        db,
-                        Diagnostic::warning(
-                            slide.span,
-                            eco_format!("no slide layout `{name}` is defined"),
-                        )
-                        .with_hint(
-                            "a stylesheet defines a layout as `slide-layout \"Name\" { title: \
-                             area(..); body: area(..); }`; the slide takes the first layout \
-                             defined",
-                        ),
-                    );
-                }
-                found.or_else(|| (!sheet.layouts.is_empty()).then_some(0))
-            }
-            None => (!sheet.layouts.is_empty()).then_some(0),
+    let mut master_of = |slide: &Slide| {
+        let Some(name) = &slide.master else {
+            return deck;
         };
-        let of = layout.map(|l| &sheet.layouts[l]);
+        let Some(found) = sheet.named(name) else {
+            if unknown.insert(name.clone()) {
+                diag::report(db, undefined_master(slide.span, name));
+            }
+            return deck;
+        };
+        let master = &sheet.masters[found];
+        if master.size != size && sized.insert(found) {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    slide.span,
+                    eco_format!(
+                        "the slide master `{}` has another `slide-size` than the deck's, \
+                         so its slides are the deck's size",
+                        master.name
+                    ),
+                )
+                .with_hint("a deck's slides are one size, its own slide master's (SPEC §11.3)"),
+            );
+        }
+        Some(found)
+    };
+    slides
+        .iter_mut()
+        .map(|slide| {
+            let master = master_of(slide);
+            slide.master = master.map(|i| sheet.masters[i].name.clone());
+            master
+        })
+        .collect()
+}
+
+/// Gives each slide of `plan` its layout's areas and its page master, by
+/// its slide master, in `slide_masters`, its layout (SPEC §11.3), its
+/// background, tokens and deck section: the masters' names, slide by
+/// slide, which `pages` makes. The names alternate between the slides that
+/// show something, so that one that shows nothing does not join the slides
+/// around it on one page.
+fn place_slides(
+    db: &dyn Db,
+    build: Build<'_>,
+    plan: &mut Plan<'_>,
+    slide_masters: &[Option<usize>],
+    size: Size,
+    pages: &mut PageMasters<'_>,
+) -> Vec<EcoString> {
+    let sheet = &plan.styled.slides;
+    let headers: HashSet<usize> = plan.sections.iter().filter_map(|s| s.slide).collect();
+    let outer = outer_sections(&plan.sections);
+    let mut unknown_areas = HashSet::new();
+    let mut masters = Vec::with_capacity(plan.slides.len());
+    let mut odd = false;
+    for (i, slide) in plan.slides.iter_mut().enumerate() {
+        let layout = layout_of(db, sheet, slide);
         // A section-header slide holds its title alone, which flows.
         if !headers.contains(&i) {
-            if let Some(align) = of.and_then(|l| l.area("body")).and_then(|a| a.align) {
-                slide.align_content = align;
-            }
-            slide.areas = slide_areas(
+            let of = layout.map(|l| &sheet.layouts[l]);
+            place_blocks(
                 db,
+                build,
+                slide,
                 of,
-                deck_size,
-                &asks[i],
-                slide.title,
-                slide.align_content,
+                size,
+                &plan.asks[i],
                 &mut unknown_areas,
-            )
-            .map(Arc::new);
+            );
         }
-        let name = master_name(slide_master[i], layout, odd);
-        let own = slide_master[i].and_then(|m| sheet.masters[m].background());
-        match slide.background.filter(|&color| Some(color) != own) {
-            Some(color) => {
-                let index = backgrounds
-                    .iter()
-                    .position(|&c| c == color)
-                    .unwrap_or_else(|| {
-                        backgrounds.push(color);
-                        backgrounds.len() - 1
-                    });
-                let filled_name = background_name(&name, index);
-                if !filled.iter().any(|(n, ..)| *n == filled_name) {
-                    filled.push((filled_name.clone(), name, color));
-                }
-                masters.push(filled_name);
-            }
-            None => masters.push(name),
-        }
-        // A slide that sets tokens has its furniture styled in them
-        // (D-1638-1), and a slide in a deck section its backdrop told the
-        // section (D-1638-2): masters of their own, by the tokens and the
-        // section.
-        let section = if on_page {
-            outer_section(&plan.sections, &outer, i, slide)
-        } else {
-            None
-        };
-        if slide.scope.is_some() || on_page {
-            let base = masters.pop().expect("the slide's master");
-            let mut scoped_name = base.clone();
-            if let Some(scope) = &slide.scope {
-                let index = scopes.iter().position(|s| s == scope).unwrap_or_else(|| {
-                    scopes.push(scope.clone());
-                    scopes.len() - 1
-                });
-                scoped_name.push_str(&eco_format!("-t{index}"));
-            }
-            if on_page {
-                scoped_name.push_str(&eco_format!("-s{}", section.unwrap_or(0)));
-            }
-            if !scoped.iter().any(|(n, ..)| *n == scoped_name) {
-                scoped.push((scoped_name.clone(), base, slide.scope.clone(), section));
-            }
-            masters.push(scoped_name);
-        }
-        if shown[i] {
+        let master = slide_masters[i];
+        let base = master_name(master, layout, odd);
+        let filled = pages.filled(base, slide, master.map(|m| &sheet.masters[m]));
+        let section = outer_section(&plan.sections, &outer, i, slide);
+        masters.push(pages.scoped(filled, slide, section));
+        if plan.shown[i] {
             odd = !odd;
         }
     }
@@ -952,27 +949,85 @@ pub(crate) fn split(
     // it takes that slide's master, whatever tokens, section or background
     // either has.
     let mut next: Option<EcoString> = None;
-    for i in (0..masters.len()).rev() {
-        if shown[i] {
-            next = Some(masters[i].clone());
+    for (master, &shown) in masters.iter_mut().zip(&plan.shown).rev() {
+        if shown {
+            next = Some(master.clone());
         } else if let Some(next) = &next {
-            masters[i] = next.clone();
+            *master = next.clone();
         }
     }
+    masters
+}
 
-    let mut restyler = Restyler::new(db, styled);
-    let floats = find.floats;
-    let starts: HashSet<Location> = slides.iter().map(|s| s.start).collect();
-    let aligned: HashMap<Location, AlignContent> = slides
+/// The layout of a slide, as an index in [`SlideSheet::layouts`]: the one
+/// it asks for, or the first; `None` where the stylesheets define none.
+fn layout_of(db: &dyn Db, sheet: &SlideSheet, slide: &Slide) -> Option<usize> {
+    let first = (!sheet.layouts.is_empty()).then_some(0);
+    let Some(name) = &slide.layout else {
+        return first;
+    };
+    let found = sheet.layouts.iter().rposition(|l| l.name == *name);
+    if found.is_none() {
+        diag::report(
+            db,
+            Diagnostic::warning(
+                slide.span,
+                eco_format!("no slide layout `{name}` is defined"),
+            )
+            .with_hint(
+                "a stylesheet defines a layout as `slide-layout \"Name\" { title: \
+                 area(..); body: area(..); }`; the slide takes the first layout \
+                 defined",
+            ),
+        );
+    }
+    found.or(first)
+}
+
+/// Records where the content of a slide on `layout` stands: the areas its
+/// blocks `asks` stand in ([`slide_areas`]), and the alignment of its
+/// body.
+fn place_blocks(
+    db: &dyn Db,
+    build: Build<'_>,
+    slide: &mut Slide,
+    layout: Option<&SlideLayout>,
+    size: Size,
+    asks: &[Ask],
+    unknown_areas: &mut HashSet<(EcoString, EcoString)>,
+) {
+    // The other areas take the slide's own value, not the body's (#2027).
+    slide.areas = slide_areas(
+        db,
+        build,
+        layout,
+        size,
+        asks,
+        slide.title,
+        slide.align_content,
+        unknown_areas,
+    )
+    .map(Arc::new);
+    if let Some(align) = layout.and_then(|l| l.area("body")).and_then(|a| a.align) {
+        slide.align_content = align;
+    }
+    // A body in a row stands as the row does.
+    if let Some(areas) = &slide.areas
+        && let Some(body) = areas.body().map(|body| &areas.areas[body])
+        && body.row.is_some()
+    {
+        slide.align_content = body.align;
+    }
+}
+
+/// Where the content that flows on each slide stands, by the slide's
+/// element. The areas align their own content (D-1640-1): what flows on
+/// such a slide is aligned only where no `body` area holds it.
+fn flowing_alignment(slides: &[Slide]) -> HashMap<Location, AlignContent> {
+    slides
         .iter()
         .map(|slide| {
-            // The areas align their own content (D-1640-1): what flows on
-            // such a slide is aligned only where no `body` area holds it.
-            let placed = slide
-                .areas
-                .iter()
-                .flat_map(|areas| &areas.areas)
-                .any(|area| area.name.as_str() == "body");
+            let placed = slide.areas.as_ref().is_some_and(|a| a.body().is_some());
             let align = if placed {
                 AlignContent::Start
             } else {
@@ -980,70 +1035,179 @@ pub(crate) fn split(
             };
             (slide.start, align)
         })
-        .collect();
-    let on = Rewriting {
-        styled,
-        holds: &holds,
-        slide_of: &slide_of,
-        masters: &masters,
-        floats: &floats,
-        aligned: &aligned,
-        starts: &starts,
-    };
-    let root = rewrite(&styled.root, &on, &mut restyler);
-    restyler.finish();
-    let made = slide_masters(db, build);
-    let mut all = styled.masters.clone();
-    all.extend(made.iter().cloned());
-    // The page masters of the slides with backgrounds of their own: those
-    // of their slide master and layout, filled with it.
-    for (name, base, color) in &filled {
-        for master in made.iter().filter(|m| m.name.as_ref() == Some(base)) {
-            all.push(MasterStyle {
-                name: Some(name.clone()),
-                background: Some(*color),
-                ..master.clone()
+        .collect()
+}
+
+/// The page masters that the slides of a build need beside those of their
+/// slide masters and layouts ([`slide_masters`]): the same pages with a
+/// slide's own background, tokens or deck section, each made once.
+struct PageMasters<'a> {
+    db: &'a dyn Db,
+    build: Build<'a>,
+    styled: &'a Styled,
+    /// The slide backgrounds other than their masters'.
+    backgrounds: Vec<folio_component::Color>,
+    /// The page masters the backgrounds fill: their names, the names of
+    /// those they are made from, and the backgrounds.
+    filled: Vec<(EcoString, EcoString, folio_component::Color)>,
+    /// The token scopes of the slides that set tokens.
+    scopes: Vec<Arc<crate::style::TokenScope>>,
+    /// The page masters made again in a slide's tokens or for its deck
+    /// section (D-1638-1, D-1638-2).
+    scoped: Vec<ScopedPage>,
+    /// The titles of the deck's outermost sections, where each slide's
+    /// backdrop is told its section (D-1638-2): where the slides' masters
+    /// draw backdrops and the deck has sections.
+    sections: Option<EcoVec<EcoString>>,
+}
+
+/// A page master of [`PageMasters::scoped`].
+struct ScopedPage {
+    name: EcoString,
+    /// The name of the page master it is made from.
+    base: EcoString,
+    tokens: Option<Arc<crate::style::TokenScope>>,
+    /// The number of its slides' outermost section.
+    section: Option<usize>,
+}
+
+impl<'a> PageMasters<'a> {
+    fn new(
+        db: &'a dyn Db,
+        build: Build<'a>,
+        styled: &'a Styled,
+        elements: &HashMap<Location, &Element>,
+        sections: &[DeckSection],
+    ) -> Self {
+        let backdrop = crate::style::builtin_id_of("backdrop");
+        let on_page = !sections.is_empty()
+            && slide_masters(db, build).iter().any(|m| {
+                matches!(
+                    m.page.get(&styled.properties, backdrop),
+                    crate::style::Computed::Template(_)
+                )
             });
+        Self {
+            db,
+            build,
+            styled,
+            backgrounds: Vec::new(),
+            filled: Vec::new(),
+            scopes: Vec::new(),
+            scoped: Vec::new(),
+            sections: on_page.then(|| section_titles(db, build, elements, sections)),
         }
     }
-    let requests: Vec<crate::style::ScopedMaster<'_>> = scoped
-        .iter()
-        .flat_map(|(name, base, scope, section)| {
-            let section_titles = &section_titles;
-            all.iter()
-                .filter(move |m| m.name.as_ref() == Some(base))
-                .map(move |master| crate::style::ScopedMaster {
-                    name: name.clone(),
-                    master,
-                    scope: scope.clone(),
-                    section: *section,
-                    sections: section_titles.clone(),
-                })
+
+    /// The name of the page master `base` with the background of `slide`,
+    /// where it has one other than that of its slide master, `master`
+    /// (`slide-background`, SPEC §11.3).
+    fn filled(
+        &mut self,
+        base: EcoString,
+        slide: &Slide,
+        master: Option<&SlideMaster>,
+    ) -> EcoString {
+        let own = master.and_then(SlideMaster::background);
+        let Some(color) = slide.background.filter(|&color| Some(color) != own) else {
+            return base;
+        };
+        let name = eco_format!("{base}-b{}", index_in(&mut self.backgrounds, &color));
+        if !self.filled.iter().any(|(n, ..)| *n == name) {
+            self.filled.push((name.clone(), base, color));
+        }
+        name
+    }
+
+    /// The name of the page master `base` for a slide in the outermost
+    /// section `section`: a slide that sets tokens has its furniture styled
+    /// in them (D-1638-1), and a slide in a deck section its backdrop told
+    /// the section (D-1638-2).
+    fn scoped(&mut self, base: EcoString, slide: &Slide, section: Option<usize>) -> EcoString {
+        let section = section.filter(|_| self.sections.is_some());
+        let mut name = base.clone();
+        if let Some(tokens) = &slide.scope {
+            name.push_str(&eco_format!("-t{}", index_in(&mut self.scopes, tokens)));
+        }
+        if self.sections.is_some() {
+            name.push_str(&eco_format!("-s{}", section.unwrap_or(0)));
+        }
+        if name != base && !self.scoped.iter().any(|page| page.name == name) {
+            self.scoped.push(ScopedPage {
+                name: name.clone(),
+                base,
+                tokens: slide.scope.clone(),
+                section,
+            });
+        }
+        name
+    }
+
+    /// The page masters of the build with those of its slides.
+    fn styles(&self) -> EcoVec<MasterStyle> {
+        let made = slide_masters(self.db, self.build);
+        let mut all = self.styled.masters.clone();
+        all.extend(made.iter().cloned());
+        // The page masters of the slides with backgrounds of their own:
+        // those of their slide master and layout, filled with it.
+        for (name, base, color) in &self.filled {
+            for master in made.iter().filter(|m| m.name.as_ref() == Some(base)) {
+                all.push(MasterStyle {
+                    name: Some(name.clone()),
+                    background: Some(*color),
+                    ..master.clone()
+                });
+            }
+        }
+        let titles = self.sections.clone().unwrap_or_default();
+        let mut requests = Vec::new();
+        for page in &self.scoped {
+            let bases = all.iter().filter(|m| m.name.as_ref() == Some(&page.base));
+            requests.extend(bases.map(|master| crate::style::ScopedMaster {
+                name: page.name.clone(),
+                master,
+                scope: page.tokens.clone(),
+                section: page.section,
+                sections: titles.clone(),
+            }));
+        }
+        let scoped = crate::style::scoped_masters(self.db, self.build, self.styled, &requests);
+        all.extend(scoped);
+        all
+    }
+}
+
+/// The index of `item` in `items`, which it joins where it is not there.
+fn index_in<T: Clone + PartialEq>(items: &mut Vec<T>, item: &T) -> usize {
+    items.iter().position(|i| i == item).unwrap_or_else(|| {
+        items.push(item.clone());
+        items.len() - 1
+    })
+}
+
+/// The titles of the outermost of a deck's sections ([`outer_sections`]),
+/// as text on one line.
+fn section_titles(
+    db: &dyn Db,
+    build: Build<'_>,
+    elements: &HashMap<Location, &Element>,
+    sections: &[DeckSection],
+) -> EcoVec<EcoString> {
+    outer_sections(sections)
+        .into_iter()
+        .map(|i| {
+            let heading = sections[i].heading;
+            let text = match elements.get(&heading).and_then(|h| h.field("body")) {
+                Some(crate::eval::Value::Content(body)) => {
+                    let at = crate::style::TextPlace::new(heading, "body");
+                    body.shown_text(crate::style::languages(db, build), &at)
+                }
+                _ => EcoString::new(),
+            };
+            let words: Vec<&str> = text.split_whitespace().collect();
+            EcoString::from(words.join(" "))
         })
-        .collect();
-    let made_scoped = crate::style::scoped_masters(db, build, styled, &requests);
-    all.extend(made_scoped);
-    // The page the paragraph builder breaks lines for first: that of the
-    // first slide's master, which the slides of its layout share.
-    let page = all
-        .iter()
-        .find(|m| m.name.as_ref() == Some(&masters[0]) && m.first && !m.left)
-        .map_or_else(|| styled.page.clone(), |m| m.page.clone());
-    Some((
-        Styled {
-            root,
-            page,
-            masters: all,
-            ..styled.clone()
-        },
-        Some(Slides {
-            master: deck.map(|i| sheet.masters[i].name.clone()),
-            size: deck_size,
-            slides: slides.into_iter().collect(),
-            sections: plan.sections.into_iter().collect(),
-            handout_notes: plan.deck_notes.into_iter().collect(),
-        }),
-    ))
+        .collect()
 }
 
 /// The styled tree of a handout (SPEC §10.4) with the page break of each
@@ -1742,6 +1906,8 @@ struct Plan<'a> {
     /// The slides that are elements components declare slides.
     components: &'a HashSet<Key>,
     holds: &'a HashSet<Key>,
+    /// The floats on slides ([`Find::floats`]).
+    floats: &'a HashSet<Location>,
     slides: Vec<Slide>,
     sections: Vec<DeckSection>,
     deck_notes: Vec<Location>,
@@ -1775,9 +1941,47 @@ struct Ask {
     area: Option<EcoString>,
     /// What it is on the slide.
     role: Option<SlideRole>,
+    /// Whether it is at the top of the slide, not in a step control there.
+    top: bool,
+    /// What a step control holds, where all of it asks for an area or is a
+    /// picture: each block's `slide-area`, and whether it is a picture.
+    /// Empty otherwise.
+    holds: Vec<(Option<EcoString>, bool)>,
+    /// Whether it holds an image.
+    image: bool,
 }
 
-impl Plan<'_> {
+impl<'a> Plan<'a> {
+    /// A plan of the slides that `find` found, before its walk.
+    fn new(
+        db: &dyn Db,
+        build: Build<'_>,
+        styled: &'a Styled,
+        elements: &'a HashMap<Location, &'a Element>,
+        find: &'a Find<'_>,
+    ) -> Self {
+        let host = component_host(db, build.project(db));
+        Self {
+            styled,
+            elements,
+            starts: &find.starts,
+            components: &find.components,
+            holds: &find.holds,
+            floats: &find.floats,
+            slides: Vec::new(),
+            sections: Vec::new(),
+            deck_notes: Vec::new(),
+            owner: Owner::Deck,
+            slide_of: HashMap::new(),
+            shown: Vec::new(),
+            above: Vec::new(),
+            holds_headers: HashSet::new(),
+            asks: Vec::new(),
+            nested: Vec::new(),
+            containers: Containers::new(host.as_ref(), styled, build.target(db)),
+        }
+    }
+
     /// Plans a node and what it holds.
     fn visit(&mut self, node: &StyledNode) {
         let key = (node.location, node.name.clone());
@@ -1938,18 +2142,25 @@ impl Plan<'_> {
     /// Records the blocks of a slide that an area may hold (D-1640-1): the
     /// elements `node` holds, `top` where they are blocks at the top of the
     /// slide, with a section's blocks in its place; and those a step
-    /// control at the top holds that ask for an area of their own.
+    /// control at the top holds that ask for an area of their own or are
+    /// pictures.
     fn ask(&mut self, node: &StyledNode, top: bool, out: &mut Vec<Ask>) {
         for child in &node.children {
             let NodeName::Element(name) = &child.name else {
                 self.nested(child);
                 continue;
             };
-            let role = role(self.styled, child);
+            let mut role = role(self.styled, child);
             if role == Some(SlideRole::Notes) {
                 continue;
             }
             let builtin = name.namespace.is_none();
+            let paragraph = builtin && name.name.as_str() == "paragraph";
+            // A picture alone in its paragraph, as an image is.
+            if paragraph && role.is_none() && self.is_picture(child) {
+                role = Some(SlideRole::Picture);
+            }
+            let control = is_control(name);
             let area = slide_area(self.styled, child);
             let asked = area.is_some();
             // A section gives its place to its blocks unless it is set as
@@ -1963,21 +2174,102 @@ impl Plan<'_> {
                 self.ask(child, top, out);
                 continue;
             }
-            if top || asked {
+            // The picture's area takes a picture that a step brings in too
+            // (D-2227-1).
+            if top || asked || role == Some(SlideRole::Picture) {
                 out.push(Ask {
                     location: child.location,
                     span: child.span,
                     area,
-                    role: role.filter(|_| top),
+                    role: role.filter(|&role| top || role == SlideRole::Picture),
+                    top,
+                    holds: match control {
+                        true => self.leaves(child).unwrap_or_default(),
+                        false => Vec::new(),
+                    },
+                    image: role == Some(SlideRole::Picture) && holds_image(child),
                 });
             }
-            let control = builtin && matches!(name.name.as_str(), "only" | "uncover" | "alert");
             if control && !asked {
                 self.ask(child, false, out);
+            } else if paragraph && !asked && role.is_none() {
+                self.floating(child, out);
             } else {
                 self.nested(child);
             }
         }
+    }
+
+    /// Whether paragraph `node` holds pictures and nothing else.
+    fn is_picture(&self, node: &StyledNode) -> bool {
+        let picture = |child: &StyledNode| {
+            matches!(child.name, NodeName::Element(_))
+                && !self.floats.contains(&child.location)
+                && role(self.styled, child) == Some(SlideRole::Picture)
+        };
+        if node.children.is_empty() || !node.children.iter().all(picture) {
+            return false;
+        }
+        let element = self.elements.get(&node.location);
+        match element.and_then(|e| e.field(folio_component::BODY)) {
+            Some(crate::eval::Value::Content(body)) => body.nodes().iter().all(|node| {
+                matches!(
+                    node,
+                    crate::eval::Node::Element(_)
+                        | crate::eval::Node::Space(_)
+                        | crate::eval::Node::Parbreak(_)
+                        | crate::eval::Node::Rule(_)
+                )
+            }),
+            _ => false,
+        }
+    }
+
+    /// Records the figures written in the text of paragraph `node` that are
+    /// pictures, which leave it for the picture's area (D-2227-1), and the
+    /// elements in it that ask for an area.
+    fn floating(&mut self, node: &StyledNode, out: &mut Vec<Ask>) {
+        for child in &node.children {
+            if self.floats.contains(&child.location)
+                && matches!(child.name, NodeName::Element(_))
+                && slide_area(self.styled, child).is_none()
+                && role(self.styled, child) == Some(SlideRole::Picture)
+            {
+                out.push(Ask {
+                    location: child.location,
+                    span: child.span,
+                    area: None,
+                    role: Some(SlideRole::Picture),
+                    top: false,
+                    holds: Vec::new(),
+                    image: holds_image(child),
+                });
+            }
+        }
+        self.nested(node);
+    }
+
+    /// The blocks that step control `node` holds, those of a control in it
+    /// among them, where each asks for an area or is a picture: its
+    /// `slide-area`, and whether it is a picture.
+    fn leaves(&self, node: &StyledNode) -> Option<Vec<(Option<EcoString>, bool)>> {
+        let mut out = Vec::new();
+        for child in &node.children {
+            let NodeName::Element(name) = &child.name else {
+                return None;
+            };
+            let area = slide_area(self.styled, child);
+            let picture =
+                role(self.styled, child) == Some(SlideRole::Picture) || self.is_picture(child);
+            if area.is_some() || picture {
+                out.push((area, picture));
+            } else if is_control(name) {
+                out.extend(self.leaves(child)?);
+            } else {
+                return None;
+            }
+        }
+        Some(out)
     }
 
     /// Whether section `node` is set as its blocks would be without it.
@@ -2047,6 +2339,18 @@ impl Plan<'_> {
     }
 }
 
+/// Whether an element is a step control that holds content (SPEC §10.1).
+fn is_control(name: &folio_component::QualifiedName) -> bool {
+    name.namespace.is_none() && matches!(name.name.as_str(), "only" | "uncover" | "alert")
+}
+
+/// Whether `node` is an image or holds one.
+fn holds_image(node: &StyledNode) -> bool {
+    matches!(&node.name, NodeName::Element(name)
+        if name.namespace.is_none() && name.name.as_str() == "image")
+        || node.children.iter().any(holds_image)
+}
+
 /// The blocks at the top of a slide `node`: the elements it holds, and in
 /// place of a section, such as one that a heading on the slide opens, its
 /// own, so that a slide written as a heading and its blocks splits between
@@ -2108,16 +2412,24 @@ fn slide_area(styled: &Styled, node: &StyledNode) -> Option<EcoString> {
     }
 }
 
-/// Where the blocks of a slide stand (SPEC §11.3, D-1640-1, D-1640-2):
-/// `None` where its content flows in the box around the layout's areas, as
-/// it does on a layout of the areas `title`, `body` and `picture` alone
+/// Where the blocks of a slide stand (SPEC §11.3, D-1640-1, D-1640-2,
+/// D-2227-1): `None` where its content flows in the box around the layout's
+/// areas, as it does on a layout of the areas `title` and `body` alone
 /// while no block names an area. Otherwise each block stands in the area it
 /// names, the title in `title`, a picture in `picture` and the rest in
-/// `body`; without a `body` area, the title and the rest flow as before.
+/// `body`. Without a `body` area, the rest flows in the box around the
+/// areas, and the title with it; on a layout of `title` and `picture`
+/// alone, the picture flows with them, which would else lie over them.
+/// In a PowerPoint build, whose writer places images itself, a `picture`
+/// area counts for the slides with a picture of another kind. The blocks
+/// stand in areas too on a layout whose `align-areas` makes a row
+/// (D-2059-1).
 /// `align` is the slide's `align-content`. A name the layout has no area
 /// of is warned of, once a layout, in `warned`.
+#[allow(clippy::too_many_arguments)]
 fn slide_areas(
     db: &dyn Db,
+    build: Build<'_>,
     layout: Option<&SlideLayout>,
     size: Size,
     asks: &[Ask],
@@ -2172,20 +2484,46 @@ fn slide_areas(
     let asked = asks
         .iter()
         .any(|ask| ask.area.as_ref().is_some_and(|name| found(name).is_some()));
-    if !asked && layout.areas.iter().all(Area::is_standard) {
+    let body = found("body").map(|(_, i)| i);
+    let is_title = |ask: &Ask| ask.role == Some(SlideRole::Title) && title == Some(ask.location);
+    // Whether a block stands in the area it names, or as a picture does.
+    let stands = |name: Option<&EcoString>, picture: bool| {
+        name.is_some_and(|name| found(name).is_some()) || picture && found("picture").is_some()
+    };
+    // Whether a block has no area to stand in.
+    let rest = body.is_none()
+        && asks.iter().any(|ask| {
+            ask.top
+                && (ask.holds.is_empty()
+                    || ask
+                        .holds
+                        .iter()
+                        .any(|(name, picture)| !stands(name.as_ref(), *picture)))
+                && !is_title(ask)
+                && !stands(ask.area.as_ref(), ask.role == Some(SlideRole::Picture))
+        });
+    // The PowerPoint writer puts images in the layout's picture placeholder
+    // itself, with their captions (D-1734-1), and any other picture where
+    // layout sets it.
+    let placed = build.target(db) == folio_component::Target::Pptx
+        && !asks
+            .iter()
+            .any(|ask| ask.role == Some(SlideRole::Picture) && !ask.image);
+    let flows = |area: &Area| area.flows() || area.name.as_str() == "picture" && (rest || placed);
+    if !asked && !layout.has_rows() && layout.areas.iter().all(flows) {
         return None;
     }
-    let body = found("body").map(|(_, i)| i);
     let blocks: Vec<(Location, usize)> = asks
         .iter()
         .filter_map(|ask| {
             let named = ask.area.as_ref().and_then(|name| found(name));
             let of_role = || match ask.role {
-                Some(SlideRole::Title) if title == Some(ask.location) => body.and(found("title")),
+                _ if is_title(ask) && !rest => found("title"),
                 Some(SlideRole::Picture) => found("picture"),
                 _ => None,
             };
-            let area = named.or_else(of_role).map(|(_, i)| i).or(body)?;
+            let own = named.or_else(of_role).map(|(_, i)| i);
+            let area = own.or(body.filter(|_| ask.top))?;
             Some((ask.location, area))
         })
         .collect();
@@ -2198,6 +2536,8 @@ fn slide_areas(
         .iter()
         .map(|&i| {
             let area = &layout.areas[i];
+            let row = layout.row(area);
+            let align = row.and(layout.align_areas).unwrap_or(align);
             PlacedArea {
                 name: area.name.clone(),
                 rect: Rect::new(
@@ -2217,6 +2557,7 @@ fn slide_areas(
                 } else {
                     align
                 }),
+                row,
             }
         })
         .collect();
@@ -2246,11 +2587,28 @@ struct Rewriting<'a> {
     starts: &'a HashSet<Location>,
 }
 
+/// The `min-height` with which the node of a name and style keeps the height
+/// its `reserve` gives it, where it is a live region that has one (SPEC
+/// §10.6).
+pub(super) fn reserved(
+    name: &NodeName,
+    style: &crate::style::ComputedStyle,
+    props: &crate::style::Properties,
+) -> Option<Abs> {
+    match name {
+        NodeName::Element(name) if name.namespace.is_none() && name.name.as_str() == "live" => {
+            crate::live::reserved_content(style, props)
+        }
+        _ => None,
+    }
+}
+
 /// `node` with each slide, and each node that holds one, on the master of
-/// its slide, each slide's content aligned as its slide records, and
-/// without the speaker notes, which the pages of slides leave out, nor what
-/// stands outside the slides: the children of a node that holds slides are
-/// only its slides and the nodes that hold them.
+/// its slide, each slide's content aligned as its slide records, each live
+/// region as tall as its `reserve` at least, and without the speaker notes,
+/// which the pages of slides leave out, nor what stands outside the slides:
+/// the children of a node that holds slides are only its slides and the
+/// nodes that hold them.
 fn rewrite(node: &StyledNode, on: &Rewriting<'_>, restyler: &mut Restyler<'_>) -> StyledNode {
     let key = (node.location, node.name.clone());
     let mut style = match on.slide_of.get(&key) {
@@ -2283,6 +2641,10 @@ fn rewrite(node: &StyledNode, on: &Rewriting<'_>, restyler: &mut Restyler<'_>) -
         && align != AlignContent::of(&style, &on.styled.properties).unwrap_or_default()
     {
         style = restyler.align_content(&style, align.name());
+    }
+    // A live region keeps the height its `reserve` gives it (SPEC §10.6).
+    if let Some(height) = reserved(&node.name, &style, &on.styled.properties) {
+        style = restyler.at_least(&style, height);
     }
     let holder = on.holds.contains(&key);
     let children = node

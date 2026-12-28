@@ -9,21 +9,23 @@
 //! or the element's slots. Each problem is an error at the argument, or at
 //! the call when an argument is missing.
 
-use ecow::{EcoString, eco_format};
+use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     BODY, Body, ContentKind, ElementKind, ElementSchema, FieldType, LAYOUT_HINTS, Location, Name,
     QualifiedName, Target, UNIVERSAL_FIELDS, Value as Constant,
 };
 use folio_syntax::{Span, is_valid_label_literal_id};
 
-use super::content::{Content, Element, Node, Slot};
+use super::content::{Content, Element, HSPACE, Node, Slot};
 use super::error::{EvalError, EvalResult, StrResult, bail};
 use super::ops::a_type;
 use super::value::{Angle, Arg, Args, Array, Dict, Duration, Fraction, Func, Length, Value};
 use super::vm::Vm;
-use crate::db::{FileKind, data_file, missing_source, report_read};
+use crate::db::{BuildMode, FileKind, data_file, missing_source, report_read};
 use crate::model::{self, schema};
+use crate::project::FormattingMode;
 use crate::style::{STYLED, is_style_field};
+use crate::variants::condition::{self, Condition};
 
 /// The universal fields whose value may be written as a bare keyword, as a
 /// stylesheet writes it: `placement: wrap`, `handout: keep`. An identifier
@@ -70,11 +72,31 @@ impl Vm<'_> {
             bail!(span, "unknown element `{name}`");
         };
         // A grid's data rows are cells before its body's (SPEC §7.4).
+        let mut has_rows = false;
         let args = if super::grid::is_grid(name) {
-            self.grid_rows(args, span)?
+            let (args, rows) = self.grid_rows(args, span)?;
+            has_rows = rows;
+            args
         } else if super::graphic::is_primitive(name) {
             // A primitive's geometry is spread into its fields (SPEC §9.1).
             self.graphic_args(name, args)?
+        } else if is_condition(name) {
+            // The variants and switches it names, in fields of their own
+            // (SPEC §6.2).
+            let (condition, rest) = self.variant_args(name.name.as_str(), args, span)?;
+            if !rest
+                .items
+                .iter()
+                .any(|arg| arg.name.as_deref() == Some(BODY))
+            {
+                // Text by position would read as one more variant.
+                return Err(EvalError::new(span, eco_format!("`{name}` has no content"))
+                    .with_hint(eco_format!(
+                        "write it in brackets after the condition: `#{name}(\"markscheme\")[..]`"
+                    ))
+                    .into());
+            }
+            condition_args(condition, rest, span)
         } else {
             args
         };
@@ -180,18 +202,35 @@ impl Vm<'_> {
                 {
                     bail!(arg_span, "a heading's level is 1 or more");
                 }
+                if is_builtin(name, HSPACE)
+                    && let Value::Length(amount) = &value
+                    && amount.is_negative()
+                {
+                    return Err(EvalError::new(
+                        arg_span,
+                        eco_format!("a horizontal space cannot be negative"),
+                    )
+                    .with_hint("give the width of the space: `#h(18pt)`")
+                    .into());
+                }
                 if (is_builtin(name, "image") || is_builtin(name, "icon")) && field == "path" {
-                    fields.insert(key, self.image_path(value, arg_span)?);
+                    let (path, missing) = self.image_path(name, value, arg_span)?;
+                    fields.insert(key, path);
+                    if missing {
+                        fields.insert(MISSING.into(), Value::Bool(true));
+                    }
                 } else if decl.ty == FieldType::Files {
                     fields.insert(key, self.data_files(value, arg_span)?);
                 } else {
                     fields.insert(key, value);
                 }
-            } else if is_builtin(name, "slide") {
-                // What a slide says of itself (D-1638-1): any named field
-                // of plain data or content, which its header, footer and
-                // packages' furniture read (`field(slide.eyebrow)`), but
-                // one a letter or two from a field a slide has is a typo.
+            } else if is_builtin(name, "slide") || is_builtin(name, "doc") {
+                // What a slide says of itself (D-1638-1), or a document
+                // (D-2053-1): any named field of plain data or content,
+                // which headers, footers and packages' furniture read
+                // (`field(slide.eyebrow)`, `field(doc.kind)`), but one a
+                // letter or two from a field it has is a typo.
+                let owner = owner(name);
                 let known: Vec<&str> = schema
                     .fields
                     .iter()
@@ -204,12 +243,12 @@ impl Vm<'_> {
                         eco_format!("`{name}` has no field `{field}`"),
                     )
                     .with_hint(eco_format!(
-                        "did you mean `{close}`? A slide's own fields, which its furniture \
+                        "did you mean `{close}`? A {owner}'s own fields, which its furniture \
                          prints, are named apart from those it has"
                     ))
                     .into());
                 }
-                fields.insert(key, slide_field(name, &field, value, arg_span)?);
+                fields.insert(key, own_field(name, &field, value, arg_span)?);
             } else if is_builtin(name, STYLED) {
                 // The fields of `styled` are style properties (SPEC §4.2,
                 // §5.4, D-341-3): stored as given, and checked against
@@ -226,6 +265,9 @@ impl Vm<'_> {
                 continue;
             }
             match &decl.default {
+                // One of the ways to give the condition, which is checked
+                // already (`variant_args`).
+                None if is_condition(name) => {}
                 None => {
                     return Err(EvalError::new(
                         span,
@@ -244,7 +286,13 @@ impl Vm<'_> {
         if super::graphic::is_primitive(name) || is_builtin(name, "draw") {
             super::graphic::check(name, &fields, span, self.unbounded_geometry)?;
         }
+        if is_builtin(name, "image") || is_builtin(name, "icon") {
+            super::graphic::check_image_points(&fields, span)?;
+        }
         let mut fields = canonical_fields(schema, fields);
+        if has_rows {
+            fields.insert(super::grid::HAS_ROWS.into(), Value::Bool(true));
+        }
         // Content for some variants that is inline drops the blank lines a
         // body written on lines of its own starts and ends with.
         if is_either(name)
@@ -253,6 +301,18 @@ impl Vm<'_> {
         {
             let trimmed = trim_breaks(body);
             fields.insert(BODY.into(), Value::Content(trimmed));
+        }
+        // A horizontal space reads as a space where content is read as text
+        // (SPEC §4.2): one that no line breaks at as a no-break space.
+        if is_builtin(name, HSPACE) {
+            let space = match fields.get("breakable") {
+                Some(Value::Bool(false)) => Node::Text {
+                    text: "\u{a0}".into(),
+                    span,
+                },
+                _ => Node::Space(span),
+            };
+            fields.insert(BODY.into(), Value::Content(Content::node(space)));
         }
         let block = matches!(fields.get("block"), Some(Value::Bool(true)));
         let kind = match name.name.as_str() {
@@ -289,6 +349,102 @@ impl Vm<'_> {
         let element = self.animated(element)?;
         let element = self.live_regions(element)?;
         Ok(Content::node(Node::Element(element)))
+    }
+
+    /// Reads what an `#in-variant` or `#except-variant` names (SPEC §6.2,
+    /// D-1329-1) out of a call's arguments: the condition, checked against
+    /// the project's switches, and the arguments left. Variants are given by
+    /// position or as `variant:` or `variants:`, and switches by their
+    /// names, `audience: "teacher"`, or in a dictionary, `switches:`.
+    pub(super) fn variant_args(
+        &self,
+        element: &str,
+        args: Args,
+        span: Span,
+    ) -> EvalResult<(Condition, Args)> {
+        let mut condition = Condition::default();
+        let mut rest = EcoVec::new();
+        let texts = |value: &Value, at: Span| match condition::strings(value) {
+            Some(texts) => Ok(texts),
+            None => Err(EvalError::new(
+                at,
+                eco_format!(
+                    "expected a string, or an array of strings, found {}",
+                    a_type(value.type_name())
+                ),
+            )),
+        };
+        let args_span = args.span;
+        for arg in args.items {
+            let at = arg.span;
+            let mut switches: Vec<(EcoString, Vec<EcoString>)> = Vec::new();
+            match arg.name.as_deref() {
+                _ if arg.scope.is_some() => rest.push(arg),
+                // Content by position is the body.
+                None if matches!(arg.value, Value::Content(_)) => rest.push(Arg {
+                    name: Some(BODY.into()),
+                    ..arg
+                }),
+                None | Some(condition::VARIANT | condition::VARIANTS) => {
+                    condition.names.extend(texts(&arg.value, arg.span)?);
+                }
+                Some(name) if name == BODY || UNIVERSAL_FIELDS.contains(&name) => rest.push(arg),
+                Some(condition::SWITCHES) => {
+                    let Value::Dict(dict) = &arg.value else {
+                        bail!(
+                            arg.span,
+                            "expected a dictionary of switches, found {}",
+                            a_type(arg.value.type_name())
+                        );
+                    };
+                    for (switch, value) in dict.iter() {
+                        switches.push((switch.clone(), texts(value, arg.span)?));
+                    }
+                }
+                Some(name) => switches.push((name.into(), texts(&arg.value, arg.span)?)),
+            }
+            for (switch, values) in switches {
+                let declared = condition::declared(self.db, self.project);
+                let problem = condition::undeclared(declared, &switch, None).or_else(|| {
+                    values
+                        .iter()
+                        .find_map(|v| condition::undeclared(declared, &switch, Some(v)))
+                });
+                if let Some((message, hint)) = problem {
+                    return Err(EvalError::new(at, message).with_hint(hint).into());
+                }
+                if values.is_empty() {
+                    bail!(at, "the switch `{switch}` is given no value");
+                }
+                if condition.switches.iter().any(|(other, _)| *other == switch) {
+                    bail!(at, "duplicate switch `{switch}`");
+                }
+                condition.switches.push((switch, values));
+            }
+        }
+        if condition.names.is_empty() && condition.switches.is_empty() {
+            return Err(EvalError::new(
+                span,
+                eco_format!("`{element}` needs a variant or a switch"),
+            )
+            .with_hint(eco_format!(
+                "name a variant, `#{element}(\"markscheme\")[..]`, or a switch the manifest \
+                 declares, `#{element}(audience: \"teacher\")[..]`"
+            ))
+            .into());
+        }
+        if !condition.names.is_empty() && !condition.switches.is_empty() {
+            return Err(EvalError::new(
+                span,
+                eco_format!("`{element}` takes variants or switches, not both"),
+            )
+            .with_hint(
+                "name variants to show it in any of them, or switches to show it where all of \
+                 them match; one inside the other asks for both",
+            )
+            .into());
+        }
+        Ok((condition, Args::new(args_span, rest)))
     }
 
     /// Makes a slot's sub-block: `#statement[..]` in `#example[..]`.
@@ -447,7 +603,7 @@ impl Vm<'_> {
                             let names: Vec<String> =
                                 slots.iter().map(|s| format!("`#{}[..]`", s.name)).collect();
                             return Err(EvalError::new(
-                                node_span(other).unwrap_or(span),
+                                other.span().unwrap_or(span),
                                 eco_format!("the body of `{name}` holds only its slots"),
                             )
                             .with_hint(eco_format!("put this content in {}", names.join(" or ")))
@@ -536,10 +692,18 @@ impl Vm<'_> {
     }
 
     /// Resolves an image's path against the file it is written in, and
-    /// checks that the file exists.
-    fn image_path(&self, value: Value, span: Span) -> EvalResult<Value> {
+    /// checks that the file exists. The second value says whether it does
+    /// not and a placeholder stands for the image (SPEC §7.2, D-1341-1),
+    /// which an `image` has in a build that need not be complete, with a
+    /// warning; elsewhere a missing file is an error.
+    fn image_path(
+        &mut self,
+        element: &QualifiedName,
+        value: Value,
+        span: Span,
+    ) -> EvalResult<(Value, bool)> {
         let Value::Str(text) = value else {
-            return Ok(value);
+            return Ok((value, false));
         };
         let Some(path) = self.file.join(&text) else {
             return Err(
@@ -560,10 +724,81 @@ impl Vm<'_> {
                 }
                 return Err(error.into());
             }
-            bail!(span, "file `{}` not found", path.as_str());
+            let message = eco_format!("file `{}` not found", path.as_str());
+            // A build that has to be complete, and an icon, which has no
+            // room for words, have no placeholder.
+            let complete = match *self.project.mode(self.db) {
+                BuildMode::Ci => true,
+                BuildMode::Build => {
+                    self.project.manifest(self.db).formatting.mode.v == FormattingMode::Strict
+                }
+                // The preview shows the draft, as it does with system
+                // fonts; `folio watch` writes no file with a box in it.
+                BuildMode::Watch => false,
+            };
+            if complete || !is_builtin(element, "image") {
+                return Err(EvalError::new(span, message)
+                    .with_code(MISSING_IMAGE)
+                    .into());
+            }
+            self.warn(
+                EvalError::warning(span, message)
+                    .with_code(MISSING_IMAGE)
+                    .with_hint(
+                        "until the file exists, a box with the image's `alt` text stands in its \
+                         place; `--ci` and `--strict` make this an error",
+                    ),
+            );
+            return Ok((Value::Str(path.as_str().into()), true));
         }
-        Ok(Value::Str(path.as_str().into()))
+        Ok((Value::Str(path.as_str().into()), false))
     }
+}
+
+/// The field evaluation gives an `image` whose file does not exist, where
+/// a placeholder stands for it (SPEC §7.2, #1341): `true`.
+pub const MISSING: &str = "missing";
+
+/// The code of the diagnostic for an image whose file does not exist
+/// (`docs/diagnostics-json.md`).
+pub const MISSING_IMAGE: &str = "missing-image";
+
+/// Whether an element is content for some variants: `#in-variant` or
+/// `#except-variant` (SPEC §6.2).
+fn is_condition(name: &QualifiedName) -> bool {
+    is_builtin(name, "in-variant") || is_builtin(name, "except-variant")
+}
+
+/// The arguments that give an `#in-variant` or `#except-variant` its
+/// condition as fields: one variant as `variant`, several as `variants`, and
+/// switches as `switches`, a dictionary, each with its value, or an array of
+/// several.
+fn condition_args(condition: Condition, mut args: Args, span: Span) -> Args {
+    let text = |texts: Vec<EcoString>| -> Value {
+        match <[EcoString; 1]>::try_from(texts) {
+            Ok([text]) => Value::Str(text),
+            Err(texts) => Value::Array(texts.into_iter().map(Value::Str).collect()),
+        }
+    };
+    let (name, value) = if condition.switches.is_empty() {
+        let name = match condition.names.len() {
+            1 => condition::VARIANT,
+            _ => condition::VARIANTS,
+        };
+        (name, text(condition.names))
+    } else {
+        let switches = condition.switches.into_iter();
+        let dict = switches.map(|(switch, values)| (switch, text(values)));
+        (condition::SWITCHES, Value::Dict(dict.collect()))
+    };
+    args.items.push(Arg {
+        span,
+        name: Some(name.into()),
+        scope: None,
+        value,
+        spelling: None,
+    });
+    args
 }
 
 /// The fields of an instance in their canonical order (SPEC §4.3), so that
@@ -972,17 +1207,6 @@ pub(crate) fn misplaced_slot(slot: &Slot) -> EvalError {
     )
 }
 
-/// Where a node was made, if it records it.
-fn node_span(node: &Node) -> Option<Span> {
-    match node {
-        Node::Text { span, .. } => Some(*span),
-        Node::Element(element) => Some(element.span),
-        Node::Slot(slot) => Some(slot.span),
-        Node::Rule(rule) => Some(rule.span()),
-        Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) | Node::Quote { .. } => None,
-    }
-}
-
 fn check_classes(names: &[Value], span: Span) -> EvalResult<()> {
     if names.is_empty() {
         bail!(span, "`class` needs at least one class name");
@@ -1042,7 +1266,8 @@ fn check_steps(steps: &str) -> StrResult<()> {
 
 /// The name among `known` that `word` is a typo of: one letter wrong,
 /// missing, added or two swapped in a word of five letters or more, so
-/// that a slide's own short fields (`mode`) are not taken for others.
+/// that short fields of a slide's or a document's own (`mode`) are not
+/// taken for others.
 fn typo_of<'k>(word: &str, known: &[&'k str]) -> Option<&'k str> {
     let a: Vec<char> = word.chars().collect();
     if a.len() < 5 {
@@ -1081,9 +1306,19 @@ fn typo_of<'k>(word: &str, known: &[&'k str]) -> Option<&'k str> {
     })
 }
 
-/// A named field of a `#slide` (D-1638-1): content, text, a number, a
-/// boolean, or an array of them; anything else is an error.
-fn slide_field(
+/// What `#slide` and `#doc` make, as messages about the named fields each
+/// says of itself call it.
+fn owner(element: &QualifiedName) -> &'static str {
+    match element.name.as_str() {
+        "doc" => "document",
+        _ => "slide",
+    }
+}
+
+/// A named field that a `#slide` (D-1638-1) or the `#doc` call (D-2053-1)
+/// says of itself: content, text, a number, a boolean, or an array of
+/// them; anything else is an error.
+fn own_field(
     element: &QualifiedName,
     field: &str,
     value: Value,
@@ -1120,8 +1355,9 @@ fn slide_field(
                 element,
                 field,
                 eco_format!(
-                    "a slide's field holds text, not {name}: furniture prints it in every \
-                     variant, so it cannot hide a part of it"
+                    "a {}'s field holds text, not {name}: furniture prints it in every \
+                     variant, so it cannot hide a part of it",
+                    owner(element)
                 ),
                 span,
             ));
@@ -1134,8 +1370,9 @@ fn slide_field(
             element,
             field,
             eco_format!(
-                "a slide's field holds content, text, a number, a boolean or an array of \
+                "a {}'s field holds content, text, a number, a boolean or an array of \
                  them, not {}",
+                owner(element),
                 a_type(value.type_name())
             ),
             span,

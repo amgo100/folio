@@ -7,8 +7,9 @@
 
 import type { Panels } from "./models.ts";
 import { Model } from "./models.ts";
+import { Refusals } from "./press.ts";
 import type { Masters, MasterTarget, SheetRule, StyleChange, StyleCore } from "./style.ts";
-import { Latest, makeChange, message, ruleRef } from "./style.ts";
+import { Latest, makeChange, message, ruleNow } from "./style.ts";
 
 /** A master the editor shows, with the rules that style it. */
 export interface MasterEntry {
@@ -16,7 +17,14 @@ export interface MasterEntry {
   target: MasterTarget;
   /** `page`, `page.landscape footer`, `slide-master "Lesson" title`. */
   title: string;
+  /** Its rules, those of packages first ({@link SheetRule.package}). */
   rules: SheetRule[];
+  /**
+   * Whether it cannot be changed: a slide master or layout that a package
+   * defines and the project's own sheets do not. A page master is not, as the project's rules for it
+   * come after a package's.
+   */
+  readOnly: boolean;
 }
 
 /** The master editor: the project's masters and their properties. */
@@ -24,7 +32,10 @@ export class MasterEditor extends Model {
   masters: Masters | null = null;
   /** Why the last edit was refused, until the next one. */
   error: string | null = null;
+  private readonly refusals = new Refusals();
   private readonly latest = new Latest();
+  /** The last edit asked for, which the next waits for; it never fails. */
+  private queue: Promise<unknown> = Promise.resolve();
   readonly panels: Panels;
   readonly core: StyleCore;
   private readonly stop: () => void;
@@ -66,9 +77,14 @@ export class MasterEditor extends Model {
 
   /** Every master and part, in the order an editor lists them: pages, then slide masters, then layouts. */
   entries(): MasterEntry[] {
-    const out: MasterEntry[] = [];
+    const found: Omit<MasterEntry, "readOnly">[] = [];
+    this.collect(found);
+    return found.map((e) => ({ ...e, readOnly: e.target.kind !== "page" && e.rules.some((r) => !!r.package) }));
+  }
+
+  private collect(out: Omit<MasterEntry, "readOnly">[]): void {
     const masters = this.masters;
-    if (!masters) return out;
+    if (!masters) return;
     for (const page of masters.pages) {
       const master = page.master.selector;
       out.push({ target: { kind: "page", master }, title: master, rules: page.rules });
@@ -89,7 +105,6 @@ export class MasterEditor extends Model {
     for (const layout of masters.layouts) {
       out.push({ target: { kind: "layout", name: layout.selector }, title: `slide-layout "${layout.selector}"`, rules: [layout] });
     }
-    return out;
   }
 
   /** The value a master's rules give a property: the last declaration of the last rule. */
@@ -111,10 +126,11 @@ export class MasterEditor extends Model {
     return this.make(label, () => this.core.setMasterProperty(sheet ?? null, target, property, value));
   }
 
-  /** Sets a property in one of a master's rules, or takes it away with null. */
+  /** Sets a property in one of a master's rules, or takes it away with null; refused for a package's rule. */
   setRuleProperty(rule: SheetRule, property: string, value: string | null): Promise<boolean> {
+    if (rule.package) return this.refuse(`\`${rule.selector}\` is a rule of the package \`${rule.package}\``);
     const label = value === null ? `Remove ${property}` : `Set ${property}`;
-    return this.make(label, () => this.core.setDeclaration(ruleRef(rule), property, value));
+    return this.make(label, async () => this.core.setDeclaration(await ruleNow(this.core, rule), property, value));
   }
 
   /** Makes a named page master (`page.landscape`) with its first property; `break-before: page(name)` starts it. */
@@ -136,12 +152,22 @@ export class MasterEditor extends Model {
   }
 
   private fail(error: unknown): void {
+    this.refusals.refused();
     this.error = message(error);
     this.changed();
   }
 
-  private async make(label: string, ask: () => StyleChange | Promise<StyleChange>): Promise<boolean> {
-    this.error = null;
+  private make(label: string, ask: () => StyleChange | Promise<StyleChange>): Promise<boolean> {
+    const asked = this.refusals.asked();
+    // One at a time, each asked for on the text the one before left.
+    const made = this.queue.then(() => this.edit(label, ask, asked));
+    this.queue = made;
+    return made;
+  }
+
+  private async edit(label: string, ask: () => StyleChange | Promise<StyleChange>, asked: number): Promise<boolean> {
+    // Why an edit was refused since this one was asked for stays.
+    if (this.refusals.clears(asked)) this.error = null;
     try {
       await this.panels.session.drained();
       const change = await ask();

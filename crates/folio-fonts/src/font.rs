@@ -3,15 +3,17 @@
 
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use ecow::{EcoString, EcoVec};
+use skrifa::instance::{LocationRef, Size};
 use skrifa::raw::TableProvider;
 use skrifa::raw::tables::os2::SelectionFlags;
 use skrifa::string::StringId;
 use skrifa::{FontRef, MetadataProvider, Tag};
 
 use crate::data::FontData;
+use crate::truetype;
 
 /// A face of a font file, parsed once. Cheap to clone.
 #[derive(Clone)]
@@ -23,6 +25,8 @@ struct Inner {
     info: FontInfo,
     metrics: Metrics,
     coverage: Coverage,
+    /// Made when an Office file first embeds the face.
+    truetype: OnceLock<Result<truetype::Tables, String>>,
 }
 
 impl Font {
@@ -39,6 +43,7 @@ impl Font {
             info,
             metrics,
             coverage,
+            truetype: OnceLock::new(),
         })))
     }
 
@@ -89,6 +94,21 @@ impl Font {
         units(height + (hhea.1 - (height - hhea.0)).max(0))
     }
 
+    /// How far below its baseline a line of its text reaches in Word, in
+    /// ems: the descent [`Self::office_spacing`] counts. The rest of the
+    /// line, its line gap included, is above.
+    pub fn office_descent(&self) -> f64 {
+        let font = self.font_ref();
+        let descent = match font.os2() {
+            Ok(os2) if (os2.fs_selection()).contains(SelectionFlags::USE_TYPO_METRICS) => {
+                -i32::from(os2.s_typo_descender())
+            }
+            Ok(os2) => i32::from(os2.us_win_descent()),
+            Err(_) => (font.hhea()).map_or(0, |h| -i32::from(h.descender().to_i16())),
+        };
+        f64::from(descent.max(0)) / f64::from(self.0.metrics.units_per_em.max(1))
+    }
+
     /// The characters it has glyphs for.
     pub fn coverage(&self) -> &Coverage {
         &self.0.coverage
@@ -97,6 +117,27 @@ impl Font {
     /// Whether it has a glyph for a character.
     pub fn has_char(&self, c: char) -> bool {
         self.0.coverage.contains(c)
+    }
+
+    /// How far a character's glyph moves the text on, in ems; `None` where
+    /// the face has no glyph for it.
+    pub fn advance(&self, c: char) -> Option<f64> {
+        let font = self.font_ref();
+        let glyph = font.charmap().map(c)?;
+        let units = font
+            .glyph_metrics(Size::unscaled(), LocationRef::default())
+            .advance_width(glyph)?;
+        Some(f64::from(units) / f64::from(self.0.metrics.units_per_em.max(1)))
+    }
+
+    /// The tables of its outlines converted from CFF to TrueType, or why
+    /// they cannot be. Kept, since converting a face takes tens of
+    /// milliseconds and every export that embeds it needs them.
+    pub(crate) fn truetype_outlines(&self) -> Result<&truetype::Tables, &str> {
+        let made = &self.0.truetype;
+        made.get_or_init(|| truetype::outline_tables(&self.font_ref()))
+            .as_ref()
+            .map_err(String::as_str)
     }
 
     /// The parsed face, for the stages that read glyphs and tables.
@@ -138,8 +179,8 @@ impl Font {
     /// `None` for a glyph the face does not have or cannot draw.
     pub fn depths(&self, glyphs: impl IntoIterator<Item = u16>) -> Vec<Option<f64>> {
         let face = self.font_ref();
-        let size = skrifa::instance::Size::unscaled();
-        let location = skrifa::instance::LocationRef::default();
+        let size = Size::unscaled();
+        let location = LocationRef::default();
         let metrics = face.glyph_metrics(size, location);
         let mut outlines = None;
         let em = f64::from(self.0.metrics.units_per_em.max(1));
@@ -168,6 +209,16 @@ impl Font {
             .collect()
     }
 
+    /// How far the tails of the face's Latin letters reach below the
+    /// baseline, as a fraction of the em: less than its descender, which
+    /// leaves room below them.
+    pub fn tails(&self) -> f64 {
+        let charmap = self.font_ref().charmap();
+        let glyphs = "gjpqyQ,;".chars().filter_map(|c| charmap.map(c));
+        let glyphs = glyphs.filter_map(|glyph| u16::try_from(glyph.to_u32()).ok());
+        (self.depths(glyphs).into_iter().flatten()).fold(0.0, f64::max)
+    }
+
     /// The outline of a glyph, as fractions of the em from its origin, `y`
     /// up, in its default instance: what draws text that no writer can set
     /// as text, such as a turned label (SPEC §7.1). Empty for a glyph that
@@ -182,10 +233,7 @@ impl Font {
         face.outline_glyphs()
             .get(skrifa::GlyphId::new(u32::from(glyph)))?
             .draw(
-                skrifa::outline::DrawSettings::unhinted(
-                    skrifa::instance::Size::unscaled(),
-                    skrifa::instance::LocationRef::default(),
-                ),
+                skrifa::outline::DrawSettings::unhinted(Size::unscaled(), LocationRef::default()),
                 &mut pen,
             )
             .ok()?;
@@ -369,10 +417,7 @@ impl FontInfo {
         let stretch = (attributes.stretch.ratio() * 1000.0)
             .round()
             .clamp(1.0, 10000.0) as u16;
-        let metrics = face.metrics(
-            skrifa::instance::Size::unscaled(),
-            skrifa::instance::LocationRef::default(),
-        );
+        let metrics = face.metrics(Size::unscaled(), LocationRef::default());
         Some(Self {
             family,
             families,
@@ -508,10 +553,7 @@ pub struct Metrics {
 
 impl Metrics {
     fn from_face(face: &FontRef<'_>) -> Self {
-        let m = face.metrics(
-            skrifa::instance::Size::unscaled(),
-            skrifa::instance::LocationRef::default(),
-        );
+        let m = face.metrics(Size::unscaled(), LocationRef::default());
         let units_per_em = m.units_per_em;
         let units = |v: f32| v.round().clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16;
         // Common fallbacks, in fractions of the em, for fonts without
@@ -704,6 +746,7 @@ mod tests {
         // It asks for its typographic metrics (0.762, 0.238 and a gap of
         // 0.25 em), not its much higher Windows ones.
         assert_eq!(font.office_spacing(), 1.25);
+        assert_eq!(font.office_descent(), 0.238);
 
         // The same face without that request takes the Windows ones.
         let raw = font.font_ref();
@@ -725,6 +768,8 @@ mod tests {
         };
         assert_eq!(windows.office_spacing(), height(&windows) / 1000.0);
         assert!(windows.office_spacing() > 1.4);
+        let descent = f64::from(windows.font_ref().os2().unwrap().us_win_descent());
+        assert_eq!(windows.office_descent(), descent / 1000.0);
 
         // Windows metrics lower than the `hhea` ones take what that table's
         // height and line gap have beyond them, never less than none.

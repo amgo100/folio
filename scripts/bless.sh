@@ -12,6 +12,7 @@ cd "$(dirname "$0")/.."
 
 export FOLIO_BLESS=1
 cargo test --locked -p folio-testkit --test it golden::
+cargo test --locked -p folio-testkit --test it office_editable::
 cargo test --locked -p folio-text --test it golden::
 cargo test --locked -p folio-math --test it golden::
 for component in plot multicol inputs; do

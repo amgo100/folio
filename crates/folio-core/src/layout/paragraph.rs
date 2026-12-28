@@ -4,16 +4,21 @@
 use std::ops::Range;
 
 use ecow::EcoVec;
-use folio_component::{Abs, Ratio};
+use folio_component::{Abs, Ratio, Scalar};
 use folio_text::{BreakKind, ItemKind, Paragraph, Segment, SegmentKind, Shaped};
 
-use super::linebreak::{self, Breakable, Candidate, Deadline, Measure, Params, Totals};
+use super::cut::{self, Clusters};
+use super::linebreak::{self, Breakable, Candidate, Deadline, Measure, Params, Short, Totals};
 
 /// What the paragraph builder reads of a paragraph's style.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub struct ParagraphStyle {
     /// The space between one line's descent and the next line's ascent.
     pub leading: Abs,
+    /// What every line reaches above and below its baseline where
+    /// `line-height` sets the lines' distance; without it, a line reaches
+    /// as far as the fonts and objects on it do.
+    pub strut: Option<LineStrut>,
     /// The indent of the first line, at its start.
     pub indent: Abs,
     /// Where lines that are not stretched to their full width sit.
@@ -34,6 +39,126 @@ pub struct ParagraphStyle {
     /// The markers that hang before its first line (SPEC §4.5), whose
     /// gutter replaces the first line's indent.
     pub hang: Option<Hang>,
+    /// Whether it is set a line longer than its best breaks set it, where
+    /// its spaces stretch far enough for that ([`linebreak::break_looser`]):
+    /// asked for by the layout of a container's region, never by a style
+    /// (SPEC §13.2, D-1344-2).
+    pub looser: bool,
+    /// Where in its text its lines start, for the rest of a footnote's
+    /// paragraph broken again on a page of another width: at the break that
+    /// ended the page before (SPEC §7.8, D-1967-1). Asked for by the page
+    /// builder, never by a style.
+    pub from: Option<usize>,
+}
+
+/// What a line of a paragraph with a `line-height` reaches from its
+/// baseline, whatever fonts its text falls back to (SPEC §7.2, D-2052-1):
+/// with the paragraph's `leading`, its lines are `line-height` apart.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct LineStrut {
+    /// How far above: the ascent of the paragraph's font, less its share of
+    /// what lines closer than the font's height lack.
+    pub ascent: Abs,
+    /// How far below, as a positive length.
+    pub descent: Abs,
+    /// The ascent and descent of the font itself, which an object on the
+    /// line may reach without making it taller.
+    pub font: (Abs, Abs),
+}
+
+/// The least space between an object that makes its line taller and the
+/// line beside it, in ems, where the lines have a `line-height`.
+const OBJECT_CLEARANCE: f64 = 0.1;
+
+impl LineStrut {
+    /// The strut and the leading that set lines of a font reaching `font`
+    /// above and below the baseline `height` apart. A greater height than
+    /// the font's is leading, half of it on each side; a smaller one takes
+    /// from the ascent and the descent in proportion, which leaves the
+    /// letters inside down to about a line height of the font size.
+    pub(super) fn of(height: Abs, font: (Abs, Abs)) -> (Self, Abs) {
+        let own = font.0 + font.1;
+        let share = if own > height {
+            height.to_pt() / own.to_pt()
+        } else {
+            1.0
+        };
+        let strut = Self {
+            ascent: font.0 * share,
+            descent: font.1 * share,
+            font,
+        };
+        (strut, (height - own).max(Abs::zero()))
+    }
+
+    /// How far text at `size` makes a line reach above and below its
+    /// baseline: larger text takes a line as much taller, with what its lines
+    /// have of leading beyond the paragraph's.
+    pub fn text(&self, style: &ParagraphStyle, size: Abs) -> (Abs, Abs) {
+        if size <= style.font_size {
+            return (self.ascent, self.descent);
+        }
+        let scale = size.to_pt() / style.font_size.to_pt();
+        let more = style.leading * ((scale - 1.0) / 2.0);
+        (self.ascent * scale + more, self.descent * scale + more)
+    }
+
+    /// How far the text of a segment makes its line reach above and below
+    /// its baseline, as far as the line's own at least.
+    pub fn segment(&self, style: &ParagraphStyle, m: &SegmentMetrics) -> (Abs, Abs) {
+        let (above, below) = if m.size > style.font_size {
+            let (above, below) = self.text(style, m.size);
+            (above + m.shift, below - m.shift)
+        } else if m.shift != Abs::zero() {
+            // Raised and lowered text counts by its capitals, so that
+            // a note's marker does not move the lines apart.
+            (m.cap_height + m.shift, -m.shift)
+        } else {
+            (self.ascent, self.descent)
+        };
+        (self.ascent.max(above), self.descent.max(below))
+    }
+
+    /// The same for an object that reaches `up` above and `down` below the
+    /// baseline.
+    pub fn object(&self, style: &ParagraphStyle, (up, down): (Abs, Abs)) -> (Abs, Abs) {
+        let gap = (style.font_size * OBJECT_CLEARANCE - style.leading / 2.0).max(Abs::zero());
+        let (mut ascent, mut descent) = (self.ascent, self.descent);
+        if up > self.font.0 {
+            ascent = ascent.max(up + gap);
+        }
+        if down > self.font.1 {
+            descent = descent.max(down + gap);
+        }
+        (ascent, descent)
+    }
+
+    /// How far a line reaches above and below its baseline, whose text is
+    /// that of `segments` in `range` and which holds objects reaching as
+    /// far as `objects` say.
+    fn extent(
+        &self,
+        style: &ParagraphStyle,
+        segments: &[Segment],
+        metrics: &[SegmentMetrics],
+        range: Range<usize>,
+        objects: impl Iterator<Item = (Abs, Abs)>,
+    ) -> (Abs, Abs) {
+        let (mut ascent, mut descent) = (self.ascent, self.descent);
+        for (segment, m) in segments.iter().zip(metrics) {
+            let overlaps = segment.range.start < range.end && range.start < segment.range.end;
+            if !overlaps || matches!(segment.kind, SegmentKind::Object) {
+                continue;
+            }
+            let (above, below) = self.segment(style, m);
+            (ascent, descent) = (ascent.max(above), descent.max(below));
+        }
+        for object in objects {
+            let (up, down) = self.object(style, object);
+            (ascent, descent) = (ascent.max(up), descent.max(down));
+        }
+        (ascent, descent)
+    }
 }
 
 /// Markers that hang in a gutter before a paragraph's first line (SPEC
@@ -76,6 +201,16 @@ pub struct SegmentMetrics {
     /// How far its text is raised above the baseline (`baseline-shift`),
     /// or lowered where it is negative. `ascent` and `descent` include it.
     pub shift: Abs,
+    /// How tall its face's capitals are at this size, which `align-point:
+    /// top` is measured by (SPEC §7.1).
+    pub cap_height: Abs,
+    /// How tall its face's "x" is, which `align-point: center` is measured
+    /// by.
+    pub x_height: Abs,
+    /// How wide the segment is set where it is a horizontal space (SPEC
+    /// §4.2): one space character, without tracking, that no line
+    /// stretches or shrinks.
+    pub gap: Option<Abs>,
 }
 
 /// The size of an inline object (SPEC §7.2): content that is not text,
@@ -100,6 +235,53 @@ pub struct ObjectMetrics {
     /// breaks before or after it only at a space, or after a dash before
     /// it. Inline maths binds; an object without a size does not.
     pub binds: bool,
+    /// Where a picture's own points are, where it has some or an
+    /// `align-point`: what `shift` was set by ([`ObjectMetrics::placed`]),
+    /// where its line has no text (`ObjectMetrics::beside`).
+    pub place: Option<PicturePlace>,
+}
+
+/// A place in a picture along one of its sides: a share of the side and a
+/// length, together.
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub struct PicturePoint {
+    /// The share of the side.
+    pub share: Scalar,
+    /// The length added to it.
+    pub by: Abs,
+}
+
+impl PicturePoint {
+    /// Where it is on a side as long as `side`.
+    fn on(self, side: Abs) -> Abs {
+        side * self.share.get() + self.by
+    }
+}
+
+/// Where a picture's own points are in its box, whatever its size (SPEC
+/// §7.1): what places it in its line.
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub struct PicturePlace {
+    /// Its centre, from its left edge, where it has one of its own.
+    pub center: Option<PicturePoint>,
+    /// Its own baseline, above its foot.
+    pub baseline: PicturePoint,
+    /// What its `align-point` makes level in a line of text, if not its own
+    /// baseline with the line's: a point of it, above its foot, and the
+    /// height of the line's text it is level with.
+    pub beside_text: Option<(PicturePoint, TextLevel)>,
+}
+
+/// A height of a line's text that a point of a picture is level with (SPEC
+/// §7.1).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum TextLevel {
+    /// The top of its capitals.
+    Capitals,
+    /// Half the height of its "x".
+    Middle,
+    /// Its baseline.
+    Baseline,
 }
 
 /// A place where a line may break between two chunks of an inline formula.
@@ -113,6 +295,44 @@ pub struct ObjectBreak {
 }
 
 impl ObjectMetrics {
+    /// The metrics of a picture whose foot is on its baseline, raised or
+    /// lowered so that the baseline `place` gives it is on its line's.
+    pub fn placed(self, place: Option<PicturePlace>) -> Self {
+        Self {
+            shift: place.map_or(self.shift, |p| -p.baseline.on(self.ascent)),
+            place,
+            ..self
+        }
+    }
+
+    /// The metrics in a line whose text has capitals and an "x" as tall as
+    /// `heights`, or that has no text.
+    pub(super) fn beside(self, heights: Option<(Abs, Abs)>) -> Self {
+        let place = self.place.and_then(|p| p.beside_text);
+        let (Some((point, level)), Some((cap_height, x_height))) = (place, heights) else {
+            return self;
+        };
+        let level = match level {
+            TextLevel::Capitals => cap_height,
+            TextLevel::Middle => x_height / 2.0,
+            TextLevel::Baseline => Abs::zero(),
+        };
+        Self {
+            shift: level - point.on(self.ascent),
+            ..self
+        }
+    }
+
+    /// Whether the text of its line moves it.
+    fn follows_text(&self) -> bool {
+        self.place.is_some_and(|p| p.beside_text.is_some())
+    }
+
+    /// Its own centre from its left edge, where it has one.
+    pub(super) fn center(&self) -> Option<Abs> {
+        Some(self.place?.center?.on(self.width))
+    }
+
     /// How far it reaches above and below the line's baseline.
     fn extent(&self) -> (Abs, Abs) {
         (self.ascent + self.shift, self.descent - self.shift)
@@ -219,6 +439,13 @@ pub struct Line {
     /// Whether its spaces are stretched so far that the line looks loose
     /// (TeX's `\hbadness`): only in justified paragraphs.
     pub underfull: bool,
+    /// How far from the middle of the slot the centre of a picture alone on
+    /// the line is, where the slot has no room to move it there (SPEC
+    /// §7.1), or zero.
+    pub off_center: Abs,
+    /// How tall the capitals and the "x" of its text are, where a picture
+    /// on it stands by them (`ObjectMetrics::beside`).
+    pub heights: Option<(Abs, Abs)>,
 }
 
 impl Line {
@@ -269,7 +496,10 @@ pub fn layout_paragraph(
         input.segments.len() >= input.shaped.paragraph.segments.len(),
         "every segment of a paragraph needs its metrics"
     );
-    let prepared = Prepared::new(input);
+    let mut prepared = Prepared::new(input);
+    if let Some(from) = input.style.from {
+        prepared.start_at(from);
+    }
     let params = Params {
         justify: input.style.justify,
         indent: input.style.indent.to_pt(),
@@ -277,6 +507,11 @@ pub fn layout_paragraph(
         protrusion: input.style.protrusion,
     };
     let widths: Vec<f64> = slots.iter().map(|s| s.width.to_pt()).collect();
+    if input.style.looser
+        && let Some(ends) = linebreak::break_looser(&prepared.breakable, &widths, &params, deadline)
+    {
+        return prepared.set(input, &ends, &widths, &params, true);
+    }
     let broken = linebreak::break_lines(&prepared.breakable, &widths, &params, deadline);
     prepared.set(input, &broken.ends, &widths, &params, broken.optimal)
 }
@@ -329,7 +564,10 @@ pub fn measure_paragraph(input: &ParagraphInput<'_>) -> Measures {
     let (mut line, mut lines) = (&breakable.start, 0);
     for candidate in &breakable.candidates {
         let divides = match candidate.kind {
-            BreakKind::Hyphenate => text[..candidate.offset].ends_with('\u{ad}'),
+            BreakKind::Hyphenate => {
+                let end = input.shaped.paragraph.before_anchors(candidate.offset);
+                text[..end].ends_with('\u{ad}')
+            }
             _ => true,
         };
         if divides {
@@ -352,6 +590,39 @@ pub fn measure_paragraph(input: &ParagraphInput<'_>) -> Measures {
     }
 }
 
+/// A piece of a paragraph that no line break divides, but where words are
+/// hyphenated ([`pieces`]).
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Piece {
+    /// How wide it is, in points.
+    pub width: f64,
+    /// How wide the space after it is, which a line that ends there drops.
+    pub gap: f64,
+    /// Whether the line must end after it.
+    pub ends: bool,
+}
+
+/// The pieces of a paragraph in order, for an estimate of how another
+/// program, which does not hyphenate, breaks it into lines. Hanging markers
+/// are part of the first, as wide as their gutter.
+pub fn pieces(input: &ParagraphInput<'_>) -> Vec<Piece> {
+    let breakable = Prepared::new(input).breakable;
+    let mut from = breakable.start.start.width;
+    let breaks = breakable.candidates.iter();
+    breaks
+        .filter(|c| c.kind != BreakKind::Hyphenate)
+        .map(|c| {
+            let width = c.end.width - from;
+            from = c.start.width;
+            Piece {
+                width,
+                gap: c.start.width - c.end.width,
+                ends: c.kind == BreakKind::Mandatory,
+            }
+        })
+        .collect()
+}
+
 /// A paragraph prepared for breaking: its breakable form, and what setting
 /// its lines needs.
 struct Prepared {
@@ -367,8 +638,10 @@ impl Prepared {
         let segments = &shaped.paragraph.segments;
         let len = text.len();
 
-        // The advance of every cluster, at the byte it starts at.
+        // The advance of every cluster, at the byte it starts at, and which
+        // bytes those are.
         let mut advance = vec![0.0; len + 1];
+        let mut starts = vec![false; len + 1];
         let offsets = object_offsets(shaped);
         for item in &shaped.items {
             let metrics = &input.segments[item.segment];
@@ -380,6 +653,7 @@ impl Prepared {
                     let scale = metrics.size.to_pt() / f64::from(*units_per_em);
                     for glyph in glyphs {
                         advance[glyph.cluster as usize] += f64::from(glyph.x_advance) * scale;
+                        starts[glyph.cluster as usize] = true;
                     }
                 }
                 ItemKind::Object => {
@@ -393,14 +667,28 @@ impl Prepared {
                 ItemKind::Missing => {}
             }
         }
-        // Tracking after every character but a forced break.
-        let mut segment = 0;
-        for (i, c) in text.char_indices() {
-            while segments[segment].range.end <= i {
-                segment += 1;
+        // Tracking after every character but a forced break and an anchor
+        // that draws nothing.
+        for (segment, metrics) in segments.iter().zip(&input.segments) {
+            let tracking = metrics.tracking.to_pt();
+            if tracking == 0.0 || segment.is_hidden() {
+                continue;
             }
-            if c != '\u{2028}' {
-                advance[i] += input.segments[segment].tracking.to_pt();
+            for (i, c) in text[segment.range.clone()].char_indices() {
+                if c != '\u{2028}' {
+                    advance[segment.range.start + i] += tracking;
+                }
+            }
+        }
+        // A horizontal space is as wide as it says, tracking or not.
+        let mut gaps = vec![];
+        for (s, metrics) in segments.iter().zip(&input.segments) {
+            if let Some(gap) = metrics.gap
+                && !s.range.is_empty()
+            {
+                advance[s.range.clone()].fill(0.0);
+                advance[s.range.start] = gap.to_pt();
+                gaps.push(s.range.start);
             }
         }
         // An inline element's box takes the width of its padding and
@@ -455,7 +743,8 @@ impl Prepared {
                 chars.next();
                 // The space after hanging markers neither stretches nor
                 // shrinks.
-                if is_interword(c) && i >= fixed {
+                // Nor does a horizontal space.
+                if is_interword(c) && i >= fixed && gaps.binary_search(&i).is_err() {
                     running.stretch += advance[i] * STRETCH;
                     running.shrink += advance[i] * SHRINK;
                 }
@@ -481,9 +770,17 @@ impl Prepared {
         let start =
             Candidate::paragraph_start(first.map_or(0.0, |c| protrusion(c).0 * char_width(0)));
         let mut candidates = Vec::with_capacity(shaped.breaks.len());
+        let mut cuts = Cuts::new(input);
         for b in &shaped.breaks {
             let offset = b.offset;
-            let content_end = content_end(text, offset);
+            let content_end = content_end(&shaped.paragraph, offset);
+            // What a break inside a ligature gives the lines beside it.
+            let ends = (!starts[content_end])
+                .then(|| cuts.ending(content_end))
+                .flatten();
+            let begins = (!starts[offset]).then(|| cuts.starting(offset)).flatten();
+            // Where the text before the break ends, before its anchors.
+            let text_end = shaped.paragraph.before_anchors(offset);
             let before = text[..content_end].chars().next_back();
             let after_dash = before.is_some_and(is_dash);
             let (penalty, flagged) = match b.kind {
@@ -493,14 +790,18 @@ impl Prepared {
                 BreakKind::Normal => (0.0, false),
             };
             let end_extra = if b.kind == BreakKind::Hyphenate {
-                hyphen_width(offset)
+                hyphen_width(text_end)
             } else {
                 0.0
             };
             let start_extra = if b.kind == BreakKind::RepeatHyphen {
                 // The explicit hyphen before the break, of any length.
-                let hyphen = text[..offset].chars().next_back().map_or(0, char::len_utf8);
-                char_width(offset - hyphen)
+                let hyphen = text[..text_end]
+                    .chars()
+                    .next_back()
+                    .map_or(0, char::len_utf8);
+                let at = text_end - hyphen;
+                ends.map_or_else(|| char_width(at), |e| e.outer)
             } else {
                 0.0
             };
@@ -508,16 +809,16 @@ impl Prepared {
                 protrusion('-').1 * end_extra
             } else {
                 before.map_or(0.0, |c| {
-                    protrusion(c).1 * char_width(content_end - c.len_utf8())
+                    let at = content_end - c.len_utf8();
+                    protrusion(c).1 * ends.map_or_else(|| char_width(at), |e| e.outer)
                 })
             };
             let protrude_start = if start_extra > 0.0 {
                 protrusion('-').0 * start_extra
             } else {
-                text[offset..]
-                    .chars()
-                    .next()
-                    .map_or(0.0, |c| protrusion(c).0 * char_width(offset))
+                text[offset..].chars().next().map_or(0.0, |c| {
+                    protrusion(c).0 * begins.map_or_else(|| char_width(offset), |b| b.outer)
+                })
             };
             candidates.push(Candidate {
                 offset,
@@ -527,10 +828,19 @@ impl Prepared {
                 content_end,
                 end: totals[content_end],
                 start: totals[offset],
-                end_extra,
-                start_extra,
+                end_extra: end_extra + ends.map_or(0.0, |e| e.extra),
+                start_extra: start_extra + begins.map_or(0.0, |b| b.extra),
                 protrude_end,
                 protrude_start,
+            });
+        }
+
+        // A ligature around too many breaks is not divided.
+        if !cuts.whole.is_empty() {
+            candidates.retain(|c: &Candidate| {
+                let i = cuts.whole.partition_point(|w| w.end <= c.offset);
+                c.kind == BreakKind::Mandatory
+                    || cuts.whole.get(i).is_none_or(|w| c.offset <= w.start)
             });
         }
 
@@ -543,6 +853,17 @@ impl Prepared {
             });
         }
 
+        // No line breaks before a horizontal space that is a no-break space,
+        // even after a dash, where a no-break space alone allows it.
+        if !gaps.is_empty() {
+            candidates.retain(|c| {
+                c.kind == BreakKind::Mandatory
+                    || gaps.binary_search(&c.offset).is_err()
+                    || !text[c.offset..].starts_with('\u{a0}')
+                    || text[..shaped.paragraph.before_anchors(c.offset)].ends_with(' ')
+            });
+        }
+
         // An object that binds to the text it touches keeps it on its line.
         let len_obj = folio_text::OBJECT.len_utf8();
         candidates.retain(|c| {
@@ -550,8 +871,10 @@ impl Prepared {
             if c.kind != BreakKind::Normal || o >= len {
                 return true;
             }
+            // What stands before the break, past its anchors.
+            let end = shaped.paragraph.before_anchors(o);
             let after_object = offsets
-                .binary_search(&(o - len_obj.min(o)))
+                .binary_search(&(end - len_obj.min(end)))
                 .ok()
                 .and_then(|i| input.objects.get(i))
                 .is_some_and(|m| m.binds);
@@ -560,7 +883,7 @@ impl Prepared {
                 .ok()
                 .and_then(|i| input.objects.get(i))
                 .is_some_and(|m| m.binds);
-            let prev = text[..o].chars().next_back();
+            let prev = text[..end].chars().next_back();
             let next = text[o..].chars().next();
             let spaced_after = next.is_some_and(char::is_whitespace);
             let spaced_before = prev.is_some_and(|c| c.is_whitespace() || is_dash(c));
@@ -614,9 +937,25 @@ impl Prepared {
             }
         }
 
+        let short = cuts.short(&candidates);
         Self {
-            breakable: Breakable { start, candidates },
+            breakable: Breakable {
+                start,
+                candidates,
+                short,
+            },
             rtl: shaped.level % 2 == 1,
+        }
+    }
+
+    /// Leaves out the text before byte `from`, a break of its lines: they
+    /// start there as the line after that break does, with a hyphen it
+    /// repeats.
+    fn start_at(&mut self, from: usize) {
+        let candidates = &mut self.breakable.candidates;
+        let past = candidates.partition_point(|c| c.offset <= from);
+        if let Some(start) = candidates.drain(..past).next_back() {
+            self.breakable.start = start;
         }
     }
 
@@ -641,20 +980,33 @@ impl Prepared {
             let range = start.offset..end.offset;
             let content_end = end.content_end.max(start.offset);
 
-            let (mut ascent, mut descent) =
-                extent(segments, &input.segments, start.offset..content_end);
             // Objects reach as far as they do from the line's baseline.
             let first = offsets.partition_point(|&at| at < start.offset);
-            for (i, &at) in offsets.iter().enumerate().skip(first) {
-                if at >= content_end {
-                    break;
+            let past = offsets.partition_point(|&at| at < content_end);
+            let on_line = first.min(input.objects.len())..past.min(input.objects.len());
+            let objects = input.objects.get(on_line).unwrap_or_default();
+            let heights = (objects.iter().any(ObjectMetrics::follows_text))
+                .then(|| {
+                    let text = &input.shaped.paragraph.text;
+                    let range = start.offset..content_end;
+                    let on = |raised| text_heights(text, segments, &input.segments, &range, raised);
+                    // Raised or lowered text only where there is no other.
+                    on(false).or_else(|| on(true))
+                })
+                .flatten();
+            let reaches = objects.iter().map(|m| m.beside(heights).extent());
+            let on_line = start.offset..content_end;
+            let (ascent, descent) = match &input.style.strut {
+                Some(strut) => {
+                    strut.extent(&input.style, segments, &input.segments, on_line, reaches)
                 }
-                if let Some(m) = input.objects.get(i) {
-                    let (up, down) = m.extent();
-                    ascent = ascent.max(up);
-                    descent = descent.max(down);
+                None => {
+                    let text = extent(segments, &input.segments, on_line);
+                    reaches.fold(text, |(ascent, descent), (up, down)| {
+                        (ascent.max(up), descent.max(down))
+                    })
                 }
-            }
+            };
             y = match prev_descent {
                 Some(d) => y + d + input.style.leading + ascent,
                 None => ascent,
@@ -675,10 +1027,49 @@ impl Prepared {
             } else {
                 input.style.align
             };
+            // A picture alone on its line is centred by its own centre, as
+            // far as the slot has room (SPEC §7.1, D-965-3). Text hung in
+            // the margin takes no room beside it, nor do anchors.
+            let paragraph = &input.shaped.paragraph;
+            let shown = paragraph.after_anchors(start.offset);
+            let shown_end = (input.style.hung_from)
+                .filter(|_| !self.rtl)
+                .map_or(content_end, |from| {
+                    paragraph.before_anchors(content_end.min(from))
+                });
+            let own = (align == Align::Center && end.kind != BreakKind::Hyphenate)
+                .then(|| offsets.binary_search(&shown).ok())
+                .flatten()
+                .filter(|_| shown_end == shown + folio_text::OBJECT.len_utf8())
+                .and_then(|i| input.objects.get(i)?.center());
+            // What stands before it on the line: the indent, and the start
+            // of the boxes around it.
+            let before = match (own, self.rtl) {
+                (None, _) => 0.0,
+                (Some(_), false) => {
+                    let indent = if index == 0 { params.indent } else { 0.0 };
+                    let boxes = (input.boxes.iter())
+                        .filter(|b| b.range.start == shown)
+                        .map(|b| b.start.to_pt());
+                    indent + start.start_extra + boxes.sum::<f64>()
+                }
+                (Some(_), true) => {
+                    let boxes = (input.boxes.iter())
+                        .filter(|b| b.range.end == content_end)
+                        .map(|b| b.end.to_pt());
+                    end.end_extra + boxes.sum::<f64>()
+                }
+            };
+            let mut off_center = 0.0;
             // The offset of the fitted line within its slot.
             let shift = match (align, self.rtl) {
                 (Align::Start, false) | (Align::End, true) => 0.0,
-                (Align::Center, _) => free / 2.0,
+                (Align::Center, _) => own.map_or(free / 2.0, |own| {
+                    let wanted = slot / 2.0 - own.to_pt() - before;
+                    let shift = wanted.clamp(free.min(0.0), free.max(0.0));
+                    off_center = (shift - wanted).abs();
+                    shift
+                }),
                 (Align::End, false) | (Align::Start, true) => free,
             };
             // Characters at the left edge hang out of it.
@@ -706,6 +1097,12 @@ impl Prepared {
                     0.0
                 }),
                 underfull: filled && ratio > 0.0 && measure.badness() > UNDERFULL_BADNESS,
+                heights,
+                off_center: Abs::pt(if off_center > OVERFULL_FUZZ {
+                    off_center
+                } else {
+                    0.0
+                }),
             });
             start = end;
         }
@@ -716,6 +1113,177 @@ impl Prepared {
             optimal,
         }
     }
+}
+
+/// The breaks of a paragraph that divide a ligature, whose lines are
+/// measured as they are drawn: with the text beside the break shaped again
+/// ([`super::cut`], D-2114-1).
+struct Cuts<'a> {
+    input: &'a ParagraphInput<'a>,
+    /// The clusters of the item looked at last, by its index.
+    item: Option<(usize, Option<Clusters<'a>>)>,
+    /// The stretches that breaks divide, by their items, in order.
+    stretches: Vec<(usize, Range<usize>)>,
+    /// Those that no line may end in.
+    whole: Vec<Range<usize>>,
+}
+
+/// What a line gains beside a break that divides a ligature.
+#[derive(Debug, Copy, Clone)]
+struct Cut {
+    /// How much wider the glyphs there are than the paragraph's own whose
+    /// clusters start on the line.
+    extra: f64,
+    /// How wide the line's outermost character there is, with its tracking.
+    outer: f64,
+}
+
+impl<'a> Cuts<'a> {
+    fn new(input: &'a ParagraphInput<'a>) -> Self {
+        Self {
+            input,
+            item: None,
+            stretches: Vec::new(),
+            whole: Vec::new(),
+        }
+    }
+
+    /// The clusters of item `index`.
+    fn clusters(&mut self, index: usize) -> Option<&Clusters<'a>> {
+        if self.item.as_ref().is_none_or(|(i, _)| *i != index) {
+            let shaped = self.input.shaped;
+            let clusters = shaped.items.get(index);
+            self.item = Some((index, clusters.and_then(|i| Clusters::new(shaped, i))));
+        }
+        self.item.as_ref()?.1.as_ref()
+    }
+
+    /// The item that byte `at` divides a cluster of, with the stretch
+    /// around it.
+    fn divided(&mut self, at: usize) -> Option<(usize, Range<usize>)> {
+        if self.whole.last().is_some_and(|w| w.contains(&at)) {
+            return None;
+        }
+        let items = &self.input.shaped.items;
+        let index = items.partition_point(|i| i.range.end <= at);
+        let clusters = self.clusters(index)?;
+        if !clusters.divides(at) {
+            return None;
+        }
+        let found = (index, clusters.stretch(at));
+        if !clusters.may_divide(&found.1) {
+            self.whole.push(found.1);
+            return None;
+        }
+        if self.stretches.last() != Some(&found) {
+            self.stretches.push(found.clone());
+        }
+        Some(found)
+    }
+
+    /// The size of a font unit of item `index`, in points, and its tracking.
+    fn units(&self, index: usize) -> (f64, f64) {
+        let item = &self.input.shaped.items[index];
+        let metrics = &self.input.segments[item.segment];
+        let ItemKind::Glyphs { units_per_em, .. } = &item.kind else {
+            return (0.0, 0.0);
+        };
+        let scale = metrics.size.to_pt() / f64::from(*units_per_em);
+        (scale, metrics.tracking.to_pt())
+    }
+
+    /// What a line whose content ends at byte `at` gains, where that
+    /// divides a cluster.
+    fn ending(&mut self, at: usize) -> Option<Cut> {
+        let (index, stretch) = self.divided(at)?;
+        let (scale, tracking) = self.units(index);
+        let clusters = self.clusters(index)?;
+        let part = stretch.start..at;
+        let glyphs = clusters.ending(part.clone());
+        let own = clusters.advance(part);
+        let last = glyphs.iter().map(|g| g.cluster).max();
+        Some(Cut {
+            extra: (cut::advance(&glyphs) - own) as f64 * scale,
+            outer: cluster_advance(&glyphs, last) as f64 * scale + tracking,
+        })
+    }
+
+    /// The same for a line that starts at byte `at`.
+    fn starting(&mut self, at: usize) -> Option<Cut> {
+        let (index, stretch) = self.divided(at)?;
+        let (scale, tracking) = self.units(index);
+        let clusters = self.clusters(index)?;
+        let part = at..stretch.end;
+        let glyphs = clusters.starting(part.clone());
+        let own = clusters.advance(part);
+        let first = glyphs.iter().map(|g| g.cluster).min();
+        Some(Cut {
+            extra: (cut::advance(&glyphs) - own) as f64 * scale,
+            outer: cluster_advance(&glyphs, first) as f64 * scale + tracking,
+        })
+    }
+
+    /// The lines that start and end at `candidates` in one stretch, one of
+    /// them inside a cluster: shaped as a whole, they gain something else
+    /// than their breaks say.
+    fn short(&mut self, candidates: &[Candidate]) -> Vec<Short> {
+        let mut out = Vec::new();
+        for (index, stretch) in std::mem::take(&mut self.stretches) {
+            let (scale, _) = self.units(index);
+            let from = candidates.partition_point(|c| c.offset <= stretch.start);
+            let to = candidates.partition_point(|c| c.offset < stretch.end);
+            let Some(inside) = candidates.get(from..to).filter(|c| c.len() > 1) else {
+                continue;
+            };
+            // What the breaks alone say of each candidate as an end and as
+            // a start, in font units.
+            let Some(clusters) = self.clusters(index) else {
+                continue;
+            };
+            let said: Vec<(bool, i64, i64)> = inside
+                .iter()
+                .map(|c| {
+                    let at = c.offset;
+                    if !clusters.divides(at) {
+                        return (false, 0, 0);
+                    }
+                    let gain = |glyphs: &[folio_text::Glyph], part| {
+                        cut::advance(glyphs) - clusters.advance(part)
+                    };
+                    let (before, after) = (stretch.start..at, at..stretch.end);
+                    (
+                        true,
+                        gain(&clusters.ending(before.clone()), before),
+                        gain(&clusters.starting(after.clone()), after),
+                    )
+                })
+                .collect();
+            for (i, (start, a)) in inside.iter().zip(&said).enumerate() {
+                for (end, b) in inside.iter().zip(&said).skip(i + 1) {
+                    if !a.0 && !b.0 {
+                        continue;
+                    }
+                    let line = start.offset..end.offset;
+                    let whole = cut::advance(&clusters.alone(line.clone()));
+                    let extra = whole - clusters.advance(line) - a.2 - b.1;
+                    out.push(Short {
+                        breaks: (start.offset, end.offset),
+                        extra: extra as f64 * scale,
+                    });
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The advance of the glyphs of one cluster, in font units.
+fn cluster_advance(glyphs: &[folio_text::Glyph], cluster: Option<u32>) -> i64 {
+    glyphs
+        .iter()
+        .filter(|g| Some(g.cluster) == cluster)
+        .map(|g| i64::from(g.x_advance))
+        .sum()
 }
 
 /// The width a line is set at, and the ratio its interword glue is
@@ -779,39 +1347,73 @@ fn object_at<'a>(
 }
 
 /// The ascent and descent of the text in a range: the largest of its
-/// segments'. An empty line has those of the segment it starts in.
+/// segments'. A line of objects alone has the largest of theirs, which are
+/// those of text for a formula (D-2057-1), and an empty line has those of
+/// the segment it starts in.
 fn extent(segments: &[Segment], metrics: &[SegmentMetrics], range: Range<usize>) -> (Abs, Abs) {
-    let mut ascent = Abs::zero();
-    let mut descent = Abs::zero();
-    let mut any = false;
-    for (segment, m) in segments.iter().zip(metrics) {
-        let overlaps = segment.range.start < range.end && range.start < segment.range.end;
-        if overlaps && !matches!(segment.kind, SegmentKind::Object) {
-            ascent = ascent.max(m.ascent);
-            descent = descent.max(m.descent);
-            any = true;
-        }
-    }
-    if !any {
+    let tallest = |objects: bool| {
+        segments
+            .iter()
+            .zip(metrics)
+            .filter(|(s, _)| s.range.start < range.end && range.start < s.range.end)
+            .filter(|(s, _)| matches!(s.kind, SegmentKind::Object) == objects)
+            .map(|(_, m)| (m.ascent, m.descent))
+            .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
+    };
+    tallest(false).or_else(|| tallest(true)).unwrap_or_else(|| {
         let i = segments
             .partition_point(|s| s.range.end <= range.start)
             .min(segments.len() - 1);
-        ascent = metrics[i].ascent;
-        descent = metrics[i].descent;
+        (metrics[i].ascent, metrics[i].descent)
+    })
+}
+
+/// How tall the capitals and the "x" of the text in a range are: those of
+/// the tallest of its segments, of raised and lowered text where `raised`
+/// and of the rest where not. `None` where it holds no such text, but only
+/// objects, such as a picture, and spaces.
+pub(super) fn text_heights(
+    text: &str,
+    segments: &[Segment],
+    metrics: &[SegmentMetrics],
+    range: &Range<usize>,
+    raised: bool,
+) -> Option<(Abs, Abs)> {
+    let mut tallest: Option<&SegmentMetrics> = None;
+    for (segment, m) in segments.iter().zip(metrics) {
+        let part = segment.range.start.max(range.start)..segment.range.end.min(range.end);
+        if !matches!(segment.kind, SegmentKind::Object)
+            && text.get(part).is_some_and(|t| !t.trim().is_empty())
+            && (m.shift != Abs::zero()) == raised
+            && tallest.is_none_or(|t| m.ascent > t.ascent)
+        {
+            tallest = Some(m);
+        }
     }
-    (ascent, descent)
+    tallest.map(|m| (m.cap_height, m.x_height))
 }
 
 /// Where the content of a line that ends at a break ends: before a forced
-/// break and the spaces before the break.
-fn content_end(text: &str, offset: usize) -> usize {
-    let mut end = offset;
-    let head = &text[..end];
-    if let Some(stripped) = head.strip_suffix('\u{2028}') {
-        end = stripped.len();
+/// break, and the spaces and the anchors that draw nothing before the
+/// break.
+fn content_end(paragraph: &Paragraph, offset: usize) -> usize {
+    let text = paragraph.text.as_str();
+    let mut end = paragraph.before_anchors(offset);
+    if let Some(stripped) = text[..end].strip_suffix('\u{2028}') {
+        end = paragraph.before_anchors(stripped.len());
     }
-    let trimmed = text[..end].trim_end_matches(|c: char| c.is_whitespace() && !is_fixed_space(c));
-    trimmed.len()
+    loop {
+        let trimmed = text[..end]
+            .trim_end_matches(|c: char| c.is_whitespace() && !is_fixed_space(c))
+            .len();
+        if trimmed == end {
+            return end;
+        }
+        end = paragraph.before_anchors(trimmed);
+        if end == trimmed {
+            return end;
+        }
+    }
 }
 
 /// Whether a character is an interword space, which stretches and shrinks
@@ -885,6 +1487,7 @@ pub(super) fn hyphen_glyphs(
             },
             lang: segment.lang.clone(),
             hyphenate: false,
+            anchor: false,
         }]),
     };
     let shaped = folio_text::shape(&hyphen);

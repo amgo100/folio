@@ -3,7 +3,11 @@
 //! numbers, whatever line of its cell each anchor is on, in rows that a
 //! page break divides too (#571).
 
-use folio::{Fragment, FragmentItem, Pages, Point, Target, World};
+use folio::{Fragment, FragmentItem, Pages, Point, World};
+
+use super::support::manifest;
+
+use super::support::pages;
 
 /// A6-sized pages: a body of about 81mm by 124mm.
 const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bottom: 12mm; \
@@ -11,18 +15,13 @@ const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bott
                     doc { font: \"Source Serif 4\"; font-size: 10pt; }\n";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
         .unwrap();
     world.set_source("main.fol", text).unwrap();
     world
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
 }
 
 /// A paragraph of `n` words.

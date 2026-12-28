@@ -3,7 +3,9 @@
 //! displays as the content of their blocks with their numbers, and the
 //! characters the math font cannot set as warnings.
 
-use folio::{Abs, FragmentItem, Lines, Severity, Target, Text, World};
+use folio::{Abs, FragmentItem, Lines, Severity, Target, World};
+
+use super::support::text;
 
 /// The page is 100mm wide with 10mm margins: lines are 80mm wide.
 const PAGE: &str = "page { page-size: (100mm, 150mm); margin-inner: 10mm; margin-outer: 10mm; }\n";
@@ -24,10 +26,6 @@ fn world(style: &str, text: &str) -> World {
 
 fn lines(world: &World) -> Lines {
     folio::lines(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-fn text(world: &World) -> Text {
-    folio::text(world, Target::Pdf, None).unwrap().unwrap()
 }
 
 /// For each line of a paragraph, the chunks of formulas it holds, as
@@ -313,6 +311,258 @@ fn every_formula_is_a_pdf_formula_with_a_reading_of_its_tree_as_alt_text() {
     }
 }
 
+/// The size of the first formula and what its build says of its style.
+fn first_formula(style: &str, text: &str, target: Target) -> (f64, Vec<String>) {
+    let world = world(style, text);
+    let checked = folio::check(&world, target, None).unwrap();
+    let messages = checked.diagnostics.iter().map(|d| d.message.to_string());
+    let messages = messages.filter(|m| m.contains("limits of a sum")).collect();
+    let laid = folio::lines(&world, target, None).unwrap().unwrap();
+    let height = match &laid.maths.formulas[0] {
+        Some(folio::layout::LaidMath::Inline(math)) => math
+            .chunks
+            .iter()
+            .map(|c| (c.ascent + c.descent).to_pt())
+            .fold(0.0, f64::max),
+        other => panic!("an inline formula, not {other:?}"),
+    };
+    (height, messages)
+}
+
+#[test]
+fn math_display_and_displaystyle_set_inline_formulas_in_display_style() {
+    let height = |style: &str, text: &str| first_formula(style, text, Target::Pdf).0;
+    let half = "A half $1/2$ here.\n";
+    let small = height("", half);
+    let large = height("math { math-display: display; }\n", half);
+    assert!(large > small * 1.2, "{large} against {small}");
+    // By inheritance, for one span, and by LaTeX whatever the property is.
+    assert_eq!(height("doc { math-display: display; }\n", half), large);
+    assert_eq!(
+        height(
+            "",
+            "A half #styled(math-display: \"display\")[$1/2$] here.\n"
+        ),
+        large
+    );
+    let tex = r"A half $:tex \displaystyle\frac12$ here.";
+    assert_eq!(height("", tex), large);
+    assert_eq!(height("math { math-display: inline; }\n", tex), large);
+    assert_eq!(height("", r"A half $:tex \frac12$ here."), small);
+    // The line is as tall as the formula.
+    let line = |style: &str| {
+        let line = &lines(&world(style, half)).paragraphs[0].lines[0];
+        (line.ascent + line.descent).to_pt()
+    };
+    assert!(line("math { math-display: display; }\n") >= large);
+    assert!(line("") < large);
+}
+
+#[test]
+fn office_builds_measure_display_style_and_warn_once_of_stacked_limits() {
+    let display = "math { math-display: display; }\n";
+    let halves = "A half $1/2$ and $integral_0^1 x$ and $lim_(x -> 0) x$ here.\n";
+    let sums = "A sum $sum_(i=1)^n i$ and another $sum_(i=1)^n i$ here.\n";
+    let large = first_formula(display, halves, Target::Pdf).0;
+    let (stacked, none) = first_formula(display, sums, Target::Pdf);
+    assert!(none.is_empty(), "PDF sets them");
+    for target in [Target::Docx, Target::Pptx] {
+        let (height, none) = first_formula(display, halves, target);
+        assert!(none.is_empty(), "{none:?}");
+        assert_eq!(height, large, "layout measures what the file shows");
+        let (height, told) = first_formula(display, sums, target);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(height < stacked, "the limits beside the sign");
+        let (_, none) = first_formula("", sums, target);
+        assert!(none.is_empty(), "{none:?}");
+    }
+}
+
+/// The text of the first formula's runs, their glyphs and their fonts.
+fn first_runs(
+    style: &str,
+    text: &str,
+    target: Target,
+) -> (String, Vec<u16>, Vec<folio_component::FontId>) {
+    let world = world(style, text);
+    let laid = folio::lines(&world, target, None).unwrap().unwrap();
+    let Some(folio::layout::LaidMath::Inline(math)) = &laid.maths.formulas[0] else {
+        panic!("an inline formula");
+    };
+    let mut out = (String::new(), Vec::new(), Vec::new());
+    for (_, item) in math.chunks.iter().flat_map(|c| &c.items) {
+        if let FragmentItem::Text(run) = item {
+            for glyph in &run.glyphs {
+                assert!(run.text.is_char_boundary(glyph.range.start as usize));
+                assert!(run.text.is_char_boundary(glyph.range.end as usize));
+                assert!(glyph.range.start < glyph.range.end);
+            }
+            out.0.push_str(&run.text);
+            out.1.extend(run.glyphs.iter().map(|g| g.id));
+            out.2.push(run.font);
+        }
+    }
+    out
+}
+
+#[test]
+fn formulas_take_the_weight_of_their_text() {
+    let runs = |style: &str, text: &str| first_runs(style, text, Target::Pdf);
+    for formula in ["$v^2 = 2.5 a \"m\"$", "#qty(30, \"m s^-1\")", "#num(12.5)"] {
+        let (light, bold) = (
+            format!("At {formula} here.\n"),
+            format!("*At {formula} here.*\n"),
+        );
+        let regular = runs("", &light);
+        let heavy = runs("", &bold);
+        assert_ne!(heavy.1, regular.1, "{formula} is set in other glyphs");
+        assert_eq!(heavy.0, regular.0, "{formula} stands for the same text");
+        assert_eq!(heavy.2, regular.2, "from the same font");
+        assert_eq!(runs("math { math-weight: bold; }\n", &light), heavy);
+        assert_eq!(runs("strong { font-weight: 600; }\n", &bold), heavy);
+        assert_eq!(runs("strong { font-weight: 500; }\n", &bold), regular);
+        assert_eq!(first_runs("", &bold, Target::Docx), heavy);
+        // A quantity alone is text, and keeps its weight.
+        let kept = runs("math { math-weight: regular; }\n", &bold);
+        assert_eq!(
+            kept,
+            if formula.starts_with('$') {
+                regular
+            } else {
+                heavy
+            }
+        );
+    }
+}
+
+#[test]
+fn bold_formulas_keep_what_has_no_bold_form_and_the_bold_that_means_something() {
+    let glyphs = |style: &str, text: &str| first_runs(style, text, Target::Pdf).1;
+    let bold = "math { math-weight: bold; }\n";
+    let signs = "$= + (.) -> bb(R)$";
+    assert_eq!(glyphs(bold, signs), glyphs("", signs));
+    // A vector is upright, a variable italic, in either weight.
+    assert_eq!(glyphs(bold, "$vec(F)$"), glyphs("", "$vec(F)$"));
+    assert_ne!(glyphs(bold, "$vec(F)$"), glyphs(bold, "$F$"));
+    let (_, missing) = drawn(&world(
+        bold,
+        "All $x + 2 Omega cal(L) dot(i) sqrt(sin 3)$.\n",
+    ));
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
+#[test]
+fn bold_formulas_are_set_in_the_bold_face_of_their_font() {
+    let family = "math { math-font: \"Source Serif 4\"; }\n";
+    let regular = first_runs(family, "At $1 + 1 = 2$ here.\n", Target::Pdf);
+    let bold = first_runs(family, "*At $1 + 1 = 2$ here.*\n", Target::Pdf);
+    assert_eq!(bold.0, regular.0);
+    assert!(
+        bold.2.iter().all(|font| !regular.2.contains(font)),
+        "{bold:?}"
+    );
+}
+
+/// The parts of a build's Office file that hold its text.
+fn office_text(style: &str, text: &str, target: Target) -> String {
+    let compiled = folio::compile(&world(style, text), target, None).unwrap();
+    let file = compiled.output.expect("a file");
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(file.to_vec())).unwrap();
+    let mut out = String::new();
+    for i in 0..zip.len() {
+        let mut part = zip.by_index(i).unwrap();
+        let name = part.name().unwrap().into_owned();
+        if name == "word/document.xml" || name.starts_with("ppt/slides/slide") {
+            std::io::Read::read_to_string(&mut part, &mut out).unwrap();
+        }
+    }
+    out
+}
+
+/// The `m:sty` of the maths run that holds `text`, and whether its host's
+/// run properties make it bold, if they say.
+fn math_run(xml: &str, text: &str) -> (Option<String>, Option<bool>) {
+    let run = (xml.split("<m:r>").skip(1))
+        .map(|run| run.split("</m:r>").next().unwrap())
+        .find(|run| run.contains(&format!(">{text}</m:t>")))
+        .unwrap_or_else(|| panic!("no maths run {text}: {xml}"));
+    let sty = run.split("<m:sty m:val=\"").nth(1);
+    let bold = match run {
+        _ if run.contains("<w:b/>") || run.contains(" b=\"1\"") => Some(true),
+        _ if run.contains("<w:b w:val=\"0\"/>") || run.contains(" b=\"0\"") => Some(false),
+        _ => None,
+    };
+    (sty.map(|s| s.split('"').next().unwrap().to_owned()), bold)
+}
+
+/// A light formula of a heading in Word undoes the bold of its style.
+#[test]
+fn light_formulas_in_word_headings_are_not_bold() {
+    let style = "math { math-weight: regular; }\n";
+    let xml = office_text(style, "= Motion with $x$\n", Target::Docx);
+    assert_eq!(math_run(&xml, "x"), (None, Some(false)));
+    // So do one of a contents entry and a display in bold text.
+    let style = "doc { math-weight: regular; }\n";
+    let style = format!("{style}outline {{ font-weight: bold; }}\n.b {{ font-weight: bold; }}\n");
+    let text =
+        "#outline(target: heading)\n\n= With $x$\n\n#section(class: \"b\")[\n== B\n\n$ y $\n]\n";
+    let xml = office_text(&style, text, Target::Docx);
+    assert_eq!(math_run(&xml, "x"), (None, Some(false)));
+    assert_eq!(math_run(&xml, "y"), (None, Some(false)));
+}
+
+/// Word and PowerPoint get a bold formula in the bold styles of Office
+/// Math, a light one in bold text by `math-weight: regular` without them,
+/// and a quantity alone as a bold run (D-2056-1).
+#[test]
+fn office_files_hold_bold_formulas_and_quantities() {
+    for target in [Target::Docx, Target::Pptx] {
+        let sty = |style: &str, main: &str, text: &str| {
+            let (sty, bold) = math_run(&office_text(style, main, target), text);
+            (sty.unwrap_or_default(), bold)
+        };
+        let bold = "*At $x = 2 \"m\"$ it stops.*\n";
+        assert_eq!(sty("", bold, "x"), ("bi".into(), Some(true)), "{target:?}");
+        assert_eq!(sty("", bold, "=2").0, "b", "{target:?}");
+        let light = sty("math { math-weight: regular; }\n", bold, "x");
+        assert_eq!(light.0, "", "{target:?}");
+        assert_ne!(light.1, Some(true), "{target:?}");
+        let display = "$ y = 3 $\n";
+        let all = "math { math-weight: bold; }\n";
+        assert_eq!(sty(all, display, "y"), ("bi".into(), Some(true)));
+        assert_eq!(sty("", display, "y").0, "", "{target:?}");
+
+        // A quantity alone: bold with its text, or by itself.
+        let run = |style: &str, main: &str| {
+            let xml = office_text(style, main, target);
+            let at = xml.find(">3\u{a0}m<").or_else(|| xml.find(">3\u{202f}m<"));
+            let at = at.unwrap_or_else(|| panic!("{target:?}: {xml}"));
+            let start = xml[..at].rfind(if target == Target::Docx {
+                "<w:r>"
+            } else {
+                "<a:r>"
+            });
+            let run = &xml[start.unwrap()..at];
+            run.contains("<w:b/>") || run.contains(" b=\"1\"")
+        };
+        assert!(run(all, "It is #qty(3, \"m\") long.\n"), "{target:?}");
+        assert!(!run("", "It is #qty(3, \"m\") long.\n"), "{target:?}");
+        let light = "math { math-weight: regular; }\n";
+        assert!(run(light, "Now *#qty(3, \"m\")* long.\n"), "{target:?}");
+    }
+}
+
+#[test]
+fn contents_in_word_hold_their_bold_formulas() {
+    let text = "#outline(target: heading)\n\n= Motion with #styled(font-weight: 400)[$a = 2$]\n";
+    let first = |style: &str| math_run(&office_text(style, text, Target::Docx), "a").0;
+    assert_eq!(
+        first("outline { font-weight: bold; }\n").as_deref(),
+        Some("bi")
+    );
+    assert_eq!(first(""), None);
+}
+
 #[test]
 fn math_font_chooses_the_family_and_warns_of_what_it_cannot_use() {
     let width = |style: &str| {
@@ -466,4 +716,33 @@ fn numbers_in_formulas_are_written_in_the_number_format_of_their_text() {
     }
     let pdf = alt("", "$g = 9,81$\n");
     assert!(pdf.contains("/Alt(g = 9, 81)"), "English reads a list");
+}
+
+/// A space typed at an end of quoted text is the gap there, not one more
+/// than the gap Folio sets, in native math and in LaTeX (D-2023-1, #2023).
+#[test]
+fn a_space_typed_in_quoted_text_does_not_double_the_gap() {
+    // How wide the parts of the formula are.
+    let widths = |formula: &str| -> Vec<Abs> {
+        let world = world("", &format!("Here {formula} ends.\n"));
+        match &lines(&world).maths.formulas[0] {
+            Some(folio::layout::LaidMath::Inline(math)) => {
+                math.chunks.iter().map(|chunk| chunk.width).collect()
+            }
+            other => panic!("an inline formula, not {other:?}"),
+        }
+    };
+    let one = widths("$a \"if\" b$");
+    assert!(!one.is_empty());
+    for formula in [
+        "$a \" if \" b$",
+        "$a \"if  \" b$",
+        r"$:tex a \text{if} b$",
+        r"$:tex a \text{ if } b$",
+    ] {
+        assert_eq!(widths(formula), one, "{formula}");
+    }
+    // Text of nothing but spaces is one space.
+    assert_eq!(widths("$a \" \" b$"), widths(r"$:tex a \text{ } b$"));
+    assert!(widths("$a \" \" b$") > widths("$a b$"));
 }

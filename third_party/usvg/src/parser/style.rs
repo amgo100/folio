@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use super::converter::{self, SvgColorExt};
+use super::folio_work;
 use super::paint_server;
 use super::svgtree::{AId, FromValue, SvgNode};
 use crate::tree::ContextElement;
@@ -262,6 +263,10 @@ fn conv_dasharray(node: SvgNode, state: &converter::State) -> Option<Vec<f32>> {
     let node = node
         .ancestors()
         .find(|n| n.has_attribute(AId::StrokeDasharray))?;
+    // Folio: the list is copied for each shape that inherits it (#1814).
+    if !folio_work::value(node.attribute(AId::StrokeDasharray)?) {
+        return None;
+    }
     let list = super::units::convert_list(node, AId::StrokeDasharray, state)?;
 
     // `A negative value is an error`

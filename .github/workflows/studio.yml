@@ -1,0 +1,75 @@
+# Folio Studio's tests in Electron on Windows and macOS (#159); Linux's run
+# in ci.yml. Windows: for every push to main, and for pull requests that
+# change Studio or the TypeScript packages, so that others do not wait for
+# them. macOS, whose runners are few and often not to be had: once a day on
+# main and by hand, never for a pull request (tests/README.md, "Hosted CI").
+name: Studio
+
+on:
+  pull_request:
+    paths:
+      - "studio/**"
+      - "packages/**"
+      - "package.json"
+      - "package-lock.json"
+      - "crates/folio-node/tests/it/studio*.rs"
+      - ".github/workflows/studio.yml"
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# On main a run that started ends, and of those waiting only the newest is
+# kept. The macOS runs wait by themselves, so that Windows never waits too.
+concurrency:
+  group: studio-${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && 'macos' || 'windows' }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # As in ci.yml.
+  RUST_TOOLCHAIN: "1.97.0"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  e2e:
+    name: Studio on ${{ matrix.system }}
+    strategy:
+      matrix:
+        include: >-
+          ${{ fromJSON(contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name)
+          && '[{"system": "macOS", "runner": "macos-26"}]'
+          || '[{"system": "Windows", "runner": "windows-2025"}]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal && rustup default "$RUST_TOOLCHAIN"
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # As scripts/check.sh's test part does, whose other steps are Linux's.
+      - name: TypeScript packages and Folio Studio
+        run: |
+          node --version
+          npm ci --ignore-scripts --no-audit --no-fund
+          node node_modules/electron/install.js
+          npm run --silent check
+      # Run after a failed check too, so that one run shows all that fails.
+      - name: Build
+        if: ${{ !cancelled() }}
+        run: cargo test -p folio-node --all-features --locked --test it --no-run
+      - name: Studio in Electron
+        if: ${{ !cancelled() }}
+        run: cargo test -p folio-node --all-features --locked --test it studio

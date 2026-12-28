@@ -15,6 +15,29 @@ if (skip) console.log(`# skipped: ${skip}`);
 let studio;
 after(async () => { await studio?.close(); });
 
+/** Checks that the title bar holds all its controls in windows down to 1024px, none over another. */
+async function fits({ app, window }, when) {
+  const size = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
+  const resize = (width) => app.evaluate(({ BrowserWindow }, [width, height]) =>
+    BrowserWindow.getAllWindows()[0].setContentSize(width, height), [width, size[1]]);
+  for (const width of [1760, 1540, 1539, 1460, 1459, 1366, 1320, 1319, 1240, 1239, 1160, 1159, 1100, 1024]) {
+    await resize(width);
+    // A screen may be smaller than the window asked for.
+    await window.waitForFunction((width) => innerWidth <= width, width);
+    const bar = await window.locator(".titlebar").evaluate((bar) => {
+      const boxes = [...bar.children].filter((e) => e.getBoundingClientRect().width > 0)
+        .map((e) => ({ id: e.id || e.className, ...e.getBoundingClientRect().toJSON() }));
+      return { boxes, inside: innerWidth };
+    });
+    const last = bar.boxes.at(-1);
+    assert.equal(last.id, "export");
+    assert.ok(last.right <= bar.inside, `${when}, ${bar.inside}px: Export ends at ${last.right}`);
+    bar.boxes.slice(1).forEach((box, i) =>
+      assert.ok(box.left >= bar.boxes[i].right - 0.5, `${when}, ${bar.inside}px: ${box.id} over ${bar.boxes[i].id}`));
+  }
+  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), size);
+}
+
 test("the exam is compared with its mark scheme, and its Word outline shown in the centre", { skip }, async () => {
   studio = await launch("acceptance");
   const { window, until } = studio;
@@ -56,8 +79,10 @@ test("the exam is compared with its mark scheme, and its Word outline shown in t
     return now && now.start === r.start && now.end === r.end;
   }, range);
   // The chip's close button ends it.
+  await fits(studio, "comparing");
   await window.getByRole("button", { name: "Stop comparing" }).click();
   s = await until("the comparison ends", (s) => s.compare === null && s.views.chip === null);
+  await fits(studio, "not comparing");
 
   // The Word outline in the centre, in place of the pages.
   const views = window.getByRole("radiogroup", { name: "View" });
@@ -90,6 +115,7 @@ test("the lesson's slides are in the sorter with the step cards of the slide in 
   await sorter.getByRole("option").nth(4).focus();
   await window.keyboard.press("ArrowDown");
   await until("the sixth slide is in view", (s) => s.views.sorter.selected === 5);
+  await fits(studio, "a lesson");
   // Present starts on the slide in view.
   const from = await window.evaluate(() => window.folioStudio.presentFrom());
   assert.equal(from.slide, 5);

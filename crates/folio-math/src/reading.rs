@@ -83,7 +83,7 @@ impl Reader<'_> {
     /// Writes a token, after a space if `before` and the last token allow
     /// one; `after` says whether the next may follow after a space.
     fn token(&mut self, text: &str, before: bool, after: bool) {
-        if self.full || text.is_empty() {
+        if self.full || text.trim().is_empty() {
             return;
         }
         if self.out.len() + text.len() + 1 > MAX_LEN {
@@ -389,7 +389,9 @@ fn is_simple(row: &Row) -> bool {
             // A number's digit groups read as one number.
             Node::Number(_) => true,
             Node::Ident(atom) | Node::Text(atom) | Node::Symbol(atom) => {
-                !atom.text.chars().any(char::is_whitespace)
+                let text = atom.text.trim();
+                // Text of nothing but spaces is no token.
+                (atom.text.is_empty() || !text.is_empty()) && !text.contains(char::is_whitespace)
             }
             Node::Operator(_)
             | Node::Differential(_)
@@ -461,6 +463,17 @@ mod tests {
             read("\\frac{1}{2} (a + b) + x^2 (c)"),
             "1/2 (a + b) + x^2 (c)"
         );
+    }
+
+    /// Spaces typed at the ends of quoted text change nothing (#2023).
+    #[test]
+    fn typed_spaces_at_the_ends_of_text_are_one() {
+        for text in ["if", " if ", "  if  "] {
+            let src = format!("x \\text{{{text}}} y_{{\\text{{{text}}}}}");
+            assert_eq!(read(&src), "x if y_if");
+        }
+        assert_eq!(read("x \\text{ } y"), "x y");
+        assert_eq!(read("\\frac{a}{\\text{ }} b"), "a/() b");
     }
 
     #[test]

@@ -1,0 +1,300 @@
+//! The slides of a slide too long for one, which is split into parts (SPEC
+//! §11.3, D-2128-1): which steps each part is shown at, and in which order.
+//!
+//! The parts are walked as a live presentation walks the pages of a long
+//! slide ([`places`], D-2044-1): in reading order, each once for every look
+//! that the steps give it, and not before it shows something. So no part is
+//! blank, and none is repeated for a step that does not change it.
+
+use std::collections::{BTreeSet, HashSet};
+
+use folio_component::Location;
+use folio_core::db::{Build, Db};
+use folio_core::motion::Start;
+use folio_core::runtime::StartSite;
+use folio_ooxml::deck::{DeckSlide, TextBody};
+use folio_syntax::Span;
+
+use super::flipbook::location_of;
+use super::native::plain;
+use crate::live::places::places;
+
+/// Whether some of a text is in view.
+fn in_view(text: &TextBody) -> bool {
+    text.paragraphs.iter().any(|paragraph| {
+        let mut runs = paragraph.runs.iter();
+        runs.any(|run| !run.style.hidden && !run.text.trim().is_empty())
+            || paragraph.math.iter().any(|math| !math.style.hidden)
+    })
+}
+
+/// Whether a slide shows nothing but its title.
+pub(super) fn blank(slide: &DeckSlide) -> bool {
+    let mut texts = slide.body.iter().chain(slide.areas.iter().map(|a| &a.body));
+    slide.pictures.is_empty()
+        && slide.shapes.is_empty()
+        && slide.behind.is_empty()
+        && !texts.any(in_view)
+}
+
+/// What part `part` of a split slide shows on a step, whose slide is
+/// `slide`, or `None` where that is nothing. The title is the first part's:
+/// the others repeat it.
+pub(super) fn look(slide: &DeckSlide, part: usize) -> Option<DeckSlide> {
+    let titled = part == 0 && slide.title.as_ref().is_some_and(in_view);
+    if !titled && blank(slide) {
+        return None;
+    }
+    let mut look = plain(slide);
+    if part > 0 {
+        (look.title, look.title_frame) = (None, None);
+    }
+    Some(look)
+}
+
+/// The steps and parts a deck shows, in order, both counted from 0, of what
+/// the parts show on each step (`looks`). Something starts at `started`,
+/// steps counted from 1, which are shown whether they look new or not.
+pub(super) fn order<T: PartialEq>(
+    looks: &[Vec<Option<T>>],
+    started: &BTreeSet<(u32, usize)>,
+) -> Vec<(usize, usize)> {
+    let look = |step: usize, part: usize| looks.get(step)?.get(part)?.as_ref();
+    let count = looks.iter().map(Vec::len).max().unwrap_or(0);
+    // The step each part was last shown at.
+    let mut last: Vec<Option<usize>> = vec![None; count];
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for (number, part) in places(looks, started) {
+        let step = (number as usize).saturating_sub(1);
+        let Some(last) = last.get_mut(part) else {
+            continue;
+        };
+        // A step that changes nothing has a place, but no slide; one that
+        // takes away all the part on screen shows has the slide of another.
+        let same = last.is_some_and(|last| look(last, part) == look(step, part));
+        let gone = |&(_, on): &(usize, usize)| on != part && look(step, on).is_none();
+        if !same || started.contains(&(number, part)) || out.last().is_some_and(gone) {
+            *last = Some(step);
+            out.push((step, part));
+        }
+    }
+    out
+}
+
+/// The steps that animations and dynamic elements start on, each with the
+/// drawing or the element.
+pub(super) fn starts(db: &dyn Db, build: Build<'_>) -> HashSet<(u32, Location)> {
+    let mut out = HashSet::new();
+    for site in folio_core::runtime::sites(db, build) {
+        if let Some(StartSite::Step(step)) = site.start {
+            out.insert((step, site.element.location));
+        }
+    }
+    for animation in folio_core::motion::animations(db, build) {
+        if let Start::Step(step) = animation.start {
+            let tracks = animation.tracks.iter().map(|track| track.drawing);
+            let drawings = animation.drawings.iter().copied().chain(tracks);
+            out.extend(drawings.map(|drawing| (step, drawing)));
+        }
+    }
+    out
+}
+
+/// The slides a deck shows of `made`, a slide per step of `steps` for each
+/// part, part by part, each with its step. A step that something on a part
+/// starts on (`starts`) has a slide of that part, which plays it.
+pub(super) fn seen(
+    made: Vec<DeckSlide>,
+    steps: &[u32],
+    starts: &HashSet<(u32, Location)>,
+    provenance: &[(Span, Location)],
+) -> Vec<(DeckSlide, u32)> {
+    let count = steps.len().max(1);
+    let mut looks: Vec<Vec<Option<DeckSlide>>> = vec![Vec::new(); count];
+    let mut started = BTreeSet::new();
+    for (at, slide) in made.iter().enumerate() {
+        let (part, n) = (at / count, at % count);
+        looks[n].push(look(slide, part));
+        let begins = steps.get(n).is_some_and(|step| {
+            slide.shapes.iter().any(|shape| {
+                let drawing = location_of(shape, provenance);
+                drawing.is_some_and(|drawing| starts.contains(&(*step, drawing)))
+            })
+        });
+        if begins {
+            started.insert((n as u32 + 1, part));
+        }
+    }
+    let mut made: Vec<Option<DeckSlide>> = made.into_iter().map(Some).collect();
+    let order = order(&looks, &started).into_iter();
+    order
+        .filter_map(|(n, part)| {
+            let slide = made.get_mut(part * count + n)?.take()?;
+            Some((slide, steps.get(n).copied().unwrap_or(1)))
+        })
+        .collect()
+}
+
+/// The slides that a run of a slide's steps makes of one of the parts it is
+/// split into, with clicks for its steps; none where it shows nothing.
+pub(super) struct Part {
+    pub slides: Vec<DeckSlide>,
+    /// What the part shows as the run starts and as it ends ([`look`]).
+    pub first: Option<DeckSlide>,
+    /// See [`Self::first`].
+    pub last: Option<DeckSlide>,
+}
+
+impl Part {
+    /// Whether it changes in its run.
+    fn moves(&self) -> bool {
+        self.slides.len() > 1 || self.slides.iter().any(|s| !s.animation.clicks.is_empty())
+    }
+}
+
+/// The slides of runs of a slide's steps, each run its parts: a part that a
+/// run leaves as the one before had it is not shown again.
+pub(super) fn woven(mut runs: Vec<Vec<Part>>) -> Vec<DeckSlide> {
+    // The looks a part takes, by the run that brings each.
+    let mut looks: Vec<Vec<Option<usize>>> = Vec::new();
+    // The parts a run changes with clicks, which only its own slides play.
+    let mut moving = BTreeSet::new();
+    for (n, run) in runs.iter().enumerate() {
+        let mut own = Vec::new();
+        for (at, part) in run.iter().enumerate() {
+            if part.moves() {
+                moving.insert((u32::try_from(n + 1).unwrap_or(u32::MAX), at));
+            }
+            let before = n.checked_sub(1).and_then(|before| {
+                let kept = !part.moves() && runs[before].get(at)?.last == part.first;
+                looks[before].get(at).copied().flatten().filter(|_| kept)
+            });
+            own.push((!part.slides.is_empty()).then(|| before.unwrap_or(n)));
+        }
+        looks.push(own);
+    }
+    let order = order(&looks, &moving).into_iter();
+    order
+        .flat_map(|(run, part)| {
+            let part = runs.get_mut(run).and_then(|run| run.get_mut(part));
+            part.map(|part| std::mem::take(&mut part.slides))
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use folio_ooxml::deck::{DeckRun, Paragraph, TextStyle};
+    use folio_ooxml::provenance::ProvenanceId;
+
+    use super::*;
+
+    /// A slide of one run of text for each of `texts`, hidden where that says
+    /// so.
+    fn slide(texts: &[(&str, bool)]) -> DeckSlide {
+        let runs = texts.iter().map(|(text, hidden)| DeckRun {
+            text: (*text).to_owned(),
+            style: TextStyle {
+                hidden: *hidden,
+                ..TextStyle::default()
+            },
+            provenance: ProvenanceId(0),
+        });
+        let mut slide = DeckSlide::new(0);
+        slide.body = Some(TextBody {
+            paragraphs: vec![Paragraph::new(runs.collect())],
+            ..TextBody::default()
+        });
+        slide
+    }
+
+    fn still(text: &str) -> Part {
+        let slide = slide(&[(text, false)]);
+        Part {
+            first: Some(plain(&slide)),
+            last: Some(plain(&slide)),
+            slides: vec![slide],
+        }
+    }
+
+    /// A part whose clicks take it from one text to another.
+    fn moving(first: &str, last: &str) -> Part {
+        let mut part = still(first);
+        part.last = still(last).last;
+        part.slides[0].animation.clicks.push(Vec::new());
+        part
+    }
+
+    fn texts(slides: &[DeckSlide]) -> Vec<(&str, bool)> {
+        let text = |s| -> &str {
+            let s: &DeckSlide = s;
+            let body = s.body.as_ref().expect("a body");
+            &body.paragraphs[0].runs[0].text
+        };
+        let clicks = |s: &DeckSlide| !s.animation.clicks.is_empty();
+        slides.iter().map(|s| (text(s), clicks(s))).collect()
+    }
+
+    #[test]
+    fn a_space_between_hidden_texts_shows_nothing() {
+        assert!(blank(&slide(&[
+            ("One.", true),
+            (" ", false),
+            ("Two.", true)
+        ])));
+        assert!(!blank(&slide(&[("One.", true), (" two", false)])));
+    }
+
+    #[test]
+    fn a_step_that_empties_the_part_on_screen_is_shown() {
+        let none = BTreeSet::new();
+        let looks = [vec![Some('a'), Some('b')], vec![Some('a'), None]];
+        assert_eq!(order(&looks, &none), [(0, 0), (0, 1), (1, 0)]);
+        // And once only.
+        let looks = [&looks[..], &looks[1..]].concat();
+        assert_eq!(order(&looks, &none), [(0, 0), (0, 1), (1, 0)]);
+    }
+
+    #[test]
+    fn a_step_that_changes_nothing_has_no_slide() {
+        let same = vec![Some('a'), Some('b')];
+        let order = order(&[same.clone(), same], &BTreeSet::new());
+        assert_eq!(order, [(0, 0), (0, 1)]);
+    }
+
+    #[test]
+    fn a_part_that_leaves_with_a_click_is_there() {
+        let mut leaves = moving("b", "");
+        leaves.last = None;
+        let slides = woven(vec![vec![still("a"), leaves]]);
+        assert_eq!(texts(&slides), [("a", false), ("b", true)]);
+    }
+
+    #[test]
+    fn the_clicks_of_a_part_are_played_in_their_own_run() {
+        // The second run changes the first part alone.
+        let runs = vec![
+            vec![still("a"), moving("b", "c")],
+            vec![still("A"), still("c")],
+        ];
+        let own = [("a", false), ("b", true), ("A", false)];
+        assert_eq!(texts(&woven(runs)), own);
+        // Clicks that end where they start.
+        let runs = vec![
+            vec![still("a"), still("b")],
+            vec![still("A"), moving("b", "b")],
+        ];
+        let slides = woven(runs);
+        assert_eq!(texts(&slides).last(), Some(&("b", true)));
+    }
+
+    #[test]
+    fn a_part_no_run_changes_comes_once() {
+        let runs = vec![vec![still("a"), still("b")], vec![still("A"), still("b")]];
+        assert_eq!(
+            texts(&woven(runs)),
+            [("a", false), ("A", false), ("b", false)]
+        );
+    }
+}

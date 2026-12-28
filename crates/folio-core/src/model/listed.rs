@@ -38,10 +38,40 @@ pub(crate) const LIST_VALUE: &str = "list-value";
 /// sees it.
 pub(crate) const LIST_ENTRY: &str = "list-entry";
 
-/// The most elements the entries of a document's lists hold, so that a
-/// long body listed many times stops with an error, as evaluation's
-/// limits stop a script (SPEC §4.4).
-const MAX_ELEMENTS: usize = 100_000;
+/// The most that the entries of a document's outlines, lists and
+/// collections hold together, in bytes as placed content counts them
+/// ([`Content::placed_size`]): the stages after evaluation make them, so
+/// that a long heading or body listed many times stops with an error, as
+/// evaluation's limits stop a script (SPEC §4.4, D-1803-1).
+const MAX_ENTRIES: u64 = 16 * 1024 * 1024;
+
+/// What the entries of a document's outlines, lists and collections hold
+/// so far, against [`MAX_ENTRIES`]. The document model makes the entries of
+/// lists with a body, Select those of collections and Resolve those of
+/// outlines and other lists, each counting on from the one before it.
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Hash)]
+pub(crate) struct EntrySize(u64);
+
+impl EntrySize {
+    /// Counts `bytes` more; `false`, once they are too many.
+    pub(crate) fn add(&mut self, bytes: u64) -> bool {
+        self.0 = self.0.saturating_add(bytes);
+        self.0 <= MAX_ENTRIES
+    }
+}
+
+/// The error at the entries that reach [`MAX_ENTRIES`].
+pub(crate) fn too_long(span: Span) -> Diagnostic {
+    Diagnostic::error(
+        span,
+        eco_format!(
+            "the entries of the document's outlines, lists and collections hold more than {} MiB",
+            MAX_ENTRIES / (1024 * 1024)
+        ),
+    )
+    .with_code("entries-too-long")
+    .with_hint("list fewer elements, or show less in each entry")
+}
 
 /// Whether an element is a `list-of` with a body.
 pub(crate) fn is_listing(element: &Element) -> bool {
@@ -150,8 +180,9 @@ pub(crate) fn unlisted(root: &Element, shown: &HashSet<Location>) -> HashSet<Loc
 }
 
 /// Makes the entries of the lists with a body in a document tree not yet
-/// located.
-pub(super) fn expand(db: &dyn Db, root: &mut Element) {
+/// located, and gives what they hold. Where that is too much, it reports
+/// the list that reaches the limit, and leaves every list empty.
+pub(super) fn expand(db: &dyn Db, root: &mut Element) -> EntrySize {
     // The names listed, so that only their instances are counted.
     fn targets(element: &Element, out: &mut HashMap<QualifiedName, Vec<u64>>) {
         if is_listing(element) {
@@ -184,19 +215,29 @@ pub(super) fn expand(db: &dyn Db, root: &mut Element) {
     let mut expand = Expand {
         db,
         instances,
-        left: MAX_ELEMENTS,
+        size: EntrySize::default(),
+        failed: false,
     };
-    if let Some(new) = expand.element(root) {
+    let mut new = expand.element(root);
+    if expand.failed {
+        // Again, now that no list has entries.
+        expand.size = EntrySize::default();
+        new = expand.element(root);
+    }
+    if let Some(new) = new {
         *root = new;
     }
+    expand.size
 }
 
 struct Expand<'a> {
     db: &'a dyn Db,
     /// The key of each instance of the elements listed, in document order.
     instances: HashMap<QualifiedName, Vec<u64>>,
-    /// How many more elements the entries may hold.
-    left: usize,
+    /// What the entries made so far hold.
+    size: EntrySize,
+    /// Whether that was too much, so that no more are made.
+    failed: bool,
 }
 
 impl Expand<'_> {
@@ -234,6 +275,14 @@ impl Expand<'_> {
                 Node::Element(child) if grid && is_listing(child) => {
                     Some(self.entries(child).nodes().to_vec())
                 }
+                // The cells of its entry, which Select copies.
+                Node::Element(child)
+                    if grid && let Some(rows) = super::collected::rows(self.db, child) =>
+                {
+                    let rows: Content = rows.into_iter().collect();
+                    let new = self.content(&rows, false).unwrap_or(rows);
+                    Some(new.nodes().to_vec())
+                }
                 Node::Element(child) => self.element(child).map(|new| vec![Node::Element(new)]),
                 _ => None,
             };
@@ -253,13 +302,13 @@ impl Expand<'_> {
         else {
             return Content::new();
         };
-        let mut nested = None;
-        let mut size = 0;
-        for node in body.nodes() {
-            if let Node::Element(child) = node {
-                size += measure(child, &mut nested);
-            }
+        if self.failed {
+            return Content::new();
         }
+        let nested = body.nodes().iter().find_map(|node| match node {
+            Node::Element(child) => nested_listing(child),
+            _ => None,
+        });
         if let Some(span) = nested {
             diag::report(
                 self.db,
@@ -272,22 +321,12 @@ impl Expand<'_> {
             .and_then(|name| self.instances.get(&name))
             .cloned()
             .unwrap_or_default();
-        let total = size.saturating_mul(keys.len());
-        if total > self.left {
-            diag::report(
-                self.db,
-                Diagnostic::error(
-                    list.span,
-                    eco_format!(
-                        "the entries of the document's lists hold more than {MAX_ELEMENTS} \
-                         elements"
-                    ),
-                )
-                .with_hint("list fewer instances, or show less in each entry"),
-            );
+        let total = body.placed_size().saturating_mul(keys.len() as u64);
+        if !self.size.add(total) {
+            diag::report(self.db, too_long(list.span));
+            self.failed = true;
             return Content::new();
         }
-        self.left -= total;
         // Scoped rules apply to the element they stand in, once.
         let mut out: Vec<Node> = body
             .nodes()
@@ -324,15 +363,12 @@ impl Expand<'_> {
     }
 }
 
-/// How many elements an element is with those in it, and the span of a
-/// list with a body among them.
-fn measure(element: &Element, nested: &mut Option<Span>) -> usize {
+/// The span of the first list with a body that an element is or holds.
+fn nested_listing(element: &Element) -> Option<Span> {
     if is_listing(element) {
-        nested.get_or_insert(element.span);
+        return Some(element.span);
     }
-    1 + children(element)
-        .map(|child| measure(child, nested))
-        .sum::<usize>()
+    children(element).find_map(nested_listing)
 }
 
 /// An entry being copied from a list's body.

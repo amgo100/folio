@@ -9,7 +9,7 @@ answer:step(4-2) { a: 1; }
 answer:step(+-) { a: 1; }
 answer:nth { a: 1; }
 answer:first(2) { a: 1; }
-answer:not(.x) { a: 1; }
+answer:not(.x, .y) { a: 1; }
 question { color: red !important; }
 question { numbering "(a)"; }
 question {

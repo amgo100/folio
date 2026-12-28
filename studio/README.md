@@ -67,8 +67,9 @@ when the folder holds a `folio.toml` or a file the template writes) and
 opens it.
 
 *Project Settings…* (File menu, palette) shows `folio.toml` as a form: the
-language, stylesheets, variants with their targets, numbering groups and
-output (folio-node's `Project.settings()` and `editSettings`, through
+language, stylesheets, switches with their values, variants with their
+targets and a value for each switch, numbering groups and output
+(folio-node's `Project.settings()` and `editSettings`, through
 `folio::manifest_edit`, which keeps the file's comments and layout). Each
 change is written to the folder at once, not as an undo step, and every
 window reads its builds again; a change the manifest's rules refuse is
@@ -88,7 +89,8 @@ offers components' aggregates too, such as `#exam.total-marks()`.
 
 *Insert > Table…* inserts a grid of empty pipe rows after the caret's
 block, its first row a header where asked, the caret in its first cell;
-*Format > Table* then adds and takes away rows and columns.
+*Format > Table* then adds and takes away rows and columns, and Tab and
+Shift+Tab go from cell to cell.
 
 `e2e/exam-by-ui.test.mjs` writes the acceptance exam's constructs from a
 new project without opening the source, and checks that the touch log
@@ -103,6 +105,17 @@ and writes a reference to the one chosen at the caret: `@label` where
 markup reads it so, else `#ref(<label>)`, or its page with
 `#ref(<label>, form: "page")`.
 
+Nothing typed is lost without a question (#2033, SPEC §12.4). The core saves
+the buffers a second after the last edit (`StudioCore.autosave`), never over
+a file that changed on disk. Before the last window closes, Studio quits or
+another project opens, the main process (`Studio.leave`) has each window hand
+over what it still holds (`StudioWindow.flush`) and the core save its buffers
+(`StudioCore.saveAll`), and asks only where a file changed on disk or could
+not be written, or where no answer comes in time (five seconds for a window, ten for the core). A crash loses
+what was typed since the last save, normally the last second or so.
+`FOLIO_STUDIO_AUTOSAVE=off` turns the autosave off, for tests of what is not
+saved yet.
+
 Three processes:
 
 - **Main** (`src/main/`): windows and menus, the project folder (read once,
@@ -115,14 +128,14 @@ Three processes:
   sends (`Project.open` over a store in memory) and keeps an `Editor` of its
   buffers. It serves each window with `@folio/client`'s `serve`: what
   `@folio/editor` asks of a core (buffers, transactions, undo and redo, the
-  build's pages with their caret map, glyphs), what `@folio/panels` asks
+  build's pages with the caret maps of those in view, glyphs), what `@folio/panels` asks
   (builds, completion, hover, inspection, styles, insertable elements,
   diagnostics, a deck's manifest, and the style editing of `folio-node` 0.2.11:
   rules, declarations, an element's formatting, promote and masters), saves, and a call that waits for the
   changes a window did not make itself: another window's edits, buffers
   reloaded from disk, unsaved buffers whose file changed on disk (kept, a
-  conflict) and files removed. Saves go to the main process, which writes
-  the file; when the watcher reports it back, the editor knows its own
+  conflict), files removed and that the list of files changed. Saves go to
+  the main process, which writes the file; when the watcher reports it back, the editor knows its own
   write (SPEC §12.4's saving rules). Each window has `folio-node`'s
   `Typing` for the build it lays out (PDF or live, no version), settled
   after each of its layouts: a keystroke it reads answers the page the
@@ -131,7 +144,10 @@ Three processes:
   edit without the page (#147).
 - **Renderer** (`src/renderer/`): an `EditorSession` on the core, drawn and
   typed into by `<folio-editor>`, and `Panels` on the same session with
-  their web components. Save (Ctrl+S) saves every modified buffer; undo and
+  their web components. `app.ts` starts the page, and `StudioWindow`
+  (`window.ts`) follows the project and puts the window's parts together,
+  each in a module of its own that its header lists. Save (Ctrl+S) saves every modified buffer, as the core
+  does by itself a second after the last edit; undo and
   redo in the Edit menu are the session's. It runs sandboxed, without Node.
   After each full layout it asks the core for the build's misspelled
   words (`Project.spelling`) and each page's squiggles (`Pages.overlay`),
@@ -226,7 +242,8 @@ FOLIO_NODE_ADDON=/tmp/folio.node npx electron studio tests/corpus/acceptance
   (`editing.test.mjs`); text composed through an input method, as the
   DevTools protocol drives one, Polish by dead keys and Chinese by pinyin
   with a candidate chosen, a cancelled composition and an undo of a
-  committed one (`ime.test.mjs`); and ARIA snapshots of the toolbar, the
+  committed one (`ime.test.mjs`); each way out of a session with text not
+  saved, and the questions Studio asks (`unsaved.test.mjs`); and ARIA snapshots of the toolbar, the
   page view and the panels with the caret in a question, compared with
   `e2e/snapshots/*.yml` (`a11y.test.mjs`; `FOLIO_BLESS=1` writes them
   again). Each file starts Studio on a copy of the acceptance exam.

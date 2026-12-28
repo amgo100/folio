@@ -36,6 +36,7 @@ fn paragraph(text: &str, end: usize) -> Paragraph {
             },
             lang: Lang::new("en"),
             hyphenate: false,
+            anchor: false,
         }]),
     }
 }

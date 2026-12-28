@@ -157,7 +157,7 @@ pub(crate) fn layout_nary(ctx: &mut Ctx, nary: &Nary, style: Style, out: &mut Ve
         .sub
         .as_ref()
         .map(|row| layout_script(ctx, row, style.sub()));
-    let limits = display && !is_integral(nary.op);
+    let limits = display && !ctx.limits_beside && !crate::is_integral(nary.op);
     let parts = if limits {
         [sup, None, sub, None]
     } else {
@@ -170,11 +170,6 @@ pub(crate) fn layout_nary(ctx: &mut Ctx, nary: &Nary, style: Style, out: &mut Ve
         base,
         parts,
     ));
-}
-
-/// Whether a large operator is an integral, whose limits go beside it.
-fn is_integral(c: char) -> bool {
-    matches!(c, '\u{222B}'..='\u{2233}' | '\u{2A0B}'..='\u{2A1C}')
 }
 
 fn layout_script(ctx: &mut Ctx, row: &Row, style: Style) -> MathFragment {

@@ -7,6 +7,8 @@ use folio::caret::CaretMap;
 use folio::{Abs, Point, Target, World};
 use proptest::prelude::*;
 
+use super::support;
+
 const MANIFEST: &str = "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n";
 
@@ -16,10 +18,7 @@ const SHEET: &str = "page { page-size: (100mm, 150mm); margin-inner: 10mm; margi
                      doc { font: \"New Computer Modern\"; font-size: 10pt; }\n";
 
 fn world(sheet: &str, text: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fsty", sheet).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fsty", sheet), ("main.fol", text)])
 }
 
 fn map(world: &World) -> (CaretMap, usize) {
@@ -737,6 +736,31 @@ fn empty_table_cells_take_a_caret_stop() {
 }
 
 #[test]
+fn table_cells_say_where_they_are_written() {
+    let text = "#grid(column-tracks: 2)[\n  | a |  |\n  | #cell(colspan: 2)[b] |\n  #cell[] #cell[c]\n  #for i in range(2) [\n    | d ||\n  ]\n]\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    let json = map.to_json();
+    let mut places: Vec<_> = json["places"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            let at = |key: &str| usize::try_from(p[key].as_u64().unwrap()).unwrap();
+            assert_eq!(json["paths"][at("file")], "main.fol");
+            assert_eq!((at("page"), at("grid")), (0, text.find("grid").unwrap()));
+            (at("start"), &text[at("start")..at("end")])
+        })
+        .collect();
+    places.sort_unstable();
+    let texts: Vec<_> = places.into_iter().map(|(_, text)| text).collect();
+    // A row in a loop once, and a cell of one call as the call's.
+    let whole = " #cell(colspan: 2)[b] ";
+    let texts: Vec<_> = texts.into_iter().filter(|&t| t != whole).collect();
+    assert_eq!(texts, [" a ", "  ", "b", "", "c", " d ", ""]);
+}
+
+#[test]
 fn an_empty_cell_call_takes_a_caret_stop_inside_its_brackets() {
     let text = "#grid(column-tracks: 2)[\n  | a | #cell[] |\n]\n";
     let world = world(SHEET, text);
@@ -796,9 +820,7 @@ fn a_function_named_cell_outside_a_grid_takes_no_stop() {
 fn empty_cells_in_loops_and_variant_blocks_take_stops() {
     let manifest = format!("{MANIFEST}\n[variants.exam]\ntargets = [\"pdf\"]\n");
     let text = "#grid(column-tracks: (1fr, 1fr))[\n  #for i in range(3) [\n    | #i |  |\n  ]\n  #in-variant(\"exam\")[\n    | x | #cell[] |\n  ]\n]\n";
-    let mut world = World::new(&manifest).unwrap();
-    world.set_source("main.fsty", SHEET).unwrap();
-    world.set_source("main.fol", text).unwrap();
+    let world = support::world(&manifest, &[("main.fsty", SHEET), ("main.fol", text)]);
     let pages = folio::pages(
         &world,
         Target::Pdf,

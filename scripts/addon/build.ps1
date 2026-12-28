@@ -94,17 +94,22 @@ if (Test-Path $manifest) {
     Copy-Item (Join-Path $root "dictionaries") $pkg -Recurse
 }
 
+# The C runtime is linked in: neither Electron nor every Windows PC has
+# Microsoft's redistributable one, without which the addon would not load.
 # The paths into the checkout and into Cargo's home, remapped as build.sh
 # remaps them, so the binary does not carry the builder's directories. The
 # C code that build scripts compile with MSVC keeps its paths: cl.exe has
 # no documented prefix map.
 $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME ".cargo" }
 $env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$root=/folio" + [char]0x1f +
-    "--remap-path-prefix=$cargoHome=/cargo"
+    "--remap-path-prefix=$cargoHome=/cargo" + [char]0x1f + "-Ctarget-feature=+crt-static"
 # Without the release profile's line tables, as build.sh builds; symbols
 # stay, so a backtrace still names its functions.
 $env:CARGO_PROFILE_RELEASE_DEBUG = "false"
 $env:CARGO_PROFILE_RELEASE_STRIP = "debuginfo"
+# The commit that `version()` and Studio name; none for a dirty checkout,
+# which no commit describes.
+if ($dirty) { Remove-Item Env:FOLIO_COMMIT -ErrorAction SilentlyContinue } else { $env:FOLIO_COMMIT = $commit }
 $buildDir = Join-Path $root "target\addon-dist\build"
 Write-Host "==> folio-node (API $api, compiler $compiler) for $target"
 try {
@@ -113,6 +118,7 @@ try {
         "--target", $target, "-p", "folio-node", "--lib")
 } finally {
     Remove-Item Env:CARGO_ENCODED_RUSTFLAGS, Env:CARGO_PROFILE_RELEASE_DEBUG, Env:CARGO_PROFILE_RELEASE_STRIP
+    Remove-Item Env:FOLIO_COMMIT -ErrorAction SilentlyContinue
 }
 Copy-Item (Join-Path $buildDir "$target\release\folio_node.dll") (Join-Path $pkg $nodeFile)
 Invoke-Checked cargo @("run", "--quiet", "--locked", "--release",

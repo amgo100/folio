@@ -13,6 +13,7 @@ use folio_ooxml::docx::drawing::{
 use folio_ooxml::docx::{Inline, Paragraph, ParagraphFormat};
 
 use super::Cx;
+use crate::office_shapes::emu;
 
 /// The backdrop of a master on its pages as drawings anchored in a header,
 /// back to front; `mirrored` on the left-hand pages of a two-sided
@@ -28,15 +29,12 @@ pub(super) fn anchors(cx: &mut Cx<'_>, style: &MasterStyle, mirrored: bool) -> V
         crate::office_backdrops::pieces(db, build, backdrop, &master, &mut |span, location| {
             cx.id(span, location)
         });
-    let emu = |length: folio_component::Abs| {
-        (length.to_pt() * folio_ooxml::content::EMU_PER_PT as f64).round() as i64
-    };
     let mut out = Vec::new();
     for piece in pieces {
         let provenance = piece.drawing.provenance;
         let name = piece.drawing.name.clone();
         let (width, height) = (emu(piece.size.width), emu(piece.size.height));
-        let Some(image) = cx.render.svg_of(&piece.fragment, Some("")) else {
+        let Some(image) = cx.render.exporter.svg_of(&piece.fragment, Some("")) else {
             omit(cx, style);
             continue;
         };
@@ -52,6 +50,7 @@ pub(super) fn anchors(cx: &mut Cx<'_>, style: &MasterStyle, mirrored: bool) -> V
             Ok(()) => Floated::Drawing(Box::new(InlineDrawing {
                 drawing: piece.drawing,
                 fallback: picture,
+                position: None,
             })),
             Err(uncovered) => {
                 cx.pictures.push(folio_ooxml::shapes::Fallback {

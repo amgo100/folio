@@ -16,6 +16,8 @@ export interface InsertItem extends Insertable {
   fields: [string, string][];
   /** The markup of its body, without brackets; null for an element without a body. */
   text: string | null;
+  /** Where in `text` the caret goes, in UTF-16 units; without it, where `caretIn` says. */
+  caret?: number;
   /** Whether an insertion may wrap the selection in its body. */
   wraps: boolean;
   /** For an entry that writes no element (a quantity), the source written at the caret; see `sourceText`. */

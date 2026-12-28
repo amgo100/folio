@@ -1,0 +1,14 @@
+// The points of pictures (SPEC §7.1): their own centre and baseline, and
+// which point of one is level with its line.
+page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; margin-inner: 20mm; margin-outer: 20mm; }
+doc { font: "Source Serif 4"; font-size: 10pt; }
+paragraph { space-after: 5pt; }
+heading { font-size: 12pt; space-before: 10pt; space-after: 4pt; keep-with-next: true; }
+draw { stroke: 0.6pt; }
+figure { align: center; }
+figure caption { align: center; }
+
+image { width: 12mm; }
+image.top { align-point: top; }
+image.middle { align-point: center; }
+.lettered draw { align-point: top; }

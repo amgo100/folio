@@ -8,12 +8,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::Args;
-use folio::loader::{LoadError, Loader};
 use folio::promote::{PromoteTo, apply, promote};
 use folio::{Diagnostic, World};
 
 use super::build::{Report, error};
-use super::{Color, DiagnosticsFormat, FAILURE, project, toolchain};
+use super::project::{self, Opened};
+use super::{Color, DiagnosticsFormat, FAILURE, toolchain};
 
 /// The arguments of `folio promote`.
 #[derive(Debug, Args)]
@@ -33,6 +33,12 @@ pub(crate) struct PromoteArgs {
     /// `project.styles`]
     #[arg(long, value_name = "FILE", requires = "class")]
     pub(crate) sheet: Option<String>,
+
+    /// The content file to build, in place of `project.entry` of
+    /// folio.toml: one document of a project that holds several, such as
+    /// lessons/forces/slides.fol
+    #[arg(long, value_name = "FILE")]
+    pub(crate) entry: Option<String>,
 
     /// The project directory, which holds folio.toml [default: the current
     /// directory or the nearest one above it that holds folio.toml]
@@ -102,41 +108,44 @@ fn run(args: &PromoteArgs, report: &mut Report) -> bool {
             ),
         );
     };
-    let root = match project::find_root(args.root.as_deref()) {
-        Ok(root) => root,
-        Err(message) => return fail(report, message),
-    };
-    let mut loader = match Loader::new(&root) {
-        Ok(loader) => loader,
-        Err(e) => return fail(report, e.to_string()),
-    };
-    let mut world = match loader.world(World::builder()) {
-        Ok(world) => world,
-        Err(LoadError::Project(errors)) => {
-            report.diagnostics(&errors.files, &errors.diagnostics);
+    let opened = project::open(
+        args.root.as_deref(),
+        args.entry.as_deref(),
+        World::builder(),
+    );
+    let mut project = match opened {
+        Ok(project) => project,
+        Err(errors) => {
+            report.refuse(&errors);
             return true;
         }
-        Err(e) => return fail(report, e.to_string()),
     };
     let mut diagnostics: Vec<Diagnostic> =
-        toolchain::check(world.manifest(), args.compiler.is_some())
+        toolchain::check(project.world.manifest(), args.compiler.is_some())
             .into_iter()
             .collect();
     if diagnostics.iter().any(Diagnostic::is_error) {
-        report.diagnostics(&world, &diagnostics);
+        report.diagnostics(&project.world, &diagnostics);
         return true;
     }
-    if let Err(e) = loader.load(&mut world, &mut diagnostics) {
-        return fail(report, e.to_string());
+    if let Err(errors) = project.load(&mut diagnostics) {
+        report.refuse(&errors);
+        return true;
     }
+    let Opened {
+        root, mut world, ..
+    } = project;
     report.diagnostics(&world, &diagnostics);
 
     // The path as the project names it, from the directory it is given in.
-    let path = project_path(&root, &path);
+    let path = project::project_path(&root, &path);
     let to = match &args.class {
         Some(name) => PromoteTo::Class {
             name: name.as_str().into(),
-            sheet: args.sheet.as_deref().map(|s| project_path(&root, s).into()),
+            sheet: args
+                .sheet
+                .as_deref()
+                .map(|s| project::project_path(&root, s).into()),
         },
         None => PromoteTo::Id,
     };
@@ -197,43 +206,6 @@ fn write_file(root: &Path, file: &Path, old: Option<&str>, text: &str) -> Result
         // The overrides sheet may not exist yet.
         None => super::build::replace(root, file, text.as_bytes(), None).map_err(|e| e.to_string()),
     }
-}
-
-/// A path given on the command line as the project names it: relative to
-/// the project directory, with `/` between directories.
-fn project_path(root: &Path, given: &str) -> String {
-    // Compared as written and resolved, so a relative `--root` works too.
-    // A path that names a file of the project as given is that file.
-    if Path::new(given).is_relative() && root.join(given).is_file() {
-        return slashes(Path::new(given));
-    }
-    let root = &root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let path = &Path::new(given)
-        .canonicalize()
-        .unwrap_or_else(|_| Path::new(given).to_path_buf());
-    let relative = if path.is_absolute() {
-        path.strip_prefix(root).unwrap_or(path)
-    } else {
-        // Relative to the current directory, which may be inside the
-        // project.
-        match std::env::current_dir().ok().and_then(|cwd| {
-            cwd.join(path)
-                .strip_prefix(root)
-                .ok()
-                .map(Path::to_path_buf)
-        }) {
-            Some(inside) => return slashes(&inside),
-            None => path,
-        }
-    };
-    slashes(relative)
-}
-
-fn slashes(path: &Path) -> String {
-    path.components()
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .collect::<Vec<_>>()
-        .join("/")
 }
 
 #[cfg(test)]

@@ -29,7 +29,7 @@ fn a_deck_lays_out_slides_on_demand() {
     assert!(deck.is_laid_out(far));
     // The session moving keeps the slides beside the one shown.
     let middle = count / 2;
-    assert!(deck.go_to(middle, 1));
+    assert!(deck.go_to(middle, 1, 0));
     for i in middle - 1..=middle + 1 {
         assert!(deck.is_laid_out(i), "slide {i}");
     }
@@ -46,7 +46,7 @@ fn a_deck_lays_out_slides_on_demand() {
 fn find(deck: &mut Deck, mut found: impl FnMut(&mut Deck) -> bool) -> usize {
     (0..deck.slide_count())
         .find(|&i| {
-            deck.go_to(i, 1);
+            deck.go_to(i, 1, 0);
             found(deck)
         })
         .expect("a slide")

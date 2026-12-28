@@ -242,6 +242,8 @@ export interface DeckPage {
 /** A slide of a deck, as the deck manifest lists it. */
 export interface DeckSlide {
   index: number;
+  /** The identity of the element that makes it, which lasts across edits; slides made by a loop share one. */
+  node?: string | number | null;
   label: string | null;
   steps: number;
   title: string | null;

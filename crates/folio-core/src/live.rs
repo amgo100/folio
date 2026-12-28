@@ -122,7 +122,7 @@ fn find(element: &Element, location: Location) -> Option<&Element> {
         return Some(element);
     }
     element.fields.iter().find_map(|(_, value)| {
-        contents(value).into_iter().find_map(|content| {
+        value.contents().into_iter().find_map(|content| {
             content.nodes().iter().find_map(|node| match node {
                 Node::Element(child) => find(child, location),
                 _ => None,
@@ -134,7 +134,7 @@ fn find(element: &Element, location: Location) -> Option<&Element> {
 /// The live regions in an element, with the numbers of their samples.
 fn regions_in(element: &Element, out: &mut Vec<(Location, Vec<u32>)>) {
     for (_, value) in element.fields.iter() {
-        for content in contents(value) {
+        for content in value.contents() {
             for node in content.nodes() {
                 let Node::Element(child) = node else {
                     continue;
@@ -159,7 +159,7 @@ fn regions_in(element: &Element, out: &mut Vec<(Location, Vec<u32>)>) {
 /// in its body, in the paragraphs of an inline one.
 fn renderings_in(element: &Element, out: &mut Vec<u32>) {
     for (_, value) in element.fields.iter() {
-        for content in contents(value) {
+        for content in value.contents() {
             for node in content.nodes() {
                 let Node::Element(child) = node else {
                     continue;
@@ -194,29 +194,6 @@ fn styled_at<'s>(
     }
 }
 
-/// The content a field's value holds, each list it shares looked at once:
-/// `a = (a, a)` forty times is a list of 2^40 items (#491).
-fn contents(value: &Value) -> Vec<&crate::eval::Content> {
-    fn add<'v>(
-        value: &'v Value,
-        seen: &mut HashSet<(usize, usize)>,
-        out: &mut Vec<&'v crate::eval::Content>,
-    ) {
-        match value {
-            Value::Content(content) => out.push(content),
-            Value::Array(items) if seen.insert((items.storage(), items.len())) => {
-                for item in items.iter() {
-                    add(item, seen, out);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    add(value, &mut HashSet::new(), &mut out);
-    out
-}
-
 /// The samples a deck of a build shows on pages of their own (SPEC
 /// §10.6), each once, in order: those of its slides' regions whose
 /// `live-static` is `samples`.
@@ -243,6 +220,47 @@ pub fn shown_samples(db: &dyn Db, build: Build<'_>) -> Vec<u32> {
 /// made laid out as a space that takes no room. No other build lays them
 /// out, so the steps, passes and previews of a deck pay nothing for them.
 pub const CHECKS: u32 = u32::MAX;
+
+/// The height `reserve` gives a live region of a style (SPEC §10.6), where
+/// it gives one.
+fn reserved_height(
+    style: &crate::style::ComputedStyle,
+    props: &crate::style::Properties,
+) -> Option<folio_component::Abs> {
+    match style.value(props, crate::style::builtin(props, "reserve"))? {
+        Style::Array(sizes) => match sizes.as_slice() {
+            [_, Style::Length(height)] => Some(*height),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// How much of a block's height its padding and borders take.
+fn vertical_inset(
+    style: &crate::style::ComputedStyle,
+    props: &crate::style::Properties,
+) -> folio_component::Abs {
+    let none = folio_component::Abs::zero();
+    let span = Span::detached();
+    let inset = crate::layout::BlockBox::of(style, props, span, none, none).inset();
+    inset.top + inset.bottom
+}
+
+/// The least height of the content of a live region of a style, with which
+/// its box is as tall as its `reserve` says, or as its own `min-height`
+/// where that is more; `None` where `reserve` gives no height.
+pub(crate) fn reserved_content(
+    style: &crate::style::ComputedStyle,
+    props: &crate::style::Properties,
+) -> Option<folio_component::Abs> {
+    let height = reserved_height(style, props)? - vertical_inset(style, props);
+    let own = match style.value(props, crate::style::builtin(props, "min-height")) {
+        Some(Style::Length(own)) => *own,
+        _ => folio_component::Abs::zero(),
+    };
+    Some(height.max(own))
+}
 
 /// The code of the overflow check's diagnostics.
 pub const OVERFLOW: &str = "live-overflow";
@@ -326,15 +344,11 @@ pub fn check_overflow(db: &dyn Db, build: Build<'_>) {
                 .with_code(OVERFLOW),
             );
         }
-        let reserve = node
-            .style
-            .value(props, crate::style::builtin(props, "reserve"));
-        let Some(Style::Array(sizes)) = reserve else {
+        let Some(reserved) = reserved_height(&node.style, props) else {
             continue;
         };
-        let [_, Style::Length(reserved)] = sizes.as_slice() else {
-            continue;
-        };
+        // Its padding and borders are part of its box.
+        let inset = vertical_inset(&node.style, props);
         let accepted = matches!(
             node.style.value(props, crate::style::builtin(props, "overflow")),
             Some(Style::Keyword(k)) if matches!(k.as_str(), "clip" | "shrink")
@@ -357,7 +371,8 @@ pub fn check_overflow(db: &dyn Db, build: Build<'_>) {
         let Some((height, values)) = tallest else {
             continue;
         };
-        if height <= *reserved + folio_component::Abs::pt(0.01) {
+        let height = height + inset;
+        if height <= reserved + folio_component::Abs::pt(0.01) {
             continue;
         }
         let with: Vec<String> = values
@@ -377,7 +392,7 @@ pub fn check_overflow(db: &dyn Db, build: Build<'_>) {
                     "this live region does not fit its reserved box: {at}it is {} tall, but \
                      `reserve` gives it {}",
                     centimetres(height),
-                    centimetres(*reserved),
+                    centimetres(reserved),
                 ),
             )
             .with_hint(
@@ -398,7 +413,7 @@ struct Region<'e> {
 
 fn find_regions<'e>(element: &'e Element, out: &mut Vec<Region<'e>>) {
     for (_, value) in element.fields.iter() {
-        for content in contents(value) {
+        for content in value.contents() {
             for node in content.nodes() {
                 let Node::Element(child) = node else {
                     continue;
@@ -420,7 +435,7 @@ fn find_regions<'e>(element: &'e Element, out: &mut Vec<Region<'e>>) {
 
 fn checks_in<'e>(element: &'e Element, out: &mut Vec<(Location, &'e crate::eval::Dict)>) {
     for (_, value) in element.fields.iter() {
-        for content in contents(value) {
+        for content in value.contents() {
             for node in content.nodes() {
                 let Node::Element(child) = node else {
                     continue;
@@ -697,13 +712,7 @@ pub fn runtime_regions(db: &dyn Db, build: Build<'_>) -> Vec<RegionSite> {
             let Some(node) = nodes.get(&region.location) else {
                 continue;
             };
-            if let Some(Style::Array(sizes)) = node
-                .style
-                .value(props, crate::style::builtin(props, "reserve"))
-                && let [_, Style::Length(height)] = sizes.as_slice()
-            {
-                region.reserved = Some(*height);
-            }
+            region.reserved = reserved_height(&node.style, props);
             region.accepts_overflow = matches!(
                 node.style.value(props, crate::style::builtin(props, "overflow")),
                 Some(Style::Keyword(k)) if matches!(k.as_str(), "clip" | "shrink")
@@ -721,7 +730,7 @@ pub fn runtime_regions(db: &dyn Db, build: Build<'_>) -> Vec<RegionSite> {
 fn shown_locations(element: &Element, out: &mut HashSet<Location>) {
     out.insert(element.location);
     for (_, value) in element.fields.iter() {
-        for content in contents(value) {
+        for content in value.contents() {
             for node in content.nodes() {
                 if let Node::Element(child) = node {
                     shown_locations(child, out);
@@ -757,7 +766,7 @@ impl RegionWalk<'_> {
             self.region(element, slide, params);
         } else {
             for (_, value) in element.fields.iter() {
-                for content in contents(value) {
+                for content in value.contents() {
                     for node in content.nodes() {
                         if let Node::Element(child) = node {
                             self.element(child, slide);
@@ -783,7 +792,7 @@ impl RegionWalk<'_> {
             }
         }
         for (_, value) in element.fields.iter() {
-            for content in contents(value) {
+            for content in value.contents() {
                 for node in content.nodes() {
                     if let Node::Element(child) = node {
                         self.inputs(child, out, false);

@@ -27,7 +27,8 @@ use folio_component::{
 };
 use folio_text::{Lang, Paragraph, Segment, SegmentKind};
 
-use super::{Seen, contents, plain_pieces};
+use super::track::{self, Track};
+use super::{Seen, plain_pieces};
 use crate::db::{Build, Db, component_host};
 use crate::eval::{Element, Node, Value};
 use crate::layout::Page;
@@ -94,6 +95,8 @@ pub struct Site {
     /// made: each as written in the document, with what its generator was
     /// given, which a view draws again.
     pub(super) drawings: EcoVec<(Element, crate::style::GeneratedDrawing)>,
+    /// The track a live presentation draws for it, where it is a slider.
+    pub(super) track: Option<Track>,
 }
 
 /// The dynamic elements that a build's variant shows on its slides, in
@@ -143,12 +146,13 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
         let Some(decl) = component.runtime_decl(element.name.name.as_str()) else {
             return;
         };
-        if component.runtime(element.name.name.as_str()).is_none() {
+        let Some(behaviour) = component.runtime(element.name.name.as_str()) else {
             return;
-        }
+        };
         let Some(slide) = slide else {
             return;
         };
+        let fields = crate::eval::instance_view(element);
         let mut held = EcoVec::new();
         if let Some(node) = styled.and_then(|s| find_styled(&s.root, element.location)) {
             holds(node, &mut held);
@@ -174,7 +178,11 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
                 parts
             },
             element: element.clone(),
-            fields: crate::eval::instance_view(element),
+            track: decl
+                .input
+                .then(|| Track::of(&behaviour.signature(&fields)))
+                .flatten(),
+            fields,
             held,
             input: decl.input,
             // A start condition is a value of the field `start`; an element
@@ -192,7 +200,7 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
                 Some(Value::Str(s)) if s.as_str() == "ignore"
             ),
             bind: element.field("bind").map(bind_sites).unwrap_or_default(),
-            accessible_name: accessible_name(element),
+            accessible_name: accessible_name(db, build, element),
         });
     });
     out
@@ -246,7 +254,7 @@ pub(super) fn collect<'e>(
     f(element, slide);
     let mut seen = Seen::new();
     for (_, value) in element.fields.iter() {
-        for content in contents(value, &mut seen) {
+        for content in value.contents_unseen(&mut seen) {
             for node in content.nodes() {
                 if let Node::Element(child) = node {
                     collect(child, slide, slide_of, f);
@@ -305,12 +313,16 @@ fn bind_sites(value: &Value) -> EcoVec<BindSite> {
 }
 
 /// The plain text of an element's `label` field, or its `name`.
-fn accessible_name(element: &Element) -> Option<EcoString> {
+fn accessible_name(db: &dyn Db, build: Build<'_>, element: &Element) -> Option<EcoString> {
+    let read = |field: &str, content: &crate::eval::Content| {
+        let at = crate::style::TextPlace::new(element.location, field);
+        content.shown_text(crate::style::languages(db, build), &at)
+    };
     let text = |field: &str| match element.field(field)? {
-        Value::Content(content) => Some(content.plain_text()),
+        Value::Content(content) => Some(read(field, content)),
         Value::Str(s) => Some(s.clone()),
         // A package's dynamic element holds it in a part of its own.
-        Value::Array(_) => crate::eval::dynamic::moved(element, field).map(|c| c.plain_text()),
+        Value::Array(_) => crate::eval::dynamic::moved(element, field).map(|c| read(field, c)),
         _ => None,
     };
     text("label")
@@ -424,7 +436,11 @@ fn grow(area: &mut Option<Rect>, rect: Rect) {
 /// The glyphs of a run that come from the element, as one
 /// range: from the first to the last of them, a glyph of no instance of
 /// its own coming from `around`, the instance of the box around the run.
-fn own_glyphs(run: &GlyphRun, held: &HashSet<Location>, around: Location) -> Option<Range<usize>> {
+pub(super) fn own_glyphs(
+    run: &GlyphRun,
+    held: &HashSet<Location>,
+    around: Location,
+) -> Option<Range<usize>> {
     let own = |i: &usize| held.contains(&glyph_location(run, *i, around));
     let first = (0..run.glyphs.len()).find(own)?;
     let last = (0..run.glyphs.len()).rev().find(own)?;
@@ -432,7 +448,7 @@ fn own_glyphs(run: &GlyphRun, held: &HashSet<Location>, around: Location) -> Opt
 }
 
 /// The width of some of a run's glyphs.
-fn advance(run: &GlyphRun, glyphs: Range<usize>) -> Abs {
+pub(super) fn advance(run: &GlyphRun, glyphs: Range<usize>) -> Abs {
     run.glyphs[glyphs]
         .iter()
         .fold(Abs::zero(), |w, g| w + g.x_advance.at(run.size))
@@ -448,7 +464,8 @@ fn advance(run: &GlyphRun, glyphs: Range<usize>) -> Abs {
 /// fits the box. `step` is the step of slide `slide` (counted from 0) the
 /// fragment shows, whose `:step` rules hold under those of the states (from 1). Where an element
 /// shows other text than its defaults' (a stylesheet's `fallback`), or that
-/// text is set in more than one run, its text is left as laid out. What a
+/// text is set in more than one run, its text is left as laid out. A slider
+/// gets its track, with the thumb where its value stands (D-2027-1). What a
 /// generator drew of an element is drawn again for its view first, and a
 /// drawing of another element that the rules restyle with the look they
 /// give its primitives. What `visibility: hidden` hides in the states is
@@ -525,6 +542,13 @@ pub fn paint(
             if let Some(changed) = retext(base, &held, location, &old, &new, &shape) {
                 out = Some(changed);
             }
+        }
+    }
+    // The tracks of sliders, in the colours of their captions now.
+    for (site, view) in views {
+        let base = out.as_ref().unwrap_or(fragment);
+        if let Some(drawn) = track::draw(fragment, base, site, view) {
+            out = Some(drawn);
         }
     }
     // What the states hide and show.
@@ -634,10 +658,9 @@ fn relooked(
     if styled_groups.is_empty() {
         return Vec::new();
     }
-    let (Some(collected), Some(styled), Some(lines)) = (
+    let (Some(collected), Some(styled)) = (
         crate::text::collect_text(db, build).as_ref(),
         crate::pipeline::step_styled(db, build),
-        crate::layout::lines(db, build).as_ref(),
     ) else {
         return Vec::new();
     };
@@ -660,7 +683,7 @@ fn relooked(
             if looks.is_empty() || drawing.decorative || !drawing.states.is_empty() {
                 return None;
             }
-            let resolved = lines.maths.drawing(object.location)?;
+            let resolved = crate::layout::placed_drawing(db, build, object.location)?;
             let items = crate::layout::relook(drawing, resolved, &looks);
             Some((object.location, items))
         })
@@ -732,10 +755,7 @@ pub(super) fn drawn_for(
         .flat_map(|p| p.objects.iter())
         .find(|o| o.location == generated.location)
         .and_then(|o| o.drawing.as_deref())?;
-    let resolved = crate::layout::lines(db, build)
-        .as_ref()?
-        .maths
-        .drawing(generated.location)?;
+    let resolved = crate::layout::placed_drawing(db, build, generated.location)?;
     let mode = Some((build.variant(db).clone(), build.version(db).clone()));
     let body = match kept {
         true => {
@@ -960,8 +980,8 @@ fn texts(
         node.and_then(|node| crate::variants::select::keyword_of(&node.style, props, property))
     };
     Some((
-        plain_pieces(&old, element, &words, &format, &keyword, db, project),
-        plain_pieces(&new, element, &words, &format, &keyword, db, project),
+        plain_pieces(&old, element, &words, &format, &keyword, db, build),
+        plain_pieces(&new, element, &words, &format, &keyword, db, build),
         crate::text::case_of(value("text-transform")),
         lang,
     ))
@@ -1020,6 +1040,7 @@ fn shape(
             // The language decides only the case mappings here.
             lang: (case != folio_text::Case::AsWritten).then(|| lang.clone()),
             hyphenate: false,
+            anchor: false,
         }]),
     };
     let shaped = folio_text::shape(&paragraph);

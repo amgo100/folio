@@ -1,7 +1,9 @@
 //! The sources a build reads, found without styling or laying it out
 //! (`folio::sources_read`, #731), for `folio fmt`: the same `.fol` and
 //! `.fsty` files that checking the build reads, but for the overrides
-//! sheet, which the cascade reads.
+//! sheet, which the cascade reads, and for the sources of other builds,
+//! which a check of slides reads to see whether one of them shows the text
+//! outside the slides.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -10,10 +12,7 @@ use std::path::{Path, PathBuf};
 use folio::loader::Loader;
 use folio::{FileKind, FileRead, World};
 
-/// The corpus directory.
-fn corpus() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus")
-}
+use super::support::{self, corpus_dir as corpus, each_project, manifest};
 
 /// A corpus project, read by the loader as `folio fmt` reads it.
 fn project(dir: &Path) -> World {
@@ -30,36 +29,6 @@ fn sources(files: &[FileRead]) -> BTreeSet<String> {
         .filter(|f| matches!(f.kind, FileKind::Content | FileKind::Stylesheet))
         .map(|f| f.path.as_str().to_owned())
         .collect()
-}
-
-/// Runs `check` on each of `projects` on threads of their own, one per
-/// core, and fails with the first project's failure, in order, if any
-/// fails. The projects are independent, so this checks what checking them
-/// one after the other checks.
-fn each_project(projects: &[PathBuf], check: impl Fn(&Path) + Sync) {
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let failed = std::sync::Mutex::new(Vec::new());
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    std::thread::scope(|scope| {
-        for _ in 0..threads.min(projects.len()) {
-            scope.spawn(|| {
-                loop {
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(dir) = projects.get(i) else { break };
-                    if let Err(panic) =
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check(dir)))
-                    {
-                        failed.lock().unwrap().push((i, panic));
-                    }
-                }
-            });
-        }
-    });
-    let mut failed = failed.into_inner().unwrap();
-    failed.sort_by_key(|(i, _)| *i);
-    if let Some((_, panic)) = failed.into_iter().next() {
-        std::panic::resume_unwind(panic);
-    }
 }
 
 #[test]
@@ -79,8 +48,13 @@ fn every_corpus_build_reads_the_sources_its_check_reads() {
             .overrides_sheet
             .as_ref()
             .map(|sheet| sheet.v.as_str().to_owned());
-        for build in world.versioned_builds() {
-            let (files, diagnostics) = folio::sources_read(&world, &build).unwrap();
+        let builds = world.versioned_builds();
+        let read: Vec<_> = (builds.iter())
+            .map(|build| folio::sources_read(&world, build).unwrap())
+            .collect();
+        let any: BTreeSet<String> = read.iter().flat_map(|(f, _)| sources(f)).collect();
+        for (build, (files, diagnostics)) in builds.iter().zip(&read) {
+            let own = sources(files);
             let checked = folio::check_versioned(
                 &world,
                 build.target,
@@ -92,9 +66,15 @@ fn every_corpus_build_reads_the_sources_its_check_reads() {
             if let Some(sheet) = &overrides {
                 expected.remove(sheet);
             }
-            assert_eq!(sources(&files), expected, "{} {build:?}", dir.display());
+            // What the check reads beyond them are other builds' sources, and
+            // only for a build with slides.
+            let slides = folio::slides(&world, build.target, build.variant.as_ref());
+            if slides.unwrap().is_some() {
+                expected.retain(|file| own.contains(file) || !any.contains(file));
+            }
+            assert_eq!(own, expected, "{} {build:?}", dir.display());
             // Its diagnostics are among the check's.
-            for diagnostic in &diagnostics {
+            for diagnostic in diagnostics {
                 assert!(
                     checked.diagnostics.contains(diagnostic),
                     "{} {build:?}: {diagnostic:?}",
@@ -109,17 +89,19 @@ fn every_corpus_build_reads_the_sources_its_check_reads() {
 fn files_named_after_an_error_are_read_too() {
     // An include names its file literally, so the file is found from the
     // sources' text, even where an error stops the code that includes it.
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
-    let mut world = World::new(manifest).unwrap();
-    world
-        .set_source(
-            "main.fol",
-            "#include \"a.fol\"\n#{ nosuch(); include \"b.fol\" }\n",
-        )
-        .unwrap();
-    world.set_source("a.fol", "A\n").unwrap();
-    world.set_source("b.fol", "B\n").unwrap();
-    world.set_source("draft.fol", "C\n").unwrap();
+    let manifest = manifest!("");
+    let mut world = support::world(
+        manifest,
+        &[
+            (
+                "main.fol",
+                "#include \"a.fol\"\n#{ nosuch(); include \"b.fol\" }\n",
+            ),
+            ("a.fol", "A\n"),
+            ("b.fol", "B\n"),
+            ("draft.fol", "C\n"),
+        ],
+    );
     let build = world.versioned_builds().remove(0);
     let (files, diagnostics) = folio::sources_read(&world, &build).unwrap();
     let read: Vec<_> = sources(&files).into_iter().collect();

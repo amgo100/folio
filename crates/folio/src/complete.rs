@@ -7,14 +7,19 @@
 //!   lockfile binds it, unqualified (`callout`);
 //! - inside an element's call, where an argument starts, the names of the
 //!   fields not yet given, the element's own and the universal ones;
-//! - after `@`, the labels the project writes for its elements.
+//! - after `@`, the labels the project writes for its elements;
+//! - the project's switches after `switch.`, and variants and switches'
+//!   values in the strings of `#in-variant` and of comparisons (SPEC §6.1).
 //!
 //! In a stylesheet:
 //! - where a selector stands (outside a rule's block, or in an `@variant`
 //!   or `@target` block), element names as above, the names of parts
 //!   (slots and content fields) and `page`; after `#{`, labels;
+//! - in an `@variant` scope, here and in a scoped rule: variants,
+//!   switches and their values;
 //! - inside a rule's block, before a `:`, the properties the build knows,
 //!   a component's qualified and, as the lockfile binds it, unqualified;
+//! - in a slide layout, `align-areas` and, after its `:`, its keywords;
 //! - after a property's `:`, the keywords its type takes and the tokens
 //!   the project's stylesheets define (`$accent`).
 //!
@@ -26,6 +31,7 @@ use std::ops::Range;
 
 use ecow::{EcoString, eco_format};
 use folio_component::{Body, FieldType, PropertyType, QualifiedName, UNIVERSAL_FIELDS};
+use folio_core::pipeline::slides::{ALIGN_AREAS, ALIGN_AREAS_VALUES};
 use folio_syntax::{LinkedNode, Side, SyntaxKind, ast};
 
 use crate::World;
@@ -138,7 +144,20 @@ fn content(
             || leaf.parent().is_some_and(|p| p.kind() == SyntaxKind::Raw)
     });
     if quoted {
-        return None;
+        let leaf = root.leaf_at(byte, Side::Before)?;
+        return named_in_string(world, &leaf, typed, byte)
+            .or_else(|| scope(world, lead, typed, true));
+    }
+    if let Some(items) = scope(world, lead, typed, true) {
+        return Some(items);
+    }
+    // A switch a script reads: `switch.audience`.
+    if typed.starts_with("switch.")
+        && root
+            .leaf_at(byte, Side::Before)
+            .is_some_and(|leaf| leaf.kind() != SyntaxKind::Text)
+    {
+        return Some(switches(world, "switch.", "", typed));
     }
     if lead.ends_with('@') {
         return Some(labels(world, typed));
@@ -182,6 +201,111 @@ fn content(
     None
 }
 
+/// The project's switches whose names start with `typed`, each between
+/// `before` and `after`.
+fn switches(world: &World, before: &str, after: &str, typed: &str) -> Vec<Item> {
+    let names = world.manifest().switches.iter().map(|s| s.name.v.as_str());
+    names
+        .map(|name| (name, eco_format!("{before}{name}")))
+        .filter(|(_, label)| label.starts_with(typed))
+        .map(|(name, label)| Item {
+            insert: eco_format!("{label}{after}"),
+            label,
+            kind: ItemKind::Field,
+            detail: eco_format!(
+                "a switch: {}",
+                crate::switches::values(world, name).join(", ")
+            ),
+        })
+        .collect()
+}
+
+/// The project's variants whose names start with `typed`.
+fn variants(world: &World, typed: &str) -> Vec<Item> {
+    let names = world.manifest().variants.iter().map(|v| v.name.v.as_str());
+    names
+        .filter(|name| name.starts_with(typed))
+        .map(|name| Item {
+            label: name.into(),
+            insert: name.into(),
+            kind: ItemKind::Keyword,
+            detail: "a variant".into(),
+        })
+        .collect()
+}
+
+/// The values of a switch that start with `typed`.
+fn switch_values(world: &World, switch: &str, typed: &str) -> Vec<Item> {
+    crate::switches::values(world, switch)
+        .into_iter()
+        .filter(|value| value.starts_with(typed))
+        .map(|value| Item {
+            label: value.clone(),
+            insert: value,
+            kind: ItemKind::Keyword,
+            detail: eco_format!("a value of the switch `{switch}`"),
+        })
+        .collect()
+}
+
+/// Completion in an `@variant` scope (SPEC §6.1): variants, switches and
+/// their values. `content` for a scoped rule's, else a stylesheet's.
+fn scope(world: &World, lead: &str, typed: &str, content: bool) -> Option<Vec<Item>> {
+    use crate::switches::InScope;
+    Some(match crate::switches::in_scope(lead, content)? {
+        InScope::Variant => variants(world, typed),
+        InScope::Switch => switches(world, "", "=", typed),
+        InScope::Value(switch) => switch_values(world, &switch, typed),
+    })
+}
+
+/// Completion in a string that names a variant or a switch's value: an
+/// argument of `#in-variant` or `#except-variant`, or what a script compares
+/// `variant` or a switch with.
+fn named_in_string(
+    world: &World,
+    leaf: &LinkedNode<'_>,
+    typed: &str,
+    byte: usize,
+) -> Option<Vec<Item>> {
+    // After its closing quote, the string is complete.
+    let closed = |text: &str| text.len() > 1 && text.ends_with('"');
+    if leaf.kind() != SyntaxKind::Str || (byte == leaf.range().end && closed(leaf.leaf_text())) {
+        return None;
+    }
+    let mut at = leaf.parent()?.clone();
+    while matches!(at.kind(), SyntaxKind::Array | SyntaxKind::Parenthesized) {
+        at = at.parent()?.clone();
+    }
+    if let Some(binary) = at.cast::<ast::Binary<'_>>() {
+        return [binary.lhs(), binary.rhs()]
+            .into_iter()
+            .find_map(|side| match side {
+                ast::Expr::Ident(ident) if ident.get() == "variant" => Some(variants(world, typed)),
+                _ => crate::switches::read_by(side)
+                    .map(|switch| switch_values(world, &switch, typed)),
+            });
+    }
+    let field = at.cast::<ast::Named<'_>>().map(|n| n.name().get().clone());
+    let args = if field.is_some() {
+        at.parent()?.clone()
+    } else {
+        at
+    };
+    let call = args.parent()?.cast::<ast::FuncCall<'_>>()?;
+    let ast::Expr::Ident(callee) = call.callee() else {
+        return None;
+    };
+    let element = crate::definition::resolve_element(world, None, callee.get())?;
+    if !crate::switches::takes_switches(&element) {
+        return None;
+    }
+    Some(match field.as_deref() {
+        None | Some("variant" | "variants") => variants(world, typed),
+        Some(switch) => switch_values(world, switch, typed),
+    })
+}
+
 /// The fields of the call whose arguments are `args`, less those given
 /// already, that start with `typed`.
 fn fields(world: &World, args: &LinkedNode<'_>, typed: &str) -> Option<Vec<Item>> {
@@ -195,7 +319,7 @@ fn fields(world: &World, args: &LinkedNode<'_>, typed: &str) -> Option<Vec<Item>
         _ => return None,
     };
     let element = crate::definition::resolve_element(world, namespace.as_deref(), &name)?;
-    let schema = folio_core::model::schema(world.db(), world.project(), &element)?;
+    let schema = folio_core::model::editing_schema(world.db(), world.project(), &element)?;
     let given: Vec<EcoString> = args
         .children()
         .filter_map(|c| {
@@ -213,6 +337,8 @@ fn fields(world: &World, args: &LinkedNode<'_>, typed: &str) -> Option<Vec<Item>
     Some(
         own.chain(universal)
             .filter(|(name, _)| name.starts_with(typed) && !given.contains(name))
+            // A condition's switches are fields of their own.
+            .filter(|(name, _)| !(crate::switches::takes_switches(&element) && name == "switches"))
             .map(|(name, detail)| Item {
                 insert: eco_format!("{name}: "),
                 label: name,
@@ -228,9 +354,12 @@ fn stylesheet(world: &World, lead: &str, typed: &str) -> Option<Vec<Item>> {
     if lead.ends_with("#{") {
         return Some(labels(world, typed));
     }
+    if let Some(items) = scope(world, lead, typed, false) {
+        return Some(items);
+    }
     match block(lead) {
         Block::Selector => {
-            if lead.ends_with(['$', '#', '@', ':', '[']) {
+            if lead.ends_with(['$', '#', '@', ':', '[', '=', '"']) {
                 return None;
             }
             let mut items = elements(world, typed, false);
@@ -242,6 +371,21 @@ fn stylesheet(world: &World, lead: &str, typed: &str) -> Option<Vec<Item>> {
                 return None;
             }
             Some(properties(world, typed))
+        }
+        Block::Layout => {
+            if lead.ends_with(['$', '#', '@']) {
+                return None;
+            }
+            let item = Item {
+                label: ALIGN_AREAS.into(),
+                kind: ItemKind::Property,
+                detail: "where the areas that share a top stand, initially auto".into(),
+                insert: eco_format!("{ALIGN_AREAS}: "),
+            };
+            Some(match ALIGN_AREAS.starts_with(typed) {
+                true => vec![item],
+                false => Vec::new(),
+            })
         }
         Block::Slot => {
             if lead.ends_with(['$', '#', '@']) {
@@ -276,6 +420,8 @@ enum Block {
     Property,
     /// After the `:` of the property named.
     Value(EcoString),
+    /// In a slide layout, where an area or `align-areas` is declared.
+    Layout,
     /// In `@export theme { .. }`, where a theme slot is mapped.
     Slot,
     /// After a theme slot's `:`.
@@ -289,6 +435,8 @@ enum Block {
 enum Open {
     /// A rule's block of declarations.
     Rule,
+    /// A slide layout: declarations of areas, and their rules.
+    Layout,
     /// An at-rule's block of rules: `@variant`, `@target`.
     At,
     /// `@export theme`: declarations that map theme slots.
@@ -351,6 +499,11 @@ fn block(lead: &str) -> Block {
                         Open::Render
                     } else if head.starts_with("@export") {
                         Open::Export
+                    } else if head
+                        .strip_prefix("slide-layout")
+                        .is_some_and(|rest| rest.starts_with([' ', '\t', '\n', '"']))
+                    {
+                        Open::Layout
                     } else if head.starts_with('@') {
                         Open::At
                     } else {
@@ -374,7 +527,10 @@ fn block(lead: &str) -> Block {
         (Some(Open::Render), _) => Block::None,
         (Some(Open::Export), Some(_)) => Block::SlotValue,
         (Some(Open::Export), None) => Block::Slot,
-        (Some(Open::Rule), Some((property, _))) => Block::Value(property.trim().into()),
+        (Some(Open::Layout), None) => Block::Layout,
+        (Some(Open::Rule | Open::Layout), Some((property, _))) => {
+            Block::Value(property.trim().into())
+        }
         (Some(Open::Rule), None) => Block::Property,
     }
 }
@@ -493,12 +649,17 @@ pub(crate) fn elements(world: &World, typed: &str, calls: bool) -> Vec<Item> {
 }
 
 /// The parts selectors can name, starting with `typed`: the slots and
-/// content fields of the elements in use, and `page`.
+/// content fields of the elements in use, `page`, and the parts that hold
+/// an element's marker and its trailer (SPEC §5.1).
 fn parts(world: &World, typed: &str) -> Vec<Item> {
     let db = world.db();
     let project = world.project();
     let mut names: BTreeMap<EcoString, EcoString> = BTreeMap::new();
     names.insert("page".into(), "page master".into());
+    let marker = "an element's number or bullet";
+    names.insert(folio_core::style::MARKER_PART.into(), marker.into());
+    let trailer = "what an element's `trailer` sets";
+    names.insert(folio_core::style::TRAILER_PART.into(), trailer.into());
     let mut take = |schema: &folio_component::ElementSchema| {
         if let Body::Slots(slots) = &schema.body {
             for slot in slots {
@@ -584,6 +745,18 @@ pub(crate) fn property_detail(prop: &folio_core::style::Property) -> EcoString {
 
 /// The keywords a property's type takes, that start with `typed`.
 fn keywords(world: &World, property: &str, typed: &str) -> Vec<Item> {
+    if property == ALIGN_AREAS {
+        return ALIGN_AREAS_VALUES
+            .into_iter()
+            .filter(|word| word.starts_with(typed))
+            .map(|word| Item {
+                insert: word.into(),
+                label: word.into(),
+                kind: ItemKind::Keyword,
+                detail: eco_format!("a value of `{property}`"),
+            })
+            .collect();
+    }
     let Some(props) = registry(world) else {
         return Vec::new();
     };

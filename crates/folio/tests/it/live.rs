@@ -4,6 +4,8 @@
 
 use folio::{Diagnostic, Severity, Target, World};
 
+use super::support::diagnostics;
+
 const MANIFEST: &str = "[components]\nunits = {}\ninputs = {}\n\"@school/clock\" = { path = \"clock\" }\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
 
@@ -13,13 +15,6 @@ fn world(style: &str, text: &str) -> World {
     world.set_source("styles/main.fsty", style).unwrap();
     world.set_source("main.fol", text).unwrap();
     world
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
 }
 
 fn errors(world: &World) -> Vec<Diagnostic> {
@@ -202,6 +197,104 @@ fn a_regions_reserve_is_a_sizing_hint() {
         found.iter().all(|d| d.severity != Severity::Error),
         "{found:?}"
     );
+}
+
+/// The baseline of the first run that shows `word` on a page.
+fn on_page(page: &folio::Fragment, word: &str) -> Option<f64> {
+    fn walk(fragment: &folio::Fragment, y: f64, word: &str) -> Option<f64> {
+        fragment.items.iter().find_map(|(pos, item)| {
+            let y = y + pos.y.to_pt();
+            match item {
+                folio::FragmentItem::Group(group) => walk(group, y, word),
+                folio::FragmentItem::Text(run) if run.text.contains(word) => Some(y),
+                _ => None,
+            }
+        })
+    }
+    walk(page, 0.0, word)
+}
+
+/// The baseline of the first run that shows `word` on the first page.
+fn baseline(world: &World, word: &str) -> f64 {
+    let pages = folio::deck_pages(world, Target::Pdf, None)
+        .unwrap()
+        .unwrap();
+    on_page(&pages.pages[0].fragment, word).unwrap()
+}
+
+/// What follows a region stands below the height its `reserve` gives it,
+/// padding and borders included, so that a rendering at other values moves
+/// nothing (SPEC §10.6, #2027).
+#[test]
+fn a_region_keeps_its_reserved_height() {
+    let style = |extra: &str| {
+        format!(
+            "live {{ space-before: 0pt; space-after: 0pt; {extra} }}\nparagraph {{ space-before: 0pt; space-after: 0pt; }}\n"
+        )
+    };
+    let text = |reserve: &str| {
+        format!("#slide[\n  #toggle(\"t\")\n  #live({reserve}(t) => [Region])\n\n  After\n]\n")
+    };
+    let below = |style: &str, reserve: &str| {
+        let w = world(style, &text(reserve));
+        assert_eq!(errors(&w), []);
+        baseline(&w, "After") - baseline(&w, "Region")
+    };
+    let plain = style("");
+    let none = below(&plain, "");
+    let four = below(&plain, "reserve: (100%, 4cm), ");
+    let six = below(&plain, "reserve: (100%, 6cm), ");
+    assert!(four > none + 60.0, "{four} {none}");
+    let two = 2.0 / 2.54 * 72.0;
+    assert!((six - four - two).abs() < 1e-6, "{six} {four}");
+    // Its padding is part of its box: the text moves down in it, not what
+    // follows it.
+    let padded = below(&style("padding: 10pt;"), "reserve: (100%, 4cm), ");
+    assert!((four - padded - 10.0).abs() < 1.0, "{four} {padded}");
+    // A `min-height` that is more wins.
+    let taller = below(&style("min-height: 6cm;"), "reserve: (100%, 4cm), ");
+    assert!((taller - six).abs() < 1e-6, "{taller} {six}");
+}
+
+/// A step that restyles a region keeps the box its own style gives it.
+#[test]
+fn a_restyled_region_keeps_its_reserved_height() {
+    let text = "#slide[\n  #toggle(\"t\")\n  #live(reserve: (100%, 4cm), (t) => [Region])\n\n  \
+                After\n\n  #pause\n\n  Later\n]\n";
+    let after = |rule: &str| {
+        let compiled = world(&format!("live:step(2) {{ {rule} }}\n"), text);
+        assert_eq!(errors(&compiled), []);
+        let pages = folio::deck_pages(&compiled, Target::Pdf, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(pages.pages.len(), 2);
+        [0, 1].map(|page| on_page(&pages.pages[page].fragment, "After").unwrap())
+    };
+    for rule in ["min-height: 1cm;", "padding: 10pt;", "color: #ff0000;"] {
+        let [first, second] = after(rule);
+        assert!((first - second).abs() < 1e-6, "{rule} {first} {second}");
+    }
+}
+
+/// The least height the overflow check accepts holds the region: the box is
+/// no taller for the leading at its edges. The steps are half a point, and
+/// a gap less than that at the foot may close.
+#[test]
+fn the_least_reserve_that_fits_is_kept() {
+    let w = |tenths: u32| {
+        let tall = f64::from(tenths) / 10.0;
+        let text = format!(
+            "#slide[\n  #toggle(\"t\")\n  #live(reserve: (100%, {tall}pt), (t) => [Region\n\n  \
+             End])\n\n  After\n]\n"
+        );
+        world("", &text)
+    };
+    let fits = (200..900).step_by(5).find(|&t| errors(&w(t)).is_empty());
+    let least = fits.unwrap();
+    assert!(least > 200, "{least}");
+    let (at, more) = (w(least), w(least + 100));
+    let grown = baseline(&more, "After") - baseline(&at, "After");
+    assert!((10.0 - 1e-6..10.5).contains(&grown), "{least}: {grown}");
 }
 
 #[test]

@@ -6,7 +6,7 @@ members = ["crates/*"]
 exclude = ["third_party", "crates/folio-wasm"]
 
 [workspace.package]
-version = "0.0.0"
+version = "0.1.0-alpha.7"
 edition = "2024"
 # Minimum supported Rust version. Raise it only when a dependency needs it;
 # `scripts/check.sh` checks the workspace with exactly this toolchain.
@@ -101,8 +101,9 @@ lsp-types = "0.97.0"
 # PDF output (SPEC §11.1): tagging, PDF/UA, PDF/A and font subsetting.
 # Without the default `simple-text`, as Folio shapes text itself.
 # `raster-images` decodes PNG, WebP and GIF and passes JPEG through; `pdf`
-# embeds PDF figures as form XObjects.
-krilla = { version = "0.8.2", default-features = false, features = ["raster-images", "pdf"] }
+# embeds PDF figures as form XObjects; `rayon` compresses pages
+# on threads of their own (third_party/krilla/FOLIO.md).
+krilla = { version = "0.8.2", default-features = false, features = ["raster-images", "pdf", "rayon"] }
 # SVG figures as vector paths in PDF (SPEC §11.1), through `usvg`.
 krilla-svg = "0.8.1"
 # Images (SPEC §7.2, §11.1): SVG parsed and simplified (the version
@@ -155,7 +156,6 @@ serde_json = { version = "1.0.154", features = ["preserve_order"] }
 # Font parsing (fontations): maintained, and shared with the shaper and PDF
 # writer of SPEC §2.2.
 skrifa = "0.50.0"
-subsetter = "0.2.6"
 # Rasterisation of display lists (SPEC §12.2). No default features: `simd`
 # is off so that every platform draws the same pixels from the same scalar
 # float code (SPEC §2.4), and PNG goes through `png` directly.
@@ -247,6 +247,9 @@ krilla-svg = { path = "third_party/krilla-svg" }
 kurbo = { path = "third_party/kurbo" }
 moxcms = { path = "third_party/moxcms" }
 resvg = { path = "third_party/resvg" }
+roxmltree = { path = "third_party/roxmltree" }
+salsa = { path = "third_party/salsa" }
+simplecss = { path = "third_party/simplecss" }
 svgtypes = { path = "third_party/svgtypes" }
 tiny-skia = { path = "third_party/tiny-skia" }
 tiny-skia-path = { path = "third_party/tiny-skia-path" }

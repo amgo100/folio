@@ -40,23 +40,20 @@ figureGeneration = 0;
 
 // How many steps each slide has.
 let steps = [];
-// The slides received: { steps: [layout], pages: [count], lists: [[list]] }
-// by index.
+// The slides received: { steps: [layout], pages: [count], places: [[step,
+// part]], lists: [[list]] } by index.
 const slides = new Map();
 // Where the deck is, and whether the audience's screen is blank.
-let at = { slide: 0, step: 1 };
+let at = { slide: 0, step: 1, part: 0 };
 let blank = false;
-let socket = null;
 // Each slide's title and speaker notes, and the deck's sections.
 let outline = { slides: [], sections: [] };
 // The clock, which starts with the first move: the time it had counted
 // when it was last heard of, in
 // milliseconds, when that was, by `performance.now()`, and whether it runs.
 let clock = { elapsed: 0, since: 0, running: false };
-// Why a slide could not be laid out, and which: `{ slide, text }` or null.
-let failure = null;
 // The views of the slide shown, as the dynamic elements' session last
-// told of them: `{ slide, step, page, painted, list }` or null, `list`
+// told of them: `{ slide, step, part, page, painted, list }` or null, `list`
 // the step's page painted for them once it arrives. The current step
 // shows it as the audience view does, so that the presenter sees a
 // score's points and a slider's value (#1458); the next step keeps its
@@ -66,8 +63,7 @@ let runtime = null;
 // The painted page a place shows, which `listAt` (`nav.js`) prefers to the
 // step's layout, or null: only the current step shows one.
 function runtimeListAt(place) {
-  if (!runtime || !runtime.list || place.slide !== at.slide || place.step !== at.step) return null;
-  if (runtime.slide !== place.slide || runtime.step !== place.step) return null;
+  if (!runtime || !runtime.list || !samePlace(place, at) || !samePlace(runtime, place)) return null;
   return runtime.list;
 }
 
@@ -75,9 +71,9 @@ function runtimeListAt(place) {
 // it is the one the view has.
 function runtimeViews(message) {
   const same = runtime && runtime.list && message.page && runtime.painted === message.painted
-    && runtime.slide === message.slide && runtime.step === message.step;
+    && samePlace(runtime, message);
   runtime = {
-    slide: message.slide, step: message.step, page: !!message.page,
+    slide: message.slide, step: message.step, part: message.part, page: !!message.page,
     painted: message.painted, list: same ? runtime.list : null,
   };
   // Without a painted page, the step's layout shows the elements.
@@ -98,13 +94,13 @@ function runtimePage(data) {
   }
   if (decoded.kind !== "list") return;
   runtime.list = decoded.list;
-  if (s === at.slide && step === at.step) show();
+  if (samePlace(runtime, at)) show();
 }
 
 // The place after the current one, or null at the end of the deck.
 function nextPlace() {
   const next = forward(at);
-  return next.slide === at.slide && next.step === at.step ? null : next;
+  return samePlace(next, at) ? null : next;
 }
 
 // The scale at which a list fits a box.
@@ -170,11 +166,16 @@ function showPlace(next) {
   const title = slideTitle(at.slide);
   const total = stepsOf(at.slide);
   const step = total > 1 ? ` · step ${at.step} of ${total}` : "";
+  // A slide longer than its page: which page of it is on screen.
+  const pagesNow = (pagesAt(at) || []).length;
+  const page = pagesNow > 1 ? ` · page ${settled(at).part + 1} of ${pagesNow}` : "";
   placeEl.textContent = count
-    ? `Slide ${at.slide + 1} of ${count}${title ? `: ${title}` : ""}${step}`
+    ? `Slide ${at.slide + 1} of ${count}${title ? `: ${title}` : ""}${step}${page}`
     : "Connecting…";
   if (!next) nextLabel.textContent = "Next";
-  else if (next.slide === at.slide) nextLabel.textContent = `Next: step ${next.step} of ${total}`;
+  else if (next.slide === at.slide && next.step === at.step) {
+    nextLabel.textContent = `Next: page ${next.part + 1} of ${pagesNow}`;
+  } else if (next.slide === at.slide) nextLabel.textContent = `Next: step ${next.step} of ${total}`;
   else {
     const nextTitle = slideTitle(next.slide);
     nextLabel.textContent = `Next: slide ${next.slide + 1}${nextTitle ? `: ${nextTitle}` : ""}`;
@@ -228,7 +229,7 @@ function buildNavigator() {
       const heading = document.createElement("h3");
       heading.textContent = section.title || "Section";
       heading.style.paddingLeft = `${indent * 10}px`;
-      heading.addEventListener("click", () => go({ slide: section.first, step: 1 }));
+      heading.addEventListener("click", () => go({ slide: section.first, step: 1, part: 0 }));
       navEl.append(heading);
       list = null;
     }
@@ -243,7 +244,7 @@ function buildNavigator() {
     const title = slideTitle(i);
     button.textContent = `${i + 1}. ${title || `Slide ${i + 1}`}`;
     button.title = button.textContent;
-    button.addEventListener("click", () => go({ slide: i, step: 1 }));
+    button.addEventListener("click", () => go({ slide: i, step: 1, part: 0 }));
     item.append(button);
     list.append(item);
     navButtons.push(button);
@@ -281,6 +282,7 @@ function report(exact) {
   window.folioPresenter({
     slide: at.slide,
     step: at.step,
+    part: at.part,
     next,
     nextShown: !!nextPage.list && nextPage.current,
     // The number of the painted page the current step shows, or null
@@ -324,13 +326,12 @@ q("clock-reset").addEventListener("click", () => send({ type: "clock", action: "
 // Moving.
 
 function go(place) {
-  const slide = Math.max(0, Math.min(steps.length - 1, place.slide));
-  const step = Math.max(1, Math.min(stepsOf(slide), place.step));
-  if (slide === at.slide && step === at.step) return;
-  const moved = slide !== at.slide;
-  at = { slide, step };
+  const to = settled(place);
+  if (samePlace(to, at)) return;
+  const moved = to.slide !== at.slide;
+  at = to;
   show();
-  send({ type: "go", slide, step });
+  send({ type: "go", ...to });
   if (moved) warm();
 }
 
@@ -345,34 +346,79 @@ blankButton.addEventListener("click", () => setBlank(!blank));
 // present` runs dynamic elements (#1303).
 q("start").addEventListener("click", () => send({ type: "start" }));
 
+// How long the presenter is warned of an update that came late.
+const LATE_WARNING = 10000;
+// The counts of the last `views` and its slide (`null` before the first:
+// what was missed before this view opened is no news), and the timers of
+// the warnings that they went up, 0 for one that is not shown.
+let counted = null;
+const warned = { cut: 0, missed: 0 };
+
+function warnFor(what) {
+  clearTimeout(warned[what]);
+  warned[what] = setTimeout(() => {
+    warned[what] = 0;
+    showWarning();
+  }, LATE_WARNING);
+}
+
+// Takes the counts of late updates and of elements that were stopped
+// setting each other off (SPEC §10.5): one that went up is warned of for a
+// while, a late update only as long as its slide is shown.
+function countLate(views) {
+  const now = { slide: views.slide, missed: views.missed || 0, cut: views.cut || 0 };
+  const was = counted || now;
+  counted = now;
+  if (now.slide !== was.slide) {
+    clearTimeout(warned.missed);
+    warned.missed = 0;
+  }
+  if (now.missed > was.missed) warnFor("missed");
+  if (now.cut > was.cut) warnFor("cut");
+}
+
+// What the presenter is warned of in the slide shown, the worst first.
+function warningOf(views) {
+  // A live region rendered taller than its reserved box, which the
+  // overflow check missed: the audience sees it clipped (SPEC §10.6).
+  const clipped = (views.regions || []).find((r) => r.overflow != null);
+  if (clipped) {
+    const cm = (pt) => (pt / 72 * 2.54).toFixed(1);
+    return `A live region is clipped: it is ${cm(clipped.overflow)} cm tall, ` +
+      `its box ${cm(clipped.rect[3])} cm`;
+  }
+  // An element whose package could not answer an event shows what it did
+  // before it (SPEC §10.5).
+  const stuck = (views.elements || []).find((e) => e.problem);
+  if (stuck) return stuck.problem;
+  // The elements may stand on another slide, where they go on.
+  if (warned.cut) return "Elements that set each other off without an end were stopped";
+  return warned.missed ? "This slide is slow: what changes on it may come late" : "";
+}
+
+let lastViews = {};
+
+function showWarning() {
+  const text = warningOf(lastViews);
+  const warning = q("overflow");
+  // The same words are not set again: a screen reader says them once.
+  warning.hidden = !text;
+  if (warning.textContent !== text) warning.textContent = text;
+}
+
 // Shows the start and pause buttons while the slide shown has dynamic
 // elements: Start while some wait for the start key, Pause or Resume as
-// the presenter left the slide.
+// the presenter left the slide, while there is something to pause.
 function showRuntime(views) {
   const elements = (views.elements || []).length > 0;
   q("start").hidden = !elements;
   q("pause").hidden = !elements;
   q("start").disabled = !views.waiting;
+  q("pause").disabled = !views.pausable;
   q("pause").textContent = views.paused ? "Resume" : "Pause";
-  // A live region rendered taller than its reserved box, which the
-  // overflow check missed: the audience sees it clipped (SPEC §10.6).
-  const clipped = (views.regions || []).filter((r) => r.overflow != null);
-  const warning = q("overflow");
-  warning.hidden = clipped.length === 0;
-  if (clipped.length > 0) {
-    const cm = (pt) => (pt / 72 * 2.54).toFixed(1);
-    const r = clipped[0];
-    warning.textContent = `A live region is clipped: it is ${cm(r.overflow)} cm tall, ` +
-      `its box ${cm(r.rect[3])} cm`;
-    return;
-  }
-  // An element whose package could not answer an event shows what it did
-  // before it (SPEC §10.5).
-  const stuck = (views.elements || []).find((e) => e.problem);
-  if (stuck) {
-    warning.hidden = false;
-    warning.textContent = stuck.problem;
-  }
+  lastViews = views;
+  countLate(views);
+  showWarning();
 }
 q("pause").addEventListener("click", () => send({ type: "pause" }));
 
@@ -382,21 +428,6 @@ document.addEventListener("click", (event) => {
   const button = event.target instanceof Element ? event.target.closest("button") : null;
   if (button && event.detail > 0) button.blur();
 });
-
-// The number of this window's last message, and that of its last message
-// that moved the place shown: a state that acknowledges less than that has
-// been overtaken by the window's later message.
-let seq = 0;
-let placeSeq = 0;
-
-// Sends a message, numbered; returns whether it was sent.
-function send(message) {
-  if (!socket || socket.readyState !== WebSocket.OPEN) return false;
-  seq += 1;
-  if (movesPlace(message)) placeSeq = seq;
-  socket.send(JSON.stringify({ ...message, seq }));
-  return true;
-}
 
 // A slide number typed before Enter.
 let typed = "";
@@ -414,7 +445,7 @@ window.addEventListener("keydown", (event) => {
   }
   const move = keyMove(key, at);
   if (key === "Enter" && typed) {
-    go({ slide: Number(typed) - 1, step: 1 });
+    go({ slide: Number(typed) - 1, step: 1, part: 0 });
   } else if (move) {
     go(move);
   } else if (key === "b" || key === "B" || key === ".") {
@@ -436,31 +467,32 @@ window.addEventListener("resize", () => {
 // ---------------------------------------------------------------------
 // The websocket.
 
-function connect() {
-  const ws = new WebSocket(`ws://${location.host}/ws?token=${encodeURIComponent(token)}`);
-  ws.binaryType = "arraybuffer";
-  socket = ws;
-  ws.onmessage = (event) => {
-    if (typeof event.data !== "string") {
-      // A step's page painted for its dynamic elements.
-      if (event.data.byteLength >= 12 && new DataView(event.data).getUint32(4, true) === 0xffffffff) {
-        runtimePage(event.data);
-        return;
-      }
-      const s = receivePage(event.data);
-      if (s < 0) return;
-      const next = nextPlace();
-      if (s === at.slide || (next && s === next.slide)) show();
-      warm();
-      return;
-    }
-    const message = JSON.parse(event.data);
-    if (message.type === "deck") {
-      steps = message.steps || [];
-      // Without a number, so that it is no change of this window's.
-      ws.send(JSON.stringify({ type: "presenter" }));
-      buildNavigator();
-    } else if (message.type === "notes") {
+// What this view makes of the server's messages (`connect` in `nav.js`).
+const view = {
+  opened() {},
+  closed() {
+    placeEl.textContent = "Disconnected: is `folio present` still running?";
+  },
+  deck() {
+    // Without a number, so that it is no change of this window's.
+    socket.send(JSON.stringify({ type: "presenter" }));
+    buildNavigator();
+  },
+  state(message) {
+    at = settled(message);
+    blank = message.blank;
+    show();
+  },
+  arrived(slide) {
+    const next = nextPlace();
+    if (slide === at.slide || (next && slide === next.slide)) show();
+  },
+  // A step's page painted for its dynamic elements.
+  painted: runtimePage,
+  // It draws no animations, and asks for none.
+  frame() {},
+  message(message) {
+    if (message.type === "notes") {
       outline = { slides: message.slides || [], sections: message.sections || [] };
       notesShown = null;
       buildNavigator();
@@ -468,48 +500,15 @@ function connect() {
     } else if (message.type === "clock") {
       clock = { elapsed: message.elapsed, since: performance.now(), running: message.running };
       showClock();
-    } else if (message.type === "slide") {
-      const incoming = {
-        steps: message.steps, pages: message.pages,
-        lists: message.pages.map((n) => new Array(n).fill(null)),
-        left: message.pages.reduce((a, b) => a + b, 0), complete: false,
-        // What `effects.js` plays on its step changes and as it is entered.
-        effects: message.effects || null,
-      };
-      slides.set(message.slide, incoming);
-      warmed.delete(message.slide);
-      if (incoming.left === 0) incoming.complete = true;
     } else if (message.type === "views") {
       // The slide shown has dynamic elements: the start and pause keys
       // reach them, and the current step shows their views.
       showRuntime(message);
       runtimeViews(message);
-    } else if (message.type === "state") {
-      if ((message.ack || 0) < placeSeq) return;
-      failure = message.error
-        ? {
-          slide: message.slide,
-          text: `Cannot lay out slide ${message.slide + 1}: ${message.error}. Moving to it again tries again.`,
-        }
-        : null;
-      at = { slide: message.slide, step: message.step };
-      blank = message.blank;
-      show();
-      warm();
     }
-  };
-  ws.onopen = () => {
-    // A connection numbers its messages from 1 again, before it sends any.
-    seq = 0;
-    placeSeq = 0;
-  };
-  ws.onclose = () => {
-    socket = null;
-    placeEl.textContent = "Disconnected: is `folio present` still running?";
-    setTimeout(connect, 1000);
-  };
-}
+  },
+};
 
 showClock();
 // Once `effects.js`, loaded after this one, has run, as in `present.js`.
-document.addEventListener("DOMContentLoaded", connect);
+document.addEventListener("DOMContentLoaded", () => connect(view));

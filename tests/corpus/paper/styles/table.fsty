@@ -1,7 +1,9 @@
 // The mark scheme as a table (SPEC §13.1): a row for each question and
 // part that holds answers, its stem left out.
 question, part { template: markscheme-table; show-only: answer mark markscheme-note part; }
-question:has(part), part:has(part) { template: none; }
+question:has(part) { template: none; }
+// Its number stands in the line of the first row, with no gutter in Word.
+part:has(part) { template: none; marker-position: inside; }
 answer { display: block; rule-lines: none; }
 mark { display: inline; template: badge; }
 markscheme-note { display: block; font-style: italic; }

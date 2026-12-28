@@ -46,14 +46,17 @@ export class FolioLocalFormattingElement extends PanelElement<LocalFormatting> {
     body.append(el("div", "heading", `Local formatting: ${model.element}`),
       el("div", "muted", "Tracked overrides on this element only."));
 
-    const button = (key: string, label: string, title: string, run: () => unknown, pressed: boolean, cls?: string) => {
+    // A button pressed stays until its click though the panel moves on
+    // (`PressGate`): it acts on the element it was drawn for.
+    const forShown = model.forShown();
+    const button = (key: string, label: string, title: string, run: () => Promise<boolean>, pressed: boolean, cls?: string) => {
       const b = el("button", cls, label);
       b.type = "button";
       b.title = title;
       b.setAttribute("aria-label", title);
       b.dataset.key = key;
       b.setAttribute("aria-pressed", String(pressed));
-      b.addEventListener("click", () => void run());
+      b.addEventListener("click", () => void forShown(run));
       return b;
     };
     const field = (key: string, value: string, label: string, onSet: (value: string | null) => void) => {
@@ -88,12 +91,12 @@ export class FolioLocalFormattingElement extends PanelElement<LocalFormatting> {
     const own = (property: string) => model.overrides.some((o) => o.property === property);
     const colour = el("input");
     colour.type = "color";
-    colour.dataset.key = "colour";
+    colour.dataset.key = `colour:${model.key}`;
     colour.value = hexColour(model.colour);
     colour.setAttribute("aria-label", "Text colour");
     colour.addEventListener("change", () => void model.setColour(colour.value));
     controls.append(colour,
-      field("size", own("font-size") ? model.size ?? "" : "", "Font size", (v) => void model.setSize(v)));
+      field(`size:${model.key}`, own("font-size") ? model.size ?? "" : "", "Font size", (v) => void model.setSize(v)));
     for (const align of ALIGNMENTS) {
       const label = align === "start" ? "Start" : align === "center" ? "Centre" : "End";
       controls.append(button(`align:${align}`, label, `Align: ${label.toLowerCase()}`,
@@ -111,7 +114,7 @@ export class FolioLocalFormattingElement extends PanelElement<LocalFormatting> {
       remove.type = "button";
       remove.dataset.key = `remove:${o.property}`;
       remove.setAttribute("aria-label", `Remove ${o.property}`);
-      remove.addEventListener("click", () => void model.remove(o.property));
+      remove.addEventListener("click", () => void forShown(() => model.remove(o.property)));
       row.append(el("span", undefined, o.property), el("code", undefined, o.text ?? o.value), remove);
       list.append(row);
     }
@@ -120,11 +123,11 @@ export class FolioLocalFormattingElement extends PanelElement<LocalFormatting> {
       promote.type = "button";
       promote.dataset.key = "promote";
       promote.title = "Moves these overrides into the element's id rule in the overrides sheet";
-      promote.addEventListener("click", () => void model.promote());
+      promote.addEventListener("click", () => void forShown(() => model.promote()));
       const clear = el("button", undefined, "Clear all");
       clear.type = "button";
       clear.dataset.key = "clear";
-      clear.addEventListener("click", () => void model.clear());
+      clear.addEventListener("click", () => void forShown(() => model.clear()));
       list.append(promote, clear);
     }
     body.append(list);

@@ -2,12 +2,14 @@
 
 mod blocks;
 mod buffer;
+mod fragment;
 mod graphic;
 mod labels;
 mod markup;
 mod math;
 mod operations;
 mod roundtrip;
+mod selection;
 mod table;
 
 use std::num::NonZeroU16;
@@ -47,7 +49,21 @@ pub fn schemas() -> Vec<ElementSchema> {
     )]);
     figure.positional = EcoVec::from([name("body"), name("caption")]);
     figure.body = Body::Content(ContentKind::Blocks);
-    vec![question, part, term, image, figure]
+    // As a project with the switch `audience` has it.
+    let mut in_variant = ElementSchema::new(name("in-variant"), ElementKind::Inline);
+    in_variant.fields = EcoVec::from([
+        FieldDecl::required(name("variant"), FieldType::Str),
+        FieldDecl::with_default(
+            name("audience"),
+            FieldType::Choice(EcoVec::from(["student".into(), "teacher".into()])),
+            Value::None,
+        ),
+    ]);
+    in_variant.positional = EcoVec::from([name("variant"), name("body")]);
+    in_variant.body = Body::Content(ContentKind::Inline);
+    let mut footnote = ElementSchema::new(name("footnote"), ElementKind::Note);
+    footnote.body = Body::Content(ContentKind::Blocks);
+    vec![question, part, term, image, figure, in_variant, footnote]
 }
 
 /// A content buffer opened with a text.

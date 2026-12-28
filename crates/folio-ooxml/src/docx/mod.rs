@@ -46,16 +46,18 @@ pub use body::{Block, Inline, Paragraph, Run};
 pub use comments::{Comment, CommentRun};
 pub use dotx::{DocxTemplate, Dotx, DotxError, read_dotx};
 pub use fields::{Field, Mark};
-pub use notes::{Footnote, NoteFormat, NoteMark, NoteNumbering, Restart};
+pub use notes::{Footnote, NoteFormat, NoteMark, NoteNumbering, NoteSeparator, Restart};
 pub use numbering::{
     AbstractList, Instance, Level, NumFormat, NumRef, Numbering, Suffix, paragraphs_mut,
 };
-pub use sections::{Columns, HeaderFooter, PageSetup, Section, SectionStart};
-pub use styles::{
-    Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, LineHeight, ParagraphBorders,
-    ParagraphFormat, ParagraphStyle, RunFormat, VertAlign,
+pub use sections::{
+    Columns, HeaderFooter, PageNumberFormat, PageNumbering, PageSetup, Section, SectionStart,
 };
-pub use tables::{Cell, CellAlign, Row, RowMerge, Table, TableStyle};
+pub use styles::{
+    Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, HeaderStops, LineHeight,
+    ParagraphBorders, ParagraphFormat, ParagraphStyle, Rule, RunFormat, VertAlign,
+};
+pub use tables::{Cell, CellAlign, Row, RowMerge, Table, TableStyle, TableWidth};
 
 use crate::archive::ZipOptions;
 use crate::deck::Metadata;
@@ -131,6 +133,8 @@ pub struct Docx {
     /// How Word numbers its footnotes, for the whole document; each
     /// section says it again ([`Section::footnotes`]).
     pub footnote_numbering: NoteNumbering,
+    /// The line above the footnotes of a page.
+    pub footnote_separator: NoteSeparator,
     /// Its comments, which marks in the body place by id (SPEC §12.5),
     /// replies after the comments they reply to.
     pub comments: Vec<Comment>,
@@ -185,6 +189,7 @@ impl Default for Docx {
             fonts: Vec::new(),
             footnotes: Vec::new(),
             footnote_numbering: NoteNumbering::default(),
+            footnote_separator: NoteSeparator::default(),
             comments: Vec::new(),
         }
     }
@@ -233,14 +238,7 @@ impl Docx {
         let mut pkg = Package::new();
         let document = pkg.add_part(DOCUMENT, content_type::DOCX_DOCUMENT, Vec::new())?;
         pkg.relate_package(rel_type::OFFICE_DOCUMENT, document);
-        if self.metadata.title.is_some() || self.metadata.subject.is_some() {
-            let core = pkg.add_part(
-                "/docProps/core.xml",
-                content_type::CORE_PROPERTIES,
-                self.core_xml(),
-            )?;
-            pkg.relate_package(rel_type::CORE_PROPERTIES, core);
-        }
+        self.metadata.write(&mut pkg)?;
         let mut used: Vec<String> = Vec::new();
         // The styles of paragraphs that name a list themselves, or that Enter
         // repeats.
@@ -294,29 +292,33 @@ impl Docx {
             ),
         )?;
         pkg.relate(document, rel_type::SETTINGS, settings);
-        let theme_xml = match template {
-            Some((template, _)) => dotx::theme_xml(template, &self.theme),
-            None => self.theme.to_xml(),
-        };
-        let theme = pkg.add_part("/word/theme/theme1.xml", content_type::THEME, theme_xml)?;
-        pkg.relate(document, rel_type::THEME, theme);
+        let mut copied = dotx::Copied::default();
         match template {
             Some((template, _)) => {
-                dotx::add_numbering(&mut pkg, document, template, &self.numbering)?;
+                dotx::add_theme(&mut pkg, document, template, &self.theme, &mut copied)?;
+                dotx::add_numbering(&mut pkg, document, template, &self.numbering, &mut copied)?;
             }
-            None if !self.numbering.is_empty() => {
-                let id = pkg.add_part(
-                    "/word/numbering.xml",
-                    dotx::NUMBERING,
-                    self.numbering.to_xml(),
+            None => {
+                let theme = pkg.add_part(
+                    "/word/theme/theme1.xml",
+                    content_type::THEME,
+                    self.theme.to_xml(),
                 )?;
-                pkg.relate(document, dotx::NUMBERING_REL, id);
+                pkg.relate(document, rel_type::THEME, theme);
+                if !self.numbering.is_empty() {
+                    let id = pkg.add_part(
+                        "/word/numbering.xml",
+                        dotx::NUMBERING,
+                        self.numbering.to_xml(),
+                    )?;
+                    pkg.relate(document, dotx::NUMBERING_REL, id);
+                }
             }
-            None => {}
         }
 
         let mut log = ProvenanceLog::new();
-        let body = self.document(&mut pkg, document, &mut log, template.map(|(t, _)| t))?;
+        let template = template.map(|(t, _)| t);
+        let body = self.document(&mut pkg, document, &mut log, template, &mut copied)?;
         pkg.set_data(document, body);
 
         for direct in &self.direct {
@@ -360,6 +362,7 @@ impl Docx {
         document: PartId,
         log: &mut ProvenanceLog,
         template: Option<&DocxTemplate>,
+        copied: &mut dotx::Copied,
     ) -> Result<Vec<u8>, Error> {
         let sections = &self.kept_sections()[..];
         let mut media = Media::new("/word/media");
@@ -376,7 +379,8 @@ impl Docx {
         // The template's headers and footers, where the sections have none.
         let furniture = match template {
             Some(template) => {
-                dotx::add_furniture(pkg, document, template, sections, self.even_and_odd)?
+                let even_and_odd = self.even_and_odd;
+                dotx::add_furniture(pkg, document, template, sections, even_and_odd, copied)?
             }
             None => Vec::new(),
         };
@@ -385,6 +389,11 @@ impl Docx {
             (1..sections.len())
                 .find(|&s| sections[s].from == block + 1)
                 .map(|s| s - 1)
+        };
+        // The empty section after each block, if any.
+        let empty = |block: usize| {
+            (1..sections.len() - 1)
+                .find(|&s| sections[s].from == block + 1 && sections[s + 1].from == block + 1)
         };
         let mut w = XmlWriter::new();
         w.start(
@@ -412,6 +421,8 @@ impl Docx {
                 log,
                 paragraph: 0,
                 ends: &ends,
+                empty: &empty,
+                section: &|w, index| dotx::write_section(w, sections, index, &refs, &furniture),
                 ending: &|w, paragraph, section| {
                     dotx::write_ending_paragraph_props(
                         w, paragraph, sections, section, &refs, &furniture,
@@ -422,7 +433,7 @@ impl Docx {
         // A last section that ends a set of columns holds an empty
         // paragraph, a twentieth of a point tall ([`Docx::kept_sections`]).
         if sections.len() > 1 && sections[sections.len() - 1].from >= self.body.len() {
-            body::write_empty_paragraph(&mut w);
+            body::write_empty_paragraph(&mut w, |_| {});
         }
         dotx::write_section(&mut w, sections, sections.len() - 1, &refs, &furniture);
         w.end("w:body");
@@ -432,6 +443,7 @@ impl Docx {
             pkg,
             document,
             &self.footnotes,
+            &self.footnote_separator,
             &mut media,
             &mut drawing_id,
             log,
@@ -442,11 +454,15 @@ impl Docx {
 
     /// The sections that hold blocks: each other section starts at a block
     /// after the one before it starts, one that would hold none giving way
-    /// to the next. One section of [`Docx::page`] where there are none.
+    /// to the next, unless it is there to balance a set of columns before
+    /// a section on a new page ([`Section::balances`]), when it holds an
+    /// empty paragraph. One section of [`Docx::page`] where there are none.
     pub fn kept_sections(&self) -> Vec<Section> {
         let blocks = self.body.len();
         let mut kept: Vec<Section> = Vec::new();
         for section in &self.sections {
+            let ends_columns = matches!(kept.as_slice(), [.., set, last]
+                if last.balances && last.columns.is_none() && set.columns.is_some());
             match kept.last_mut() {
                 None => kept.push(Section {
                     from: 0,
@@ -466,6 +482,15 @@ impl Docx {
                         });
                     }
                 }
+                // Nor does one that ends a set of columns before a section
+                // on a new page, for the same reason.
+                Some(last)
+                    if section.from <= last.from
+                        && section.start != SectionStart::Continuous
+                        && ends_columns =>
+                {
+                    kept.push(section.clone());
+                }
                 // The section before it holds nothing: it takes its place.
                 Some(last) if section.from <= last.from => {
                     let first = last.from == 0;
@@ -474,6 +499,12 @@ impl Docx {
                         start: if first { last.start } else { section.start },
                         ..section.clone()
                     };
+                    // Its pages start at the number the empty one's did.
+                    if taken.numbering.start.is_none()
+                        && taken.numbering.format == last.numbering.format
+                    {
+                        taken.numbering.start = last.numbering.start;
+                    }
                     // The document's first page keeps its own header and
                     // footer.
                     if first && last.title_page {
@@ -490,29 +521,6 @@ impl Docx {
             kept.push(Section::new(self.page));
         }
         kept
-    }
-
-    /// The core properties: the title and subject, and no date.
-    fn core_xml(&self) -> Vec<u8> {
-        let mut w = XmlWriter::new();
-        w.start(
-            "cp:coreProperties",
-            &[
-                (
-                    "xmlns:cp",
-                    "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
-                ),
-                ("xmlns:dc", "http://purl.org/dc/elements/1.1/"),
-            ],
-        );
-        if let Some(title) = &self.metadata.title {
-            w.text_element("dc:title", &[], title);
-        }
-        if let Some(subject) = &self.metadata.subject {
-            w.text_element("dc:subject", &[], subject);
-        }
-        w.end("cp:coreProperties");
-        w.finish()
     }
 }
 

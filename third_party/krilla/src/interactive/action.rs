@@ -35,7 +35,10 @@ impl Action {
             }
             Action::Goto(dest) => {
                 let dest_entry = action.action_type(ActionType::GoTo).insert(Name(b"D"));
-                dest.serialize(sc, dest_entry)
+                dest.serialize(sc, dest_entry)?;
+                dest.xyz().serialize_structure(sc, &mut action);
+
+                Ok(())
             }
         }
     }

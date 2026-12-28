@@ -57,7 +57,7 @@ fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
 }
 
 const MANIFEST: &str =
-    "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.7\"\n";
 
 /// The digests the determinism check recorded, in the format of
 /// `sha256sum`, project after project. Every corpus project has a file of
@@ -402,6 +402,7 @@ fn builds_the_chosen_variants_into_the_manifest_path() {
 fn office_project() -> tempfile::TempDir {
     let manifest = format!(
         "{MANIFEST}styles = [\"styles/main.fsty\"]\n\n\
+         [output]\noffice = \"match-pdf\"\n\n\
          [variants.notes]\ntargets = [\"pdf\", \"docx\", \"pptx\"]\n"
     );
     project(&[
@@ -738,7 +739,7 @@ fn presents_nothing_without_slides() {
     assert!(output.status.success());
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim(),
-        format!("folio {}", folio::VERSION)
+        format!("folio {}", folio::version_with_commit())
     );
 }
 
@@ -1577,6 +1578,34 @@ fn strict_a11y_requires_alt_text() {
     assert!(output.status.success(), "{}", stderr(&output));
 }
 
+/// `[output] office` and `--office` (SPEC §11.5, D-2031-1): the
+/// variant's own mode wins over the project's and the flag over both.
+#[test]
+fn office_mode_is_chosen_by_manifest_and_flag() {
+    let manifest = format!(
+        "{MANIFEST}\n[output]\noffice = \"editable\"\n\n[variants.paper]\ntargets = [\"docx\"]\n\n\
+         [variants.slides]\ntargets = [\"pptx\"]\noffice = \"match-pdf\"\n"
+    );
+    let dir = project(&[("folio.toml", &manifest), ("main.fol", "Text.\n")]);
+    let run = |args: &[&str]| {
+        let output = folio(dir.path(), args);
+        assert!(output.status.success(), "{}", stderr(&output));
+        ["out/main-paper.docx", "out/main-slides.pptx"]
+            .map(|f| fs::read(dir.path().join(f)).unwrap())
+    };
+    // The paper takes the project's mode, the slides their own.
+    let [paper, slides] = run(&["build"]);
+    // The flag replaces both.
+    let [matching, same] = run(&["build", "--office", "match-pdf"]);
+    assert_ne!(matching, paper);
+    assert_eq!(same, slides);
+    let [same, editable] = run(&["build", "--office", "editable"]);
+    assert_eq!(same, paper);
+    assert_ne!(editable, slides);
+    let output = folio(dir.path(), &["build", "--office", "pretty"]);
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+}
+
 /// `--comments` (SPEC §12.5): the remarks in the sources go into the
 /// Word file as Word comments; without the flag they do not.
 #[test]
@@ -1660,6 +1689,7 @@ fn report_export_lists_a_deck_s_animation_coverage() {
             "motions": 0,
             "flipbooks": 0,
             "timed": 0,
+            "interactive": 0,
             "frame_slides": 0,
             "samples": 0,
             "transition": "Fade",
@@ -1675,4 +1705,100 @@ fn report_export_lists_a_deck_s_animation_coverage() {
     assert_eq!(export["coverage"]["powerpoint_slides"], 2);
     assert_eq!(export["coverage"]["effects"], 1);
     assert_eq!(export["coverage"]["transitions"], 2);
+}
+
+/// Two lessons that include the same activity, which has an image.
+fn lessons() -> tempfile::TempDir {
+    let lesson = |title: &str| format!("= {title}\n\n#include \"/activities/ramp.fol\"\n");
+    project(&[
+        (
+            "folio.toml",
+            &MANIFEST.replace("main.fol", "lessons/energy/slides.fol"),
+        ),
+        ("lessons/energy/slides.fol", &lesson("Energy")),
+        ("lessons/forces/slides.fol", &lesson("Forces")),
+        (
+            "activities/ramp.fol",
+            "Release the trolley.\n\n#image(\"ramp.svg\", alt: \"A ramp\", width: 20%)\n",
+        ),
+        (
+            "activities/ramp.svg",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\">\
+             <path d=\"M0 20L40 20L40 0Z\"/></svg>",
+        ),
+    ])
+}
+
+/// One project holds several documents, and `--entry` chooses the one to
+/// build, each to a file of its own, with `folio.toml` as it is (#2097).
+#[test]
+fn builds_the_document_chosen_by_entry() {
+    let dir = lessons();
+    let root = dir.path();
+    let manifest = fs::read(root.join("folio.toml")).unwrap();
+    let forces = "lessons/forces/slides.fol";
+    let run = |dir: &Path, args: &[&str]| {
+        let output = folio(dir, args);
+        assert!(output.status.success(), "{}", stderr(&output));
+        stderr(&output)
+    };
+    assert!(run(root, &["build"]).ends_with("wrote out/lessons/energy/slides.pdf\n"));
+    let energy = fs::read(root.join("out/lessons/energy/slides.pdf")).unwrap();
+    let wrote = run(root, &["build", "--entry", forces]);
+    assert!(wrote.ends_with("wrote out/lessons/forces/slides.pdf\n"));
+    let read = |path: &str| fs::read(root.join(path)).unwrap();
+    assert_eq!(read("out/lessons/energy/slides.pdf"), energy);
+    assert_ne!(read("out/lessons/forces/slides.pdf"), energy);
+    assert_eq!(read("folio.toml"), manifest);
+
+    // A path from the current directory names the file too, before one of
+    // the same name at the top of the project.
+    fs::write(root.join("slides.fol"), "= Top\n").unwrap();
+    fs::remove_dir_all(root.join("out")).unwrap();
+    let inside = root.join("lessons/forces");
+    run(&inside, &["build", "--entry", "slides.fol"]);
+    assert!(root.join("out/lessons/forces/slides.pdf").is_file());
+    assert!(!root.join("out/lessons/energy").exists());
+
+    // The other commands take the document too.
+    run(root, &["check", "--entry", forces]);
+    let output = folio(root, &["query", "heading", "--entry", forces]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let found = String::from_utf8(output.stdout).unwrap();
+    assert!(found.contains("Forces") && !found.contains("Energy"));
+    fs::write(root.join(forces), "=  Forces\n").unwrap();
+    run(root, &["fmt", "--check"]);
+    let output = folio(root, &["fmt", "--check", "--entry", forces]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains(forces), "{}", stderr(&output));
+}
+
+#[test]
+fn an_entry_that_cannot_be_built_is_an_error() {
+    let dir = lessons();
+    let root = dir.path();
+    let fails = |args: &[&str], expected: &str| {
+        let output = folio(root, args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        let text = stderr(&output);
+        assert!(text.contains(expected), "{args:?}: {text}");
+        assert!(!root.join("out").exists(), "{args:?}");
+    };
+    fails(
+        &["build", "--entry", "lessons/none.fol"],
+        "lessons/none.fol",
+    );
+    fails(&["build", "--entry", "folio.toml"], "--entry: ");
+    fails(&["build", "--entry", "../slides.fol"], "--entry: ");
+    // An output path that would have one lesson replace another.
+    let manifest = fs::read_to_string(root.join("folio.toml")).unwrap();
+    fs::write(
+        root.join("folio.toml"),
+        format!("{manifest}\n[output]\npath = \"out/{{stem}}.{{ext}}\"\n"),
+    )
+    .unwrap();
+    fails(
+        &["build", "--entry", "lessons/forces/slides.fol"],
+        "hint: add `{dir}` to the path",
+    );
 }

@@ -23,6 +23,7 @@
 
 use std::collections::HashSet;
 use std::ops::Range;
+use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{BODY, ElementKind, FontId, Location, QualifiedName, SourceRef, Target};
@@ -35,8 +36,8 @@ use folio_core::lint::{ContentFinder, holds_style_values};
 use folio_core::pipeline::slides::Slides;
 use folio_core::pipeline::step_styled;
 use folio_core::pipeline::{resolution, selected_root};
-use folio_core::project::ProjectPath;
-use folio_core::resolve::Resolution;
+use folio_core::project::{OfficeMode, PdfStandard, ProjectPath};
+use folio_core::resolve::{PagePattern, Resolution};
 use folio_core::span_map::{source_ref, span};
 use folio_core::style::{NodeName, Piece, StyledNode};
 use folio_core::text::{TableRole, Text, TextBlock, TextFlow, TextMath, TextParagraph, text};
@@ -104,6 +105,8 @@ pub(crate) fn check_target(db: &dyn Db, build: Build<'_>) -> bool {
         // (SPEC §11.4), or the pages of a document without slides.
         Target::Live => {
             crate::live::check(db, build);
+            // What the text of SVG images is drawn in, or why it is not.
+            build_svg_fonts(db, build);
             false
         }
         Target::Pptx => {
@@ -125,6 +128,12 @@ pub(crate) fn check_target(db: &dyn Db, build: Build<'_>) -> bool {
     }
 }
 
+/// How a build's Word or PowerPoint file is written (SPEC §11.5).
+pub(crate) fn office_mode(db: &dyn Db, build: Build<'_>) -> OfficeMode {
+    let variant = build.variant(db).as_ref();
+    build.project(db).manifest(db).office(variant).v
+}
+
 /// What the PDF writer reads of a build besides its pages and fonts: the
 /// structure, the metadata, and where problems of the whole document are
 /// reported.
@@ -135,6 +144,8 @@ pub(crate) struct PdfInput {
     /// The fonts of text in SVG images.
     svg_fonts: folio_pdf::SvgFonts,
     navigation: Navigation,
+    /// The standard the project's PDF outputs are written for.
+    standard: folio_pdf::Standard,
     pub(crate) whole: DiagSpan,
 }
 
@@ -152,6 +163,7 @@ impl PdfInput {
             info: self.info.clone(),
             navigation: &self.navigation,
             svg_fonts: &self.svg_fonts,
+            standard: self.standard,
         }
     }
 
@@ -201,10 +213,31 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
                 .collect()
         })
         .unwrap_or_default();
-    let structure = structure(&text.root, text, &grids, resolution(db, build), &untitled);
+    // The blocks set in the areas of their slides' layouts (SPEC §11.3).
+    let in_areas: HashSet<Location> = slides
+        .iter()
+        .flat_map(|slides| &slides.slides)
+        .filter_map(|slide| slide.areas.as_deref())
+        .flat_map(|areas| areas.blocks.iter().map(|&(block, _)| block))
+        .collect();
+    let standard = match project.manifest(db).output.pdf_standard.v {
+        PdfStandard::Ua1 => folio_pdf::Standard::Ua1,
+        PdfStandard::Ua2 => folio_pdf::Standard::Ua2,
+    };
+    let structure = structure(
+        &text.root,
+        text,
+        &grids,
+        resolution(db, build),
+        &untitled,
+        &in_areas,
+        standard == folio_pdf::Standard::Ua2,
+    );
     // A field that is not shown reads as a shown one would (#414).
     let plain = |field: &str| match root.field(field) {
-        Some(Value::Content(content)) => Some(field_reading(db, build, content)),
+        Some(Value::Content(content)) => {
+            Some(field_reading(db, build, root.location, field, content))
+        }
         Some(Value::Str(text)) => Some(text.clone()),
         _ => None,
     };
@@ -255,17 +288,37 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         if let (Some(given), Some(source)) = (given, source.as_ref())
             && root.field("title") != Some(given)
         {
+            let name = standard.name();
             diag::report(
                 db,
                 Diagnostic::warning(
                     source.root.span,
-                    "the PDF does not claim PDF/UA-1, because the document's title is hidden, \
-                     and PDF/UA-1 asks for one",
+                    eco_format!(
+                        "the PDF does not claim {name}, because the document's title is hidden, \
+                         and {name} asks for one"
+                    ),
                 )
-                .with_hint(
+                .with_hint(eco_format!(
                     "the file takes its title only from what the variant shows: show the title, \
-                     styled as you wish, to claim PDF/UA-1",
-                ),
+                     styled as you wish, to claim {name}"
+                )),
+            );
+        } else if let asked = project.manifest(db).output.pdf_standard.span
+            && !asked.is_detached()
+        {
+            // A title is optional, so a document without one says nothing,
+            // unless the project asks for the standard by name (D-162-1).
+            let name = standard.name();
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    asked,
+                    eco_format!(
+                        "the PDF does not claim {name}, because the document has no title, and \
+                         {name} asks for one"
+                    ),
+                )
+                .with_hint("give it one with `#doc(title: [..])`"),
             );
         }
     }
@@ -288,7 +341,13 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         .unwrap_or_default();
     // The step pages of a deck are labelled 4a, 4b … (SPEC §10.1).
     if let Some(deck) = deck_pages(db, build) {
-        navigation.page_labels = deck.labels.iter().map(page_label).collect();
+        navigation.page_labels = match deck.labels.is_empty() {
+            false => deck.labels.iter().map(page_label).collect(),
+            // Each page of a document with the number it prints (D-881-1).
+            true => (deck.pages.iter())
+                .map(|page| numbered_label(&page.number))
+                .collect(),
+        };
         // Each slide's transition, on its first page (SPEC §10.4).
         navigation.transitions = deck
             .transitions
@@ -308,18 +367,27 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         info,
         svg_fonts,
         navigation,
+        standard,
         whole,
     })
 }
 
-/// The text of a field of the document's root that the text stage has
-/// not set, as a shown block of it would read ([`Content::reading`]): its
+/// The text of a field of the element at `location`, such as the
+/// document's root, that the text stage has not set, as a shown block of it would read ([`Content::reading`]): its
 /// formulas by their readings, its images by their `alt` text, its
 /// references, citations and totals by the text Resolve gave them, and its
-/// numbers and quotation marks as the document's language writes them,
-/// with the `decimal-marker` of its root (SPEC §4.4, §11.1).
-fn field_reading(db: &dyn Db, build: Build<'_>, content: &Content) -> EcoString {
-    folio_core::model::reading(db, build, content)
+/// numbers as the document's language writes them, with the
+/// `decimal-marker` of its root, and its quotation marks as the language of
+/// each text does (SPEC §4.4, §7.2, §11.1).
+fn field_reading(
+    db: &dyn Db,
+    build: Build<'_>,
+    location: Location,
+    field: &str,
+    content: &Content,
+) -> EcoString {
+    let at = folio_core::style::TextPlace::new(location, field);
+    folio_core::model::reading(db, build, &at, content)
 }
 
 /// Notes where the text of a block's paragraphs came from: each source
@@ -415,10 +483,24 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
     let key = SvgFontsKey::new(db, build.project(db), families);
     // Text that is not drawn: a warning at each image that has some.
     for object in text.paragraphs.iter().flat_map(|p| &p.objects) {
-        let Some(image) = object.image.as_ref().filter(|image| image.loaded.text) else {
+        let Some(image) = object.image.as_ref() else {
             continue;
         };
+        if image.loaded.image.format() != folio_component::ImageFormat::Svg {
+            continue;
+        }
         let at = DiagSpan::from(span(source_ref(object.span)));
+        // Also in a drawing without text of its own, as a drawing inside it
+        // may have some.
+        let drawing = SvgImageText::new(db, image.loaded.image.clone(), key);
+        if let Some(why) = svg_refused(db, drawing) {
+            let message = eco_format!("this SVG file cannot be read: {why}");
+            diag::report(db, Diagnostic::error(at, message));
+            continue;
+        }
+        if !image.loaded.text {
+            continue;
+        }
         if svg_fonts(db, key).is_empty() {
             diag::report(
                 db,
@@ -429,7 +511,7 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
             );
             continue;
         }
-        let missing = svg_missing(db, SvgImageText::new(db, image.loaded.image.clone(), key));
+        let missing = svg_missing(db, drawing);
         if missing.is_empty() {
             continue;
         }
@@ -473,6 +555,13 @@ struct SvgImageText<'db> {
     image: folio_component::Image,
     #[returns(copy)]
     fonts: SvgFontsKey<'db>,
+}
+
+/// Why an SVG image cannot be drawn with its text in its fonts: the core,
+/// which reads it without fonts, does not see the filters on its text.
+#[salsa::tracked(returns(ref))]
+fn svg_refused<'db>(db: &'db dyn Db, key: SvgImageText<'db>) -> Option<EcoString> {
+    svg_fonts(db, key.fonts(db)).refuses(key.image(db).bytes())
 }
 
 /// The characters of an SVG image's text that are not drawn in its fonts
@@ -655,29 +744,34 @@ pub(crate) fn pdf_check(db: &dyn Db, build: Build<'_>) -> Option<Preflight> {
     // A deck with steps shows each slide once per step (SPEC §10.4).
     let pages = deck_pages(db, build)?;
     let input = pdf_input(db, build).as_ref()?;
+    folio_core::layout::check_fitted(db, build);
     let fonts = FontTable(fonts(db, build.project(db)));
     // An edit stops the query between pages (SPEC §2.3).
     let check = &mut || db.unwind_if_revision_cancelled();
     // What drawing each image gives is kept across revisions, so an edit
     // that leaves an image alone does not decode it again.
+    let document = input.document(pages, &fonts);
+    let standard = document.standard;
     let prepare = &mut |image: &folio_component::Image, ua: bool| {
-        image_warning(db, PdfImage::new(db, image.clone(), ua)).clone()
+        image_warning(db, PdfImage::new(db, image.clone(), ua, standard)).clone()
     };
-    let checked = folio_pdf::preflight_with_images(&input.document(pages, &fonts), check, prepare);
+    let checked = folio_pdf::preflight_with_images(&document, check, prepare);
     for warning in &checked.warnings {
         input.warn(db, warning);
     }
     Some(checked)
 }
 
-/// An image as the PDF writer draws it, in a file that claims PDF/UA-1 or
-/// not.
+/// An image as the PDF writer draws it, in a file written for `standard`
+/// that claims it or not.
 #[salsa::interned(debug)]
 struct PdfImage<'db> {
     #[returns(ref)]
     image: folio_component::Image,
     #[returns(copy)]
     ua: bool,
+    #[returns(copy)]
+    standard: folio_pdf::Standard,
 }
 
 /// The warning drawing an image in a PDF gives
@@ -686,7 +780,7 @@ struct PdfImage<'db> {
 /// (SPEC §2.3).
 #[salsa::tracked(returns(ref))]
 fn image_warning<'db>(db: &'db dyn Db, image: PdfImage<'db>) -> Option<EcoString> {
-    folio_pdf::image_warning_message(image.image(db), image.ua(db))
+    folio_pdf::image_warning_message(image.image(db), image.ua(db), image.standard(db))
 }
 
 /// Emits a build (stage 9): the file its target writes, or `None` when the
@@ -743,7 +837,9 @@ pub(crate) fn doc_metadata(
         return (None, None);
     };
     let plain = |field: &str| match root.field(field) {
-        Some(Value::Content(content)) => Some(field_reading(db, build, content)),
+        Some(Value::Content(content)) => {
+            Some(field_reading(db, build, root.location, field, content))
+        }
         Some(Value::Str(text)) => Some(text.clone()),
         _ => None,
     };
@@ -756,13 +852,10 @@ pub(crate) fn doc_metadata(
 /// A field of a build's `#doc` as plain text on one line, as the variant
 /// shows it: what `field(doc.<name>)` prints in page furniture (D-1331-1).
 pub(crate) fn doc_field(db: &dyn Db, build: Build<'_>, name: &str) -> Option<EcoString> {
-    let root = selected_root(db, build)?;
-    let text = match root.field(name)? {
-        Value::Content(content) => field_reading(db, build, content),
-        Value::Str(text) => text.clone(),
-        _ => return None,
-    };
-    clean(text)
+    folio_core::layout::doc_fields(db, build)
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .and_then(|(_, text)| clean(text))
 }
 
 /// A file an Office writer wrote for a build, or `None` when the document
@@ -823,6 +916,10 @@ pub(crate) fn pptx_written(db: &dyn Db, build: Build<'_>) -> Office<Bytes> {
 /// play is in its static state in the next.
 #[salsa::tracked(returns(ref))]
 pub(crate) fn pptx_made(db: &dyn Db, build: Build<'_>) -> Option<crate::pptx::Made> {
+    if office_mode(db, build) == OfficeMode::Editable {
+        // Dynamic elements stand still (SPEC §11.5).
+        return crate::pptx::deck(db, build.with_played(db, None));
+    }
     let mut barred: Vec<Location> = Vec::new();
     let mut still: Vec<Location> = Vec::new();
     loop {
@@ -903,6 +1000,7 @@ pub(crate) fn docx_package(
 /// and the leak check (SPEC §6.4, #114) make it once.
 #[salsa::tracked(returns(ref))]
 pub(crate) fn docx_made(db: &dyn Db, build: Build<'_>) -> Option<crate::docx::Made> {
+    folio_core::layout::check_fitted(db, build);
     crate::docx::document(db, build)
 }
 
@@ -956,6 +1054,38 @@ pub(crate) fn page_label(label: &folio_core::layout::SlideLabel) -> folio_pdf::P
     }
 }
 
+/// The PDF page label of a page's number (SPEC §7.1, D-881-1): `iv` or
+/// `A-4`, or an empty one for a page without a number.
+fn numbered_label(number: &folio_core::layout::PageNumber) -> folio_pdf::PageLabel {
+    use folio_pdf::PageNumbering as N;
+    let pattern = (number.numbering.as_deref()).and_then(PagePattern::parse);
+    let count = u32::try_from(number.count).unwrap_or(u32::MAX);
+    // PDF has no text after a number.
+    let numbering = match pattern.filter(|p| p.suffix.is_empty()) {
+        Some(pattern) => match pattern.symbol {
+            '1' => Some(N::Arabic),
+            'i' => Some(N::LowerRoman),
+            'I' => Some(N::UpperRoman),
+            'a' => Some(N::LowerAlpha),
+            'A' => Some(N::UpperAlpha),
+            _ => None,
+        },
+        _ => None,
+    };
+    match (numbering, pattern) {
+        (Some(numbering), Some(pattern)) => folio_pdf::PageLabel {
+            prefix: pattern.prefix.into(),
+            numbering: Some(numbering),
+            number: count,
+        },
+        _ => folio_pdf::PageLabel {
+            prefix: number.label(),
+            numbering: None,
+            number: 0,
+        },
+    }
+}
+
 /// How a reader moves through a document (SPEC §11.1): a named destination
 /// for each label the build shows, at the element it names (an equation's
 /// line goes to its equation), and a link for each reference, over the
@@ -966,8 +1096,7 @@ pub(crate) fn page_label(label: &folio_core::layout::SlideLabel) -> folio_pdf::P
 /// shows (`https://…` in text, `#link(..)[..]`) opens its address, over the
 /// text it shows (SPEC §4.2, §11.1).
 ///
-/// Every page is labelled with its plain number, for which the writer
-/// writes no labels.
+/// Its pages' labels are added by the caller.
 fn navigation(
     resolution: &Resolution,
     root: &Element,
@@ -1034,7 +1163,9 @@ pub(crate) fn section_titles(
         .iter()
         .map(
             |section| match headings.get(&section.heading)?.field(BODY) {
-                Some(Value::Content(body)) => clean(field_reading(db, build, body)),
+                Some(Value::Content(body)) => {
+                    clean(field_reading(db, build, section.heading, BODY, body))
+                }
                 _ => None,
             },
         )
@@ -1283,18 +1414,26 @@ fn entry_links(
 /// §11.1). Where a render template places the item's number instead, the
 /// marker is not set and the item has no `Lbl`, unless the template's own
 /// text starts with the marker's.
+///
+/// With `ua2`, as PDF/UA-2 asks, each formula is MathML too, a group with a
+/// caption is one of its own ([`Role::Captioned`]), and what the margin
+/// holds beside a paragraph's text is a note in it.
 pub(crate) fn structure(
     block: &TextBlock,
     text: &Text,
     grids: &[GridLayout],
     resolution: Option<&Resolution>,
     untitled: &HashSet<Location>,
+    in_areas: &HashSet<Location>,
+    ua2: bool,
 ) -> Tag {
     let s = Structure {
         text,
         grids,
         resolution,
         untitled,
+        in_areas,
+        ua2,
     };
     s.of(block, false)
 }
@@ -1309,9 +1448,33 @@ struct Structure<'a> {
     /// slides of a deck section whose heading is on no slide, which are
     /// groups, not sections (SPEC §11.1, §11.3).
     untitled: &'a HashSet<Location>,
+    /// The blocks that stand in the areas of their slides' layouts, drawn
+    /// area by area, not in document order (SPEC §11.3).
+    in_areas: &'a HashSet<Location>,
+    /// Whether it is for PDF/UA-2: with formulas as MathML too, and with
+    /// elements only where ISO/TS 32005 allows them.
+    ua2: bool,
 }
 
 impl Structure<'_> {
+    /// A formula as MathML, where the structure has it: from the math tree
+    /// that layout sets, with its numbers and vectors as layout sets them.
+    fn math(&self, math: &TextMath) -> Option<Arc<folio_math::mathml::Element>> {
+        let settings = &math.settings;
+        self.ua2
+            .then(|| {
+                let mathml =
+                    math.formula
+                        .mathml(&settings.number, settings.vector, math.display)?;
+                Some(match math.display_style() {
+                    true => mathml.in_display_style(),
+                    false => mathml,
+                })
+            })
+            .flatten()
+            .map(Arc::new)
+    }
+
     fn of(&self, block: &TextBlock, in_note: bool) -> Tag {
         structure_of(block, self, in_note)
     }
@@ -1396,15 +1559,20 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
     // parts, such as its caption, are drawn inside its box.
     // So are a block in the margin beside its flow (SPEC §7.6), and a run-in
     // element, whose box is inside that of the paragraph it starts, though
-    // it is read before it (SPEC §7.2).
-    tag.float = (block.float || (block.margin && !in_note) || block.run_in.is_some())
+    // it is read before it (SPEC §7.2), and a block in an area of its slide,
+    // whose box is outside those of the blocks around it (SPEC §11.3).
+    let in_area = !block.margin && s.in_areas.contains(&block.location);
+    tag.float = (block.float || (block.margin && !in_note) || block.run_in.is_some() || in_area)
         && block.part.is_none();
     match role {
         Role::Heading => tag.text = block_text(block, text),
         // A space shows no formula, though it shares its location with the
         // display measured for it (#564).
         Role::Formula if !is_space(block, text) => match display_math(block, text) {
-            Some(math) => tag.text = formula_alt(math),
+            Some(math) => {
+                tag.text = formula_alt(math);
+                tag.math = s.math(math);
+            }
             // A display whose formula a placeholder replaced shows the
             // placeholder's text, not a formula: it is a group, its text in
             // a paragraph, read as the text it shows (SPEC §6.3, §11.1). It
@@ -1453,6 +1621,9 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
         let inside = held(paragraph, s, in_note, &|at| run_in.range.contains(&at));
         tag.children.extend(inside);
     }
+    if s.ua2 && tag.role == Role::Group && tag.children.iter().any(|c| c.role == Role::Caption) {
+        tag.role = Role::Captioned;
+    }
     tag
 }
 
@@ -1474,8 +1645,10 @@ fn held(
         .iter()
         .filter(|o| keep(o.at))
         .filter_map(|object| {
+            let mut mathml = None;
             let (role, description) = if let Some(m) = object.math.filter(|m| m.chunk == 0) {
                 let math = text.maths.get(m.formula);
+                mathml = math.and_then(|math| s.math(math));
                 (Role::Formula, math.and_then(formula_alt))
             } else if let Some(image) = &object.image {
                 (Role::Figure, image.alt.clone().and_then(clean))
@@ -1497,6 +1670,7 @@ fn held(
             };
             let mut child = Tag::new(role, located(object.span, object.location));
             child.text = description;
+            child.math = mathml;
             Some((object.at, child))
         });
     // A footnote's note, whose boxes the page builder draws
@@ -1510,6 +1684,10 @@ fn held(
             let mut note = s.of(&text.notes[anchor.note], true);
             // Drawn after its page's body (SPEC §7.8).
             note.foot = true;
+            note.margin = text.notes[anchor.note].margin;
+            if s.ua2 && matches!(note.role, Role::Group | Role::Captioned) {
+                note.role = Role::Note;
+            }
             (anchor.range.start, note)
         });
     let mut children: Vec<(usize, Tag)> = objects.chain(notes).collect();
@@ -1672,6 +1850,52 @@ pub(crate) fn unsupported(db: &dyn Db, build: Build<'_>, message: impl Into<EcoS
         .and_then(|variant| variant.targets.iter().find(|t| t.v == target))
         .map_or_else(DiagSpan::detached, |t| t.span);
     diag::report(db, Diagnostic::warning(span, message));
+}
+
+/// The export report's entries of the text of a deck that has a
+/// `line-height`, for one written on a PowerPoint template, which spaces its
+/// lines itself (#2052): one for each kind of element.
+pub(crate) fn line_heights(db: &dyn Db, build: Build<'_>) -> Vec<crate::ExportItem> {
+    fn walk<'t>(block: &'t TextBlock, out: &mut Vec<&'t TextBlock>) {
+        out.push(block);
+        for child in &block.children {
+            if let TextFlow::Block(child) = child {
+                walk(child, out);
+            }
+        }
+    }
+    let (Some(text), Some(styled)) = (text(db, build), step_styled(db, build)) else {
+        return vec![];
+    };
+    let props = &styled.properties;
+    let mut blocks = vec![];
+    for block in std::iter::once(&text.root).chain(&text.notes) {
+        walk(block, &mut blocks);
+    }
+    let mut found: Vec<(&QualifiedName, u32, Span)> = vec![];
+    for block in blocks {
+        let holds = (block.children.iter()).any(|c| matches!(c, TextFlow::Paragraph(_)));
+        let height = block.style.value(props, props.builtin("line-height"));
+        if !holds || matches!(height, None | Some(folio_component::Value::Auto)) {
+            continue;
+        }
+        match found.iter_mut().find(|(name, ..)| *name == &block.element) {
+            Some((_, count, _)) => *count += 1,
+            None => found.push((&block.element, 1, block.span)),
+        }
+    }
+    found
+        .into_iter()
+        .map(|(element, count, span)| crate::ExportItem {
+            item: folio_ooxml::report::ReportItem::Unsupported {
+                property: "line-height".into(),
+                element: element.to_string(),
+                count,
+                first: None,
+            },
+            span: (!span.is_detached()).then_some(span),
+        })
+        .collect()
 }
 
 /// The fonts of a build for a writer: its faces, by the index that glyph

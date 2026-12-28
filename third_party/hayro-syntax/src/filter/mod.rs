@@ -13,6 +13,7 @@ mod jpx;
 mod lzw_flate;
 mod run_length;
 
+use crate::limits::Room;
 use crate::object::Dict;
 use crate::object::Name;
 use crate::object::dict::keys::*;
@@ -85,23 +86,21 @@ impl Filter {
         data: &[u8],
         params: &Dict<'_>,
         #[cfg_attr(not(feature = "images"), allow(unused))] image_params: &ImageDecodeParams,
+        // Folio: the most bytes the filter may write.
+        room: &Room,
     ) -> Result<FilterResult<'static>, DecodeFailure> {
         let res = match self {
             Self::AsciiHexDecode => ascii_hex::decode(data)
                 .map(FilterResult::from_data)
                 .ok_or(DecodeFailure::StreamDecode),
-            Self::Ascii85Decode => ascii_85::decode(data)
-                .map(FilterResult::from_data)
-                .ok_or(DecodeFailure::StreamDecode),
-            Self::RunLengthDecode => run_length::decode(data)
-                .map(FilterResult::from_data)
-                .ok_or(DecodeFailure::StreamDecode),
-            Self::LzwDecode => lzw_flate::lzw::decode(data, params)
-                .map(FilterResult::from_data)
-                .ok_or(DecodeFailure::StreamDecode),
-            Self::FlateDecode => lzw_flate::flate::decode(data, params)
-                .map(FilterResult::from_data)
-                .ok_or(DecodeFailure::StreamDecode),
+            Self::Ascii85Decode => ascii_85::decode(data, room).map(FilterResult::from_data),
+            Self::RunLengthDecode => run_length::decode(data, room).map(FilterResult::from_data),
+            Self::LzwDecode => {
+                lzw_flate::lzw::decode(data, params, room).map(FilterResult::from_data)
+            }
+            Self::FlateDecode => {
+                lzw_flate::flate::decode(data, params, room).map(FilterResult::from_data)
+            }
             #[cfg(feature = "images")]
             Self::DctDecode => {
                 dct::decode(data, params, image_params).ok_or(DecodeFailure::ImageDecode)

@@ -11,6 +11,8 @@ use folio::loader::Loader;
 use folio::store::{self, MemoryStore, SourceStore};
 use folio::{Event, World, WorldBuilder};
 
+use super::support::manifest;
+
 fn acceptance() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/acceptance")
 }
@@ -80,8 +82,7 @@ fn counted() -> (WorldBuilder, Counts) {
     (builder, counts)
 }
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n";
+const MANIFEST: &str = manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n");
 const SHEET: &str = "page { page-size: A5; }\ndoc { font: \"Source Serif 4\"; }\n";
 
 fn document(word: &str) -> String {
@@ -191,10 +192,7 @@ fn an_editor_saves_through_a_store() {
     use std::time::Duration;
 
     let mut memory = MemoryStore::new();
-    memory.insert(
-        "folio.toml",
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n",
-    );
+    memory.insert("folio.toml", manifest!(""));
     memory.insert("main.fol", "Hello world.\n");
     let mut world = store::world(&mut memory, World::builder()).unwrap();
     let mut editor = Editor::new();
@@ -357,10 +355,7 @@ impl SourceStore for Shouting {
 
 fn two_files() -> MemoryStore {
     let mut memory = MemoryStore::new();
-    memory.insert(
-        "folio.toml",
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n",
-    );
+    memory.insert("folio.toml", manifest!(""));
     memory.insert("a.fol", "First.\n");
     memory.insert("main.fol", "Hello world.\n");
     memory

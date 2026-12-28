@@ -119,7 +119,8 @@ try {
   let moves = 0;
   await deck.goTo(0, 1);
   while (await deck.forward()) moves++;
-  if (moves !== steps - 1) fail('forward moved ' + moves + ' times through ' + steps + ' steps');
+  // Every page of every step: the lesson's slide 16 is longer than its page.
+  if (moves !== items - 1) fail('forward moved ' + moves + ' times through ' + items + ' pages');
   if (!(await deck.goToLabel('eq:flight'))) fail('goToLabel did not move');
   const png = await deck.thumbnail(0, 1, 320);
   if (png[0] !== 0x89 || png[1] !== 0x50) fail('the thumbnail is not a PNG');
@@ -130,7 +131,7 @@ try {
  // page loads the English one it fetches, on the page's own thread.
  const wasm = await import('/pkg/folio_wasm.js');
  await wasm.default();
- const spelt = new wasm.Project('[project]\\nentry = "main.fol"\\nedition = "2027"\\ncompiler = "0.0.0"\\nlang = "en-GB"\\n', null);
+ const spelt = new wasm.Project('[project]\\nentry = "main.fol"\\nedition = "2027"\\ncompiler = "0.1.0-alpha.7"\\nlang = "en-GB"\\n', null);
  spelt.setSource('main.fol', 'A wave of recieved energy.\\n');
  if (spelt.spelling('pdf').length !== 0) fail('a word is misspelt before a dictionary is loaded');
  wasm.loadDictionary('en-GB', await bytes(await fetch('/dictionaries/en-GB.aff')), await bytes(await fetch('/dictionaries/en-GB.dic.zz')));

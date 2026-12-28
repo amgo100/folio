@@ -13,14 +13,15 @@
 //! has it. The text is drawn as outlines, as the figure's alt text carries
 //! its meaning.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use ecow::EcoString;
+use ecow::{EcoString, eco_format};
 use folio_fonts::Font;
+use folio_render::{fold_family, select_svg_font};
 use usvg::fontdb;
 
 /// The fonts that text in SVG images is set in. The font database is
@@ -134,6 +135,19 @@ impl SvgFonts {
         })
     }
 
+    /// Why an SVG drawing with its text in these fonts is not drawn: its
+    /// filters, those on its text among them, take more work than Folio
+    /// does, or its text, copied by its patterns, makes it larger than Folio
+    /// reads (SPEC §14.3). `None` for a drawing that is, or is no SVG.
+    pub fn refuses(&self, svg: &[u8]) -> Option<EcoString> {
+        let tree = match usvg::Tree::from_data(svg, &self.options()) {
+            Ok(tree) => tree,
+            Err(e @ usvg::Error::TooMuchWork) => return Some(eco_format!("{e}")),
+            Err(_) => return None,
+        };
+        (!resvg::TreeFilterWork::fits(&tree)).then(|| resvg::TOO_MUCH_WORK.into())
+    }
+
     /// The characters of an SVG drawing's text that are not drawn, in the
     /// order of their first use. A text that finds no face to be set in
     /// (none of its families and not the document's `font` is among the
@@ -153,7 +167,7 @@ impl SvgFonts {
         let mut options = self.options();
         let flag = unset.clone();
         options.font_resolver.select_font = Box::new(move |font, db| {
-            let found = select_font(font, db);
+            let found = select_svg_font(font, db);
             if found.is_none() {
                 flag.store(true, Ordering::Relaxed);
             }
@@ -167,7 +181,7 @@ impl SvgFonts {
         let laid = if unset.load(Ordering::Relaxed) {
             let mut options = self.options();
             options.font_resolver.select_font =
-                Box::new(move |font, db| select_font(font, db).or(Some(first)));
+                Box::new(move |font, db| select_svg_font(font, db).or(Some(first)));
             let Ok(tree) = usvg::Tree::from_data(svg, &options) else {
                 return Vec::new();
             };
@@ -205,79 +219,12 @@ impl SvgFonts {
                 .unwrap_or_else(|| usvg::Options::default().font_family),
             fontdb: self.db().clone(),
             font_resolver: usvg::FontResolver {
-                select_font: Box::new(|font, db| select_font(font, db)),
+                select_font: Box::new(|font, db| select_svg_font(font, db)),
                 ..usvg::FontResolver::default()
             },
             ..usvg::Options::default()
         }
     }
-}
-
-/// A family name folded as font lookup folds it: trimmed and in lower
-/// case.
-fn fold(name: &str) -> String {
-    name.trim().to_lowercase()
-}
-
-/// The face `usvg` sets a span of text in, as its default selector
-/// chooses it, but with the families a drawing names compared with the
-/// faces' names as font lookup compares them, without regard to case or
-/// the spaces around them (#682): each family folded, which every face
-/// answers to as well ([`add_names`]), so that the closest weight, style
-/// and stretch is chosen among all the faces of the family however their
-/// names are spelt, then as the drawing writes it (which matters only to
-/// a database whose faces lack their folded names, as `folio-render` may
-/// be given); the document's font follows them all. `folio-render` sets SVG text with the same selector
-/// (`image::select_font`), so that the preview shows what the PDF shows.
-fn select_font(font: &usvg::Font, db: &Arc<fontdb::Database>) -> Option<fontdb::ID> {
-    // The folded names of the drawing's families, in order.
-    let folded: Vec<String> = font
-        .families()
-        .iter()
-        .map(|family| match family {
-            usvg::FontFamily::Named(name) => fold(name),
-            _ => String::new(),
-        })
-        .collect();
-    let mut families: Vec<fontdb::Family<'_>> = Vec::new();
-    for (family, folded) in font.families().iter().zip(&folded) {
-        match family {
-            usvg::FontFamily::Serif => families.push(fontdb::Family::Serif),
-            usvg::FontFamily::SansSerif => families.push(fontdb::Family::SansSerif),
-            usvg::FontFamily::Cursive => families.push(fontdb::Family::Cursive),
-            usvg::FontFamily::Fantasy => families.push(fontdb::Family::Fantasy),
-            usvg::FontFamily::Monospace => families.push(fontdb::Family::Monospace),
-            usvg::FontFamily::Named(name) => {
-                families.push(fontdb::Family::Name(folded));
-                if name != folded {
-                    families.push(fontdb::Family::Name(name));
-                }
-            }
-        }
-    }
-    families.push(fontdb::Family::Serif);
-    let stretch = match font.stretch() {
-        usvg::FontStretch::UltraCondensed => fontdb::Stretch::UltraCondensed,
-        usvg::FontStretch::ExtraCondensed => fontdb::Stretch::ExtraCondensed,
-        usvg::FontStretch::Condensed => fontdb::Stretch::Condensed,
-        usvg::FontStretch::SemiCondensed => fontdb::Stretch::SemiCondensed,
-        usvg::FontStretch::Normal => fontdb::Stretch::Normal,
-        usvg::FontStretch::SemiExpanded => fontdb::Stretch::SemiExpanded,
-        usvg::FontStretch::Expanded => fontdb::Stretch::Expanded,
-        usvg::FontStretch::ExtraExpanded => fontdb::Stretch::ExtraExpanded,
-        usvg::FontStretch::UltraExpanded => fontdb::Stretch::UltraExpanded,
-    };
-    let style = match font.style() {
-        usvg::FontStyle::Normal => fontdb::Style::Normal,
-        usvg::FontStyle::Italic => fontdb::Style::Italic,
-        usvg::FontStyle::Oblique => fontdb::Style::Oblique,
-    };
-    db.query(&fontdb::Query {
-        families: &families,
-        weight: fontdb::Weight(font.weight()),
-        stretch,
-        style,
-    })
 }
 
 /// Adds to the names a face of the font database answers to every family
@@ -286,9 +233,10 @@ fn select_font(font: &usvg::Font, db: &Arc<fontdb::Database>) -> Option<fontdb::
 /// stylesheets write it (`New Computer Modern`), or by its legacy name
 /// (`Foo Light`), finds the face its name table calls otherwise
 /// (`NewComputerModern10`, `Foo`). Then every name folded
-/// ([`fold`]): fontdb compares names exactly, and [`select_font`] asks
-/// for a drawing's names folded, so that all the faces of a family are
-/// one family however their names are spelt, as in font lookup.
+/// ([`fold_family`]): fontdb compares names exactly, and
+/// [`select_svg_font`] asks for a drawing's names folded, so that all the
+/// faces of a family are one family however their names are spelt, as in
+/// font lookup.
 fn add_names(face: &mut fontdb::FaceInfo, font: &Font) {
     let push = |face: &mut fontdb::FaceInfo, name: String| {
         if !face.families.iter().any(|(known, _)| *known == name) {
@@ -299,20 +247,24 @@ fn add_names(face: &mut fontdb::FaceInfo, font: &Font) {
     for name in &font.info().families {
         push(face, name.to_string());
     }
-    let folded: Vec<String> = face.families.iter().map(|(name, _)| fold(name)).collect();
+    let folded: Vec<String> = face
+        .families
+        .iter()
+        .map(|(name, _)| fold_family(name))
+        .collect();
     for name in folded {
         push(face, name);
     }
 }
 
 /// The name the font database knows `family`, a family of the document's
-/// `font`, by: the family folded ([`fold`]), which every face that
+/// `font`, by: the family folded ([`fold_family`]), which every face that
 /// answers to the family answers to too ([`add_names`]), so that the
 /// closest face is chosen among all of them, as in font lookup. Else the
 /// family as written, which no face has: text set in it is not drawn,
 /// with a warning.
 fn database_family(db: &fontdb::Database, family: &str) -> String {
-    let folded = fold(family);
+    let folded = fold_family(family);
     let known = db
         .faces()
         .any(|face| face.families.iter().any(|(name, _)| *name == folded));
@@ -334,7 +286,7 @@ pub fn svg_families(svg: &[u8]) -> Vec<String> {
     else {
         return Vec::new();
     };
-    let mut families = Vec::new();
+    let mut families = Families::default();
     for node in document.descendants().filter(|node| node.is_element()) {
         if let Some(list) = node.attribute("font-family") {
             family_list(list, &mut families);
@@ -343,16 +295,33 @@ pub fn svg_families(svg: &[u8]) -> Vec<String> {
             declared_families(style, &mut families);
         }
         if node.tag_name().name() == "style" {
-            for text in node.descendants().filter_map(|n| n.text()) {
-                declared_families(text, &mut families);
+            // Its own text only: a `<style>` inside it is met by itself.
+            for text in node.children().filter(|n| n.is_text()) {
+                declared_families(text.text().unwrap_or_default(), &mut families);
             }
         }
     }
-    families
+    families.names
+}
+
+/// Family names, each once, in the order they are added.
+#[derive(Default)]
+struct Families {
+    names: Vec<String>,
+    seen: HashSet<String>,
+}
+
+impl Families {
+    fn add(&mut self, name: &str) {
+        if !self.seen.contains(name) {
+            self.seen.insert(name.to_owned());
+            self.names.push(name.to_owned());
+        }
+    }
 }
 
 /// Adds the families of the `font-family` declarations in CSS.
-fn declared_families(css: &str, out: &mut Vec<String>) {
+fn declared_families(css: &str, out: &mut Families) {
     let css = without_font_faces(&strip_comments(css));
     let lower = css.to_ascii_lowercase();
     let mut from = 0;
@@ -365,14 +334,13 @@ fn declared_families(css: &str, out: &mut Vec<String>) {
             .chars()
             .next_back()
             .is_none_or(|c| c.is_whitespace() || c == ';' || c == '{');
-        let Some(value) = css[start..]
-            .trim_start()
-            .strip_prefix(':')
-            .filter(|_| starts)
-        else {
+        let after = css[start..].trim_start();
+        let Some(value) = after.strip_prefix(':').filter(|_| starts) else {
             continue;
         };
         let end = outside_quotes(value, |c| c == ';' || c == '}').unwrap_or(value.len());
+        // On from the end of the value, so that each is read once.
+        from = css.len() - value.len() + end;
         let mut value = value[..end].trim();
         if let Some(bang) = value.rfind('!')
             && value[bang + 1..].trim().eq_ignore_ascii_case("important")
@@ -453,7 +421,7 @@ fn comment_start(css: &str) -> Option<usize> {
 
 /// Adds the families of a comma-separated list, where a quoted name may
 /// hold commas.
-fn family_list(list: &str, out: &mut Vec<String>) {
+fn family_list(list: &str, out: &mut Families) {
     let mut names = Vec::new();
     let mut name = String::new();
     let mut quote = None;
@@ -473,8 +441,8 @@ fn family_list(list: &str, out: &mut Vec<String>) {
     names.push(name);
     for name in names {
         let name = name.trim();
-        if !name.is_empty() && !out.iter().any(|f| f == name) {
-            out.push(name.to_owned());
+        if !name.is_empty() {
+            out.add(name);
         }
     }
 }
@@ -819,5 +787,165 @@ mod tests {
                 .missing(b"<svg xmlns='http://www.w3.org/2000/svg'/>")
                 .is_empty()
         );
+    }
+    /// The bundled faces, in a document in Source Serif 4.
+    fn bundled_fonts() -> SvgFonts {
+        SvgFonts::new(
+            bundled()
+                .iter()
+                .flat_map(|family| family.faces().map(<[Font]>::to_vec).unwrap_or_default())
+                .map(|font| (font.info().postscript_name.clone(), font)),
+            Some("Source Serif 4"),
+        )
+    }
+
+    /// The text of a drawing's glyphs, in the order they are set.
+    fn glyph_text(fonts: &SvgFonts, text: &str) -> String {
+        fn read(group: &usvg::Group, out: &mut String) {
+            for node in group.children() {
+                match node {
+                    usvg::Node::Group(inner) => read(inner, out),
+                    usvg::Node::Text(text) => out.extend(
+                        text.layouted()
+                            .iter()
+                            .flat_map(|span| &span.positioned_glyphs)
+                            .map(|glyph| glyph.text.as_str()),
+                    ),
+                    _ => {}
+                }
+            }
+        }
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+             <text y='8' font-family='New Computer Modern'>{text}</text></svg>"
+        );
+        let tree = usvg::Tree::from_data(svg.as_bytes(), &fonts.options()).unwrap();
+        let mut out = String::new();
+        read(tree.root(), &mut out);
+        out
+    }
+
+    /// A span's font may join letters that the font of the text around it
+    /// does not, or the other way round: each letter is set once (#1865).
+    #[test]
+    fn spans_in_other_fonts_keep_their_letters() {
+        let fonts = bundled_fonts();
+        let families = [
+            "New Computer Modern",
+            "Source Serif 4",
+            "Source Sans 3",
+            "STIX Two Text",
+            "Source Code Pro",
+        ];
+        for text in [
+            "office",
+            "e\u{301}",
+            "ffi",
+            "xe\u{301}\u{323}",
+            "fi e\u{301} fl",
+        ] {
+            for family in families {
+                for other in families {
+                    let spans = format!(
+                        "{text}<tspan font-family='{family}'>{text}</tspan>{text}\
+                         <tspan font-family='{other}'>{text}</tspan>"
+                    );
+                    let set = glyph_text(&fonts, &spans);
+                    assert_eq!(set, text.repeat(4), "{family}, {other}");
+                }
+            }
+        }
+        // A span that ends inside letters another font joins.
+        let set = glyph_text(&fonts, "of<tspan font-family='Source Sans 3'>fi</tspan>ce");
+        assert_eq!(set, "office");
+    }
+
+    /// Families are read in time that grows with the drawing, however its
+    /// style sheets are nested, end or repeat (#1865).
+    #[test]
+    fn families_of_long_drawings() {
+        let start = std::time::Instant::now();
+        let families = |body: &str| {
+            svg_families(format!("<svg xmlns='http://www.w3.org/2000/svg'>{body}</svg>").as_bytes())
+        };
+        let nested = format!(
+            "{}*{{font-family:A}}{}",
+            "<style>".repeat(80_000),
+            "</style>".repeat(80_000)
+        );
+        assert_eq!(families(&nested), ["A"]);
+        assert_eq!(
+            families(
+                "<style>a{font-family:A}<style>b{font-family:B}</style>c{font-family:C}</style>"
+            ),
+            ["A", "C", "B"]
+        );
+        let endless = format!("<style>a{{{}</style>", "font-family:".repeat(80_000));
+        assert_eq!(families(&endless).len(), 1);
+        let many: String = (0..80_000)
+            .map(|i| format!("<g font-family='F{i}'/>"))
+            .collect();
+        assert_eq!(families(&many).len(), 80_000);
+        assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
+    }
+
+    /// Long texts are laid out in time that grows with their length, in one
+    /// span or many, along a path or not; texts whose every span shapes all
+    /// of a long text again are refused (#1865).
+    #[test]
+    fn long_texts() {
+        let start = std::time::Instant::now();
+        let fonts = bundled_fonts();
+        let refuses = |defs: &str, body: &str| {
+            let svg = format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+                 <defs>{defs}</defs>{body}</svg>"
+            );
+            fonts.refuses(svg.as_bytes())
+        };
+        let words = "Lorem ipsum ".repeat(40_000);
+        assert_eq!(refuses("", &format!("<text>{words}</text>")), None);
+        let words = "Lorem ipsum ".repeat(10_000);
+        let stretched = format!("<text textLength='900'>{words}</text>");
+        assert_eq!(refuses("", &stretched), None);
+        let path = format!("<path id='p' d='M0 0{}'/>", "l9 9l9-9".repeat(10_000));
+        let along = format!("<text><textPath href='#p'>{words}</textPath></text>");
+        assert_eq!(refuses(&path, &along), None);
+
+        // A chunk for each letter, each of which looks for its place.
+        let placed = |x: &str| {
+            let (xs, letters) = (x.repeat(5_000), "a".repeat(5_000));
+            format!("<text x='{xs}'><textPath href='#p'>{letters}</textPath></text>")
+        };
+        assert_eq!(refuses(&path, &placed("0 ")), None);
+        assert!(refuses(&path, &placed("1e9 ")).is_some_and(|why| why.contains("too many ways")));
+
+        // Where no number is fine enough for the scale, or the curve is as
+        // long as numbers go.
+        for (scale, size) in [("1e18", "90"), ("1e30", "90"), ("1", "9e20"), ("1", "9e30")] {
+            let curve = format!("<path id='p' d='M0 0c0 {size} {size} {size} {size} 0'/>");
+            let text = "<text font-size='5'><textPath href='#p'>ab</textPath></text>";
+            let scaled = format!("<g transform='scale({scale})'>{text}</g>");
+            assert_eq!(refuses(&curve, &scaled), None);
+        }
+
+        let families = ["Source Serif 4", "Source Sans 3", "STIX Two Text"];
+        let spans: String = (0..10_000)
+            .map(|i| {
+                let (family, size) = (families[i % 3], 10 + i % 7);
+                format!("<tspan font-family='{family}' font-size='{size}'>Lorem ipsum </tspan>")
+            })
+            .collect();
+        let decorated = format!("<text text-decoration='underline'>{spans}</text>");
+        assert_eq!(refuses("", &decorated), None);
+
+        let shifted: String = (0..10_000)
+            .map(|i| format!("<tspan baseline-shift='{i}'>Lorem ipsum </tspan>"))
+            .collect();
+        assert_eq!(refuses("", &format!("<text>{shifted}</text>")), None);
+        // Down the page, the bounds of the text are found again for each.
+        let down = format!("<text writing-mode='tb'>{shifted}</text>");
+        assert!(refuses("", &down).is_some_and(|why| why.contains("set in too many ways")));
+        assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
     }
 }

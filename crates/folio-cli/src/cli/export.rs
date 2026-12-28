@@ -297,6 +297,13 @@ fn coverage_line(c: &Coverage) -> String {
     if c.timed > 0 {
         parts.push(count(c.timed, "timed animation", "timed animations"));
     }
+    if c.interactive > 0 {
+        parts.push(count(
+            c.interactive,
+            "element changed by clicks on it",
+            "elements changed by clicks on them",
+        ));
+    }
     if c.frame_slides > 0 {
         // PowerPoint takes 10–33 ms longer than each frame's time over each
         // slide change, so a long run plays late (SPEC §16.2, #1325).
@@ -345,6 +352,11 @@ fn summary_line(s: &CoverageSummary) -> String {
         (s.motions, "motion path", "motion paths"),
         (s.flipbooks, "flipbook", "flipbooks"),
         (s.timed, "timed animation", "timed animations"),
+        (
+            s.interactive,
+            "element changed by clicks on it",
+            "elements changed by clicks on them",
+        ),
         (s.frame_slides, "frame slide", "frame slides"),
         (s.samples, "sample slide", "sample slides"),
         (s.transitions, "transition", "transitions"),

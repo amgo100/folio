@@ -1,0 +1,22 @@
+slide-master "Long" {
+  slide-size: 16:9;
+  title {
+    font-size: 30pt;
+  }
+  body {
+    font-size: 24pt;
+  }
+}
+
+slide-layout "Title and Content" {
+  title: area(5%, 5%, 90%, 15%);
+  body: area(5%, 24%, 90%, 68%);
+}
+
+heading {
+  slide-role: title;
+}
+
+alert {
+  emphasis-effect: color(#c0392b);
+}

@@ -81,6 +81,27 @@ pub struct JsBuilt {
     /// The export report of a DOCX or PPTX build that wrote its file, as
     /// a JSON object (`items` and a deck's `coverage`), or `null`.
     pub report: Option<String>,
+    /// Every file the build read, or tried to read (API 0.2.52, #1826).
+    pub files: Vec<JsReadFile>,
+}
+
+/// A file a build read, or tried to read (`host::ReadFile`).
+#[napi(object, js_name = "ReadFile")]
+pub struct JsReadFile {
+    /// Its path in the project.
+    pub path: String,
+    /// What it was read as: `content`, `stylesheet`, `data`, `image` or
+    /// `template`, a Word or PowerPoint template.
+    pub kind: String,
+}
+
+impl From<host::ReadFile> for JsReadFile {
+    fn from(file: host::ReadFile) -> Self {
+        Self {
+            path: file.path,
+            kind: file.kind.to_owned(),
+        }
+    }
 }
 
 impl From<host::Built> for JsBuilt {
@@ -93,6 +114,7 @@ impl From<host::Built> for JsBuilt {
             has_errors: built.has_errors,
             diagnostics: built.diagnostics,
             report: built.report,
+            files: built.files.into_iter().map(JsReadFile::from).collect(),
         }
     }
 }
@@ -136,6 +158,21 @@ impl JsProject {
     #[napi]
     pub fn set_manifest(&mut self, text: String) -> Result<()> {
         self.host.set_manifest(&text).map_err(js)
+    }
+
+    /// Builds another content file of the project than the one `folio.toml`
+    /// names as `project.entry`, or that one again with `null`: one
+    /// document of a project that holds several, such as one per lesson.
+    #[napi]
+    pub fn set_entry(&mut self, path: Option<String>) -> Result<()> {
+        self.host.set_entry(path.as_deref()).map_err(js)
+    }
+
+    /// The content file the builds start from: the one `setEntry` chose, or
+    /// the one `folio.toml` names.
+    #[napi]
+    pub fn entry(&self) -> String {
+        self.host.entry().to_owned()
     }
 
     /// Replaces the lockfile, or removes it with `null`.
@@ -415,11 +452,18 @@ impl JsDeck {
         })
     }
 
-    /// A PNG of a step, `width` pixels wide.
+    /// A PNG of a step, `width` pixels wide: of its first page, or of
+    /// `part`, a page of it counted from 0.
     #[napi]
-    pub fn thumbnail(&mut self, slide: u32, step: u32, width: u32) -> Result<Buffer> {
+    pub fn thumbnail(
+        &mut self,
+        slide: u32,
+        step: u32,
+        width: u32,
+        part: Option<u32>,
+    ) -> Result<Buffer> {
         self.deck
-            .thumbnail(index(slide), step, width)
+            .thumbnail(index(slide), step, index(part.unwrap_or(0)), width)
             .map(Buffer::from)
             .map_err(js)
     }
@@ -446,19 +490,21 @@ impl JsDeck {
         glyph_message(&self.deck, font, size, &glyphs)
     }
 
-    /// Moves to a step of a slide; whether it moved.
+    /// Moves to a step of a slide, at its first page or at `part`, a page of
+    /// it counted from 0; whether it moved.
     #[napi]
-    pub fn go_to(&mut self, slide: u32, step: u32) -> bool {
-        self.deck.go_to(index(slide), step)
+    pub fn go_to(&mut self, slide: u32, step: u32, part: Option<u32>) -> bool {
+        self.deck.go_to(index(slide), step, part.map(index))
     }
 
-    /// The next step; whether it moved.
+    /// The next place: the next step, or the next page of a slide longer
+    /// than its page; whether it moved.
     #[napi]
     pub fn forward(&mut self) -> bool {
         self.deck.forward()
     }
 
-    /// The step before; whether it moved.
+    /// The place before; whether it moved.
     #[napi]
     pub fn back(&mut self) -> bool {
         self.deck.back()

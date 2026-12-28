@@ -17,7 +17,7 @@ use tiny_skia_path::PathBuilder;
 
 use super::svgtree::{self, AId, EId, FromValue, SvgNode};
 use super::units::{self, convert_length};
-use super::{Error, Options, marker};
+use super::{Error, Options, folio_work, marker};
 #[cfg(feature = "text")]
 use crate::flatten::BitmapImage;
 use crate::parser::paint_server::process_paint;
@@ -557,9 +557,9 @@ pub(crate) fn convert_doc(svg_doc: &svgtree::Document, opt: &Options) -> Result<
         &mut cache,
     );
     tree.collect_paint_servers();
-    tree.root.collect_clip_paths(&mut tree.clip_paths);
-    tree.root.collect_masks(&mut tree.masks);
-    tree.root.collect_filters(&mut tree.filters);
+    tree.root.collect_clip_paths(&mut tree.clip_paths, &mut Default::default());
+    tree.root.collect_masks(&mut tree.masks, &mut Default::default());
+    tree.root.collect_filters(&mut tree.filters, &mut Default::default());
     tree.root.calculate_bounding_boxes();
 
     // The fontdb might have been mutated and we want to apply these changes to
@@ -684,6 +684,11 @@ pub(crate) fn convert_children(
 
 #[inline(never)]
 pub(crate) fn convert_element(node: SvgNode, state: &State, cache: &mut Cache, parent: &mut Group) {
+    // Folio: a child that is left out takes time too (#1814).
+    if !folio_work::step(1) {
+        return;
+    }
+
     let tag_name = match node.tag_name() {
         Some(v) => v,
         None => return,
@@ -696,6 +701,17 @@ pub(crate) fn convert_element(node: SvgNode, state: &State, cache: &mut Cache, p
     if !node.is_visible_element(state.opt) {
         return;
     }
+
+    // Folio: within limits (#1814); a text with all that is in it, as its
+    // spans are not converted as elements.
+    let counted = if tag_name == EId::Text {
+        folio_work::whole(&node)
+    } else {
+        folio_work::element(&node)
+    };
+    let Some(_inside) = counted.then(|| folio_work::inside(1)).flatten() else {
+        return;
+    };
 
     if tag_name == EId::Use {
         super::use_node::convert(node, state, cache, parent);
@@ -770,6 +786,11 @@ pub(crate) fn convert_clip_path_elements(
     parent: &mut Group,
 ) {
     for node in clip_node.children() {
+        // Folio: a child that is left out takes time too (#1814).
+        if !folio_work::step(1) {
+            return;
+        }
+
         let tag_name = match node.tag_name() {
             Some(v) => v,
             None => continue,
@@ -782,6 +803,16 @@ pub(crate) fn convert_clip_path_elements(
         if !node.is_visible_element(state.opt) {
             continue;
         }
+
+        // Folio: within limits (#1814).
+        let counted = if tag_name == EId::Text {
+            folio_work::whole(&node)
+        } else {
+            folio_work::element(&node)
+        };
+        let Some(_inside) = counted.then(|| folio_work::inside(1)).flatten() else {
+            return;
+        };
 
         if tag_name == EId::Use {
             super::use_node::convert(node, state, cache, parent);

@@ -4,8 +4,8 @@
 //! Every glyph of a page names the source node its text came from and the
 //! bytes of the node's text it shows; every shape and fragment names the
 //! node it is drawn for, and every object the element it is the box of.
-//! [`locate_glyph`], [`locate_fragment`], [`locate_object`] and
-//! [`locate_node`] resolve those to a file, a byte range and lines and
+//! [`locate_glyph`], [`locate_fragment`] and [`locate_node`] resolve those
+//! to a file, a byte range and lines and
 //! columns, against the files of the same revision. [`find`] goes the other
 //! way, from a place in a file to the parts of pages that show it, which is
 //! how a preview follows an editor's cursor and marks diagnostics on the
@@ -43,10 +43,10 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use ecow::EcoString;
-use folio_component::{Fragment, FragmentItem, Glyph, GlyphRun, ObjectBox, Point, Size, SourceRef};
-use folio_syntax::{DiagSpan, FileId, LinkedNode, Source, SyntaxKind};
+use folio_component::{Fragment, FragmentItem, Glyph, GlyphRun, Point, Size, SourceRef};
+use folio_syntax::{DiagSpan, FileId, LinkedNode, Source, SyntaxKind, SyntaxNode, ast};
 
-pub use folio_core::span_map::{source_ref, span, text_range};
+pub use folio_core::span_map::{NodeMap, source_ref, span, text_range};
 
 use crate::diag::{Files, Location, locate};
 
@@ -71,12 +71,6 @@ pub fn locate_glyph(files: &dyn Files, glyph: &Glyph) -> Option<Location> {
 /// node, such as an element's call or markup.
 pub fn locate_fragment(files: &dyn Files, fragment: &Fragment) -> Option<Location> {
     locate(files, span(fragment.source).into())
-}
-
-/// Where the element that an object is the box of is written, as for a
-/// fragment: the whole element's call or markup.
-pub fn locate_object(files: &dyn Files, object: &ObjectBox) -> Option<Location> {
-    locate(files, span(object.location.source).into())
 }
 
 /// Where the node that a glyph, shape, fragment or object names is
@@ -144,6 +138,34 @@ pub fn find(files: &dyn Files, pages: &[&Fragment], path: &str, bytes: Range<usi
     Index::new(files, pages).find(path, bytes)
 }
 
+/// Whether `node`, a child of markup, is a formula in a line of its text.
+fn is_inline_formula(node: &SyntaxNode) -> bool {
+    match node.kind() {
+        SyntaxKind::Equation => node.cast::<ast::Equation<'_>>().is_some_and(|e| !e.block()),
+        SyntaxKind::TexEquation => node
+            .cast::<ast::TexEquation<'_>>()
+            .is_some_and(|e| !e.block()),
+        _ => false,
+    }
+}
+
+/// The inline formula around `node` that markup writes, where typing beside
+/// it writes text, and `node`'s own bytes.
+pub(crate) fn inline_formula(
+    source: &Source,
+    node: SourceRef,
+) -> Option<(Range<usize>, Range<usize>)> {
+    let found = source.find(span(node))?;
+    let mut at = Some(&found);
+    while let Some(node) = at {
+        if node.parent_kind() == Some(SyntaxKind::Markup) {
+            return is_inline_formula(node).then(|| (node.range(), found.range()));
+        }
+        at = node.parent();
+    }
+    None
+}
+
 /// The places in files that pages show, for [`find`]ing many of them.
 /// Building one walks each file's syntax tree once; a lookup resolves only
 /// the glyphs of the nodes that hold the bytes it looks for. It holds no
@@ -161,6 +183,8 @@ pub struct Index {
     boxes: Vec<BoxEntry>,
     /// The end of the bytes of its text that a node's glyphs show.
     extent: HashMap<SourceRef, u32>,
+    /// The bytes of the inline formula around each node that one holds.
+    formulas: HashMap<SourceRef, Range<usize>>,
     /// The root node of each file, which holds every place and shows none.
     roots: HashSet<SourceRef>,
 }
@@ -214,6 +238,20 @@ struct BoxEntry {
     whole: Range<usize>,
     pos: Point,
     size: Size,
+}
+
+/// The files the pages show, as they were when the index was made.
+impl Files for Index {
+    fn path(&self, id: FileId) -> Option<EcoString> {
+        self.paths
+            .iter()
+            .find(|(_, file)| **file == id)
+            .map(|(path, _)| path.clone())
+    }
+
+    fn source(&self, id: FileId) -> Option<Source> {
+        self.sources.get(&id).cloned()
+    }
 }
 
 impl Index {
@@ -284,15 +322,24 @@ impl Index {
             let (Some(source), Some(path)) = (files.source(id), files.path(id)) else {
                 continue;
             };
-            let mut stack = vec![(source.root(), 0)];
-            while let Some((node, start)) = stack.pop() {
-                let reference = source_ref(node.span()).0;
-                if named.contains(&reference) {
-                    nodes.insert(reference, (id, start..start + node.len()));
+            let mut stack = vec![(source.root(), 0, None)];
+            while let Some((node, start, formula)) = stack.pop() {
+                let reference = source_ref(node.span());
+                if named.contains(&reference.0) {
+                    nodes.insert(reference.0, (id, start..start + node.len()));
+                    if let Some(formula) = &formula {
+                        index.formulas.insert(reference, Range::clone(formula));
+                    }
                 }
                 let mut at = start;
                 for child in node.children() {
-                    stack.push((child, at));
+                    let formula = match node.kind() {
+                        SyntaxKind::Markup => {
+                            is_inline_formula(child).then(|| at..at + child.len())
+                        }
+                        _ => formula.clone(),
+                    };
+                    stack.push((child, at, formula));
                     at += child.len();
                 }
             }
@@ -340,6 +387,56 @@ impl Index {
             true
         });
         index
+    }
+
+    /// How many files the pages name.
+    pub(crate) fn files(&self) -> usize {
+        self.sources.len()
+    }
+
+    /// Where the pages may show text of the file at `path`: each page with
+    /// the bytes of a node whose text it shows, of the inline formula around
+    /// it, at whose ends a caret stands, or of an empty table cell
+    /// or body and the byte after it, so that its caret's place is in them.
+    /// A node may come several times, and boxes that are neither may be
+    /// among them.
+    pub(crate) fn shown<'a>(
+        &'a self,
+        path: &str,
+    ) -> impl Iterator<Item = (usize, Range<usize>)> + 'a {
+        let file = self.paths.get(path).copied();
+        let text = file
+            .and_then(|file| self.sources.get(&file))
+            .map_or("", |source| source.text());
+        let glyphs = self
+            .glyphs
+            .iter()
+            .filter(move |g| Some(g.file) == file)
+            .map(|g| {
+                (
+                    g.page,
+                    self.formulas.get(&g.node).unwrap_or(&g.whole).clone(),
+                )
+            });
+        // An empty cell is a pipe row's blank or the call `cell`, and an
+        // empty body blank brackets that end a call, or stand before others.
+        let blank = |t: &str| t.trim_end().ends_with('[');
+        let empty = move |t: &str| {
+            t.strip_suffix(']').is_some_and(blank)
+                || t.ends_with(']') && t.match_indices("][").any(|(at, _)| blank(&t[..at]))
+        };
+        let cells = self
+            .boxes
+            .iter()
+            .filter(move |b| Some(b.file) == file)
+            .filter(move |b| {
+                text.get(b.whole.clone())
+                    .is_some_and(|t| t.starts_with("cell") || t.trim().is_empty() || empty(t))
+            })
+            // Typing in a pipe row's empty cell goes after the first of its
+            // spaces, which are the row's and not in the node.
+            .map(|b| (b.page, b.whole.start..b.whole.end + 1));
+        glyphs.chain(cells)
     }
 
     /// The parts of the pages that show the bytes `bytes` of the file at

@@ -28,6 +28,11 @@ krilla, and must not without routing its text through `flattened` too.
   rather than the frame alone stretched over the screen (#775); this needs
   `gif`.
 
+- `src/filter.rs`, `src/lib.rs`: filters are rasterised with fewer pixels
+  where the filters of the drawing together would take more work than
+  `resvg::MAX_FILTER_WORK`, each in proportion to its share, and never with
+  less than a pixel on a side (Folio's SPEC §14.3, D-377-1).
+
 The whole change is `third_party/patches/krilla-svg.patch` in Folio's
 repository; `scripts/patch-third-party.sh` rebuilds this directory from the
 release and the patch, and `third_party/README.md` says how to move to a new

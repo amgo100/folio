@@ -18,6 +18,7 @@ use krilla::geom::{Rect, Size, Transform};
 use krilla::paint::FillRule;
 use krilla::surface::Surface;
 use krilla::text::GlyphId;
+use resvg::TreeFilterWork;
 use usvg::{fontdb, roxmltree, Node, Tree};
 
 use crate::text::Fonts;
@@ -88,20 +89,32 @@ impl SurfaceExt for Surface<'_> {
 struct ProcessContext<'a> {
     pub(crate) fonts: Fonts<'a>,
     svg_settings: SvgSettings,
+    // Folio: the work the drawing's filters take, which bounds the pixels
+    // each is rasterised at.
+    pub(crate) filter_work: TreeFilterWork,
 }
 
 impl<'a> ProcessContext<'a> {
-    fn new(tree_fontdb: &'a mut Database, svg_settings: SvgSettings) -> Self {
+    fn new(
+        tree_fontdb: &'a mut Database,
+        svg_settings: SvgSettings,
+        filter_work: TreeFilterWork,
+    ) -> Self {
         Self {
             fonts: Fonts::new(tree_fontdb),
             svg_settings,
+            filter_work,
         }
     }
 }
 
 pub(crate) fn render_tree(tree: &Tree, svg_settings: SvgSettings, surface: &mut Surface) {
     let mut db = tree.fontdb().clone();
-    let mut fc = ProcessContext::new(Arc::make_mut(&mut db), svg_settings);
+    let mut fc = ProcessContext::new(
+        Arc::make_mut(&mut db),
+        svg_settings,
+        TreeFilterWork::of(tree),
+    );
     group::render(tree.root(), surface, &mut fc);
 }
 
@@ -111,7 +124,8 @@ pub(crate) fn render_node(
     svg_settings: SvgSettings,
     surface: &mut Surface,
 ) {
-    let mut fc = ProcessContext::new(Arc::make_mut(&mut tree_fontdb), svg_settings);
+    let filter_work = TreeFilterWork::of_node(node);
+    let mut fc = ProcessContext::new(Arc::make_mut(&mut tree_fontdb), svg_settings, filter_work);
     group::render_node(node, surface, &mut fc);
 }
 

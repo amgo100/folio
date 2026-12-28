@@ -83,6 +83,8 @@ pub enum TagKind {
     /// A foot- or endnote, potentially referred to from within the text.
     ///
     /// **Best practice**: It may have a label as a child.
+    ///
+    /// In PDF 2.0 it is a `FENote`, whose type `with_note_type` sets.
     Note(Tag<kind::Note>),
     /// A reference to elsewhere in the document.
     ///
@@ -132,6 +134,12 @@ pub enum TagKind {
     Strong(Tag<kind::Strong>),
     /// Encloses content that is emphasized, most commonly *italic* text.
     Em(Tag<kind::Em>),
+    /// An element of MathML, such as `mfrac`, named without a prefix: an element of
+    /// the MathML namespace in PDF 2.0, and a `Span` in versions before it.
+    ///
+    /// **Best practice**: `math` should only appear within a Formula, and every
+    /// other element within a `math`.
+    MathML(Tag<kind::MathML>),
 }
 
 impl TagKind {
@@ -177,6 +185,7 @@ impl TagKind {
             Self::Title(tag) => tag.as_any(),
             Self::Strong(tag) => tag.as_any(),
             Self::Em(tag) => tag.as_any(),
+            Self::MathML(tag) => tag.as_any(),
         }
     }
 
@@ -223,6 +232,7 @@ impl TagKind {
             Self::Title(tag) => tag.as_any_mut(),
             Self::Strong(tag) => tag.as_any_mut(),
             Self::Em(tag) => tag.as_any_mut(),
+            Self::MathML(tag) => tag.as_any_mut(),
         }
     }
 
@@ -326,6 +336,21 @@ impl TagKind {
     /// The heading level
     pub fn level(&self) -> Option<NonZeroU16> {
         self.as_any().level()
+    }
+
+    /// The type of a foot- or endnote. It is only written in PDF 2.0.
+    pub fn note_type(&self) -> Option<NoteType> {
+        self.as_any().note_type()
+    }
+
+    /// The name of a MathML element, such as `mfrac`.
+    pub fn element(&self) -> Option<&str> {
+        self.as_any().element()
+    }
+
+    /// The attributes of a MathML element, by name.
+    pub fn attributes(&self) -> Option<&[(String, String)]> {
+        self.as_any().attributes()
     }
 
     /// The list numbering.
@@ -842,6 +867,21 @@ impl AnyTag {
     /// The heading level
     pub fn level(&self) -> Option<NonZeroU16> {
         self.get_struct(StructAttr::HEADING_LEVEL).map(StructAttr::unwrap_level)
+    }
+
+    /// The type of a foot- or endnote. It is only written in PDF 2.0.
+    pub fn note_type(&self) -> Option<NoteType> {
+        self.get_struct(StructAttr::NOTE_TYPE).map(StructAttr::unwrap_note_type)
+    }
+
+    /// The name of a MathML element, such as `mfrac`.
+    pub fn element(&self) -> Option<&str> {
+        self.get_struct(StructAttr::MATH_ELEMENT).map(StructAttr::unwrap_element)
+    }
+
+    /// The attributes of a MathML element, by name.
+    pub fn attributes(&self) -> Option<&[(String, String)]> {
+        self.get_struct(StructAttr::MATH_ATTRIBUTES).map(StructAttr::unwrap_attributes)
     }
 
     /// The list numbering.
@@ -1632,6 +1672,8 @@ pub mod kind {
     /// A foot- or endnote, potentially referred to from within the text.
     ///
     /// **Best practice**: It may have a label as a child.
+    ///
+    /// In PDF 2.0 it is a `FENote`, whose type `with_note_type` sets.
     #[derive(Clone, Debug, PartialEq)]
     pub struct Note;
 
@@ -1710,6 +1752,14 @@ pub mod kind {
     /// Encloses content that is emphasized, most commonly *italic* text.
     #[derive(Clone, Debug, PartialEq)]
     pub struct Em;
+
+    /// An element of MathML, such as `mfrac`, named without a prefix: an element of
+    /// the MathML namespace in PDF 2.0, and a `Span` in versions before it.
+    ///
+    /// **Best practice**: `math` should only appear within a Formula, and every
+    /// other element within a `math`.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct MathML;
 
 }
 
@@ -3444,8 +3494,26 @@ impl Tag<kind::Note> {
     /// A foot- or endnote, potentially referred to from within the text.
     ///
     /// **Best practice**: It may have a label as a child.
+    ///
+    /// In PDF 2.0 it is a `FENote`, whose type `with_note_type` sets.
     #[allow(non_upper_case_globals)]
     pub const Note: Tag<kind::Note> = Tag::new();
+
+    /// The type of a foot- or endnote. It is only written in PDF 2.0.
+    pub fn note_type(&self) -> Option<NoteType> {
+        self.inner.get_struct(StructAttr::NOTE_TYPE).map(StructAttr::unwrap_note_type)
+    }
+
+    /// Set the type of a foot- or endnote. It is only written in PDF 2.0.
+    pub fn set_note_type(&mut self, note_type: Option<NoteType>) {
+        self.inner.set_or_remove_struct(StructAttr::NOTE_TYPE, note_type.map(StructAttr::NoteType));
+    }
+
+    /// Set the type of a foot- or endnote. It is only written in PDF 2.0.
+    pub fn with_note_type(mut self, note_type: Option<NoteType>) -> Self {
+        self.set_note_type(note_type);
+        self
+    }
 
     /// The spacing before the block-level element.
     pub fn space_before(&self) -> Option<f32> {
@@ -4116,6 +4184,57 @@ impl Tag<kind::Em> {
     pub const Em: Tag<kind::Em> = Tag::new();
 }
 
+impl From<Tag<kind::MathML>> for TagKind {
+    fn from(value: Tag<kind::MathML>) -> Self {
+        Self::MathML(value)
+    }
+}
+impl Tag<kind::MathML> {
+    /// An element of MathML, such as `mfrac`, named without a prefix: an element of
+    /// the MathML namespace in PDF 2.0, and a `Span` in versions before it.
+    ///
+    /// **Best practice**: `math` should only appear within a Formula, and every
+    /// other element within a `math`.
+    #[allow(non_snake_case)]
+    pub fn MathML(element: String) -> Tag<kind::MathML> {
+        let mut tag = Tag::new();
+        tag.set_element(element);
+        tag
+    }
+
+    /// The name of a MathML element, such as `mfrac`.
+    pub fn element(&self) -> &str {
+        self.inner.get_struct(StructAttr::MATH_ELEMENT).unwrap().unwrap_element()
+    }
+
+    /// Set the name of a MathML element, such as `mfrac`.
+    pub fn set_element(&mut self, element: String) {
+        self.inner.set_struct(StructAttr::MathElement(element));
+    }
+
+    /// Set the name of a MathML element, such as `mfrac`.
+    pub fn with_element(mut self, element: String) -> Self {
+        self.set_element(element);
+        self
+    }
+
+    /// The attributes of a MathML element, by name.
+    pub fn attributes(&self) -> Option<&[(String, String)]> {
+        self.inner.get_struct(StructAttr::MATH_ATTRIBUTES).map(StructAttr::unwrap_attributes)
+    }
+
+    /// Set the attributes of a MathML element, by name.
+    pub fn set_attributes(&mut self, attributes: Option<Vec<(String, String)>>) {
+        self.inner.set_or_remove_struct(StructAttr::MATH_ATTRIBUTES, attributes.map(StructAttr::MathAttributes));
+    }
+
+    /// Set the attributes of a MathML element, by name.
+    pub fn with_attributes(mut self, attributes: Option<Vec<(String, String)>>) -> Self {
+        self.set_attributes(attributes);
+        self
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Attr {
     Struct(StructAttr),
@@ -4189,6 +4308,12 @@ pub(crate) enum StructAttr {
     Title(String),
     /// The heading level
     HeadingLevel(NonZeroU16),
+    /// The type of a foot- or endnote. It is only written in PDF 2.0.
+    NoteType(NoteType),
+    /// The name of a MathML element, such as `mfrac`.
+    MathElement(String),
+    /// The attributes of a MathML element, by name.
+    MathAttributes(Vec<(String, String)>),
 }
 
 impl StructAttr {
@@ -4199,6 +4324,9 @@ impl StructAttr {
     pub(crate) const ACTUAL_TEXT: usize = 4;
     pub(crate) const TITLE: usize = 5;
     pub(crate) const HEADING_LEVEL: usize = 6;
+    pub(crate) const NOTE_TYPE: usize = 7;
+    pub(crate) const MATH_ELEMENT: usize = 8;
+    pub(crate) const MATH_ATTRIBUTES: usize = 9;
 
         #[inline(always)]
         fn unwrap_id(&self) -> &TagId {
@@ -4255,6 +4383,30 @@ impl StructAttr {
                 _ => unreachable!(),
             }
         }
+
+        #[inline(always)]
+        fn unwrap_note_type(&self) -> NoteType {
+            match self {
+                Self::NoteType(val) => *val,
+                _ => unreachable!(),
+            }
+        }
+
+        #[inline(always)]
+        fn unwrap_element(&self) -> &str {
+            match self {
+                Self::MathElement(val) => val.as_ref(),
+                _ => unreachable!(),
+            }
+        }
+
+        #[inline(always)]
+        fn unwrap_attributes(&self) -> &[(String, String)] {
+            match self {
+                Self::MathAttributes(val) => val.as_ref(),
+                _ => unreachable!(),
+            }
+        }
 }
 
 impl Ordinal for StructAttr {
@@ -4267,6 +4419,9 @@ impl Ordinal for StructAttr {
             Self::ActualText(_) => Self::ACTUAL_TEXT,
             Self::Title(_) => Self::TITLE,
             Self::HeadingLevel(_) => Self::HEADING_LEVEL,
+            Self::NoteType(_) => Self::NOTE_TYPE,
+            Self::MathElement(_) => Self::MATH_ELEMENT,
+            Self::MathAttributes(_) => Self::MATH_ATTRIBUTES,
         }
     }
 }
@@ -4278,7 +4433,7 @@ pub(crate) enum ListAttr {
 }
 
 impl ListAttr {
-    pub(crate) const NUMBERING: usize = 7;
+    pub(crate) const NUMBERING: usize = 10;
 
         #[inline(always)]
         fn unwrap_numbering(&self) -> ListNumbering {
@@ -4317,11 +4472,11 @@ pub(crate) enum TableAttr {
 }
 
 impl TableAttr {
-    pub(crate) const SUMMARY: usize = 8;
-    pub(crate) const HEADER_SCOPE: usize = 9;
-    pub(crate) const CELL_HEADERS: usize = 10;
-    pub(crate) const ROW_SPAN: usize = 11;
-    pub(crate) const COL_SPAN: usize = 12;
+    pub(crate) const SUMMARY: usize = 11;
+    pub(crate) const HEADER_SCOPE: usize = 12;
+    pub(crate) const CELL_HEADERS: usize = 13;
+    pub(crate) const ROW_SPAN: usize = 14;
+    pub(crate) const COL_SPAN: usize = 15;
 
         #[inline(always)]
         fn unwrap_summary(&self) -> &str {
@@ -4443,36 +4598,36 @@ pub(crate) enum LayoutAttr {
 }
 
 impl LayoutAttr {
-    pub(crate) const PLACEMENT: usize = 13;
-    pub(crate) const WRITING_MODE: usize = 14;
-    pub(crate) const B_BOX: usize = 15;
-    pub(crate) const WIDTH: usize = 16;
-    pub(crate) const HEIGHT: usize = 17;
-    pub(crate) const BACKGROUND_COLOR: usize = 18;
-    pub(crate) const BORDER_COLOR: usize = 19;
-    pub(crate) const BORDER_STYLE: usize = 20;
-    pub(crate) const BORDER_THICKNESS: usize = 21;
-    pub(crate) const PADDING: usize = 22;
-    pub(crate) const COLOR: usize = 23;
-    pub(crate) const SPACE_BEFORE: usize = 24;
-    pub(crate) const SPACE_AFTER: usize = 25;
-    pub(crate) const START_INDENT: usize = 26;
-    pub(crate) const END_INDENT: usize = 27;
-    pub(crate) const TEXT_INDENT: usize = 28;
-    pub(crate) const TEXT_ALIGN: usize = 29;
-    pub(crate) const BLOCK_ALIGN: usize = 30;
-    pub(crate) const INLINE_ALIGN: usize = 31;
-    pub(crate) const TABLE_BORDER_STYLE: usize = 32;
-    pub(crate) const TABLE_PADDING: usize = 33;
-    pub(crate) const BASELINE_SHIFT: usize = 34;
-    pub(crate) const LINE_HEIGHT: usize = 35;
-    pub(crate) const TEXT_DECORATION_COLOR: usize = 36;
-    pub(crate) const TEXT_DECORATION_THICKNESS: usize = 37;
-    pub(crate) const TEXT_DECORATION_TYPE: usize = 38;
-    pub(crate) const GLYPH_ORIENTATION_VERTICAL: usize = 39;
-    pub(crate) const COLUMN_COUNT: usize = 40;
-    pub(crate) const COLUMN_GAP: usize = 41;
-    pub(crate) const COLUMN_WIDTHS: usize = 42;
+    pub(crate) const PLACEMENT: usize = 16;
+    pub(crate) const WRITING_MODE: usize = 17;
+    pub(crate) const B_BOX: usize = 18;
+    pub(crate) const WIDTH: usize = 19;
+    pub(crate) const HEIGHT: usize = 20;
+    pub(crate) const BACKGROUND_COLOR: usize = 21;
+    pub(crate) const BORDER_COLOR: usize = 22;
+    pub(crate) const BORDER_STYLE: usize = 23;
+    pub(crate) const BORDER_THICKNESS: usize = 24;
+    pub(crate) const PADDING: usize = 25;
+    pub(crate) const COLOR: usize = 26;
+    pub(crate) const SPACE_BEFORE: usize = 27;
+    pub(crate) const SPACE_AFTER: usize = 28;
+    pub(crate) const START_INDENT: usize = 29;
+    pub(crate) const END_INDENT: usize = 30;
+    pub(crate) const TEXT_INDENT: usize = 31;
+    pub(crate) const TEXT_ALIGN: usize = 32;
+    pub(crate) const BLOCK_ALIGN: usize = 33;
+    pub(crate) const INLINE_ALIGN: usize = 34;
+    pub(crate) const TABLE_BORDER_STYLE: usize = 35;
+    pub(crate) const TABLE_PADDING: usize = 36;
+    pub(crate) const BASELINE_SHIFT: usize = 37;
+    pub(crate) const LINE_HEIGHT: usize = 38;
+    pub(crate) const TEXT_DECORATION_COLOR: usize = 39;
+    pub(crate) const TEXT_DECORATION_THICKNESS: usize = 40;
+    pub(crate) const TEXT_DECORATION_TYPE: usize = 41;
+    pub(crate) const GLYPH_ORIENTATION_VERTICAL: usize = 42;
+    pub(crate) const COLUMN_COUNT: usize = 43;
+    pub(crate) const COLUMN_GAP: usize = 44;
+    pub(crate) const COLUMN_WIDTHS: usize = 45;
 
         #[inline(always)]
         fn unwrap_placement(&self) -> Placement {

@@ -11,6 +11,20 @@ part part { numbering: "(i)"; }
 // `continuation-note()` prints.
 question { running-mark: true; }
 
+// A page ends between two questions rather than inside one, and between two
+// parts rather than inside one, while that leaves no more than about two
+// fifths of it empty (SPEC §7.1, D-2102-1). A break inside a part falls
+// inside its question too, and costs both.
+question { break-cost: 160; }
+part { break-cost: 80; }
+// A question's text stays on the page of what comes after it in the
+// question: its figure, its first part or its answer (D-2103-2). In a PDF
+// only: Word has its own rule below, and PowerPoint sets a slide a question.
+question:has(part) > paragraph, question:has(answer) > paragraph { keep-with-next: true; }
+@target docx, pptx {
+  question:has(part) > paragraph, question:has(answer) > paragraph { keep-with-next: false; }
+}
+
 // A question's and a part's number stand beside their text, in the grid
 // their template makes inside a stack (a table in the question is a grid
 // of its own, which these rules leave alone).
@@ -60,15 +74,25 @@ answer > box { border: 0.5pt solid; padding: 0.4em 0.6em; }
 // In Word questions and parts are items of one multi-level list that
 // Word numbers (1, (a), (i)): a question's number stands beside its body
 // as its default template sets it, and a part is a numbered paragraph, its
-// text and answer space indented under its number, rather than the grid
-// of its template. The component maps them to Word itself (SPEC §13.1),
-// and names Word styles for teachers to restyle them by.
+// text and answer space indented past its number as far as the number's
+// column of its template is wide, rather than the grid of its template. The
+// component maps them to Word itself (SPEC §13.1), and names Word styles
+// for teachers to restyle them by.
 @target docx {
-  part { template: none; }
+  part { template: none; marker-position: hanging 9mm; }
   question { export-name: "Question"; }
   part { export-name: "Part"; }
   answer { export-name: "Answer"; }
   mark { export-name: "Mark Code"; }
+  // In Folio's pages an answer ends the cell its part is set in, which
+  // drops the space below its last block. Word has no cell there, so
+  // its box says so itself (#1891).
+  @variant markscheme {
+    part > answer:last > :last,
+    part > answer:last > list:last > list-item:last > paragraph:last,
+    part > answer:last > enum:last > enum-item:last > paragraph:last,
+    part > answer:last > markscheme-note:last > :last { space-after: 0pt; }
+  }
   // In the mark scheme the text of a part that has an answer keeps with
   // what follows it in the part, its framed answer, so that Word sets them on one page as
   // Folio's pages do (#1102), as the paper's keeps it with its answer

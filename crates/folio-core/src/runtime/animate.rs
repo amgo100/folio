@@ -25,7 +25,7 @@ use ecow::{EcoString, EcoVec};
 use folio_component::{Abs, BODY, Fragment, FragmentItem, Location, Point, QualifiedName, Rect};
 
 use super::sites::{StartSite, collect, slide_of, start_site};
-use crate::db::{Build, Db};
+use crate::db::{Build, Db, path_of};
 use crate::eval::{Content, Element, Node, Value};
 use crate::text::DrawKind;
 
@@ -280,7 +280,9 @@ pub fn frame(db: &dyn Db, build: Build<'_>, animation: &Animation, t: Duration) 
     let Some(Value::Content(last)) = animation.element.field(BODY) else {
         return None;
     };
-    let file = file_of(db, build, &animation.element)?;
+    // Animations of code outside the project, such as a package's, are drawn
+    // in their final state.
+    let file = path_of(db, build.project(db), animation.element.span)?;
     let mode = crate::eval::Mode::Variant(build.variant(db).clone(), build.version(db).clone());
     let now = crate::eval::animation_state_at(
         db,
@@ -493,23 +495,6 @@ pub(super) fn element_at(element: &Element, location: Location) -> Option<&Eleme
         .find_map(|(_, value)| in_value(value, location))
 }
 
-/// The project file whose code an element was made by; `None` for code
-/// outside the project, such as a package's, whose animations are drawn in
-/// their final state.
-fn file_of(
-    db: &dyn Db,
-    build: Build<'_>,
-    element: &Element,
-) -> Option<crate::project::ProjectPath> {
-    let project = build.project(db);
-    let id = element.span.id()?;
-    project
-        .sources(db)
-        .iter()
-        .find(|(_, file)| file.source(db).id() == id)
-        .map(|(path, _)| path.clone())
-}
-
 /// Whether `now`, an animation's state at a time, is its final state
 /// `last` but for where primitives stand, node by node, leaving out the
 /// spaces and paragraph breaks around blocks that the document model
@@ -644,7 +629,6 @@ pub fn paint_frames(
         return None;
     }
     let collected = crate::text::collect_text(db, build).as_ref()?;
-    let lines = crate::layout::lines(db, build).as_ref()?;
     let mut out: Option<Fragment> = None;
     for (animation, frame) in frames {
         if frame.is_final() {
@@ -660,7 +644,7 @@ pub fn paint_frames(
             else {
                 continue;
             };
-            let Some(resolved) = lines.maths.drawing(draw) else {
+            let Some(resolved) = crate::layout::placed_drawing(db, build, draw) else {
                 continue;
             };
             let items = crate::layout::redraw(

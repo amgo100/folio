@@ -39,14 +39,17 @@ pub struct ResolvedDrawing {
     /// points: a point `(x, y)` of its geometry is at `offset + (x · unit[0],
     /// −y · unit[1])`. A motion path reads it to place what moves (§10.3).
     pub unit: [Scalar; 2],
-    /// Its primitives, in document order. A group's primitives stand in
-    /// their places; each names the groups that hold it
+    /// Its primitives, back to front: in document order, those a generator
+    /// draws on top after the others. A group's primitives stand in their
+    /// places among them; each names the groups that hold it
     /// ([`ResolvedItem::groups`]).
     pub items: EcoVec<ResolvedItem>,
     /// Its labels, set and placed, in the order they were placed:
     /// primitives' labels and axes' tick labels, in document order, each
     /// naming its primitive.
     pub labels: EcoVec<ResolvedLabel>,
+    /// How much of its other marks its legends stand over, in points.
+    pub under_legends: Scalar,
     /// Its description (`alt`), which PDF/UA-1 and Office pictures and
     /// shapes take (§9.4, §11.1).
     pub alt: Option<EcoString>,
@@ -60,6 +63,7 @@ impl ResolvedDrawing {
     /// writers can add their own shapes to.
     pub fn empty() -> Self {
         Self {
+            under_legends: Scalar::new(0.0),
             size: Size::zero(),
             offset: Point::zero(),
             unit: [Scalar::new(1.0); 2],
@@ -282,7 +286,8 @@ pub struct ResolvedSymbol {
     pub kind: SymbolKind,
     /// How large it is.
     pub size: Abs,
-    /// Its colour: its fill where it is filled, else its line's.
+    /// Its colour: its fill where it is filled, else its line's. One with
+    /// a `fill` of its own is outlined in its line's too, as its mark is.
     pub color: Color,
     /// Whether it is filled, or drawn as a line.
     pub filled: bool,

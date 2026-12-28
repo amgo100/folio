@@ -1,0 +1,15 @@
+// Only the teacher's copies show the mark schemes and notes.
+scheme, teachernote { display: none; }
+teachernote { font-style: italic; }
+
+// The booklet prints them after the paper, each under its question's
+// number.
+@variant booklet {
+  scheme, teachernote { display: block; collect: "schemes"; }
+  collected header { color: #1f5fa8; }
+}
+
+// The table has a row for each question or part.
+@variant table {
+  scheme, teachernote { display: block; collect: "schemes"; }
+}

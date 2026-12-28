@@ -247,6 +247,15 @@ impl PageBackdropLabel {
         Rect::new(self.rect.origin + at, turned_size(text, self.turn))
     }
 
+    /// How far below the top of its text's box, before it is turned, its
+    /// baseline stands; `None` for one without text.
+    pub fn baseline(&self) -> Option<Abs> {
+        self.items.iter().find_map(|(at, item)| match item {
+            FragmentItem::Text(_) => Some(at.y - self.text.origin.y),
+            _ => None,
+        })
+    }
+
     /// Its background and borders on the page, turned as it is.
     pub fn decorations(&self) -> Vec<Shape> {
         let size = turned_size(self.rect.size, self.turn);

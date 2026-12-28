@@ -6,7 +6,7 @@
 // MessagePort (`serveEditorCore`); the page's end is `EditorCoreClient`.
 
 import { Connection, serve } from "@folio/client";
-import type { CaretData } from "./caret.ts";
+import type { CaretData, CaretPages, CaretRequest } from "./caret.ts";
 import type { Replacement } from "./text.ts";
 
 /** The state of a buffer that a host's interface shows (`folio-node`'s `BufferState`). */
@@ -44,6 +44,16 @@ export interface ByteRange { start: number; end: number }
 export type Op =
   | { op: "editSource"; range: ByteRange; text: string }
   | { op: "insertText"; at: number; text: string }
+  // Text typed over or deleted, the markup beside it kept, API 0.2.61 or later.
+  | { op: "replaceText"; range: ByteRange; text: string }
+  // A selection within one block typed over or deleted, across the edges of
+  // bold, italic and linked text; `shown`, what of it the pages show, and
+  // `objects`, whether formulas, references and calls it holds whole may go.
+  // API 0.2.62 or later.
+  | { op: "replaceSelection"; range: ByteRange; text: string; shown?: ByteRange[]; objects?: boolean }
+  // Copied markup (`EditorCore.copyMarkup`) in place of a selection or at a
+  // caret, API 0.2.70 or later.
+  | { op: "insertMarkup"; range: ByteRange; lines: string[]; names?: string[]; shown?: ByteRange[] }
   | { op: "splitBlock"; at: number }
   | { op: "insertElement"; at: number; callee: string; fields?: [string, string][]; body?: string | null }
   // A call written as source in markup, API 0.2.37 or later.
@@ -67,6 +77,12 @@ export type Op =
   | { op: "mergeCells"; range: ByteRange }
   | { op: "splitCell"; at: number }
   | { op: "moveBlocks"; first: number; last: number; to: number; after?: boolean };
+
+/**
+ * A copied selection as markup (`folio-node`'s `Editor.copyMarkup`): that of
+ * each block it reaches into, and the names it uses that its file defines.
+ */
+export interface CopiedMarkup { lines: string[]; names: string[] }
 
 /**
  * What the handles over a page show: the active block (its outline,
@@ -107,13 +123,24 @@ export type EmphasisStyle = "strong" | "emph";
 /** The kinds of block that `setBlockKind` makes. */
 export type BlockKind = "paragraph" | "heading" | "list" | "enum";
 
+/** How a session asks for a layout. */
+export interface LayoutOptions {
+  /** That it asks for the caret maps of the pages it needs (`EditorCore.carets`), so the layout may leave the whole map out. */
+  byPage?: boolean;
+}
+
 /**
  * The pages of the build being edited: display lists in the wire format
  * of SPEC §12.2 with their span maps, and the caret map of the same pages.
  */
 export interface Layout {
   lists: Uint8Array[];
-  caret: CaretData;
+  /**
+   * The caret map of all the pages. A core that has `EditorCore.carets`
+   * leaves it out where it was asked to (`LayoutOptions.byPage`): the map of
+   * a long document takes long to make and to send.
+   */
+  caret?: CaretData;
   /**
    * Names these pages for `glyphs`, so that a glyph asked for while a newer
    * layout is made comes from the fonts of the pages that show it.
@@ -132,16 +159,28 @@ export interface EditorCore {
   open(path: string): { text: string; state: BufferState } | Promise<{ text: string; state: BufferState }>;
   /** Runs operations as one transaction, merged into the last step of `group` if given. */
   transact(path: string, label: string, ops: Op[], group: number | null): EditEvent | Promise<EditEvent>;
+  /**
+   * The markup of a selection, of which the pages show the ranges `shown`,
+   * or null where it is plain text alone. Optional: without it copies carry
+   * plain text only.
+   */
+  copyMarkup?(path: string, range: ByteRange, shown: ByteRange[]): CopiedMarkup | null | Promise<CopiedMarkup | null>;
   undo(path: string): EditEvent | Promise<EditEvent>;
   redo(path: string): EditEvent | Promise<EditEvent>;
   /** The pages and caret map of the build as the sources stand. */
-  layout(): Layout | Promise<Layout>;
+  layout(options?: LayoutOptions): Layout | Promise<Layout>;
   /**
    * Glyph masks, as `@folio/viewer`'s `GlyphRequest` fetches them, of the
    * fonts of the pages a layout's `token` names, or of the pages laid out
    * last without one (`KeptPages`).
    */
   glyphs(font: number, size: number, glyphs: string[], token?: number): Uint8Array | null | Promise<Uint8Array | null>;
+  /**
+   * The caret maps of the pages `request` asks for, of the layout `token`
+   * names (the last without one); null where it is no longer kept. A
+   * session whose core has it asks for layouts without `caret`.
+   */
+  carets?(request: CaretRequest, token?: number): CaretPages | null | Promise<CaretPages | null>;
   /**
    * The caret map of the page the typing fast path set for the last edit
    * (`EditEvent.page`), its stops at page 0 and at offsets of the text
@@ -200,10 +239,23 @@ export interface EditorCore {
    * them the editor adds and moves no margin notes on the page.
    */
   marginColumn?(page: number): NoteRect | null | Promise<NoteRect | null>;
+  /**
+   * The margin notes on the pages laid out last, each by its instance as a
+   * mark's `span` names it, `"source:instance"` in decimal
+   * (`Pages.marginNotes`, API 0.2.50, #1614), without the declared notes a
+   * stylesheet sets in the text. Optional: without it only sidenotes and
+   * margin figures are dragged as notes.
+   */
+  marginNotes?(): string[] | Promise<string[]>;
   /** Where a margin note dropped at a point would be anchored, drawn as a caret at the end of the body line it would follow (`Project.noteAnchor`); with the note dragged, only where its drop would move it. */
   noteAnchor?(page: number, x: number, y: number, note?: InstanceRef): NoteCaret | null | Promise<NoteCaret | null>;
-  /** The note a click at a point of a page's margin column adds (`Project.addNote`): an `insertElement`. */
-  addNote?(page: number, x: number, y: number, kind: "sidenote" | "marginfigure"): BlockDrop | null | Promise<BlockDrop | null>;
+  /**
+   * The note a click at a point of a page's margin column adds
+   * (`Project.addNote`): an `insertElement`. `kind` is `sidenote`,
+   * `marginfigure` or, from API 0.2.50, a note a component or the project
+   * declares, by the name a call writes (`hint`).
+   */
+  addNote?(page: number, x: number, y: number, kind: string): BlockDrop | null | Promise<BlockDrop | null>;
   /** The move of the margin note `note` dropped at a point (`Project.moveNote`): its call taken out and written there. */
   moveNote?(note: InstanceRef, page: number, x: number, y: number): BlockDrop | null | Promise<BlockDrop | null>;
 }
@@ -229,10 +281,12 @@ export function serveEditorCore(port: MessagePort, core: EditorCore): () => void
   return serve(port, {
     open: (path: string) => core.open(path),
     transact: (path: string, label: string, ops: Op[], group: number | null) => core.transact(path, label, ops, group),
+    copyMarkup: (path: string, range: ByteRange, shown: ByteRange[]) => core.copyMarkup?.(path, range, shown) ?? null,
     undo: (path: string) => core.undo(path),
     redo: (path: string) => core.redo(path),
-    layout: () => core.layout(),
+    layout: (options?: LayoutOptions) => core.layout(options),
     glyphs: (font: number, size: number, glyphs: string[], token?: number) => core.glyphs(font, size, glyphs, token),
+    carets: (request: CaretRequest, token?: number) => core.carets?.(request, token) ?? null,
     typedCaret: () => core.typedCaret?.() ?? null,
     blockAt: (page: number, x: number, y: number) => core.blockAt?.(page, x, y) ?? null,
     handles: (page: number, request: HandleRequest) => {
@@ -256,8 +310,9 @@ export function serveEditorCore(port: MessagePort, core: EditorCore): () => void
     },
     selectableAt: (page: number, x: number, y: number, anywhere: boolean) => core.selectableAt?.(page, x, y, anywhere) ?? null,
     marginColumn: (page: number) => core.marginColumn?.(page) ?? null,
+    marginNotes: () => core.marginNotes?.() ?? [],
     noteAnchor: (page: number, x: number, y: number, note?: InstanceRef) => core.noteAnchor?.(page, x, y, note) ?? null,
-    addNote: (page: number, x: number, y: number, kind: "sidenote" | "marginfigure") => core.addNote?.(page, x, y, kind) ?? null,
+    addNote: (page: number, x: number, y: number, kind: string) => core.addNote?.(page, x, y, kind) ?? null,
     moveNote: (note: InstanceRef, page: number, x: number, y: number) => core.moveNote?.(note, page, x, y) ?? null,
   });
 }
@@ -275,12 +330,16 @@ export class EditorCoreClient implements EditorCore {
   transact(path: string, label: string, ops: Op[], group: number | null) {
     return this.call<EditEvent>("transact", path, label, ops, group);
   }
+  copyMarkup(path: string, range: ByteRange, shown: ByteRange[]) {
+    return this.call<CopiedMarkup | null>("copyMarkup", path, range, shown);
+  }
   undo(path: string) { return this.call<EditEvent>("undo", path); }
   redo(path: string) { return this.call<EditEvent>("redo", path); }
-  layout() { return this.call<Layout>("layout"); }
+  layout(options?: LayoutOptions) { return this.call<Layout>("layout", options); }
   glyphs(font: number, size: number, glyphs: string[], token?: number) {
     return this.call<Uint8Array | null>("glyphs", font, size, glyphs, token);
   }
+  carets(request: CaretRequest, token?: number) { return this.call<CaretPages | null>("carets", request, token); }
   typedCaret() { return this.call<CaretData | null>("typedCaret"); }
   blockAt(page: number, x: number, y: number) { return this.call<number | null>("blockAt", page, x, y); }
   handles(page: number, request: HandleRequest) { return this.call<Uint8Array>("handles", page, request); }
@@ -292,8 +351,9 @@ export class EditorCoreClient implements EditorCore {
   resizeColumn(grid: InstanceRef, page: number, edge: number, x: number) { return this.call<StyleChange>("resizeColumn", grid, page, edge, x); }
   selectableAt(page: number, x: number, y: number, anywhere: boolean) { return this.call<Chosen | null>("selectableAt", page, x, y, anywhere); }
   marginColumn(page: number) { return this.call<NoteRect | null>("marginColumn", page); }
+  marginNotes() { return this.call<string[]>("marginNotes"); }
   noteAnchor(page: number, x: number, y: number, note?: InstanceRef) { return this.call<NoteCaret | null>("noteAnchor", page, x, y, note); }
-  addNote(page: number, x: number, y: number, kind: "sidenote" | "marginfigure") { return this.call<BlockDrop | null>("addNote", page, x, y, kind); }
+  addNote(page: number, x: number, y: number, kind: string) { return this.call<BlockDrop | null>("addNote", page, x, y, kind); }
   moveNote(note: InstanceRef, page: number, x: number, y: number) { return this.call<BlockDrop | null>("moveNote", note, page, x, y); }
   /** Stops listening; calls still waiting fail. */
   close(): void { this.connection.close(); }
@@ -302,7 +362,10 @@ export class EditorCoreClient implements EditorCore {
 /** The parts of `folio-node`'s `Pages` (API 0.2.2) the addon's core uses. */
 export interface AddonPages {
   lists: Uint8Array[];
-  caret: unknown;
+  /** The caret map of all the pages, made when it is read. */
+  readonly caret: unknown;
+  /** The caret maps of some pages, as JSON text (API 0.2.53 or later, #1906). */
+  caretPages?(request: CaretRequest): string;
   /** A key of the faces the lists' font ids name (API 0.2.5 or later). */
   fonts?: string;
   glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
@@ -316,17 +379,21 @@ export interface AddonPages {
   floatTargets?(page: number, element: number): FloatTarget[];
   /** A page's margin column (API 0.2.27 or later). */
   marginColumn?(page: number): NoteRect | null;
+  /** The margin notes on the pages, each `"node:instance"` in decimal (API 0.2.50 or later, #1614). */
+  marginNotes?(): string[];
 }
 
 /**
- * The pages of a core's layouts, by token, for their glyphs: pages whose
- * font ids name the same faces (`AddonPages.fonts`) answer for each
- * other, so only the latest of each font key is kept.
+ * The pages of a core's layouts, by token, for their glyphs and caret
+ * maps: pages whose font ids name the same faces (`AddonPages.fonts`)
+ * answer for each other's glyphs, so only the latest of each font key is
+ * kept, and the last two layouts.
  */
 export class KeptPages {
   private readonly fonts = new Map<number, string>();
   private readonly byFonts = new Map<string, AddonPages>();
   private last: AddonPages | null = null;
+  private before: AddonPages | null = null;
   private token = 0;
 
   /** Keeps a layout's pages; answers their token. */
@@ -339,8 +406,18 @@ export class KeptPages {
     this.byFonts.delete(key);
     this.byFonts.set(key, pages);
     if (this.byFonts.size > 4) this.byFonts.delete(this.byFonts.keys().next().value!);
+    this.before = this.last;
     this.last = pages;
     return this.token;
+  }
+
+  /**
+   * The pages of the layout a token names, or of the last without one: of
+   * the last two layouts, so that two sessions on one core each have
+   * theirs; null for an older one.
+   */
+  pages(token: number = this.token): AddonPages | null {
+    return token === this.token ? this.last : token === this.token - 1 ? this.before : null;
   }
 
   /**
@@ -388,7 +465,7 @@ export interface AddonColumns { element: number; span: string; x: number; y: num
  */
 export function addonHandles(project: AddonProject, pages: () => AddonPages | null):
   Pick<EditorCore, "blockAt" | "handles" | "dropBlock" | "floatTargets" | "formatFloat" | "resizeObject" | "selectableAt"
-    | "marginColumn" | "noteAnchor" | "addNote" | "moveNote" | "tableColumns" | "resizeColumn"> {
+    | "marginColumn" | "marginNotes" | "noteAnchor" | "addNote" | "moveNote" | "tableColumns" | "resizeColumn"> {
   // An instance's element on the pages laid out last.
   const element = (shown: AddonPages, ref: InstanceRef): number => {
     const index = shown.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
@@ -449,6 +526,9 @@ export function addonHandles(project: AddonProject, pages: () => AddonPages | nu
     marginColumn(page) {
       return pages()?.marginColumn?.(page) ?? null;
     },
+    marginNotes() {
+      return pages()?.marginNotes?.() ?? [];
+    },
     noteAnchor(page, x, y, note) {
       const shown = pages();
       if (!shown || !project.noteAnchor) return null;
@@ -473,6 +553,8 @@ export interface AddonEditor {
   open(project: AddonProject, path: string): BufferState;
   text(path: string): string;
   transact(project: AddonProject, path: string, label: string, ops: Op[], group?: number | null): EditEvent;
+  /** From API 0.2.70. */
+  copyMarkup?(project: AddonProject, path: string, start: number, end: number, shown: ByteRange[]): CopiedMarkup | null;
   undo(project: AddonProject, path: string): EditEvent;
   redo(project: AddonProject, path: string): EditEvent;
 }
@@ -550,9 +632,10 @@ export function addonCore(
       }
       return event;
     },
+    copyMarkup: (path, { start, end }, shown) => editor.copyMarkup?.(project, path, start, end, shown) ?? null,
     undo: (path) => editor.undo(project, path),
     redo: (path) => editor.redo(project, path),
-    layout() {
+    layout(options) {
       const pages = project.pages(build.target ?? "pdf", build.variant ?? null, build.version ?? null);
       const token = kept.keep(pages);
       last = pages;
@@ -571,8 +654,14 @@ export function addonCore(
           }
         }
       }
+      const lists = pages.lists.map((l) => new Uint8Array(l));
+      if (options?.byPage && pages.caretPages) return { lists, token };
       const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) : pages.caret;
-      return { lists: pages.lists.map((l) => new Uint8Array(l)), caret: caret as CaretData, token };
+      return { lists, caret: caret as CaretData, token };
+    },
+    carets(request, token) {
+      const answer = kept.pages(token)?.caretPages?.(request);
+      return answer === undefined ? null : JSON.parse(answer) as CaretPages;
     },
     glyphs: (font, size, glyphs, token) => kept.glyphs(font, size, glyphs, token),
     typedCaret() {
@@ -585,6 +674,6 @@ export function addonCore(
 /** The text edit an operation makes, where the typing fast path may read it. */
 function typedEdit(op: Op): { start: number; end: number; text: string } | null {
   if (op.op === "insertText") return { start: op.at, end: op.at, text: op.text };
-  if (op.op === "editSource") return { start: op.range.start, end: op.range.end, text: op.text };
+  if (op.op === "editSource" || op.op === "replaceText" || op.op === "replaceSelection") return { start: op.range.start, end: op.range.end, text: op.text };
   return null;
 }

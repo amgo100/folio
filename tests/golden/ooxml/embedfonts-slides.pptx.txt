@@ -15,6 +15,10 @@
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide2.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml" PartName="/ppt/tableStyles.xml"/>
   <Override ContentType="application/x-fontdata" PartName="/ppt/fonts/font1.fntdata"/>
+  <Override ContentType="application/x-fontdata" PartName="/ppt/fonts/font2.fntdata"/>
+  <Override ContentType="application/x-fontdata" PartName="/ppt/fonts/font3.fntdata"/>
+  <Override ContentType="application/x-fontdata" PartName="/ppt/fonts/font4.fntdata"/>
+  <Override ContentType="application/x-fontdata" PartName="/ppt/fonts/font5.fntdata"/>
 </Types>
 == _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -24,7 +28,7 @@
 </Relationships>
 == ppt/presentation.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" embedTrueTypeFonts="1" saveSubsetFonts="1">
+<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" embedTrueTypeFonts="1">
   <p:sldMasterIdLst>
     <p:sldMasterId id="2147483648" r:id="rId1"/>
   </p:sldMasterIdLst>
@@ -38,6 +42,13 @@
     <p:embeddedFont>
       <p:font charset="0" pitchFamily="2" typeface="STIX Two Text"/>
       <p:bold r:id="rId6"/>
+    </p:embeddedFont>
+    <p:embeddedFont>
+      <p:font charset="0" pitchFamily="2" typeface="Source Sans 3"/>
+      <p:regular r:id="rId7"/>
+      <p:bold r:id="rId8"/>
+      <p:italic r:id="rId9"/>
+      <p:boldItalic r:id="rId10"/>
     </p:embeddedFont>
   </p:embeddedFontLst>
   <p:extLst>
@@ -62,6 +73,10 @@
   <Relationship Id="rId4" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
   <Relationship Id="rId5" Target="tableStyles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles"/>
   <Relationship Id="rId6" Target="fonts/font1.fntdata" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
+  <Relationship Id="rId7" Target="fonts/font2.fntdata" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
+  <Relationship Id="rId8" Target="fonts/font3.fntdata" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
+  <Relationship Id="rId9" Target="fonts/font4.fntdata" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
+  <Relationship Id="rId10" Target="fonts/font5.fntdata" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -104,15 +119,15 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="342900"/>
-            <a:ext cx="10972800" cy="1028700"/>
+            <a:off x="518160" y="178186"/>
+            <a:ext cx="11155680" cy="1239134"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
           </a:prstGeom>
         </p:spPr>
         <p:txBody>
-          <a:bodyPr anchor="ctr" vert="horz">
+          <a:bodyPr anchor="t" vert="horz">
             <a:normAutofit/>
           </a:bodyPr>
           <a:lstStyle/>
@@ -136,8 +151,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1508760"/>
-            <a:ext cx="10972800" cy="4800600"/>
+            <a:off x="518160" y="873176"/>
+            <a:ext cx="11155680" cy="5481904"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -193,109 +208,139 @@
   <p:txStyles>
     <p:titleStyle>
       <a:lvl1pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="117200"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="STIX Two Text"/>
+          <a:ea typeface="STIX Two Text"/>
+          <a:cs typeface="STIX Two Text"/>
         </a:defRPr>
       </a:lvl1pPr>
       <a:lvl2pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="117200"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="STIX Two Text"/>
+          <a:ea typeface="STIX Two Text"/>
+          <a:cs typeface="STIX Two Text"/>
         </a:defRPr>
       </a:lvl2pPr>
       <a:lvl3pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="117200"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="STIX Two Text"/>
+          <a:ea typeface="STIX Two Text"/>
+          <a:cs typeface="STIX Two Text"/>
         </a:defRPr>
       </a:lvl3pPr>
       <a:lvl4pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="117200"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="STIX Two Text"/>
+          <a:ea typeface="STIX Two Text"/>
+          <a:cs typeface="STIX Two Text"/>
         </a:defRPr>
       </a:lvl4pPr>
       <a:lvl5pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="117200"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="STIX Two Text"/>
+          <a:ea typeface="STIX Two Text"/>
+          <a:cs typeface="STIX Two Text"/>
         </a:defRPr>
       </a:lvl5pPr>
       <a:lvl6pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="117200"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="STIX Two Text"/>
+          <a:ea typeface="STIX Two Text"/>
+          <a:cs typeface="STIX Two Text"/>
         </a:defRPr>
       </a:lvl6pPr>
       <a:lvl7pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="117200"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="STIX Two Text"/>
+          <a:ea typeface="STIX Two Text"/>
+          <a:cs typeface="STIX Two Text"/>
         </a:defRPr>
       </a:lvl7pPr>
       <a:lvl8pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="117200"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="STIX Two Text"/>
+          <a:ea typeface="STIX Two Text"/>
+          <a:cs typeface="STIX Two Text"/>
         </a:defRPr>
       </a:lvl8pPr>
       <a:lvl9pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="117200"/>
+        </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="STIX Two Text"/>
+          <a:ea typeface="STIX Two Text"/>
+          <a:cs typeface="STIX Two Text"/>
         </a:defRPr>
       </a:lvl9pPr>
     </p:titleStyle>
     <p:bodyStyle>
-      <a:lvl1pPr algn="l" indent="-228600" marL="228600">
+      <a:lvl1pPr algn="l" indent="-381000" marL="762000">
+        <a:lnSpc>
+          <a:spcPct val="164700"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1700"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -308,9 +353,12 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl1pPr>
-      <a:lvl2pPr algn="l" indent="-228600" marL="685800">
+      <a:lvl2pPr algn="l" indent="-381000" marL="1524000">
+        <a:lnSpc>
+          <a:spcPct val="164700"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1700"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -323,9 +371,12 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl2pPr>
-      <a:lvl3pPr algn="l" indent="-228600" marL="1143000">
+      <a:lvl3pPr algn="l" indent="-381000" marL="2286000">
+        <a:lnSpc>
+          <a:spcPct val="164700"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1700"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -338,9 +389,12 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl3pPr>
-      <a:lvl4pPr algn="l" indent="-228600" marL="1600200">
+      <a:lvl4pPr algn="l" indent="-381000" marL="3048000">
+        <a:lnSpc>
+          <a:spcPct val="164700"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1700"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -353,9 +407,12 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl4pPr>
-      <a:lvl5pPr algn="l" indent="-228600" marL="2057400">
+      <a:lvl5pPr algn="l" indent="-381000" marL="3810000">
+        <a:lnSpc>
+          <a:spcPct val="164700"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1700"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -368,9 +425,12 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl5pPr>
-      <a:lvl6pPr algn="l" indent="-228600" marL="2514600">
+      <a:lvl6pPr algn="l" indent="-381000" marL="4572000">
+        <a:lnSpc>
+          <a:spcPct val="164700"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1700"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -383,9 +443,12 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl6pPr>
-      <a:lvl7pPr algn="l" indent="-228600" marL="2971800">
+      <a:lvl7pPr algn="l" indent="-381000" marL="5334000">
+        <a:lnSpc>
+          <a:spcPct val="164700"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1700"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -398,9 +461,12 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl7pPr>
-      <a:lvl8pPr algn="l" indent="-228600" marL="3429000">
+      <a:lvl8pPr algn="l" indent="-381000" marL="6096000">
+        <a:lnSpc>
+          <a:spcPct val="164700"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1700"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -413,9 +479,12 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl8pPr>
-      <a:lvl9pPr algn="l" indent="-228600" marL="3886200">
+      <a:lvl9pPr algn="l" indent="-381000" marL="6858000">
+        <a:lnSpc>
+          <a:spcPct val="164700"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1700"/>
+          <a:spcPts val="400"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -568,8 +637,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="342900"/>
-            <a:ext cx="10972800" cy="1028700"/>
+            <a:off x="518160" y="178186"/>
+            <a:ext cx="11155680" cy="1239134"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -595,8 +664,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1508760"/>
-            <a:ext cx="10972800" cy="4800600"/>
+            <a:off x="518160" y="873176"/>
+            <a:ext cx="11155680" cy="5481904"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -762,22 +831,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB">
-                <a:latin typeface="STIX Two Text"/>
-                <a:ea typeface="STIX Two Text"/>
-                <a:cs typeface="STIX Two Text"/>
-              </a:rPr>
+              <a:rPr lang="en-GB"/>
               <a:t>Two independent motions</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB">
-              <a:latin typeface="STIX Two Text"/>
-              <a:ea typeface="STIX Two Text"/>
-              <a:cs typeface="STIX Two Text"/>
-            </a:endParaRPr>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -834,7 +892,7 @@
           <a:p>
             <a:pPr>
               <a:spcBef>
-                <a:spcPts val="2300"/>
+                <a:spcPts val="1000"/>
               </a:spcBef>
             </a:pPr>
             <a:r>
@@ -896,22 +954,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB">
-                <a:latin typeface="STIX Two Text"/>
-                <a:ea typeface="STIX Two Text"/>
-                <a:cs typeface="STIX Two Text"/>
-              </a:rPr>
+              <a:rPr lang="en-GB"/>
               <a:t>Range</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB">
-              <a:latin typeface="STIX Two Text"/>
-              <a:ea typeface="STIX Two Text"/>
-              <a:cs typeface="STIX Two Text"/>
-            </a:endParaRPr>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -958,4 +1005,12 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>
 == ppt/fonts/font1.fntdata (Deflated, 1980-01-01 00:00:00, Unix 100644)
-5304 bytes, sha256 8577859c03532e22f17c29b96c005639b4f2845dc3570eab8947226d7ee959dc
+293236 bytes, sha256 5458861fc20b010ec025e7f3dc1807e1e4ca655827c271eb29239b617a684eda
+== ppt/fonts/font2.fntdata (Deflated, 1980-01-01 00:00:00, Unix 100644)
+446430 bytes, sha256 f516a818affe384047d5e089fb8ff03e49d310fb0b4348262550b78a89400a44
+== ppt/fonts/font3.fntdata (Deflated, 1980-01-01 00:00:00, Unix 100644)
+444218 bytes, sha256 831ab667861a5419b5b8d39d3d0dfefa4cd38bd22784fa99bf56de341b0acc1e
+== ppt/fonts/font4.fntdata (Deflated, 1980-01-01 00:00:00, Unix 100644)
+342978 bytes, sha256 c617571fbf9c4d5902396626276011d520814b1938270f00027b0e2b67537922
+== ppt/fonts/font5.fntdata (Deflated, 1980-01-01 00:00:00, Unix 100644)
+340366 bytes, sha256 3dbf782416beb2d6f39e9f07102892e018afd4c94f6ff5eb9c505b56287086f9

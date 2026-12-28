@@ -59,7 +59,7 @@ pub use salsa::Durability;
 use crate::component::ComponentHost;
 use crate::diag::{self, Diagnostic, Fix};
 use crate::eval::Limits;
-use crate::project::{Date, Lockfile, Manifest, Name, ProjectPath, Spanned};
+use crate::project::{Date, Lockfile, Manifest, Name, ProjectPath};
 pub use folio_fonts::{FontFile, SystemFont};
 
 /// The database that the compile queries run in. The `folio` crate provides
@@ -420,6 +420,12 @@ pub struct Played {
 pub const HANDOUT: u32 = u32::MAX;
 
 impl<'db> Build<'db> {
+    /// The path of the project file a span is in, or the entry file's.
+    pub(crate) fn file_of(self, db: &dyn Db, span: Span) -> ProjectPath {
+        let project = self.project(db);
+        path_of(db, project, span).unwrap_or_else(|| project.manifest(db).project.entry.v.clone())
+    }
+
     /// The build of a project's output for a target and a variant.
     /// It has no version; see [`Build::versioned`].
     pub fn new(db: &'db dyn Db, project: Project, target: Target, variant: Option<Name>) -> Self {
@@ -759,6 +765,12 @@ impl Deref for Bytes {
     }
 }
 
+impl AsRef<[u8]> for Bytes {
+    fn as_ref(&self) -> &[u8] {
+        self
+    }
+}
+
 impl From<Vec<u8>> for Bytes {
     fn from(bytes: Vec<u8>) -> Self {
         Self(bytes.into())
@@ -938,6 +950,17 @@ pub fn source_file(db: &dyn Db, project: Project, path: ProjectPath) -> Option<S
     project.sources(db).get(&path).copied()
 }
 
+/// The path of the project's file a span is in; `None` for a span in no
+/// file of the project, such as one in a package.
+pub(crate) fn path_of(db: &dyn Db, project: Project, span: Span) -> Option<ProjectPath> {
+    let id = span.id()?;
+    project
+        .sources(db)
+        .iter()
+        .find(|(_, file)| file.source(db).id() == id)
+        .map(|(path, _)| path.clone())
+}
+
 /// The data file at a path, if the project has one and it can be read.
 /// Reads it if no query has yet (SPEC §12.1), and reports a file that
 /// cannot be read, which is then not found.
@@ -1096,16 +1119,15 @@ fn for_each_import(node: &SyntaxNode, f: &mut impl FnMut(&str, Span)) {
 pub fn build_files(db: &dyn Db, build: Build<'_>) -> EcoVec<SourceFile> {
     let project = build.project(db);
     let manifest = project.manifest(db);
-    let mut roots: Vec<&Spanned<ProjectPath>> = vec![&manifest.project.entry];
-    roots.extend(&manifest.project.styles);
-    if let Some(variant) = declared_variant(manifest, build.variant(db).as_ref()) {
-        roots.extend(&variant.styles);
-    }
+    let entry = &manifest.project.entry;
+    let styles = crate::package::listed_styles(db, project, build.variant(db).clone());
 
     let mut out = EcoVec::new();
     let mut seen = HashSet::new();
-    let mut queue: VecDeque<(ProjectPath, DiagSpan)> =
-        roots.iter().map(|r| (r.v.clone(), r.span)).collect();
+    let mut queue: VecDeque<(ProjectPath, DiagSpan)> = [(entry.v.clone(), entry.span)]
+        .into_iter()
+        .chain(styles.iter().map(|s| (s.path.clone(), s.span)))
+        .collect();
     while let Some((path, span)) = queue.pop_front() {
         if !seen.insert(path.clone()) {
             continue;
@@ -1125,6 +1147,11 @@ pub fn build_files(db: &dyn Db, build: Build<'_>) -> EcoVec<SourceFile> {
             continue;
         };
         out.push(file);
+        // A package's stylesheet imports nothing, which the cascade
+        // reports (D-2046-1).
+        if styles.iter().any(|s| s.package.is_some() && s.path == path) {
+            continue;
+        }
         for dep in dependencies(db, file) {
             // A package's files are its own (SPEC §3.4, D-1148-1): the
             // project reaches its elements by name, not by path.
@@ -1151,6 +1178,23 @@ pub fn build_files(db: &dyn Db, build: Build<'_>) -> EcoVec<SourceFile> {
         }
     }
     out
+}
+
+/// The files whose text a build styles its document by, and the content
+/// it reads: [`build_files`], then the default stylesheets of the packages
+/// in use, which are the packages' files and not the project's.
+pub fn styling_files(db: &dyn Db, build: Build<'_>) -> Vec<SourceFile> {
+    let project = build.project(db);
+    let sheets = component_host(db, project)
+        .iter()
+        .flat_map(|host| host.package_sheets())
+        .flat_map(|(_, sheets)| sheets)
+        .filter_map(|path| source_file(db, project, path.clone()));
+    build_files(db, build)
+        .iter()
+        .copied()
+        .chain(sheets)
+        .collect()
 }
 
 /// The components a project uses, with their templates parsed and names
@@ -1235,7 +1279,7 @@ pub fn build_output(db: &dyn Db, build: Build<'_>) -> BuildOutput {
     }
 
     let files = build_files(db, build);
-    for &file in files {
+    for file in styling_files(db, build) {
         check_source(db, file);
     }
     component_host(db, project);

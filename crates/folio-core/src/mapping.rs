@@ -94,7 +94,9 @@ pub fn target_mappings(db: &dyn Db, build: Build<'_>) -> Option<TargetMappings> 
                 None => {
                     spaces.insert(space.location);
                 }
-                // A part shown as a space shows that space.
+                // A part shown as a space shows that space. The space of a
+                // template's block has a location of its own, which names
+                // no element.
                 Some(_) => {
                     content.insert(space.location, true);
                 }
@@ -167,7 +169,12 @@ impl<'a> Walk<'a> {
                     false => component.mapping(element),
                 };
                 // An aggregate's element shows its value as text (D-72-1).
+                // So does one whose template keeps a space or shows a
+                // placeholder for what Select took out (D-880-1).
                 let content = component.aggregate_decl(element).is_some()
+                    || node.template.as_ref().is_some_and(|t| {
+                        !t.spaces().is_empty() || t.withheld.as_ref().is_some_and(|w| w.says)
+                    })
                     || self.content.get(&node.location).copied().unwrap_or(false);
                 let facts = MappingFacts::new(
                     node.template.as_ref().map(|t| export_class(t.office)),
@@ -370,6 +377,64 @@ pub fn component_exports(db: &dyn Db, build: Build<'_>) -> Option<ComponentExpor
         }
     }
     Some(out)
+}
+
+/// The mappings by which the instances a component maps to a build's target
+/// itself without output of its own ([`Component::export`] gave none) are
+/// written: their declared fallback (SPEC §3.5), as [`resolve_mapping`]
+/// works it out for an instance that holds content (an empty one writes
+/// nothing as its text), by the class of the template it is shown with. The
+/// component sets such an instance through its styles; no fallback is
+/// reported, as it is the component's own mapping.
+///
+/// [`Component::export`]: folio_component::Component::export
+pub fn fallbacks(
+    db: &dyn Db,
+    build: Build<'_>,
+    mappings: Option<&TargetMappings>,
+    exports: Option<&ComponentExports>,
+) -> HashMap<Location, Mapping> {
+    let mut out = HashMap::new();
+    let own: HashSet<Location> = mappings
+        .iter()
+        .flat_map(|mappings| mappings.instances())
+        .filter(|(location, mapping)| {
+            *mapping == Mapping::Component && exports.is_none_or(|e| e.get(location).is_none())
+        })
+        .map(|(location, _)| *location)
+        .collect();
+    if own.is_empty() {
+        return out;
+    }
+    let (Some(styled), Some(host)) = (
+        step_styled(db, build),
+        component_host(db, build.project(db)).as_ref(),
+    ) else {
+        return out;
+    };
+    let target = build.target(db);
+    let mut stack = vec![&styled.root];
+    while let Some(node) = stack.pop() {
+        stack.extend(node.children.iter());
+        if !own.contains(&node.location) {
+            continue;
+        }
+        let NodeName::Element(name) = &node.name else {
+            continue;
+        };
+        let Some(component) = name
+            .namespace
+            .as_ref()
+            .and_then(|ns| host.components().find(|c| c.manifest.namespace() == *ns))
+        else {
+            continue;
+        };
+        let (_, fallback) = component.mapping(name.name.as_str());
+        let class = node.template.as_ref().map(|t| export_class(t.office));
+        let facts = MappingFacts::new(class, true);
+        out.insert(node.location, resolve_mapping(target, &[], fallback, facts));
+    }
+    out
 }
 
 /// The elements of `wanted` in a document tree, in document order: the

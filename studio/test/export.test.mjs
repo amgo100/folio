@@ -80,7 +80,9 @@ test("a build's state and the export's summary say what was written", () => {
 });
 
 test("a presentation starts where the window asks, if that is a place", () => {
-  assert.deepEqual(slideStep({ slide: 3, step: 2 }), { slide: 3, step: 2 });
+  assert.deepEqual(slideStep({ slide: 3, step: 2 }), { slide: 3, step: 2, part: 0 });
+  assert.deepEqual(slideStep({ slide: 3, step: 2, part: 1 }), { slide: 3, step: 2, part: 1 });
+  assert.equal(slideStep({ slide: 3, step: 2, part: -1 }), null);
   assert.equal(slideStep({ slide: 3, step: 0 }), null);
   assert.equal(slideStep({ slide: -1, step: 1 }), null);
   assert.equal(slideStep({ slide: 1.5, step: 1 }), null);

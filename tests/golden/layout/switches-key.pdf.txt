@@ -1,0 +1,82 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 419.53 × 595.28, 1 page(s)
+page 1 419.53 × 595.28, 20 line(s)
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 20.82..502.67
+    box (0.00, 0.00) 334.49 × 506.19 main.fol:1:2 baselines 20.82..502.67
+      box (0.00, 0.00) 334.49 × 29.86 main.fol:1:2 baselines 20.82..20.82 keep penalty 10000
+        text (0.00, 20.82) SourceSerif4-Bold 16.80 w 179.26 19 glyph(s) "Momentum: worksheet"
+      box (0.00, 47.50) 334.49 × 458.69 main.fol:3:1 baselines 18.64..455.18
+        box (0.00, 0.00) 334.49 × 26.98 main.fol:3:1 baselines 18.64..18.64 keep penalty 10000
+          text (0.00, 18.64) SourceSerif4-Bold 14.70 w 78.47 8 glyph(s) "Momentum"
+        box (0.00, 34.33) 334.49 × 21.22 main.fol:5:2 baselines 14.29..14.29
+          text (0.00, 14.29) SourceSerif4-Regular 10.50 w 287.43 62 glyph(s) "For the teacher: allow 15 minutes, and have calculators ready."
+        box (0.00, 60.80) 334.49 × 42.44 main.fol:9:1 baselines 14.29..35.51
+          text (0.00, 14.29) SourceSerif4-Regular 10.50 w 334.49 73 glyph(s) "A trolley of mass 0.50 kg moves at 1.2 m/s and sticks to a second trolley"
+          text (0.00, 35.51) SourceSerif4-Regular 10.50 w 107.73 25 glyph(s) "of mass 0.30 kg at rest. "
+          text (107.73, 35.51) SourceSerif4-It 10.50 w 20.39 4 glyph(s) "Find"
+          text (128.12, 35.51) SourceSerif4-Regular 10.50 w 102.31 20 glyph(s) " their common speed."
+        box (0.00, 113.74) 334.49 × 68.03 main.fol:11:2 baselines 17.34..40.29
+          shape (0.00, 22.43) M(0.00, 0.00) L(334.49, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:11:2
+          shape (0.00, 45.10) M(0.00, 0.00) L(334.49, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:11:2
+          shape (0.00, 67.78) M(0.00, 0.00) L(334.49, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:11:2
+          box (0.00, 0.00) 334.49 × 22.68 main.fol:11:68 baselines 17.34..17.34
+            box (114.84, 12.70) 19.21 × 4.76 main.fol:11:68
+              text (0.00, 4.64) NewCMMath-Regular 10.50 w 5.21 1 glyph(s) fill #b03030ff "𝑣"
+              text (8.12, 4.64) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) fill #b03030ff "="
+            box (134.05, 8.31) 44.28 × 12.82 main.fol:11:68
+              text (1.05, 4.90) NewCMMath-Regular 7.35 w 13.07 4 glyph(s) fill #b03030ff "0.50"
+              text (14.12, 4.90) NewCMMath-Regular 7.35 w 5.72 1 glyph(s) fill #b03030ff "×"
+              text (19.84, 4.90) NewCMMath-Regular 7.35 w 9.39 3 glyph(s) fill #b03030ff "1.2"
+              text (8.61, 12.65) NewCMMath-Regular 7.35 w 13.07 4 glyph(s) fill #b03030ff "0.80"
+              shape (1.05, 6.20) M(0.00, 0.00) L(28.18, 0.00) L(28.18, 0.42) L(0.00, 0.42) Z fill #b03030ff NonZero main.fol:11:73
+              text (33.20, 9.03) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) fill #b03030ff "="
+            box (178.33, 10.24) 18.67 × 7.33 main.fol:11:68
+              text (0.00, 7.10) NewCMMath-Regular 10.50 w 18.67 4 glyph(s) fill #b03030ff "0.75"
+            text (197.00, 17.34) SourceSerif4-Regular 10.50 w 22.65 5 glyph(s) fill #b03030ff " m/s."
+          box (0.00, 22.68) 334.49 × 22.68 main.fol:11:2 baselines 17.61..17.61
+            text (74.07, 17.61) SourceSerif4-Regular 10.50 w 186.34 39 glyph(s) fill #b03030ff "Figure\u{a0}1: Common speed of the trolleys."
+        box (0.00, 192.27) 334.49 × 61.94 main.fol:13:2 baselines 24.04..50.51
+          shape (0.00, 0.00) M(0.00, 0.25) L(334.49, 0.25) stroke #808080ff 0.50 Butt Miter main.fol:13:2
+          shape (0.00, 0.00) M(0.00, 61.69) L(334.49, 61.69) stroke #808080ff 0.50 Butt Miter main.fol:13:2
+          shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 61.94) stroke #808080ff 0.50 Butt Miter main.fol:13:2
+          shape (0.00, 0.00) M(334.24, 0.00) L(334.24, 61.94) stroke #808080ff 0.50 Butt Miter main.fol:13:2
+          box (4.50, 9.75) 325.49 × 21.22 main.fol:13:54 baselines 14.29..14.29
+            text (37.66, 14.29) SourceSerif4-Regular 10.50 w 250.16 52 glyph(s) "Students often add the speeds. Ask what is conserved."
+          box (4.50, 36.22) 325.49 × 21.22 main.fol:13:2 baselines 14.29..14.29
+            text (94.16, 14.29) SourceSerif4-Regular 10.50 w 137.17 27 glyph(s) "Figure\u{a0}2: A common mistake."
+        box (0.00, 264.71) 334.49 × 21.22 main.fol:15:1 baselines 14.29..14.29
+          text (0.00, 14.29) SourceSerif4-Regular 10.50 w 52.88 10 glyph(s) "The marks:"
+        box (0.00, 296.43) 334.49 × 133.95 main.fol:17:2 baselines 17.72..123.60
+          shape (0.00, 0.00) M(0.00, 0.40) L(334.49, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:17:2
+          shape (0.00, 0.00) M(0.00, 133.55) L(334.49, 133.55) stroke #000000ff 0.80 Butt Miter main.fol:17:2
+          box (0.00, 0.80) 277.80 × 26.47 main.fol:18:5 baselines 16.92..16.92
+            box (5.25, 2.62) 267.30 × 21.22 main.fol:18:5 baselines 14.29..14.29
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 19.53 4 glyph(s) "Part"
+          box (277.80, 0.80) 56.69 × 26.47 main.fol:18:12 baselines 16.92..16.92
+            box (5.25, 2.62) 46.19 × 21.22 main.fol:18:12 baselines 14.29..14.29
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 29.07 5 glyph(s) "Marks"
+          shape (0.00, 27.07) M(0.00, 0.00) L(334.49, 0.00) stroke #000000ff 0.40 Butt Miter main.fol:17:2
+          box (0.00, 27.27) 277.80 × 26.47 main.fol:20:5 baselines 16.92..16.92
+            box (5.25, 2.62) 267.30 × 21.22 main.fol:20:5 baselines 14.29..14.29
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 42.31 8 glyph(s) "Equation"
+          box (277.80, 27.27) 56.69 × 26.47 main.fol:20:16 baselines 16.92..16.92
+            box (5.25, 2.62) 46.19 × 21.22 main.fol:20:16 baselines 14.29..14.29
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 5.25 1 glyph(s) "1"
+          box (0.00, 53.74) 277.80 × 26.47 main.fol:21:5 baselines 16.92..16.92
+            box (5.25, 2.62) 267.30 × 21.22 main.fol:21:5 baselines 14.29..14.29
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 25.98 5 glyph(s) "Value"
+          box (277.80, 53.74) 56.69 × 26.47 main.fol:21:13 baselines 16.92..16.92
+            box (5.25, 2.62) 46.19 × 21.22 main.fol:21:13 baselines 14.29..14.29
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 5.25 1 glyph(s) "1"
+          box (0.00, 80.21) 277.80 × 26.47 main.fol:23:7 baselines 16.92..16.92
+            box (5.25, 2.62) 267.30 × 21.22 main.fol:23:7 baselines 14.29..14.29
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 105.71 23 glyph(s) "Accept 0.74 to 0.76 m/s"
+          box (277.80, 80.21) 56.69 × 26.47 main.fol:23:32
+          box (0.00, 106.68) 277.80 × 26.47 main.fol:26:7 baselines 16.92..16.92
+            box (5.25, 2.62) 267.30 × 21.22 main.fol:26:7 baselines 14.29..14.29
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 101.25 21 glyph(s) "Error carried forward"
+          box (277.80, 106.68) 56.69 × 26.47 main.fol:26:31 baselines 16.92..16.92
+            box (5.25, 2.62) 46.19 × 21.22 main.fol:26:31 baselines 14.29..14.29
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 36.49 7 glyph(s) "allowed"
+        box (0.00, 440.89) 334.49 × 17.81 main.fol:32:1 baselines 14.29..14.29
+          text (0.00, 14.29) SourceSerif4-Regular 10.50 w 169.30 36 glyph(s) "Made for: teacher. Answers: overlay."

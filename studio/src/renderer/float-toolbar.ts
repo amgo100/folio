@@ -4,6 +4,8 @@
 // and hidden when neither side has room or the caret is not in view.
 // Alt+F10 moves the focus into it and Escape gives it back to the page.
 
+import { PressGate } from "@folio/panels";
+
 /** A box in viewport coordinates, as `DOMRect` gives one. */
 export interface Box { left: number; top: number; right: number; bottom: number }
 
@@ -46,6 +48,7 @@ export class FloatingToolbar {
   private frame = 0;
   private readonly stops: (() => void)[] = [];
   private readonly box: HTMLElement;
+  private readonly press: PressGate;
   private readonly source: FloatSource;
   private readonly area: HTMLElement;
 
@@ -58,6 +61,7 @@ export class FloatingToolbar {
   constructor(box: HTMLElement, source: FloatSource, area: HTMLElement, onHidden?: () => void) {
     this.onHidden = onHidden;
     this.box = box;
+    this.press = new PressGate(box);
     this.source = source;
     this.area = area;
     const schedule = () => this.schedule();
@@ -87,8 +91,16 @@ export class FloatingToolbar {
     });
   }
 
-  /** Places it now. */
+  /**
+   * Places it now, or, while one of its tools is pressed, once the press
+   * has ended: a tool that moved from under the pointer would miss its
+   * click (#1880).
+   */
   update(): void {
+    this.press.run(() => this.place());
+  }
+
+  private place(): void {
     const rect = this.source.selectionRect();
     // Measured where it is: shown, so that it has a size and an offset
     // parent, which a hidden box has not.
@@ -115,6 +127,7 @@ export class FloatingToolbar {
 
   dispose(): void {
     if (this.frame) cancelAnimationFrame(this.frame);
+    this.press.cancel();
     for (const stop of this.stops.splice(0)) stop();
   }
 }

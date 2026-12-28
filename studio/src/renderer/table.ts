@@ -6,15 +6,15 @@
 /** The table asked for. */
 export interface TableShape { columns: number; rows: number; header: boolean }
 
-/** The grid's fields and its body's markup: one pipe row a line, cells empty. */
-export function tableItem(shape: TableShape): { fields: [string, string][]; text: string } {
+/** The grid's fields, its body's markup, one pipe row a line, cells empty, and the caret's place in it, the first cell. */
+export function tableItem(shape: TableShape): { fields: [string, string][]; text: string; caret: number } {
   const columns = Math.max(1, Math.min(20, Math.floor(shape.columns)));
   const rows = Math.max(1, Math.min(200, Math.floor(shape.rows)));
   const tracks = Array.from({ length: columns }, () => "auto").join(", ");
   const fields: [string, string][] = [["column-tracks", columns === 1 ? `(${tracks},)` : `(${tracks})`]];
   if (shape.header && rows > 1) fields.push(["header-rows", "1"]);
   const row = `|${"   |".repeat(columns)}`;
-  return { fields, text: `\n${Array.from({ length: rows }, () => row).join("\n")}\n` };
+  return { fields, text: `\n${Array.from({ length: rows }, () => row).join("\n")}\n`, caret: "\n| ".length };
 }
 
 /** The dialog that asks for a table's size. */

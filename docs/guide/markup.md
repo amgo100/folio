@@ -29,6 +29,10 @@ rules are in [SPEC §4.2](../SPEC.md#42-content-markup).
 subject. The title is set at the top of the first page, and both go into
 the PDF's metadata. Everything after it is the document's body.
 
+It also takes fields of your own that say what the document is, such as
+`kind: "Worksheet"` or `course: "Physics"`, which [headers, footers and
+templates](stylesheets.md) print.
+
 ## Paragraphs
 
 Text separated by a blank line is a paragraph. A single line break inside a
@@ -39,6 +43,21 @@ source:
 A blank line starts a new paragraph. Line breaks inside a paragraph are
 spaces.
 ```
+
+`#h(18pt)` leaves a gap of a set width in a line, such as between the
+quantities a question gives. The spaces you type around it do not add to
+it. A line may end at the gap, which then takes no room;
+`breakable: false` keeps what stands on either side on one line:
+
+```fol
+Radius: 0.40 m #h(18pt) Mass: 0.15 kg #h(18pt) Period: 1.2 s
+
+Name #h(6em, breakable: false) Class
+```
+
+In Word and PowerPoint the gap is one space, set as wide as you asked, so
+one keystroke deletes it. In a justified line Word stretches or shrinks
+it with the line's other spaces; with `breakable: false` it does not.
 
 `//` starts a comment, which runs to the end of the line and reaches no
 output; `/* … */` comments out several lines.
@@ -177,7 +196,10 @@ margin column (`margin-column`, see the [property reference](properties.md))
 beside the line it is anchored on. A page without a margin column cannot set
 it, and the build stops with an error at the note.
 `#marginfigure[...][caption]` is a figure set there in the same way,
-numbered with the figures and referred to as one.
+numbered with the figures and referred to as one. The top of its picture is
+level with the line it is written in. `align-point` in a stylesheet chooses which point of a note is level with the line:
+`marginfigure { align-point: baseline(caption); }` lines figures up by their
+captions.
 
 A project can declare notes of its own, such as hints:
 
@@ -207,6 +229,10 @@ Display maths has spaces inside the dollar signs:
 
 $ s = u t + 1/2 a t^2 $
 ```
+
+Display formulas written one after another stand as far apart as paragraphs
+do. To set them further apart, give them a space in a stylesheet:
+`math { space-before: 1em; }`.
 
 Single letters are variables, set in italics. Write a product with spaces:
 `a t` is *a* times *t*, while `at` is an error, since no name `at` exists.
@@ -257,7 +283,11 @@ $:tex \frac{1}{2} m v^2 = m g h $
 It covers the common commands of LaTeX and amsmath: fractions, roots,
 scripts, matrices, `align`, `cases`, delimiters, accents, operators and
 `\text`. An unknown command is an error that suggests the nearest known
-one. The full rules are in [SPEC §8.1](../SPEC.md#81-input).
+one. `\displaystyle` at the start of an inline formula sets it as large as
+a display; the property `math-display: display` does so from a stylesheet,
+for LaTeX and Folio formulas alike. A formula in bold text is bold; to keep
+symbols light in headings, write `heading math { math-weight: regular; }`,
+which leaves quantities as bold as their text. The full rules are in [SPEC §8.1](../SPEC.md#81-input).
 
 ## Quantities and units
 
@@ -327,6 +357,18 @@ figure, is set in the line:
 #image("assets/arrow.svg", alt: "an arrow pointing right", width: 12pt)
 ```
 
+A picture you have not made yet does not stop you: name its file, and every
+output shows a dashed box of its `width` with its `alt` text, and a warning,
+until the file is there. In Word and PowerPoint the box is a text box you
+can edit or replace with a picture.
+With `--ci` or `--strict` a missing picture is an error, so a finished
+paper never has such a box. A stylesheet can restyle it, or give it the
+shape most of your pictures have:
+
+```fsty
+image > placeholder { aspect-ratio: 4 / 3; background: #f4f4f4; }
+```
+
 `#icon("path")` sets a small picture beside words, as tall as their font
 and standing on the line. An SVG icon that paints in `currentColor`, as
 most icon sets do, is drawn in the colour of the text around it, so one
@@ -339,6 +381,28 @@ file serves a grey line, a blue heading and a white tag:
 An `#image` of such a drawing takes its text's colour too. `height` sets
 the height of any image whose `width` does not size it, keeping its shape
 (`icon { height: 1.2em; }`).
+
+A picture can name its own middle. A lens drawing whose rays reach further
+to the right is centred by the lens with `center`, a point in the drawing's
+coordinates, and an image takes shares of its width and height from its top
+left corner:
+
+```
+#draw(unit: 1mm, alt: "A lens", center: (0, 0))[
+  #path((-15, 0), (45, 0))
+  #shape(ellipse((0, 0), 3, 12))
+]
+
+#image("assets/ramp.svg", alt: "A block on a ramp", center: (35%, 50%))
+```
+
+`baseline` says which height of a picture stands on the line of the text:
+`baseline: 0` in a drawing, `baseline: 80%` from the top of an image. In a
+stylesheet, `image { align-point: center; }` sets images level with the
+middle of the small letters instead, and `align-point: top` with the top of
+the capitals. A picture alone on its line keeps its own `baseline`. Word files
+take these points too, as the picture's position in its line and an indent on
+one side of its paragraph.
 
 A figure stays where it is written, beside the question or the paragraph it
 belongs to. One that does not fit on what is left of the page starts the
@@ -489,6 +553,9 @@ The question paper leaves the row out, and the rows below it move up
 without a gap. `#cell`s work there as rows do, and `#except-variant` gives
 a row to every variant but one. [SPEC §7.4](../SPEC.md#74-tables) has the
 details.
+
+The first lines of a row's cells stand on one baseline, so a number, a
+formula or a tall fraction lines up with the text beside it.
 
 Scripts cannot read the clock, the network or files outside the project,
 so a project builds the same way on every computer. The date scripts see

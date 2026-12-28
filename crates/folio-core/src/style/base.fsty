@@ -25,7 +25,16 @@ list, enum, terms { space-before: 0.5em; space-after: 0.5em; padding-start: 1.5e
 list-item > paragraph, enum-item > paragraph, terms-item > paragraph {
   space-before: 0.2em; space-after: 0.2em;
 }
-terms-item > term { font-weight: bold; }
+// A term is kept with its description, which starts below it; one without
+// a description is kept with nothing (SPEC §7.2, D-1219-1).
+terms-item > term { font-weight: bold; keep-with-next: true; }
+
+// Displays in a row stand apart as paragraphs do (SPEC §8.2, D-1981-1):
+// `auto` is no space beside anything but another display.
+math[block=true] { space-before: auto; space-after: auto; }
+list-item > math[block=true], enum-item > math[block=true], terms-item > math[block=true] {
+  space-before: 0.2em; space-after: 0.2em;
+}
 
 // List markers and enum numbers vary by depth (decision D-327-2): bullets
 // •, – and ◦; numbers 1., (a) and (i). An `enum` item takes its enum's
@@ -37,6 +46,12 @@ list list list list-item { marker: "◦"; }
 enum { numbering: "1."; }
 enum enum { numbering: "(a)"; }
 enum enum enum { numbering: "(i)"; }
+
+// Markers hang, so that an item's later lines start under its text
+// (SPEC §4.5, D-1741-2), in a gutter as wide as the list is indented, and
+// a wider one for the roman numerals of the third depth.
+list-item, enum-item { marker-position: hanging; }
+enum enum enum enum-item { marker-position: hanging 2.25em; }
 
 // Figures stand apart from the text, centred, and a page break does not
 // part a figure's body from its caption. A figure without a caption, such
@@ -50,6 +65,14 @@ figure[caption] { keep-together: true; }
 // An icon stands beside words as tall as their font (SPEC §7.2, #1642).
 icon { height: 1em; }
 
+// What stands for an image whose file does not exist yet (SPEC §7.2,
+// #1341): a dashed box in the image's place, with its `alt` text.
+image > placeholder {
+  border: 0.75pt dashed #6b6b6b; padding: 0.6em; aspect-ratio: 3 / 2;
+  color: #4d4d4d; font-size: 0.85em; font-weight: normal; font-style: normal; align: center;
+  justify: false; leading: 0.5em; indent: 0pt; baseline-shift: 0pt;
+}
+
 // Tables (SPEC §7.4, decision D-62-2): light rules, as books set them:
 // small padding in the cells, a rule above and below the grid and one
 // under its header rows, and no vertical lines.
@@ -62,6 +85,11 @@ cell { padding: 0.25em 0.5em; }
 header { space-after: 0.4em; }
 badge { font-size: 0.85em; padding: 0.1em 0.4em; border: 0.5pt solid; }
 rule { border-top: 0.5pt solid; space-before: 0.5em; space-after: 0.5em; }
+
+// Content collected at a named point (SPEC §6.2, D-1335-1): an entry for
+// each question or part it is written in, under a line with its number.
+collected-entry { space-before: 1em; space-after: 1em; }
+collected-entry header { font-weight: bold; keep-with-next: true; space-after: 0.4em; }
 
 // `strong` and `emph` say what text is (SPEC §4.3); this is how it looks.
 strong { font-weight: bold; }
@@ -86,11 +114,20 @@ footnote {
   numbering: "1"; font-size: 0.7em; baseline-shift: 0.35em; font-weight: normal;
   font-style: normal; space-before: 0.4em; docx-note: footnote;
 }
+// So are its displays, drawings, tables and what a condition or a `styled`
+// block holds (D-1994-1). Code keeps its 0.9 of the text around it. A grid
+// of the note's render template has no fields: it stays in the note's style,
+// which the blocks in it scale from.
 footnote > paragraph, footnote > section, footnote > list, footnote > enum, footnote > terms,
-footnote > figure {
+footnote > figure, footnote > math, footnote > draw, footnote > grid[header-rows], footnote > styled,
+footnote > in-variant, footnote > except-variant {
   font-size: 1.143em; baseline-shift: 0pt;
 }
+footnote > raw { font-size: 1.029em; baseline-shift: 0pt; }
 footnote paragraph { leading: 0.65em; space-before: 0pt; space-after: 0pt; }
+footnote math[block=true], sidenote math[block=true], marginfigure math[block=true] {
+  leading: 0.65em; space-before: 0pt; space-after: 0pt;
+}
 
 // Sidenotes (SPEC §7.6): unmarked (D-81-2), level with the line of their
 // anchor, set in the margin column at 0.8 of the size of the text around

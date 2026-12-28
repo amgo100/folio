@@ -5,7 +5,7 @@
 //! `@folio/viewer`'s figure loader, as the preview's `/figure/` serves them.
 
 use folio::LayoutDiagnostics;
-use folio_render::{DisplayList, wire};
+use folio_render::wire;
 
 use crate::host::{Host, HostResult, failed};
 use crate::pages::EditPages;
@@ -54,7 +54,7 @@ impl Host {
 impl EditPages {
     /// A key of the faces the display lists' font ids name, in id order:
     /// each face's origin, names, pin and size, and for the faces held in
-    /// memory (bundled and the project's own) their first and last 4 KB, so
+    /// memory (bundled, the project's own and its packages') their first and last 4 KB, so
     /// that a project font replaced by another file changes it. System
     /// faces are not read for it: one changed on disk while the project is
     /// open keeps its key.
@@ -63,8 +63,10 @@ impl EditPages {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         for face in self.font_table().faces() {
             face.hash(&mut hasher);
-            if matches!(face.pin, folio::Pin::Bundled | folio::Pin::Project)
-                && let Some(font) = face.font()
+            if matches!(
+                face.pin,
+                folio::Pin::Bundled | folio::Pin::Project | folio::Pin::Package
+            ) && let Some(font) = face.font()
             {
                 let data = font.data();
                 data[..data.len().min(4096)].hash(&mut hasher);
@@ -81,52 +83,13 @@ impl EditPages {
     /// as the preview's `/figure/` answers. `None` where no page shows
     /// such a figure.
     pub fn figure(&self, hash: &str) -> Option<String> {
-        let digits = hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit());
-        let hash = u64::from_str_radix(hash, 16).ok().filter(|_| digits)?;
+        let hash = folio_render::figure_hash(&hash.to_ascii_lowercase())?;
         let image = self.lists.iter().find_map(|bytes| {
             let Ok(wire::Message::List(list)) = wire::decode(bytes) else {
                 return None;
             };
-            list.items.into_iter().find_map(|item| match item.command {
-                folio_render::Command::Image(image)
-                    if image.image.content_hash() == hash
-                        && matches!(
-                            image.image.format(),
-                            folio_component::ImageFormat::Svg | folio_component::ImageFormat::Pdf
-                        ) =>
-                {
-                    Some(image)
-                }
-                _ => None,
-            })
+            list.figure(hash).cloned()
         })?;
-        // A cropped figure converted whole: the viewer clips it.
-        let rect = folio_render::Rect {
-            x: 0.0,
-            y: 0.0,
-            ..image.clip.map_or(image.rect, |clip| clip.view)
-        };
-        let list = DisplayList {
-            width: rect.width,
-            height: rect.height,
-            span: folio_render::Span::DETACHED,
-            items: vec![folio_render::Item {
-                command: folio_render::Command::Image(folio_render::ImageItem {
-                    rect,
-                    clip: None,
-                    ..image
-                }),
-                span: folio_render::Span::DETACHED,
-            }],
-        };
-        let svg = folio_render::svg(
-            &list,
-            &**self.font_table(),
-            &mut folio_render::Outlines::new(),
-        );
-        Some(match svg.strip_prefix("<svg ") {
-            Some(rest) => format!("<svg preserveAspectRatio=\"none\" {rest}"),
-            None => svg,
-        })
+        Some(folio_render::figure_svg(image, &**self.font_table()))
     }
 }

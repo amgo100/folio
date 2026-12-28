@@ -385,10 +385,15 @@ fn a_composition_over_markup_keeps_it_balanced() {
         .end_composition(&schemas(), "Typing", None, true)
         .unwrap();
     assert_eq!(buffer.text(), "a x b\n");
-    // Where the kept delimiter would no longer read as one, the
-    // composition is refused and the text stays as it was.
+    // Where the kept delimiter would no longer read as one, the emphasis
+    // is written as a call, and the text goes before it.
     let mut buffer = open("a *bold* b\n");
-    assert!(buffer.compose(1..5, "x").is_err());
+    buffer.compose(1..5, "x").unwrap();
+    assert_eq!(buffer.text(), "ax#strong[ld] b\n");
+    buffer.compose(1..5, "xy").unwrap();
+    assert_eq!(buffer.text(), "axy#strong[ld] b\n");
+    buffer
+        .end_composition(&schemas(), "Typing", None, false)
+        .unwrap();
     assert_eq!(buffer.text(), "a *bold* b\n");
-    assert!(!buffer.is_composing());
 }

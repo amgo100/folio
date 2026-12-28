@@ -20,9 +20,10 @@ Three layers:
   the selection on its text: `toggleEmphasis` (Ctrl+B, Ctrl+I),
   `setBlockKind` (Ctrl+Shift with 0 for a paragraph, 1 to 6 for a heading,
   8 and 7 for a bulleted and a numbered item, by key code) and
-  `indentItem` (Tab and Shift+Tab on an item's line, `inListItem`, else the
-  focus moves on; after Escape, Tab always moves the focus on, so the
-  keyboard is never trapped); a refusal changes nothing and is not reported. An IME composition is a
+  `indentItem` (Tab and Shift+Tab on an item's line, `inListItem`). In a
+  table cell (`inCell`) Tab and Shift+Tab go to the next cell and the one
+  before (`moveCell`), and elsewhere the focus moves on; after Escape, Tab
+  always moves the focus on, so the keyboard is never trapped; a refusal changes nothing and is not reported. An IME composition is a
   provisional transaction in an undo group of its own: its text replaced as
   the input method changes it, written through `insertText` on commit, and
   undone on cancel. Calls to the core run one after another; moves wait for
@@ -37,7 +38,8 @@ Three layers:
   before are made without waiting for a layout (`drained`).
 - `<folio-editor>` (`./element`): the pages drawn by @folio/viewer's
   `<folio-page>`, with the caret, the selection and the composition's
-  underline over them; a click places the caret and a drag selects.
+  underline over them; a click places the caret, a drag selects, and a
+  double click selects the word (`clickWord`), a drag on from it by words.
   Hovering a block shows its block handle (`BlockHandles`, where the core
   has `blockAt`, `handles` and `dropBlock`, folio-node API 0.2.19): its
   outline with its element's name and a grip; dragging the grip shows the
@@ -75,7 +77,13 @@ Three layers:
 The core's end: `EditorCore` is what the editor needs of a core (`open`,
 `transact`, `undo`, `redo`, `layout`: a build's display lists with span
 maps and their caret map, and `glyphs` of the pages a layout's `token`
-names, so that a layout made while glyphs are fetched does not change them). `addonCore(project, editor,
+names, so that a layout made while glyphs are fetched does not change them).
+A core with `carets` leaves the caret map out of the layouts a session asks
+for (`byPage`) and answers `carets` instead, the caret maps of the pages the session asks for (`CaretRequest`;
+`folio-node`'s `Pages.caretPages`, API 0.2.53): those a view shows, which it
+names with `showPages`, and those the caret and the selection need.
+`caretMap` then holds these pages alone (`CaretMap.pages`); a host that reads
+it elsewhere asks for a range of a file with `showRange` first. `addonCore(project, editor,
 build)` makes one from `folio-node`'s `Project` and `Editor`, and
 `serveEditorCore(port, core)` serves one over a MessagePort to an
 `EditorCoreClient` on the page, as @folio/client serves projects. Given

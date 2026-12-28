@@ -56,10 +56,21 @@
 //! project laid out again after a word is added to the last segment of
 //! its two-column set.
 //!
+//! `export_docx` and `export_pptx` count the first Office export of a
+//! project that is open, its PDF compiled (SPEC §14.1): the generated mark
+//! scheme to Word, whose tables hold formulas, and the acceptance lesson
+//! to PowerPoint, its drawings as shapes (#1999). `folio-wall`'s
+//! `docx-export` and `pptx-export` time the reference document and the
+//! 40-slide deck.
+//!
 //! `type_keystroke` counts a keystroke through the typing fast path (SPEC
 //! §12.4, #147): a letter typed into the reference document's edited
 //! paragraph, set again on its page and encoded as a display list before
 //! the world takes the edit.
+//!
+//! `type_in_broken_source` counts the parse alone of ten letters typed into
+//! the reference document while another part of it has a syntax error
+//! (#390).
 //!
 //! `recompose` counts what a host waits for after it changes a deck it
 //! composes from twenty sources in memory (#1383,
@@ -91,13 +102,15 @@
 #![allow(unused_qualifications, missing_docs)]
 
 use std::hint::black_box;
+use std::num::NonZeroU16;
 use std::ops::Range;
 
 use folio::typing::Typist;
 use folio::{BuildMode, Name, Target, World};
+use folio_syntax::{FileId, Source};
 use folio_testkit::composed::{self, Change, Composed};
 use folio_testkit::corpus::{self, Project};
-use folio_testkit::live_budget::{AnimationFrames, RegionFrames};
+use folio_testkit::live_budget::{self, AnimationFrames, RegionFrames};
 use folio_testkit::refdoc::{self, Edit, Spec};
 use gungraun::prelude::*;
 use gungraun::{Callgrind, EventKind};
@@ -404,6 +417,53 @@ fn compile_paper((project, variants): (Project, &[&str])) -> (usize, World) {
     (black_box(size), world)
 }
 
+/// A world that has compiled a project's PDF build of `variant`, for an
+/// Office export of it.
+fn open((project, variant): (Project, &str)) -> (World, Name) {
+    let world = project.world(BuildMode::Build);
+    let variant = Name::new(variant).expect("a name");
+    folio::compile(&world, Target::Pdf, Some(&variant)).expect("not cancelled");
+    (world, variant)
+}
+
+/// The generated mark scheme, open.
+fn open_markscheme() -> (World, Name) {
+    open((
+        refdoc::generate_paper(refdoc::PAPER_QUESTIONS),
+        "markscheme",
+    ))
+}
+
+/// The acceptance lesson with its drawings as editable shapes, open.
+fn open_lesson() -> (World, Name) {
+    open((live_budget::lesson(), "native"))
+}
+
+// Exports the generated mark scheme to Word for the first time, in a world
+// that has compiled its PDF: headings, tables whose cells hold formulas,
+// render templates and answer space.
+#[library_benchmark]
+#[bench::markscheme(setup = open_markscheme, teardown = drop_world)]
+fn export_docx((world, variant): (World, Name)) -> (usize, World) {
+    let compiled = folio::compile(&world, Target::Docx, Some(&variant)).expect("not cancelled");
+    let output = compiled.output.expect("the build has no errors");
+    (black_box(output.len()), world)
+}
+
+// Exports the acceptance lesson to PowerPoint for the first time, in a
+// world that has compiled its PDF: slides with steps, animations, live
+// regions, drawings and plots. Its variant `native` writes the drawings as
+// shapes: of `slides`, whose drawings are pictures, seven tenths of the
+// count is drawing and compressing their PNG fallbacks, beside which a
+// change of the writer's own would not show.
+#[library_benchmark]
+#[bench::lesson(setup = open_lesson, teardown = drop_world)]
+fn export_pptx((world, variant): (World, Name)) -> (usize, World) {
+    let compiled = folio::compile(&world, Target::Pptx, Some(&variant)).expect("not cancelled");
+    let output = compiled.output.expect("the build has no errors");
+    (black_box(output.len()), world)
+}
+
 /// The reference document's markup.
 fn reference_markup() -> String {
     refdoc::generate(&Spec::REFERENCE).sources["main.fol"].clone()
@@ -414,6 +474,38 @@ fn reference_markup() -> String {
 #[bench::reference(setup = reference_markup)]
 fn parse(text: String) -> usize {
     black_box(folio_syntax::parse(&text).len())
+}
+
+/// The reference document with `error` in place of its first word `The`
+/// that starts a paragraph after the given part of the text, and where the
+/// one-word edit in its middle starts.
+fn broken_reference((part, error): (f64, &str)) -> (Source, usize) {
+    let project = refdoc::generate(&Spec::REFERENCE);
+    let mut at = Edit::word(&project).range.start;
+    let mut text = reference_markup();
+    let from = text.ceil_char_boundary((text.len() as f64 * part) as usize);
+    let broken = from + text[from..].find("\n\nThe ").expect("a paragraph") + 2;
+    text.replace_range(broken..broken + "The".len(), error);
+    if broken < at {
+        at = at + error.len() - "The".len();
+    }
+    let source = Source::new(FileId::from_raw(NonZeroU16::MIN), text);
+    assert!(source.root().diagnosis().errors);
+    (source, at)
+}
+
+// Keystrokes in the middle of the reference document while another part of
+// it has a syntax error (#390): ten letters typed one by one, the parse
+// alone. `before` has a broken binding near the start, `after` a call near
+// the end whose `[` is unclosed.
+#[library_benchmark]
+#[bench::before(args = ((0.1, "#let x = )")), setup = broken_reference)]
+#[bench::after(args = ((0.9, "#emph[The")), setup = broken_reference)]
+fn type_in_broken_source((mut source, at): (Source, usize)) -> (usize, Source) {
+    for i in 0..10 {
+        source.edit(at + i..at + i, "x");
+    }
+    (black_box(source.root().len()), source)
 }
 
 // The reference document compiled from source in a fresh world: the full
@@ -531,9 +623,12 @@ library_benchmark_group!(
         rebalance,
         compile_variants,
         compile_paper,
+        export_docx,
+        export_pptx,
         recompose,
         parse,
-        type_keystroke
+        type_keystroke,
+        type_in_broken_source
     ]
 );
 

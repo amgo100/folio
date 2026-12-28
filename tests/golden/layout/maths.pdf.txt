@@ -195,9 +195,9 @@ page 1 419.53 × 595.28, 15 line(s)
           text (141.08, 35.70) SourceSerif4-Regular 10.50 w 187.74 41 glyph(s) ". For a set of point masses the potential"
           text (0.00, 57.11) SourceSerif4-Regular 10.50 w 39.54 8 glyph(s) "adds up:"
 page 2 419.53 × 595.28, 14 line(s)
-  box (45.35, 51.02) 328.82 × 493.23 main.fol:1:2 baselines 15.40..480.98
-    box (0.00, 0.00) 328.82 × 484.50 main.fol:1:2 baselines 15.40..480.98
-      box (0.00, 0.00) 328.82 × 231.17 main.fol:17:1 baselines 15.40..222.81
+  box (45.35, 51.02) 328.82 × 493.23 main.fol:1:2 baselines 15.40..487.81
+    box (0.00, 0.00) 328.82 × 491.32 main.fol:1:2 baselines 15.40..487.81
+      box (0.00, 0.00) 328.82 × 237.99 main.fol:17:1 baselines 15.40..229.64
         box (0.00, 0.00) 328.82 × 26.86 main.fol:21:1 baselines 15.40..15.40
           box (0.00, 15.40) 0.00 × 0.00
           text (118.76, 15.40) NewCMMath-Regular 10.50 w 8.37 1 glyph(s) "𝑉"
@@ -327,7 +327,7 @@ page 2 419.53 × 595.28, 14 line(s)
           text (208.61, 29.03) NewCMMath-Regular 10.50 w 8.22 1 glyph(s) "𝑅"
           box (315.40, 12.88) 13.42 × 10.46 baselines 7.85..7.85
             text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(7)"
-        box (0.00, 208.09) 328.82 × 23.08 main.fol:31:1 baselines 14.73..14.73
+        box (0.00, 214.91) 328.82 × 23.08 main.fol:31:1 baselines 14.73..14.73
           box (0.00, 14.73) 0.00 × 0.00
           text (124.97, 14.73) NewCMMath-Regular 10.50 w 14.67 3 glyph(s) "lim"
           text (122.70, 21.03) NewCMMath-Regular 7.35 w 4.41 1 glyph(s) "𝑛"
@@ -345,7 +345,7 @@ page 2 419.53 × 595.28, 14 line(s)
           text (201.22, 14.73) NewCMMath-Regular 10.50 w 4.89 1 glyph(s) "𝑒"
           box (315.40, 6.87) 13.42 × 10.46 baselines 7.85..7.85
             text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(8)"
-      box (0.00, 241.17) 328.82 × 243.33 main.fol:33:1 baselines 18.41..239.81
+      box (0.00, 247.99) 328.82 × 243.33 main.fol:33:1 baselines 18.41..239.81
         box (0.00, 0.00) 328.82 × 26.72 main.fol:33:1 baselines 18.41..18.41 keep penalty 10000
           text (0.00, 18.41) SourceSans3-Bold 15.00 w 160.98 23 glyph(s) "Standard form and signs"
         box (0.00, 31.97) 328.82 × 148.54 main.fol:35:1 baselines 14.29..141.61

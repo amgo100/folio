@@ -5,6 +5,8 @@
 use folio::served::{self, PageChanges, Unit};
 use folio::{Severity, Target, World};
 
+use super::support;
+
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
      compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
      [variants.notes]\ntargets = [\"pdf\"]\n\n\
@@ -44,10 +46,10 @@ fn main_text() -> String {
 }
 
 fn world() -> World {
-    let mut world = World::builder().build(MANIFEST, None).unwrap();
-    world.set_source("main.fol", &main_text()).unwrap();
-    world.set_source("main.fsty", SHEET).unwrap();
-    world
+    support::world(
+        MANIFEST,
+        &[("main.fol", &main_text()), ("main.fsty", SHEET)],
+    )
 }
 
 fn errors(world: &World) -> Vec<String> {
@@ -496,4 +498,37 @@ fn setting_a_served_file_to_its_own_text_keeps_it_served() {
     store::load(&mut memory, &mut world).unwrap();
     assert_eq!(served::served(&world, "@school/house").len(), 3);
     assert_eq!(errors(&world), Vec::<String>::new());
+}
+
+/// A served package carries its fonts too, and so does a portable copy of
+/// the project (#2045).
+#[test]
+fn a_served_package_carries_its_fonts() {
+    let font = folio::bundled_fonts()
+        .into_iter()
+        .find(|f| f.origin() == &folio::FontOrigin::Bundled("SourceSerif4-Regular.otf".into()))
+        .unwrap()
+        .data()
+        .to_vec();
+    let mut world = World::builder()
+        .bundled_fonts([])
+        .font_settings(folio::FontSettings::isolated())
+        .build(MANIFEST, None)
+        .unwrap();
+    world.set_source("main.fol", "Plain text.\n").unwrap();
+    world.set_source("main.fsty", SHEET).unwrap();
+    let mut files = package("1.2.0", "");
+    files.push(("fonts/Serif.otf".into(), font.clone()));
+    served::serve(&mut world, "@school/house", files).unwrap();
+    assert_eq!(errors(&world), Vec::<String>::new());
+    assert!(
+        folio::fonts(&world)
+            .unwrap()
+            .contains_family("Source Serif 4")
+    );
+    let copy = folio::portable::export(&world).portable;
+    assert_eq!(
+        copy.files().get("@school/house/fonts/Serif.otf"),
+        Some(&font)
+    );
 }

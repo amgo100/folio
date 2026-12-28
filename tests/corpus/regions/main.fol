@@ -1,0 +1,114 @@
+#doc(title: [Tables in regions], subject: "Tables as wide as the column or block they are set in")
+
+= In the body
+
+#grid(column-tracks: 3)[
+  | Quantity | Unit | Reading of the instrument |
+  |---|---|---|
+  | Length of the string | metres | 1.24 |
+]
+
+#section(class: "two")[
+= In two columns
+
+The table below is as wide as its column, and so is the text in its cells.
+
+#grid(class: "boxed", column-tracks: (2fr, 1fr))[
+  | Quantity | Reading |
+  |---|---|
+  | Length of the string | 1.24 m |
+  | Time of ten swings | 22.3 s |
+]
+
+#grid(class: "centred", column-tracks: 2)[
+  | Angle | Force |
+  | 10° | 1.7 N |
+]
+
+A table in a list stands in its item:
+
+- An item with a table
+
+  #grid(column-tracks: 2)[
+    | Mass | Weight |
+    | 1 kg | 9.8 N |
+  ]
+
+More text fills the columns, so that the set has two of them on its page and the table stands in the first.
+
+#grid(class: "across", column-tracks: 3)[
+  | Quantity | Unit | Reading |
+  |---|---|---|
+  | A table across both columns | metres | 1.24 |
+]
+
+Text after it stands in columns again, on both sides of the rule between them, and another table is as wide as its column.
+
+#grid(column-tracks: 2)[
+  | Speed | Time |
+  | 3 m/s | 4 s |
+]
+]
+
+#section(class: "wide")[
+= Across the margin column
+
+This block takes in the margin column, and so does the table in it, on a right-hand page and on a left-hand one.
+
+#grid(class: "boxed", column-tracks: 3)[
+  | Quantity | Unit | Reading |
+  |---|---|---|
+  | Length of the string between the clamp and the bob | metres | 1.24 |
+  | Time of ten swings | seconds | 22.3 |
+]
+
+#section(class: "two")[
+A column set in the block is as wide, and a table in its columns as wide as they are.
+
+#grid(column-tracks: 2)[
+  | Angle | Force |
+  | 10° | 1.7 N |
+]
+
+#section(class: "inner")[
+A set in a column.
+
+#grid(column-tracks: 2)[
+  | A | B |
+  | 1 | 2 |
+]
+
+Its second column holds text of its own.
+]
+
+The outer set goes on after the inner one, with enough text for two columns that stand side by side on the page.
+]
+
+#grid(column-tracks: 4)[
+  | Trial | Length | Time | Period |
+  |---|---|---|---|
+  #for n in range(1, 17) [
+    | #n | 0.#(n + 10) m | #(n + 20) s | A period with a note#footnote[Note #n, in the table.] |
+  ]
+]
+]
+
+#section(class: "glossary")[
+= Glossary
+
+#grid(column-tracks: 2)[
+  | Term | Unit |
+  | Force | newton |
+  | Energy | joule |
+]
+
+#grid(class: "across", column-tracks: 2)[
+  | A table across the page | with two tracks |
+]
+
+#grid(column-tracks: 2)[
+  | Term | Unit |
+  | Power | watt |
+  | Charge | coulomb |
+]
+]

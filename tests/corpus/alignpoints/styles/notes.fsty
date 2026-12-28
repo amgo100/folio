@@ -1,0 +1,18 @@
+// Alignment points (SPEC §7.1): which point of a margin note is level with
+// the line it stands beside.
+page {
+  page-size: A5; margin-top: 15mm; margin-bottom: 15mm;
+  margin-inner: 15mm; margin-outer: 50mm;
+  margin-column: outer, width 38mm, gap 6mm;
+}
+doc { font: "Source Serif 4"; font-size: 10pt; }
+paragraph { space-after: 5pt; }
+heading { font-size: 12pt; space-before: 10pt; space-after: 4pt; keep-with-next: true; }
+draw { stroke: 0.6pt; }
+
+marginfigure.top { align-point: top; }
+marginfigure.middle { align-point: center; }
+marginfigure.foot { align-point: bottom; }
+marginfigure.caption { align-point: baseline(caption); }
+sidenote.top { align-point: top; }
+heading.page { break-before: page; }

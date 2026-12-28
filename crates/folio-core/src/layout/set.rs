@@ -9,8 +9,9 @@ use folio_component::{
     Abs, Em, FontId, Fragment, FragmentItem, Glyph, GlyphRun, Location, ObjectBox, Paint, Point,
     Size,
 };
-use folio_text::{Item, ItemKind, Paragraph, Segment, SegmentKind};
+use folio_text::{Item, ItemKind, SegmentKind, Shaped};
 
+use super::cut::Clusters;
 use super::flow::{ParagraphInfo, em, glyphs};
 use super::inline::{self, LinePart};
 use crate::text::{TextRunIn, TextSource};
@@ -80,10 +81,11 @@ pub(super) fn set_line(
     // The explicit hyphen a line repeats, which shows the hyphen that ends
     // the line before, and the one a break inserts, which shows no text.
     let start_hyphen = if line.repeated_hyphen {
-        text[..line.range.start]
+        let end = shaped.paragraph.before_anchors(line.range.start);
+        text[..end]
             .chars()
             .next_back()
-            .map(|c| (line.range.start - c.len_utf8()..line.range.start, c))
+            .map(|c| (end - c.len_utf8()..end, c))
     } else {
         None
     };
@@ -126,9 +128,11 @@ pub(super) fn set_line(
             // Objects without a size are as wide as nothing, and missing
             // text is drawn as nothing.
             if matches!(item.kind, ItemKind::Object) && !info.objects.is_empty() {
+                // An anchor that draws nothing has no tracking either.
                 let tracking = info
                     .segments
                     .get(item.segment)
+                    .filter(|_| !segments[item.segment].is_hidden())
                     .map_or(Abs::zero(), |paint| paint.tracking);
                 let mut at: Vec<usize> = text[range.clone()]
                     .char_indices()
@@ -145,7 +149,7 @@ pub(super) fn set_line(
                     pen = past_markers(&mut hang, &mut runs, at, pen);
                     pen = frame.open(&mut runs, &chars, rtl_run, pen);
                     let from = pen;
-                    pen = runs.object(info, at, tracking, pen);
+                    pen = runs.object(info, line.heights, at, tracking, pen);
                     frame.covered(&chars, from, pen);
                     frame.pending = Some((chars, rtl_run));
                 }
@@ -159,10 +163,9 @@ pub(super) fn set_line(
             continue;
         };
         let size = paint.size;
-        let segment = &segments[item.segment];
         let rtl_run = level % 2 == 1;
         let mut last_cluster = None;
-        for placed in line_glyphs(text, item, item_glyphs, units_per_em, segment, range) {
+        for placed in line_glyphs(shaped, item, item_glyphs, units_per_em, range) {
             let Placed {
                 glyph: g,
                 cluster,
@@ -184,13 +187,22 @@ pub(super) fn set_line(
             let mut advance = em(g.x_advance, units_per_em).at(size);
             if last_cluster != Some(cluster) {
                 last_cluster = Some(cluster);
+                if let Some(gap) = paint.gap {
+                    advance = gap;
+                }
                 let chars = &text[cluster..end.min(text.len())];
                 let tracked = chars.chars().filter(|&c| c != '\u{2028}').count();
                 let natural = advance + paint.tracking;
-                advance += paint.tracking * tracked as f64;
+                if paint.gap.is_none() {
+                    advance += paint.tracking * tracked as f64;
+                }
                 // The space after hanging markers is not stretched: the
                 // text after it starts at the gutter's end.
-                if matches!(chars, " " | "\u{A0}") && hang.is_none_or(|(end, _)| cluster >= end) {
+                // Nor is a horizontal space, which is as wide as it says.
+                if matches!(chars, " " | "\u{A0}")
+                    && paint.gap.is_none()
+                    && hang.is_none_or(|(end, _)| cluster >= end)
+                {
                     advance += line.space(natural) - natural;
                 }
             }
@@ -250,7 +262,7 @@ pub(super) fn set_line(
         }
         // An object, such as a formula or an image, as far as it does.
         for object in info.objects.iter().filter(|o| range.contains(&o.at)) {
-            if let Some(m) = &object.metrics {
+            if let Some(m) = object.metrics.map(|m| m.beside(line.heights)) {
                 up = up.max(m.ascent + m.shift);
                 down = down.max(m.descent - m.shift);
             }
@@ -411,6 +423,7 @@ impl Frame<'_> {
 
 /// A glyph of a line, in visual order, with the bytes of the paragraph's
 /// text it shows.
+#[derive(Debug, Eq, PartialEq)]
 struct Placed {
     glyph: folio_text::Glyph,
     /// Where its cluster starts in the paragraph's text.
@@ -422,18 +435,63 @@ struct Placed {
 }
 
 /// The glyphs of the part `range` of an item that a line holds, in visual
-/// order. Where the line's edge cuts through a cluster of the item (a
-/// ligature broken at a hyphenation point), the part is shaped again on its
-/// own, so that each line draws exactly its own characters; the part may
-/// then be a little wider or narrower than the paragraph builder measured.
+/// order. Where the line's edge divides a cluster of the item (a ligature
+/// broken at a hyphenation point), the text beside it is shaped again
+/// ([`super::cut`]), so that each line draws exactly its own characters, as
+/// wide as the paragraph builder measured them.
 fn line_glyphs(
-    text: &str,
+    shaped: &Shaped,
     item: &Item,
     glyphs: &[folio_text::Glyph],
     units_per_em: u16,
-    segment: &Segment,
     range: Range<usize>,
 ) -> Vec<Placed> {
+    // An item's clusters go one way, up or, right to left, down.
+    let clusters = Clusters::new(shaped, item);
+    let whole = match clusters {
+        Some(_) => ordered_glyphs(item, glyphs, units_per_em, &range),
+        None => unordered_glyphs(item, glyphs, units_per_em, &range),
+    };
+    if let Some(placed) = whole {
+        return placed;
+    }
+    let place = |glyphs: Vec<folio_text::Glyph>, range: &Range<usize>| {
+        let part = Item {
+            range: range.clone(),
+            segment: item.segment,
+            script: item.script,
+            level: item.level,
+            kind: ItemKind::Missing,
+        };
+        unordered_glyphs(&part, &glyphs, units_per_em, range).unwrap_or_default()
+    };
+    let Some(clusters) = clusters else {
+        return place(
+            shaped.shape_part(item, range.clone(), range.clone()),
+            &range,
+        );
+    };
+    let Some(parts) = clusters.parts(range.clone()) else {
+        return place(clusters.alone(range.clone()), &range);
+    };
+    let start = place(clusters.starting(parts.start.clone()), &parts.start);
+    let middle = ordered_glyphs(item, glyphs, units_per_em, &parts.middle).unwrap_or_default();
+    let end = place(clusters.ending(parts.end.clone()), &parts.end);
+    let mut out = [start, middle, end];
+    if item.is_rtl() {
+        out.reverse();
+    }
+    out.into_iter().flatten().collect()
+}
+
+/// The glyphs of the part `range` of an item, as [`line_glyphs`] gives
+/// them, or `None` where an edge of the range cuts through a cluster.
+fn unordered_glyphs(
+    item: &Item,
+    glyphs: &[folio_text::Glyph],
+    units_per_em: u16,
+    range: &Range<usize>,
+) -> Option<Vec<Placed>> {
     let mut clusters: Vec<u32> = glyphs.iter().map(|g| g.cluster).collect();
     clusters.sort_unstable();
     clusters.dedup();
@@ -442,61 +500,92 @@ fn line_glyphs(
             || at >= item.range.end
             || u32::try_from(at).is_ok_and(|at| clusters.binary_search(&at).is_ok())
     };
-    if starts(range.start) && starts(range.end) {
-        let end_of = |c: u32| {
-            let next = clusters.partition_point(|&x| x <= c);
-            clusters.get(next).map_or(item.range.end, |&n| n as usize)
-        };
-        return glyphs
-            .iter()
-            .filter(|g| range.contains(&(g.cluster as usize)))
-            .map(|g| Placed {
-                glyph: *g,
-                cluster: g.cluster as usize,
-                end: end_of(g.cluster),
-                units_per_em,
-            })
-            .collect();
+    if !starts(range.start) || !starts(range.end) {
+        return None;
     }
-
-    let part = Paragraph {
-        text: text[range.clone()].into(),
-        segments: EcoVec::from([Segment {
-            range: 0..range.len(),
-            kind: segment.kind.clone(),
-            lang: segment.lang.clone(),
-            hyphenate: false,
-        }]),
+    let end_of = |c: u32| {
+        let next = clusters.partition_point(|&x| x <= c);
+        clusters.get(next).map_or(item.range.end, |&n| n as usize)
     };
-    let reshaped = folio_text::shape(&part);
-    let mut items: Vec<&Item> = reshaped.items.iter().collect();
-    if item.is_rtl() {
-        items.reverse();
-    }
-    let mut out = Vec::new();
-    for sub in items {
-        let ItemKind::Glyphs {
-            glyphs,
+    let placed = glyphs
+        .iter()
+        .filter(|g| range.contains(&(g.cluster as usize)))
+        .map(|g| Placed {
+            glyph: *g,
+            cluster: g.cluster as usize,
+            end: end_of(g.cluster),
             units_per_em,
-        } = &sub.kind
-        else {
-            continue;
-        };
-        let mut clusters: Vec<u32> = glyphs.iter().map(|g| g.cluster).collect();
-        clusters.sort_unstable();
-        clusters.dedup();
-        for g in glyphs {
-            let next = clusters.partition_point(|&x| x <= g.cluster);
-            let end = clusters.get(next).map_or(sub.range.end, |&n| n as usize);
-            out.push(Placed {
-                glyph: *g,
-                cluster: range.start + g.cluster as usize,
-                end: range.start + end,
-                units_per_em: *units_per_em,
-            });
-        }
+        })
+        .collect();
+    Some(placed)
+}
+
+/// [`unordered_glyphs`] where the item's clusters are in order: the glyphs
+/// of the range stand together, found without going through those of the
+/// paragraph's other lines.
+fn ordered_glyphs(
+    item: &Item,
+    glyphs: &[folio_text::Glyph],
+    units_per_em: u16,
+    range: &Range<usize>,
+) -> Option<Vec<Placed>> {
+    let at = |g: &folio_text::Glyph| g.cluster as usize;
+    let rtl = item.is_rtl();
+    // How many glyphs stand before those from byte `from` of the text on,
+    // or, right to left, how many show the text from there on.
+    let split = |from: usize| match rtl {
+        false => glyphs.partition_point(|g| at(g) < from),
+        true => glyphs.partition_point(|g| at(g) >= from),
+    };
+    let starts = |from: usize| {
+        let i = split(from);
+        let first = if rtl { i.checked_sub(1) } else { Some(i) };
+        from <= item.range.start
+            || from >= item.range.end
+            || first
+                .and_then(|i| glyphs.get(i))
+                .is_some_and(|g| at(g) == from)
+    };
+    if !starts(range.start) || !starts(range.end) {
+        return None;
     }
-    out
+    let (from, to) = match rtl {
+        false => (split(range.start), split(range.end)),
+        true => (split(range.end), split(range.start)),
+    };
+    let place = |glyph: &folio_text::Glyph, end: usize| Placed {
+        glyph: *glyph,
+        cluster: at(glyph),
+        end,
+        units_per_em,
+    };
+    let part = &glyphs[from..to];
+    let mut out = Vec::with_capacity(part.len());
+    if rtl {
+        // A cluster ends where the one set before it starts.
+        let mut before = from.checked_sub(1).map(|i| at(&glyphs[i]));
+        let mut end = before.unwrap_or(item.range.end);
+        for glyph in part {
+            if before != Some(at(glyph)) {
+                end = before.unwrap_or(item.range.end);
+                before = Some(at(glyph));
+            }
+            out.push(place(glyph, end));
+        }
+    } else {
+        // Backwards, so that a cluster ends where the one after it starts.
+        let mut after = glyphs.get(to).map(at);
+        let mut end = after.unwrap_or(item.range.end);
+        for glyph in part.iter().rev() {
+            if after != Some(at(glyph)) {
+                end = after.unwrap_or(item.range.end);
+                after = Some(at(glyph));
+            }
+            out.push(place(glyph, end));
+        }
+        out.reverse();
+    }
+    Some(out)
 }
 
 /// A length at a font size as ems.
@@ -635,15 +724,23 @@ impl Runs<'_> {
     /// Places the object whose character is at byte `at` of the
     /// paragraph's text at `pen`, if it has a size, and returns the pen
     /// after it and its tracking. Called only for paragraphs with sized
-    /// objects, which list every object.
-    fn object(&mut self, info: &ParagraphInfo, at: usize, tracking: Abs, pen: Abs) -> Abs {
+    /// objects, which list every object. `heights` are its line's
+    /// ([`super::paragraph::Line::heights`]).
+    fn object(
+        &mut self,
+        info: &ParagraphInfo,
+        heights: Option<(Abs, Abs)>,
+        at: usize,
+        tracking: Abs,
+        pen: Abs,
+    ) -> Abs {
         let Ok(i) = info.objects.binary_search_by_key(&at, |o| o.at) else {
             return pen;
         };
         let object = &info.objects[i];
         // An object without a size takes no space but its tracking, as the
         // paragraph builder measured it.
-        let Some(m) = object.metrics else {
+        let Some(m) = object.metrics.map(|m| m.beside(heights)) else {
             return pen + tracking;
         };
         self.flush();
@@ -655,6 +752,7 @@ impl Runs<'_> {
             let mut chunk = Fragment::new(Size::new(m.width, m.ascent + m.descent))
                 .with_location(object.location);
             chunk.artifact = object.decorative;
+            chunk.line = object.line;
             chunk.items = items
                 .iter()
                 .map(|(pos, item)| (Point::new(pos.x, m.ascent + pos.y), item.clone()))
@@ -764,4 +862,179 @@ fn instance(sources: &[TextSource], range: Range<usize>) -> Location {
 
 fn offset(at: usize) -> u32 {
     u32::try_from(at).unwrap_or(u32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ordered_glyphs_are_those_found_by_sorting() {
+        // Clusters of one to three bytes, some of several glyphs.
+        let clusters = [4, 5, 5, 6, 9, 10, 10, 10, 12];
+        for level in [0, 1] {
+            let mut glyphs: Vec<folio_text::Glyph> = clusters
+                .iter()
+                .zip(0..)
+                .map(|(&cluster, id)| folio_text::Glyph {
+                    id,
+                    x_advance: 500,
+                    x_offset: 0,
+                    y_offset: 0,
+                    cluster,
+                    safe_to_break: true,
+                })
+                .collect();
+            if level == 1 {
+                glyphs.reverse();
+            }
+            let item = Item {
+                range: 4..13,
+                segment: 0,
+                script: folio_text::Script::Latin,
+                level,
+                kind: ItemKind::Missing,
+            };
+            for start in 4..=13 {
+                for end in start..=13 {
+                    let range = start..end;
+                    assert_eq!(
+                        ordered_glyphs(&item, &glyphs, 1000, &range),
+                        unordered_glyphs(&item, &glyphs, 1000, &range),
+                        "{range:?} at level {level}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Every line of words with ligatures divided at soft hyphens, and in
+    /// Hebrew, where those divide nothing, at zero-width spaces, draws
+    /// glyphs as wide as the paragraph builder measured, right to left too,
+    /// in a font whose advances are known (`caret-font.py`).
+    #[test]
+    fn divided_ligatures_are_as_wide_as_measured() {
+        let data = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../folio/tests/fonts/FolioCarets.ttf"
+        ))
+        .unwrap();
+        let font = folio_text::TextFont::new(std::sync::Arc::new(data), 0).unwrap();
+        for (word, rtl) in [
+            ("\u{5d0}\u{5dc}\u{200b}\u{5de}", true),
+            ("\u{5d0}\u{200b}\u{5dc}\u{200b}\u{5de}", true),
+            ("of\u{ad}fi", false),
+            ("of\u{ad}f\u{ad}io", false),
+            ("f\u{ad}lof\u{ad}i", false),
+        ] {
+            let text: EcoString = [word; 12].join(" ").into();
+            let shaped = folio_text::shape(&folio_text::Paragraph {
+                segments: EcoVec::from([folio_text::Segment {
+                    range: 0..text.len(),
+                    kind: SegmentKind::Text {
+                        font: Some(font.clone()),
+                        features: EcoVec::new(),
+                        case: folio_text::Case::AsWritten,
+                    },
+                    lang: None,
+                    hyphenate: false,
+                    anchor: false,
+                }]),
+                text,
+            });
+            assert_eq!(shaped.level == 1, rtl);
+            let mut cuts = 0;
+            for width in 4..60 {
+                cuts += check_lines(&shaped, f64::from(width));
+            }
+            assert!(cuts > 10, "{word:?}: {cuts}");
+        }
+    }
+
+    /// Checks the lines of a paragraph of one item at a width, and returns
+    /// how many of them divide a cluster.
+    fn check_lines(shaped: &Shaped, width: f64) -> usize {
+        use crate::layout::paragraph::{
+            Align, LineSlot, ParagraphInput, ParagraphStyle, SegmentMetrics, hyphen_glyphs,
+            layout_paragraph,
+        };
+        let metrics = SegmentMetrics {
+            size: Abs::pt(10.0),
+            tracking: Abs::pt(0.5),
+            ascent: Abs::pt(8.0),
+            descent: Abs::pt(2.0),
+            shift: Abs::zero(),
+            cap_height: Abs::pt(7.0),
+            x_height: Abs::pt(5.0),
+            gap: None,
+        };
+        let input = ParagraphInput {
+            shaped,
+            style: ParagraphStyle {
+                leading: Abs::pt(2.0),
+                strut: None,
+                indent: Abs::zero(),
+                align: Align::Start,
+                justify: false,
+                protrusion: false,
+                font_size: Abs::pt(10.0),
+                hung_from: None,
+                hang: None,
+                looser: false,
+                from: None,
+            },
+            segments: EcoVec::from([metrics]),
+            objects: EcoVec::new(),
+            boxes: EcoVec::new(),
+        };
+        let slot = LineSlot {
+            offset: Abs::zero(),
+            width: Abs::pt(width),
+        };
+        let item = &shaped.items[0];
+        let ItemKind::Glyphs {
+            glyphs,
+            units_per_em,
+        } = &item.kind
+        else {
+            panic!("the text has a font");
+        };
+        assert_eq!(item.range, 0..shaped.text().len());
+        let (hyphen, _) = hyphen_glyphs(&shaped.paragraph.segments[0], '-').unwrap();
+        let hyphen: i32 = hyphen.iter().map(|g| g.x_advance).sum();
+        let mut cuts = 0;
+        for line in &layout_paragraph(&input, &[slot], None).lines {
+            let range = line.range.start..line.content_end;
+            let placed = line_glyphs(shaped, item, glyphs, *units_per_em, range.clone());
+            let units: i32 = placed.iter().map(|p| p.glyph.x_advance).sum();
+            let shown = &shaped.text()[range.clone()];
+            let hyphens = usize::from(line.hyphen);
+            let drawn = f64::from(units + hyphen * i32::from(line.hyphen)) / 100.0
+                + 0.5 * (shown.chars().count() + hyphens) as f64;
+            assert!(
+                (line.width.to_pt() - drawn).abs() < 1e-9,
+                "{shown:?} is measured {} and drawn {drawn}",
+                line.width.to_pt()
+            );
+            // The glyphs show the line's text, each byte once, in the
+            // order it is read.
+            let mut shows: Vec<_> = placed.iter().map(|p| p.cluster..p.end).collect();
+            if item.is_rtl() {
+                shows.reverse();
+            }
+            shows.dedup();
+            assert_eq!(shows.first().map(|r| r.start), Some(range.start));
+            assert_eq!(shows.last().map(|r| r.end), Some(range.end));
+            assert!(
+                shows.windows(2).all(|w| w[0].end == w[1].start),
+                "{shows:?}"
+            );
+            cuts += [range.start, range.end]
+                .iter()
+                .filter(|&&at| at < item.range.end)
+                .filter(|&&at| glyphs.iter().all(|g| g.cluster as usize != at))
+                .count();
+        }
+        cuts
+    }
 }

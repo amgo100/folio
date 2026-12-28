@@ -1,0 +1,43 @@
+#doc(title: "Worked steps")
+
+= Projectile motion
+
+In text style, a stone falls $s = 1/2 g t^2$ in the time $t$, and its mean
+speed is $v = (Delta s) / (Delta t)$. The line stays low, and the fractions
+are small.
+
+#section(class: "worked")[
+== In display style
+
+The stone falls $s = 1/2 g t^2$ in the time $t$, so $t = sqrt((2 s) / g)$, and
+the total distance of several falls is $sum_(i=1)^n s_i$. A longer formula
+still breaks after a relation or an operator, as this one does:
+$s = u t + 1/2 a t^2 = (u + v) / 2 t = (v^2 - u^2) / (2 a) = v t - 1/2 a t^2$.
+
++ The time of flight is $t = (2 u sin(theta)) / g$.
++ The range is $R = (u^2 sin(2 theta)) / g$.
++ The impulse is $integral_0^T F dif t$.
++ The speed at an instant is $v = lim_(Delta t -> 0) (Delta s) / (Delta t)$.
++ A mean is $((x_1 + x_2) (y_1 + y_2) + 1/3) / sqrt(n^2 + 1)$, and the ratio
+  $(1/2)^2$ and the exponent in $e^(-t/tau)$ keep their places.
+]
+
+== In LaTeX
+
+Only the first of these formulas asks for display style:
+$:tex \displaystyle\frac{m v^2}{r}$, not $:tex \frac{G M m}{r^2}$.
+
+#in-variant("slides")[
+#slide[
+= Falling stones
+
+#section(class: "worked")[
+A stone falls $s = 1/2 g t^2$, so $t = sqrt((2 s) / g)$.
+
+The impulse is $integral_0^T F dif t$, the total $sum_(i=1)^n s_i$ and the
+speed $v = lim_(Delta t -> 0) (Delta s) / (Delta t)$.
+]
+
+In text style: $s = 1/2 g t^2$.
+]
+]

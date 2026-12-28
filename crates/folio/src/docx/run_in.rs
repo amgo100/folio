@@ -119,6 +119,20 @@ impl State<'_> {
             .map_or((index, 0), |&(laid, from, _)| (laid, from))
     }
 
+    /// The paragraphs that hold the text of paragraph `laid` of the text
+    /// stage, each with the byte of that text it starts at.
+    pub(super) fn parts_of(&self, laid: usize) -> Vec<(usize, usize)> {
+        let mut parts: Vec<(usize, usize)> = (self.parts.iter())
+            .filter(|(_, part)| part.0 == laid)
+            .map(|(&at, &(_, from, _))| (at, from))
+            .collect();
+        parts.sort_unstable_by_key(|&(_, from)| from);
+        if parts.is_empty() {
+            parts.push((laid, 0));
+        }
+        parts
+    }
+
     /// Notes that the paragraph at `index` is written now: whether it goes
     /// on after a run-in element, and what of it is that one's separator.
     pub(super) fn enter(&mut self, index: usize, continues: bool) {
@@ -276,8 +290,9 @@ pub(super) fn notes<'a>(
 /// The text of a build with each run-in element in a paragraph of its own
 /// again, in its block, and the paragraph it runs in to without it, from
 /// its separator on; with what [`State::laid`] reads. `None` where no
-/// element runs in.
-pub(super) fn split(collected: &Collected) -> Option<(Collected, Parts)> {
+/// element runs in. Where `editable`, the elements stand on lines of their own
+/// and what separated them from the text is left out.
+pub(super) fn split(collected: &Collected, editable: bool) -> Option<(Collected, Parts)> {
     if collected.paragraphs.iter().all(|p| p.run_ins.is_empty()) {
         return None;
     }
@@ -299,12 +314,15 @@ pub(super) fn split(collected: &Collected) -> Option<(Collected, Parts)> {
                 at
             };
             // The separator between two elements is neither's.
-            let between = (i > 0 && from < run_in.range.start)
+            let between = (i > 0 && from < run_in.range.start && !editable)
                 .then(|| add(from..run_in.range.start, Location::DETACHED, separator));
             let start = if i == 0 { 0 } else { run_in.range.start };
             let head = add(start..run_in.separator, run_in.location, 0);
             heads.insert(run_in.location, (between, head));
-            from = run_in.separator;
+            from = match editable {
+                true => run_in.range.end,
+                false => run_in.separator,
+            };
             separator = run_in.range.end.saturating_sub(from);
         }
         if from > 0 {
@@ -491,9 +509,16 @@ pub(super) fn above(
     if value(&next.format, own, |f| f.space_before).unwrap_or(0) != space {
         next.format.space_before = Some(space);
     }
+    // The line that holds the text off the top of a frame shapes draw.
+    let held = value(&first.format, Some(head_own), |f| f.borders);
+    if held.is_some_and(|b| b.behind) {
+        next.format.borders = held;
+    }
     if first.format.indent_start.is_some() {
         next.format.indent_start = first.format.indent_start;
         next.format.hanging = first.format.hanging;
+        next.format.label_tab = first.format.label_tab;
+        next.format.text_tab = first.format.text_tab;
     }
 }
 
@@ -540,6 +565,7 @@ pub(super) fn join(
         same!(keep_next, false);
         same!(keep_lines, false);
         same!(align, Align::Start);
+        same!(first_line, 0);
         same!(hyphenate, true);
         same!(line, LineHeight::AtLeast(0));
         if let Some(line) = value(next, next_own, |f| f.line_exact) {
@@ -550,10 +576,15 @@ pub(super) fn join(
             format.end_tab = next.end_tab;
             format.overhang = next.overhang;
             format.end_tab_dots = next.end_tab_dots;
+            if next.overhang.is_some() {
+                format.indent_end = next.indent_end;
+            }
         }
         if i > 0 && next.indent_start.is_some() && format.numbering.is_none() {
             format.indent_start = next.indent_start;
             format.hanging = next.hanging;
+            format.label_tab = next.label_tab;
+            format.text_tab = next.text_tab;
         }
         let at = paragraph.content.iter().find_map(|inline| match inline {
             Inline::Run(run) => Some(run.provenance),

@@ -7,6 +7,9 @@
 //! module stores both, once per distinct image, and writes the `a:blip`
 //! that names them.
 
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, LazyLock};
+
 use crate::opc::{Error, Package, PartId, RelId, content_type, rel_type};
 use crate::xml::XmlWriter;
 
@@ -22,8 +25,69 @@ pub enum Image {
         /// The SVG file.
         svg: Vec<u8>,
         /// Its rendering as a PNG file.
-        fallback: Vec<u8>,
+        fallback: Fallback,
     },
+}
+
+/// Bytes made when they are first read, or the message of the panic that
+/// making them ended in.
+pub type Later = Arc<LazyLock<Made, Box<dyn FnOnce() -> Made + Send>>>;
+
+/// What making [`Later`] bytes gave.
+pub type Made = Result<Vec<u8>, String>;
+
+/// The PNG file of an SVG drawing's fallback, made when it is first read,
+/// on any thread, and kept: drawing and compressing it takes most of the
+/// time of writing a picture, so a caller may have it made in the
+/// background meanwhile (D-1907-2).
+#[derive(Clone)]
+pub struct Fallback(Later);
+
+impl Fallback {
+    /// The file, which this waits for where another thread is making it.
+    ///
+    /// # Panics
+    ///
+    /// When making it panicked, with the same message.
+    pub fn bytes(&self) -> &[u8] {
+        match &**self.0 {
+            Ok(bytes) => bytes,
+            Err(message) => panic!("{message}"),
+        }
+    }
+}
+
+impl From<Later> for Fallback {
+    fn from(later: Later) -> Self {
+        Self(later)
+    }
+}
+
+impl From<Vec<u8>> for Fallback {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self(Arc::new(LazyLock::new(Box::new(move || Ok(bytes)))))
+    }
+}
+
+/// The same bytes; two of one origin are equal without being made.
+impl PartialEq for Fallback {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.bytes() == other.bytes()
+    }
+}
+
+impl Eq for Fallback {}
+
+impl Hash for Fallback {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.bytes().hash(state);
+    }
+}
+
+impl std::fmt::Debug for Fallback {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Fallback").field(&self.bytes()).finish()
+    }
 }
 
 /// The parts of an image in a package.
@@ -50,6 +114,8 @@ pub struct BlipIds {
 pub struct Media {
     folder: String,
     stored: Vec<(Image, MediaParts)>,
+    /// The slide its images say they are larger than.
+    slide: Option<(i64, i64)>,
 }
 
 impl Media {
@@ -58,6 +124,19 @@ impl Media {
         Self {
             folder: folder.trim_end_matches('/').to_owned(),
             stored: Vec::new(),
+            slide: None,
+        }
+    }
+
+    /// The store, the files of its images saying that they are larger than a
+    /// slide of `slide` EMU, whatever they said, so that PowerPoint keeps a
+    /// picture as large as its placeholder when a slide is reset
+    /// (SPEC §11.5, D-2217-2).
+    #[must_use]
+    pub fn larger_than(self, slide: (i64, i64)) -> Self {
+        Self {
+            slide: Some(slide),
+            ..self
         }
     }
 
@@ -77,7 +156,8 @@ impl Media {
         for ext in names {
             package.check_new(&format!("{folder}/image{n}.{ext}"))?;
         }
-        let parts = match image {
+        let enlarged = (self.slide).and_then(|slide| crate::native_size::enlarged(image, slide));
+        let parts = match enlarged.as_ref().unwrap_or(image) {
             Image::Png(data) => MediaParts {
                 raster: package.add_part(
                     &format!("{folder}/image{n}.png"),
@@ -98,7 +178,7 @@ impl Media {
                 raster: package.add_part(
                     &format!("{folder}/image{n}.png"),
                     content_type::PNG,
-                    fallback.clone(),
+                    fallback.bytes().to_vec(),
                 )?,
                 svg: Some(package.add_part(
                     &format!("{folder}/image{n}.svg"),
@@ -151,9 +231,65 @@ pub fn write_blip(w: &mut XmlWriter, ids: &BlipIds) {
     }
 }
 
+/// The extension of a template's part, from its file name, or for an image
+/// stored without one, from its first bytes.
+pub(crate) fn media_ext(name: &str, bytes: &[u8]) -> String {
+    let file = name.rsplit('/').next().unwrap_or(name);
+    if let Some((_, ext)) = file.rsplit_once('.')
+        && !ext.is_empty()
+        && ext.bytes().all(|b| b.is_ascii_alphanumeric())
+    {
+        return ext.to_ascii_lowercase();
+    }
+    let sniffed = if bytes.starts_with(b"\x89PNG") {
+        "png"
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "jpeg"
+    } else if bytes.starts_with(b"GIF8") {
+        "gif"
+    } else if bytes.starts_with(b"BM") {
+        "bmp"
+    } else {
+        "bin"
+    };
+    sniffed.to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fallback is made once, when its bytes are first read, and one kept
+    /// twice is equal to itself unmade (D-1907-2).
+    #[test]
+    fn a_fallback_is_made_when_read() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let made = Arc::new(AtomicUsize::new(0));
+        let count = made.clone();
+        let later: Later = Arc::new(LazyLock::new(Box::new(move || {
+            count.fetch_add(1, Ordering::Relaxed);
+            Ok(b"png".to_vec())
+        })));
+        let fallback = Fallback::from(later);
+        assert!(fallback == fallback.clone());
+        assert_eq!(made.load(Ordering::Relaxed), 0);
+        assert_eq!(fallback, Fallback::from(b"png".to_vec()));
+        assert_ne!(fallback, Fallback::from(b"other".to_vec()));
+        assert_eq!(made.load(Ordering::Relaxed), 1);
+    }
+
+    /// What making a fallback failed with reaches whoever reads it, each
+    /// time it is read.
+    #[test]
+    fn a_fallback_that_failed_says_why() {
+        let later: Later = Arc::new(LazyLock::new(Box::new(|| Err("no glyph".into()))));
+        let fallback = Fallback::from(later);
+        for _ in 0..2 {
+            let read = std::panic::AssertUnwindSafe(|| fallback.bytes().len());
+            let payload = std::panic::catch_unwind(read).unwrap_err();
+            assert_eq!(payload.downcast_ref::<String>().unwrap(), "no glyph");
+        }
+    }
 
     #[test]
     fn stores_each_image_once() {
@@ -164,7 +300,7 @@ mod tests {
         let mut media = Media::new("/word/media");
         let svg = Image::Svg {
             svg: b"<svg/>".to_vec(),
-            fallback: b"png".to_vec(),
+            fallback: b"png".to_vec().into(),
         };
         let a = media.add(&mut pkg, &svg).unwrap();
         let b = media.add(&mut pkg, &Image::Png(b"png".to_vec())).unwrap();

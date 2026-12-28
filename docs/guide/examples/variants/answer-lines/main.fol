@@ -1,0 +1,12 @@
+#doc(title: [Answer lines])
+
+#element answerline(symbol: content, unit: str = "") {
+  kind: block
+  body: inline
+}
+
+= Speed
+
+A trolley travels 240 m in 3.0 s at a steady speed. Find its speed.
+
+#answerline(symbol: [$v$], unit: "m/s")[80]

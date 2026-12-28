@@ -23,8 +23,10 @@ The component comes with Folio; a project that uses it declares it in
 page are in [`examples/exam`](examples/exam/):
 [`paper`](examples/exam/paper/) (a paper and its mark scheme),
 [`table`](examples/exam/table/) (the same paper with its mark scheme as a
-table) and [`grid`](examples/exam/grid/) (a class test with a marks grid,
-and marks in the margin). The full rules are in
+table), [`grid`](examples/exam/grid/) (a class test with a marks grid,
+and marks in the margin), [`totals`](examples/exam/totals/) (numbers in a
+gutter, with each question's total below it) and [`collected`](examples/exam/collected/) (mark
+schemes printed after the paper). The full rules are in
 [SPEC §13.1](../SPEC.md#131-exam).
 
 ## A project for an exam
@@ -87,6 +89,14 @@ Questions are numbered *1*, *2*, *3* through the paper. Parts are numbered
 *(a)*, *(b)* within their question, and sub-parts *(i)*, *(ii)* within
 their part. The parts of the next question start again at *(a)*.
 
+A question that does not fit at the foot of a page starts the next page,
+unless that would leave more than about two fifths of the page empty. Then
+it breaks, between two of its parts rather than inside one where it can.
+[`break-cost`](stylesheets.md#page-setup) in your stylesheet changes how
+much paper that may take; `question, part { break-cost: 0; }` lets questions
+break wherever a page is full. In a PDF, a question's text always stays on the
+page of its figure or first part.
+
 A label after a question or part lets the text refer to it:
 
 ```fol
@@ -147,6 +157,25 @@ render question {
   number beside its text, and after it a box with the total. Write the total
   in any words there. `term()` is *Question*, `counter()` its number and
   `field(total)` its marks.
+
+If a question needs no template of its own, you can keep it as plain text
+with its number in a gutter, and set the total below it as its trailer:
+
+```fsty
+question {
+  template: none;
+  marker-position: hanging 10mm;
+  trailer: "(Total for Question " counter() " = " field(total) " marks)";
+  trailer-position: below;
+}
+question > marker { font-size: 12pt; font-weight: bold; }
+question > trailer { align: end; font-weight: bold; space-before: 6pt; }
+```
+
+- `trailer-position: below` sets the trailer on a line of its own after
+  everything the question holds, and keeps it on the page of the last line.
+- `question > marker` styles the question's number, and
+  `question > trailer` the total.
 
 ## The paper's total
 
@@ -212,6 +241,10 @@ It works for any element and outside a grid too:
   `answer[lines=3] { rule-lines: 3; }`.
 - An answer without `lines:` is as tall as its content would be: an empty
   space in the exam, the answer in the mark scheme.
+- To give a whole variant less or more writing room, scale it:
+  `@variant revision { answer { space-scale: 50%; } }` prints half of each
+  answer's lines, and at least one
+  (see [variants](variants.md)).
 - `lines` is at most 40. Outside 1 to 40 Folio warns and sets no lines.
 
 The answer's text never reaches the exam's PDF, not even as hidden text
@@ -261,6 +294,80 @@ parts and leaves out the question's own text, so a row holds the number,
 the answer, the notes for the marker, in a column of their own, and the
 marks.
 
+If you show a part without a template (`template: none`), its number
+stands in its first line on the page. Word hangs it in a column of its
+own, unless you also set `marker-position: inside` on that part.
+
+## Mark schemes after the paper
+
+A mark scheme written inside its question can be printed at the end of the
+document instead, after the whole paper. Declare an element for it, and
+write it where it belongs:
+
+```fol
+#element scheme() {
+  kind: block
+  body: blocks
+}
+```
+
+```fol
+#scheme[
+  - No resultant force.
+  - No resultant moment about any point.
+]
+```
+
+The stylesheet hides it in the paper and collects it, under a name of your
+own, in the variant that prints it at the end:
+
+```fsty
+scheme, teachernote { display: none; }
+```
+
+```fsty
+@variant booklet {
+  scheme, teachernote { display: block; collect: "schemes"; }
+  collected header { color: #1f5fa8; }
+}
+```
+
+`#collected` prints them where it stands:
+
+```fol
+#in-variant("booklet")[
+  = Mark schemes
+
+  #collected("schemes")
+]
+```
+
+Each question or part that has some gets a line with its number in full,
+*Question 1(b)*, which rules style as `collected header`. Several kinds of
+element can share a name, and they keep the order they are written in.
+Question and figure numbers and the paper's total are the same in every
+variant, and a reference to something in a mark scheme leads to the end.
+
+To set the entries your own way, give `#collected` a body, which is set
+once for each question or part. `#slot()` is what is collected there, and
+`#full-number()` the number, *1(b)*. `#counter()`, `#term()` and
+`#field("marks")` show the question or part as in a
+[marks grid](#a-marks-grid). In a grid, each entry is a row:
+
+```fol
+#grid(column-tracks: (18mm, 1fr, 16mm))[
+  | Part | Scheme | Marks |
+  |---|---|---|
+  #collected("schemes")[
+    | #full-number() | #slot() | #field("marks") |
+  ]
+]
+```
+
+A variant prints each collection once. What is collected but printed
+nowhere is left out, with a warning. Slide steps, live regions and controls
+cannot be collected.
+
 ## A deck of the questions
 
 Build the mark scheme to PowerPoint as well, and it is a deck of the
@@ -289,4 +396,5 @@ your own can open with a title slide and go on with questions. See
   that gives no `marks:` of its own shows no marks in its row: its parts'
   rows show them, so the column adds up to the paper's total.
 - *Turn over* at the foot of a page and *Question N continues on the next
-  page* are not set yet.
+  page* are not set by themselves. A rule in your stylesheet prints them:
+  `page footer { content: continuation-note() " " turn-over(); }`.

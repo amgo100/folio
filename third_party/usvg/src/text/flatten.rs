@@ -499,7 +499,11 @@ impl DatabaseExt for Database {
             }
             svg.end_element();
 
-            Tree::from_data(svg.end_document().as_bytes(), &Options::default()).ok()
+            // Folio: the glyph's drawing is within limits of its own.
+            let svg = svg.end_document();
+            crate::parser::folio_work::apart(|| {
+                Tree::from_data(svg.as_bytes(), &Options::default()).ok()
+            })
         })?
     }
 }

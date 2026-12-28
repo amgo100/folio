@@ -101,18 +101,17 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
             })
             .collect();
         for (at, layout) in slide.layouts.iter().enumerate() {
-            let Some(page) = layout.pages.first() else {
-                continue;
-            };
-            if folio_core::runtime::frame_area(&page.fragment, &animation).is_none() {
-                continue;
-            }
             // The first step that shows the layout styles its frames.
             let step = slide.steps.iter().position(|&l| l == at).unwrap_or(0) + 1;
             let step = u32::try_from(step).unwrap_or(u32::MAX);
-            for frame in sample_frames(db, build, &animation, page, step, &times) {
-                for drawing in frame.into_iter().flatten() {
-                    sent.boxes.push((drawing, "a frame of an animation"));
+            for page in &layout.pages {
+                if folio_core::runtime::frame_area(&page.fragment, &animation).is_none() {
+                    continue;
+                }
+                for frame in sample_frames(db, build, &animation, page, step, &times) {
+                    for drawing in frame.into_iter().flatten() {
+                        sent.boxes.push((drawing, "a frame of an animation"));
+                    }
                 }
             }
         }
@@ -170,17 +169,17 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
             continue;
         }
         // Steps that share a layout show the same elements: an element is
-        // hidden on a step whose first page does not place it.
+        // hidden on a step none of whose pages places it.
         for (at, layout) in slide.layouts.iter().enumerate() {
-            let Some(first) = layout.pages.first() else {
-                continue;
-            };
             // The first step that shows the layout.
             let step = slide.steps.iter().position(|&l| l == at).unwrap_or(0) + 1;
             let step = u32::try_from(step).unwrap_or(u32::MAX);
             let shown: Vec<_> = on
                 .iter()
-                .filter(|(site, _)| folio_core::runtime::area(&first.fragment, site).is_some())
+                .filter(|(site, _)| {
+                    let mut pages = layout.pages.iter();
+                    pages.any(|page| folio_core::runtime::area(&page.fragment, site).is_some())
+                })
                 .collect();
             // What a state can show stands on the page, seen or not, so
             // the whole page holds what every set of states shows of it

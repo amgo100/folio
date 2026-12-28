@@ -1,6 +1,8 @@
+use crate::limits::MAX_OBJECTS;
 use crate::object::ObjectIdentifier;
 use crate::object::Stream;
-use crate::reader::ReaderContext;
+use crate::object::dict::keys::{FIRST, N};
+use crate::reader::{Reader, ReaderContext, ReaderExt};
 use crate::sync::HashMap;
 use crate::sync::{Arc, Mutex, MutexExt};
 use crate::util::SegmentList;
@@ -65,7 +67,9 @@ impl From<Vec<u8>> for PdfData {
 pub(crate) struct Data {
     data: PdfData,
     // 32 segments are more than enough as we can't have more objects than this.
-    decoded: SegmentList<Option<Vec<u8>>, 32>,
+    // Folio: each with the numbers and offsets of its objects, read once
+    // rather than for each object looked up.
+    decoded: SegmentList<Option<(Vec<u8>, ObjectOffsets)>, 32>,
     map: Mutex<HashMap<ObjectIdentifier, usize>>,
 }
 
@@ -90,10 +94,21 @@ impl Data {
         &self.data
     }
 
-    /// Get access to the data of a decoded object stream.
-    pub(crate) fn get_with(&self, id: ObjectIdentifier, ctx: &ReaderContext<'_>) -> Option<&[u8]> {
+    /// Whether an object stream has been read (Folio).
+    pub(crate) fn has(&self, id: ObjectIdentifier) -> bool {
+        self.map.get().contains_key(&id)
+    }
+
+    /// Get access to the data of a decoded object stream, and the numbers and
+    /// offsets of its objects.
+    pub(crate) fn get_with(
+        &self,
+        id: ObjectIdentifier,
+        ctx: &ReaderContext<'_>,
+    ) -> Option<(&[u8], &[(u32, usize)])> {
         if let Some(&idx) = self.map.get().get(&id) {
-            self.decoded.get(idx)?.as_deref()
+            let (data, offsets) = self.decoded.get(idx)?.as_ref()?;
+            Some((data, offsets))
         } else {
             // Block scope to keep the lock short-lived.
             let idx = {
@@ -102,12 +117,50 @@ impl Data {
                 locked.insert(id, idx);
                 idx
             };
-            self.decoded
+            let (data, offsets) = self
+                .decoded
                 .get_or_init(idx, || {
                     let stream = ctx.xref().get_with::<Stream<'_>>(id, ctx)?;
-                    stream.decoded().ok().map(Cow::into_owned)
+                    let data = stream.decoded().ok().map(Cow::into_owned)?;
+                    let offsets = object_offsets(&stream, &data)?;
+                    Some((data, offsets))
                 })
-                .as_deref()
+                .as_ref()?;
+            Some((data, offsets))
         }
     }
+}
+
+/// The numbers and offsets of the objects in an object stream (Folio).
+pub(crate) type ObjectOffsets = Vec<(u32, usize)>;
+
+/// Reads the numbers and offsets of the objects in an object stream, of
+/// which there may be at most [`MAX_OBJECTS`] (Folio).
+pub(crate) fn object_offsets(stream: &Stream<'_>, data: &[u8]) -> Option<ObjectOffsets> {
+    let num_objects = stream.dict().get::<usize>(N)?;
+    let first_offset = stream.dict().get::<usize>(FIRST)?;
+    if num_objects > MAX_OBJECTS {
+        return None;
+    }
+    // An object takes four bytes or more here.
+    let most = num_objects.min(data.len() / 4 + 1) as u64;
+    if !stream
+        .dict()
+        .charge(most * size_of::<(u32, usize)>() as u64)
+    {
+        return None;
+    }
+
+    let mut r = Reader::new(data);
+    let mut offsets = Vec::new();
+
+    for _ in 0..num_objects {
+        r.skip_white_spaces_and_comments();
+        let obj_num = r.read_without_context::<u32>()?;
+        r.skip_white_spaces_and_comments();
+        let relative_offset = r.read_without_context::<usize>()?;
+        offsets.push((obj_num, first_offset.checked_add(relative_offset)?));
+    }
+
+    Some(offsets)
 }

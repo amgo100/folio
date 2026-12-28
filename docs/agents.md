@@ -23,6 +23,14 @@ The host exports a folder or a zip file (`folio::portable::export`, or
   one, so changing this file changes nothing but a note in the import's
   report.
 
+A project may hold several documents, such as one per lesson. Where the
+host chose one (`Project.setEntry` in `folio-node`), the copy holds that
+document alone: `folio.toml` names it as `entry`, and only the files its
+builds read are there. `left_out` in `.folio-export.json` lists the
+project's other files: give no file of yours one of those paths, or the
+import refuses the copy. Leave `entry` as it is; the import puts the host's
+back.
+
 System fonts that `folio.lock` locks are not in the copy, since a font's
 licence may not allow sharing it: the export's notes name each one, and the
 agent's machine needs it installed (`folio fonts lock` stores it in the
@@ -55,10 +63,12 @@ line from the commit the host's addon was built from.
 3. Check that `target/release/folio --version` prints the version
    `compiler` records in `.folio-export.json`.
 
-If the versions differ, `folio build` looks for the pinned version in the
-toolchain cache, finds none and stops with an error; `--compiler current`
-builds with the one you have, but the outputs may then differ from those
-the host makes.
+If the versions differ, the outputs may differ from those the host makes.
+`folio build` warns where the copy pins a pre-release (`0.1.0-alpha.1`);
+for any other pin it looks for that version in the toolchain cache, finds
+none and stops with an error, and `--compiler current` builds with the one
+you have. Two builds of one pre-release version differ only by commit,
+which `folio --version` names after it.
 
 A host that builds `folio-node` sets `FOLIO_COMMIT` the same way, so that
 `version().commit` and every copy it exports name the commit.

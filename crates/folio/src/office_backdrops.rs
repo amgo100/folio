@@ -9,12 +9,13 @@ use folio_component::{Abs, Fragment, FragmentItem, Location, PathItem, Point, Sh
 use folio_core::db::{Build, Db};
 use folio_core::layout::{PageBackdropPiece, PageMaster};
 use folio_core::style::{PageBackdrop, Properties, Turn};
-use folio_core::text::TextPageBackdropLabel;
-use folio_ooxml::content::EMU_PER_PT;
+use folio_core::text::TextParagraph;
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::shapes::{self, Drawing, Item, Look};
 use folio_ooxml::theme::Rgb;
 use folio_syntax::Span;
+
+use crate::office_shapes::emu;
 
 /// What a backdrop is called in Office's selection pane.
 pub(crate) const NAME: &str = "Folio: backdrop";
@@ -109,7 +110,8 @@ pub(crate) fn pieces(
             }
             let written = piece.item.label.as_ref();
             let pieces = written.map_or_else(Vec::new, |text| {
-                runs(text, &styled.properties, fonts, provenance)
+                let set = text.set.as_ref().map_or(&[][..], |set| &set.paragraphs);
+                runs(set, &styled.properties, fonts, provenance)
             });
             if pieces.is_empty() {
                 continue;
@@ -124,7 +126,9 @@ pub(crate) fn pieces(
                 pieces,
                 wraps: false,
                 align: shapes::TextAlign::Start,
-                baseline: 0,
+                baseline: label.baseline().map_or(0, emu),
+                line: 0,
+                stands: shapes::Stands::Beside,
                 // Folio's turns go the other way round.
                 turns: match label.turn {
                     Turn::None => 0,
@@ -152,14 +156,14 @@ fn name(piece: &PageBackdropPiece) -> String {
 }
 
 /// A label's text as runs, each in the font it is set in.
-fn runs(
-    text: &TextPageBackdropLabel,
+pub(crate) fn runs(
+    paragraphs: &[TextParagraph],
     props: &Properties,
     fonts: &folio_core::fonts::Fonts,
     provenance: ProvenanceId,
 ) -> Vec<shapes::Piece> {
     let mut pieces = Vec::new();
-    for paragraph in text.set.iter().flat_map(|set| &set.paragraphs) {
+    for paragraph in paragraphs {
         let written = &paragraph.shaped.paragraph;
         for (segment, info) in written.segments.iter().zip(&paragraph.segments) {
             let Some(face) = info.face.and_then(|face| fonts.faces().get(face)) else {
@@ -171,6 +175,19 @@ fn runs(
                 _ => "none",
             };
             let text = &written.text[segment.range.clone()];
+            let size = match value("font-size") {
+                Some(Value::Length(size)) => {
+                    (size.to_pt() * 100.0).round().clamp(100.0, 400_000.0) as u32
+                }
+                _ => 1000,
+            };
+            // A horizontal space as wide as it is (D-1345-4).
+            let spacing = crate::office_shapes::gap_spacing(
+                info,
+                text.chars().next(),
+                f64::from(size) / 100.0,
+                fonts,
+            );
             pieces.push(shapes::Piece::Run {
                 // Office shows capitals itself; small letters are written
                 // so (D-1339-1).
@@ -184,12 +201,7 @@ fn runs(
                 },
                 look: Look {
                     font: face.family.to_string(),
-                    size: match value("font-size") {
-                        Some(Value::Length(size)) => {
-                            (size.to_pt() * 100.0).round().clamp(100.0, 400_000.0) as u32
-                        }
-                        _ => 1000,
-                    },
+                    size,
                     color: match value("color") {
                         Some(Value::Color(c)) => Rgb(c.r, c.g, c.b),
                         _ => Rgb(0, 0, 0),
@@ -205,6 +217,7 @@ fn runs(
                     ),
                     caps: transform == "uppercase",
                     baseline: 0,
+                    spacing: spacing.map_or(0, |s| (s * 100.0).round() as i32),
                     hidden: false,
                 },
                 provenance,
@@ -259,9 +272,4 @@ fn extent(fragment: &Fragment) -> Option<(Point, Size)> {
     walk(&mut out, fragment, Point::zero());
     let (a, b) = out?;
     Some((a, Size::new(b.x - a.x, b.y - a.y)))
-}
-
-/// EMU of a length, rounded.
-fn emu(length: Abs) -> i64 {
-    (length.to_pt() * EMU_PER_PT as f64).round() as i64
 }

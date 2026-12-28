@@ -7,7 +7,10 @@ transport and handles no keys (SPEC §12.4, #1380). Three layers:
 - the headless core (`src/index.ts`): `decode`, `drawList`, `GlyphCache`,
   `ImageCache` (rasters, and figures through a loader the host gives, asked
   for again after a failure), `PageView` (one list on one canvas, keeping
-  its last frame without holes), `drawThumbnail`, the span map of a list
+  its last frame without holes), `EffectPlayer` (the effects of step
+  changes and slide transitions, drawn on a canvas laid over the page's;
+  `folio present` and `@folio/present` both play them with it),
+  `drawThumbnail`, the span map of a list
   (`spanMap`, read from its bytes when first asked for, or `withSpans`, sent
   alone), hit-testing (`hitTest`, `sourceAt`, `areasOf`: what a point of a
   page shows and its source node, as the core's `DisplayList::hit` and the

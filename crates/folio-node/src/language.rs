@@ -211,22 +211,9 @@ impl Host {
     }
 }
 
-/// The name of a cascade origin, as the language server's `folio/styles`
-/// writes it.
-fn origin_name(origin: folio::style::Origin) -> &'static str {
-    use folio::style::Origin as O;
-    match origin {
-        O::Default => "default",
-        O::Base => "base",
-        O::ComponentDefault => "component",
-        O::Theme => "theme",
-        O::Project => "project",
-        O::Variant => "variant",
-        O::Target => "target",
-        O::Overrides => "overrides",
-        O::Local => "local",
-    }
-}
+/// A declaration or a selector in a stylesheet: its file and range, unless
+/// the file is the compiler's, and its text.
+type Written = (Option<(String, Value)>, String);
 
 fn styles_json(
     world: &World,
@@ -234,8 +221,7 @@ fn styles_json(
     explanation: &folio::explain::Explanation,
 ) -> Value {
     let snapshot = world.snapshot();
-    let mut located: HashMap<Span, Option<(String, std::ops::Range<usize>, String)>> =
-        HashMap::new();
+    let mut located: HashMap<Span, Option<Written>> = HashMap::new();
     let mut locate = |span: Span| {
         located
             .entry(span)
@@ -243,7 +229,11 @@ fn styles_json(
                 let location = folio::diag::locate(&snapshot, span.into())?;
                 let source = world.source(&location.path)?;
                 let text = source.text().get(location.bytes.clone())?.to_owned();
-                Some((location.path.to_string(), location.bytes, text))
+                // A bundled package's file is the compiler's (D-1588-4):
+                // its text is shown, and there is no place to open.
+                let place = (!world.is_bundled(&location.path))
+                    .then(|| (location.path.to_string(), range(&location.bytes)));
+                Some((place, text))
             })
             .clone()
     };
@@ -252,14 +242,16 @@ fn styles_json(
         let selector = decl
             .selector
             .and_then(&mut locate)
-            .map(|(_, _, text)| text)
+            .map(|(_, text)| text)
             .or_else(|| decl.selector_text.as_ref().map(|t| t.to_string()));
+        let (place, text) = at.unzip();
+        let (path, range) = place.flatten().unzip();
         json!({
-            "path": at.as_ref().map(|(path, _, _)| path),
-            "range": at.as_ref().map(|(_, bytes, _)| range(bytes)),
-            "text": at.as_ref().map(|(_, _, text)| text),
+            "path": path,
+            "range": range,
+            "text": text,
             "selector": selector,
-            "origin": origin_name(decl.origin),
+            "origin": decl.origin.name(),
             "specificity": decl.specificity.map(|s| [s.0, s.1, s.2]),
             "override": decl.is_override(),
             "fits": decl.fits,
@@ -272,7 +264,9 @@ fn styles_json(
         .map(|entry| {
             let prop = props.get(entry.property);
             let value = match &entry.value {
-                folio::style::Computed::Value(value) => folio::explain::value_text(value),
+                folio::style::Computed::Value(value) | folio::style::Computed::Drawn(value, _) => {
+                    folio::explain::value_text(value)
+                }
                 folio::style::Computed::Template(_) => "render { .. }".into(),
             };
             json!({

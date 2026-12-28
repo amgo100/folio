@@ -15,6 +15,8 @@ use std::sync::Arc;
 use folio_component::{Image, ImageFormat, Orientation};
 use tiny_skia as sk;
 
+use crate::figure::{Rgba, gif_frame, select_svg_font};
+
 /// An image ready to draw.
 pub(crate) enum Decoded {
     /// Pixels, premultiplied.
@@ -40,7 +42,7 @@ pub(crate) fn decode(image: &Image, fonts: Option<Arc<usvg::fontdb::Database>>) 
         ImageFormat::Png => pixels(png_rgba(bytes)?),
         ImageFormat::Jpeg => pixels(turned(jpeg_rgba(bytes)?, image.orientation())?),
         ImageFormat::Webp => pixels(webp_rgba(bytes)?),
-        ImageFormat::Gif => pixels(gif_rgba(bytes)?),
+        ImageFormat::Gif => pixels(gif_frame(bytes).ok()?),
         ImageFormat::Svg => svg_tree(bytes, fonts).map(Decoded::Vector),
         // A converted PDF figure draws its text as outlines.
         ImageFormat::Pdf => svg_tree(pdf_svg(image)?.as_bytes(), None).map(Decoded::Vector),
@@ -56,18 +58,11 @@ pub(crate) fn decode(image: &Image, fonts: Option<Arc<usvg::fontdb::Database>>) 
 /// decodes no more than that for one page. The patched resvg decodes the
 /// rasters SVG figures embed within the same limit (its own `MAX_PIXELS`,
 /// #766); keep the two in step.
-const MAX_PIXELS: u64 = 8_192 * 8_192;
+pub(crate) const MAX_PIXELS: u64 = 8_192 * 8_192;
 
 /// Whether an image of a size may be decoded.
-fn fits(width: u32, height: u32) -> bool {
+pub(crate) fn fits(width: u32, height: u32) -> bool {
     u64::from(width) * u64::from(height) <= MAX_PIXELS
-}
-
-/// Straight RGBA pixels and their size.
-struct Rgba {
-    width: u32,
-    height: u32,
-    data: Vec<u8>,
 }
 
 fn pixels(rgba: Rgba) -> Option<Decoded> {
@@ -192,51 +187,13 @@ fn webp_rgba(bytes: &[u8]) -> Option<Rgba> {
     })
 }
 
-fn gif_rgba(bytes: &[u8]) -> Option<Rgba> {
-    let mut options = gif::DecodeOptions::new();
-    options.set_color_output(gif::ColorOutput::RGBA);
-    options.set_memory_limit(gif::MemoryLimit::Bytes(
-        std::num::NonZeroU64::new(MAX_PIXELS * 4).expect("not zero"),
-    ));
-    let mut decoder = options.read_info(std::io::Cursor::new(bytes)).ok()?;
-    let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
-    if !fits(width, height) {
-        return None;
-    }
-    let frame = decoder.read_next_frame().ok()??;
-    // The first frame, on a transparent canvas of the image's size.
-    let mut data = vec![0; width as usize * height as usize * 4];
-    let (fw, fh) = (usize::from(frame.width), usize::from(frame.height));
-    let (left, top) = (usize::from(frame.left), usize::from(frame.top));
-    for row in 0..fh {
-        let y = top + row;
-        if y >= height as usize {
-            break;
-        }
-        for col in 0..fw {
-            let x = left + col;
-            if x >= width as usize {
-                break;
-            }
-            let from = (row * fw + col) * 4;
-            let to = (y * width as usize + x) * 4;
-            if let (Some(src), Some(dst)) =
-                (frame.buffer.get(from..from + 4), data.get_mut(to..to + 4))
-            {
-                dst.copy_from_slice(src);
-            }
-        }
-    }
-    Some(Rgba {
-        width,
-        height,
-        data,
-    })
-}
-
+/// An SVG drawing parsed, unless its filters, those on its text among them,
+/// take more work than Folio does (SPEC §14.3), which the PDF writer
+/// reports.
 fn svg_tree(bytes: &[u8], fonts: Option<Arc<usvg::fontdb::Database>>) -> Option<Arc<usvg::Tree>> {
     usvg::Tree::from_data(bytes, &svg_options(fonts))
         .ok()
+        .filter(resvg::TreeFilterWork::fits)
         .map(Arc::new)
 }
 
@@ -249,7 +206,8 @@ pub(crate) fn pdf_svg(image: &Image) -> Option<String> {
             &self.0
         }
     }
-    let pdf = hayro_svg::hayro_syntax::Pdf::new(Arc::new(Shared(image.bytes().clone()))).ok()?;
+    let pdf =
+        hayro_svg::hayro_syntax::Pdf::new_limited(Arc::new(Shared(image.bytes().clone()))).ok()?;
     let page = pdf.pages().first()?;
     Some(hayro_svg::convert(
         page,
@@ -282,6 +240,33 @@ pub(crate) fn draw(
             let sx = width / size.width();
             let sy = height / size.height();
             let transform = sk::Transform::from_row(sx, 0.0, 0.0, sy, x, y);
+            // Filters, layers and pattern tiles that would take more work or
+            // memory than Folio allows at this size (SPEC §14.3) are drawn
+            // with fewer pixels: all that falls on the pixmap, on a smaller
+            // one that is then scaled up.
+            let (w, h) = (pixmap.width() as f32, pixmap.height() as f32);
+            let most = resvg::TreeFilterWork::on_canvas(tree, w / sx, h / sy).tree_scale() as f32;
+            if sx.max(sy) > most {
+                let fewer = most / sx.max(sy);
+                // A side has at least one pixel; the other then has fewer.
+                let area = w * h * fewer * fewer;
+                let pixels = |side: f32, other: f32| {
+                    let other = (other * fewer).max(1.0);
+                    (side * fewer).min(area / other).max(1.0) as u32
+                };
+                if let Some(mut small) = sk::Pixmap::new(pixels(w, h), pixels(h, w)) {
+                    let (fx, fy) = (small.width() as f32 / w, small.height() as f32 / h);
+                    // One pixel a side is still too many: a pattern tile
+                    // millions of times as large as the drawing.
+                    if sx * fx * sy * fy > most * most * 1.001 && area < 1.0 {
+                        return;
+                    }
+                    let transform = transform.post_scale(fx, fy);
+                    resvg::render(tree, transform, &mut small.as_mut());
+                    draw(pixmap, &Decoded::Pixels(small), (0.0, 0.0, w, h));
+                }
+                return;
+            }
             resvg::render(tree, transform, &mut pixmap.as_mut());
         }
     }
@@ -528,83 +513,16 @@ fn svg_options(fonts: Option<Arc<usvg::fontdb::Database>>) -> usvg::Options<'sta
     if let Some(fonts) = fonts {
         options.font_family = fonts.family_name(&usvg::fontdb::Family::Serif).to_owned();
         options.fontdb = fonts;
-        options.font_resolver.select_font = Box::new(|font, db| select_font(font, db));
+        options.font_resolver.select_font = Box::new(|font, db| select_svg_font(font, db));
     }
     options
-}
-
-/// A family name folded as font lookup folds it: trimmed and in lower
-/// case.
-fn fold(name: &str) -> String {
-    name.trim().to_lowercase()
-}
-
-/// The face `usvg` sets a span of text in, as its default selector
-/// chooses it, but with the families a drawing names compared with the
-/// faces' names as font lookup compares them, without regard to case or
-/// the spaces around them (#682): each family folded, which every face
-/// answers to as well (the PDF writer's `SvgFonts` gives the faces those
-/// names), so that the closest weight, style
-/// and stretch is chosen among all the faces of the family however their
-/// names are spelt, then as the drawing writes it; the document's font
-/// follows them all. A copy of the PDF writer's selector, kept alike, so
-/// that the preview shows what the PDF shows.
-fn select_font(font: &usvg::Font, db: &Arc<usvg::fontdb::Database>) -> Option<usvg::fontdb::ID> {
-    // The folded names of the drawing's families, in order.
-    let folded: Vec<String> = font
-        .families()
-        .iter()
-        .map(|family| match family {
-            usvg::FontFamily::Named(name) => fold(name),
-            _ => String::new(),
-        })
-        .collect();
-    let mut families: Vec<usvg::fontdb::Family<'_>> = Vec::new();
-    for (family, folded) in font.families().iter().zip(&folded) {
-        match family {
-            usvg::FontFamily::Serif => families.push(usvg::fontdb::Family::Serif),
-            usvg::FontFamily::SansSerif => families.push(usvg::fontdb::Family::SansSerif),
-            usvg::FontFamily::Cursive => families.push(usvg::fontdb::Family::Cursive),
-            usvg::FontFamily::Fantasy => families.push(usvg::fontdb::Family::Fantasy),
-            usvg::FontFamily::Monospace => families.push(usvg::fontdb::Family::Monospace),
-            usvg::FontFamily::Named(name) => {
-                families.push(usvg::fontdb::Family::Name(folded));
-                if name != folded {
-                    families.push(usvg::fontdb::Family::Name(name));
-                }
-            }
-        }
-    }
-    families.push(usvg::fontdb::Family::Serif);
-    let stretch = match font.stretch() {
-        usvg::FontStretch::UltraCondensed => usvg::fontdb::Stretch::UltraCondensed,
-        usvg::FontStretch::ExtraCondensed => usvg::fontdb::Stretch::ExtraCondensed,
-        usvg::FontStretch::Condensed => usvg::fontdb::Stretch::Condensed,
-        usvg::FontStretch::SemiCondensed => usvg::fontdb::Stretch::SemiCondensed,
-        usvg::FontStretch::Normal => usvg::fontdb::Stretch::Normal,
-        usvg::FontStretch::SemiExpanded => usvg::fontdb::Stretch::SemiExpanded,
-        usvg::FontStretch::Expanded => usvg::fontdb::Stretch::Expanded,
-        usvg::FontStretch::ExtraExpanded => usvg::fontdb::Stretch::ExtraExpanded,
-        usvg::FontStretch::UltraExpanded => usvg::fontdb::Stretch::UltraExpanded,
-    };
-    let style = match font.style() {
-        usvg::FontStyle::Normal => usvg::fontdb::Style::Normal,
-        usvg::FontStyle::Italic => usvg::fontdb::Style::Italic,
-        usvg::FontStyle::Oblique => usvg::fontdb::Style::Oblique,
-    };
-    db.query(&usvg::fontdb::Query {
-        families: &families,
-        weight: usvg::fontdb::Weight(font.weight()),
-        stretch,
-        style,
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
-    use super::{Decoded, base64, decode, fit_radii, gif_rgba};
+    use super::{Decoded, base64, decode, fit_radii, gif_frame};
     use folio_component::{Image, ImageFormat};
 
     /// Radii layout fitted are kept, a corner larger than half the box's
@@ -650,6 +568,165 @@ mod tests {
                 "the stored pixel ({x}, {y})"
             );
         }
+    }
+
+    /// A filter whose region is a thousand times as wide as the drawing
+    /// makes no image larger than the canvas needs (#377): the flood, noise
+    /// and merge that draw their whole region took 40 GB.
+    #[test]
+    fn a_region_far_past_the_canvas_is_cut() {
+        for (primitive, painted) in [
+            ("<feFlood flood-color=\"#f00\"/>", true),
+            (
+                "<feTurbulence baseFrequency=\"0.1\"/><feFlood flood-color=\"#f00\"/><feMerge><feMergeNode/></feMerge>",
+                true,
+            ),
+            ("<feOffset dx=\"200\"/>", false),
+            (
+                "<feFlood x=\"-49950\" y=\"-49950\" width=\"20\" height=\"20\"/>",
+                false,
+            ),
+        ] {
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><filter id="f" filterUnits="userSpaceOnUse" x="-49950" y="-49950" width="100000" height="100000">{primitive}</filter><path d="M0 0h50v50H0z" fill="#f00" filter="url(#f)"/></svg>"##
+            );
+            let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+            let decoded = decode(&image, None).unwrap();
+            let mut drawn = tiny_skia::Pixmap::new(100, 100).unwrap();
+            super::draw(&mut drawn, &decoded, (0.0, 0.0, 100.0, 100.0));
+            let alpha = drawn.pixel(25, 25).unwrap().alpha();
+            assert_eq!(alpha > 0, painted, "{primitive}: {alpha}");
+        }
+    }
+
+    /// A tile that lies outside the canvas is still repeated over it, and
+    /// two filters of one group with regions of two sizes are drawn, with
+    /// primitives that need images of one size (#377).
+    #[test]
+    fn tiles_and_filters_of_two_sizes_are_drawn() {
+        let drawn = |defs: &str, filters: &str| {
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">{defs}<path d="M0 0h50v50H0z" fill="#f00" style="filter:{filters}"/></svg>"##
+            );
+            let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+            let decoded = decode(&image, None).unwrap();
+            let mut drawn = tiny_skia::Pixmap::new(100, 100).unwrap();
+            super::draw(&mut drawn, &decoded, (0.0, 0.0, 100.0, 100.0));
+            drawn.pixel(25, 25).unwrap().alpha()
+        };
+        let filter = |id: &str, region: &str, primitives: &str| {
+            format!(
+                r#"<filter id="{id}" filterUnits="userSpaceOnUse" {region}>{primitives}</filter>"#
+            )
+        };
+        let tile = filter(
+            "t",
+            r#"x="-450" y="-450" width="1000" height="1000""#,
+            r#"<feFlood x="-450" y="-450" width="20" height="20"/><feTile/>"#,
+        );
+        assert_eq!(drawn(&tile, "url(#t)"), 255);
+
+        let large = filter(
+            "a",
+            r#"x="0" y="0" width="100" height="100""#,
+            r#"<feOffset dx="1"/>"#,
+        );
+        for primitives in [
+            r#"<feFlood result="x"/><feComposite operator="arithmetic" in="SourceGraphic" in2="x" k2="1"/>"#,
+            r#"<feFlood result="x"/><feDisplacementMap in="SourceGraphic" in2="x" scale="1"/>"#,
+            r#"<feDiffuseLighting><feDistantLight elevation="60"/></feDiffuseLighting>"#,
+        ] {
+            let small = filter("b", r#"x="0" y="0" width="50" height="50""#, primitives);
+            assert_eq!(
+                drawn(&format!("{large}{small}"), "url(#a) url(#b)"),
+                255,
+                "{primitives}"
+            );
+        }
+    }
+
+    /// A drawing whose filters would take too much work at the size it is
+    /// drawn at is drawn with fewer pixels, over the same box (#377).
+    #[test]
+    fn filters_of_much_work_are_drawn_with_fewer_pixels() {
+        let offsets = r#"<feOffset dx="0.001"/>"#.repeat(60);
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">{offsets}</filter><path d="M0 0h50v100H0z" fill="#f00" filter="url(#f)"/></svg>"##
+        );
+        let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+        let decoded = decode(&image, None).unwrap();
+        let start = std::time::Instant::now();
+        let mut drawn = tiny_skia::Pixmap::new(3100, 3100).unwrap();
+        super::draw(&mut drawn, &decoded, (100.0, 100.0, 3000.0, 3000.0));
+        assert!(start.elapsed() < std::time::Duration::from_secs(60));
+        let red = |x, y| {
+            let p = drawn.pixel(x, y).unwrap();
+            (p.red(), p.alpha())
+        };
+        assert_eq!(red(50, 1000), (0, 0));
+        assert_eq!(red(500, 1000), (255, 255));
+        assert_eq!(red(2500, 1000), (0, 0));
+    }
+
+    /// A drawing whose pattern tiles or layers would take too many pixels at
+    /// the size it is drawn at is drawn with fewer, over the same box
+    /// (#1821).
+    #[test]
+    fn tiles_and_layers_of_many_pixels_are_drawn_with_fewer() {
+        let tile = include_str!("../../folio-core/tests/untrusted/tile-huge.svg").to_string();
+        let shape = r##"<path d="M0 0h50v100H0z" fill="#f00"/>"##;
+        let layers = |defs: &str, layer: &str, count: usize| {
+            format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs>{defs}</defs>{}</svg>"#,
+                format!("<g {layer}>{shape}</g>").repeat(count)
+            )
+        };
+        let mask = r##"<mask id="m" maskUnits="userSpaceOnUse" width="100" height="100"><path d="M0 0h100v100H0z" fill="#fff"/></mask>"##;
+        for svg in [
+            tile,
+            layers("", r#"opacity="0.99""#, 5000),
+            layers(mask, r##"mask="url(#m)""##, 5000),
+        ] {
+            let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+            let decoded = decode(&image, None).unwrap();
+            let start = std::time::Instant::now();
+            let mut drawn = tiny_skia::Pixmap::new(1200, 1200).unwrap();
+            super::draw(&mut drawn, &decoded, (100.0, 100.0, 1000.0, 1000.0));
+            assert!(start.elapsed() < std::time::Duration::from_secs(120));
+            let at = |x, y| {
+                let p = drawn.pixel(x, y).unwrap();
+                (p.red(), p.green(), p.alpha())
+            };
+            assert_eq!(at(50, 500), (0, 0, 0));
+            assert_eq!(at(900, 500), (0, 0, 0));
+            let (red, green, alpha) = at(300, 500);
+            assert!(red > 130 && green == 0 && alpha == red, "{red} {alpha}");
+        }
+    }
+
+    /// A drawing with a pattern tile that takes too many pixels at any size
+    /// is left out of page images: at one pixel a side, this one's tile
+    /// would still take terabytes (#1821).
+    #[test]
+    fn a_tile_of_too_many_pixels_at_any_size_is_left_out() {
+        let svg = include_str!("../../folio-core/tests/untrusted/tile-huge.svg")
+            .replace("20000", "100000000");
+        let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+        let decoded = decode(&image, None).unwrap();
+        let mut drawn = tiny_skia::Pixmap::new(1200, 1200).unwrap();
+        super::draw(&mut drawn, &decoded, (100.0, 100.0, 1000.0, 1000.0));
+        assert!(drawn.data().iter().all(|byte| *byte == 0));
+
+        // One that takes too many only at its size is drawn on a thin page
+        // too, of which one side has a single pixel.
+        let svg = include_str!("../../folio-core/tests/untrusted/tile-huge.svg")
+            .replace(r#" opacity="0.9""#, "");
+        let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+        let decoded = decode(&image, None).unwrap();
+        let mut drawn = tiny_skia::Pixmap::new(1200, 2).unwrap();
+        super::draw(&mut drawn, &decoded, (100.0, -500.0, 1000.0, 1000.0));
+        let red = drawn.pixel(300, 1).unwrap().red();
+        assert!(red > 100, "{red}");
     }
 
     /// A JPEG an SVG drawing embeds is drawn in page images (#766), turned
@@ -737,7 +814,7 @@ mod tests {
         let mut gif = b"GIF89a".to_vec();
         gif.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00]);
         gif.extend_from_slice(b",\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0;");
-        assert!(gif_rgba(&gif).is_none());
+        assert!(gif_frame(&gif).is_err());
     }
 
     /// A PDF figure whose form XObject draws itself, twice, is drawn

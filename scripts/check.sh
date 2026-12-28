@@ -133,6 +133,8 @@ if part format; then
         cargo deny --manifest-path fuzz/Cargo.toml check
         step "cargo-deny (folio-wasm workspace)"
         cargo deny --manifest-path crates/folio-wasm/Cargo.toml check
+        step "cargo-deny (the crates copied into third_party/)"
+        scripts/third-party-advisories.sh
     fi
 fi
 

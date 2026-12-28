@@ -16,13 +16,13 @@
 // typist's do. Needs Playwright and its Chromium, and @folio/viewer and
 // @folio/client built (`npm run check`); without them it is skipped.
 
-import { createRequire, stripTypeScriptTypes } from "node:module";
-import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join, normalize, relative, sep } from "node:path";
+import { join, relative, sep } from "node:path";
 import assert from "node:assert/strict";
 
 import { addonCore } from "../src/index.ts";
+import { chromium, serve } from "../../test/browser.mjs";
 
 const args = process.argv.slice(2);
 const slow = args.includes("--slow");
@@ -30,13 +30,6 @@ const functional = args.includes("--functional");
 const [addonPath, root, variant = "exam"] = args.filter((a) => !a.startsWith("--"));
 const require = createRequire(import.meta.url);
 const { Project, Editor, Typing } = require(addonPath);
-let chromium = null;
-try {
-  const playwright = require("playwright");
-  if (existsSync(playwright.chromium.executablePath())) chromium = playwright.chromium;
-} catch {
-  // No Playwright: skipped.
-}
 const here = import.meta.dirname;
 if (!chromium || !existsSync(join(here, "../../viewer/dist/index.js")) || !existsSync(join(here, "../../client/dist/index.js"))) {
   console.log("skipped: needs Playwright's Chromium and @folio/viewer and @folio/client built");
@@ -128,7 +121,8 @@ const page = `<!doctype html>
     transact: (path, label, ops, group) => call("transact", path, label, ops, group),
     undo: (path) => call("undo", path),
     redo: (path) => call("redo", path),
-    layout: () => call("layout"),
+    layout: (options) => call("layout", options),
+    carets: (request) => call("carets", request),
     glyphs: (font, size, glyphs) => call("glyphs", font, size, glyphs),
     typedCaret: () => call("typedCaret"),
   };
@@ -208,28 +202,7 @@ const page = `<!doctype html>
   });
 </script>`;
 
-const server = createServer((req, res) => {
-  const url = new URL(req.url, "http://localhost");
-  if (url.pathname === "/") {
-    res.writeHead(200, { "content-type": "text/html" });
-    res.end(page);
-    return;
-  }
-  const [, rootName, ...rest] = url.pathname.split("/");
-  const base = roots[rootName];
-  const path = base && normalize(join(base, ...rest));
-  if (!path || (path !== base && !path.startsWith(base + sep)) || !existsSync(path)) {
-    res.writeHead(404);
-    res.end();
-    return;
-  }
-  let body = readFileSync(path, "utf8");
-  if (path.endsWith(".ts")) body = stripTypeScriptTypes(body);
-  for (const [from, to] of bare) body = body.replaceAll(`from ${from}`, `from ${to}`);
-  res.writeHead(200, { "content-type": "text/javascript" });
-  res.end(body);
-});
-await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const server = await serve(page, roots, { bare });
 
 const browser = await chromium.launch();
 let failed = false;

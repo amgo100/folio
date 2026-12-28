@@ -139,6 +139,26 @@ for (const label of ["Countdown", "Slider", "Stepper", "Toggle", "Choice", "Butt
   assert.deepEqual(e, [], "a drawing evaluates");
 }
 
+// Beside a star that is a character, which is escaped, the caret goes where
+// it goes elsewhere (#2083).
+for (const [label, head] of [["pause", "#pause("], ["Slider", "#"]]) {
+  const places = [];
+  for (const beside of ["ab", "a*b"]) {
+    await session.edit(source, "Edit", [{ op: "editSource", range: { start: wordAt, end: wordAt }, text: `${beside} ` }]);
+    const at = wordAt + beside.length - 1;
+    await session.select(source, at, at);
+    assert.ok(await panels.insert.insert(item(label)), `${label} beside ${beside}`);
+    const text = session.text(source);
+    const call = bytes(text.slice(0, text.indexOf(head, original.indexOf(word))));
+    places.push([session.anchor.offset - call, session.focus.offset - call]);
+    await session.undo();
+    await session.undo();
+    await session.settled();
+    assert.equal(session.text(source), original);
+  }
+  assert.deepEqual(places[1], places[0], `the caret in ${label}`);
+}
+
 // The same input twice in one slide: the second takes a name of its own.
 {
   for (let n = 0; n < 2; n++) {

@@ -21,7 +21,7 @@ const PAGES: &[&str] = &[
 ];
 
 /// The pages the index links to besides [`PAGES`].
-const OTHER_PAGES: &[&str] = &["stylesheets", "cli"];
+const OTHER_PAGES: &[&str] = &["stylesheets", "cli", "studio", "reporting"];
 
 /// The guide's directory.
 fn guide() -> PathBuf {

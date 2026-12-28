@@ -2,6 +2,7 @@
 
 use crate::crypto::DecryptionTarget;
 use crate::filter::Filter;
+use crate::limits::{Limit, Limits, Room};
 use crate::object;
 use crate::object::Dict;
 use crate::object::Name;
@@ -157,8 +158,23 @@ impl<'a> Stream<'a> {
     /// Note that the result of this method will not be cached, so calling it multiple
     /// times is expensive.
     pub fn decoded(&self) -> Result<Cow<'a, [u8]>, DecodeFailure> {
-        self.decoded_image(&ImageDecodeParams::default())
-            .map(|r| r.data)
+        self.decoded_with(&self.dict.ctx().xref().limits())
+    }
+
+    // Folio: `decoded`, within `limits`, which a stream read before the
+    // file's cross-reference table has no other way to know. The bytes of a
+    // stream that is an object of the file count once towards what the
+    // file's streams may take together.
+    pub(crate) fn decoded_with(&self, limits: &Limits) -> Result<Cow<'a, [u8]>, DecodeFailure> {
+        let data = self
+            .filtered(&ImageDecodeParams::default(), limits)
+            .map(|r| r.data)?;
+        if let (Cow::Owned(data), Some(id)) = (&data, self.dict.obj_id())
+            && !limits.stream(id, data.len() as u64)
+        {
+            return Err(DecodeFailure::StreamTooLarge);
+        }
+        Ok(data)
     }
 
     /// Return the decoded data of the stream, and return image metadata
@@ -167,7 +183,30 @@ impl<'a> Stream<'a> {
         &self,
         image_params: &ImageDecodeParams,
     ) -> Result<FilterResult<'a>, DecodeFailure> {
+        self.filtered(image_params, &self.dict.ctx().xref().limits())
+    }
+
+    // Folio: the stream's data through its filters, each of which may write
+    // no more than `limits` allow.
+    fn filtered(
+        &self,
+        image_params: &ImageDecodeParams,
+        limits: &Limits,
+    ) -> Result<FilterResult<'a>, DecodeFailure> {
+        // A file past a limit is refused, so nothing more is decompressed.
+        if limits.reached().is_some() {
+            return Err(DecodeFailure::StreamTooLarge);
+        }
+
+        // A byte a row more, for the predictors of an image as large as an
+        // image may be.
+        let filter_bytes = limits
+            .filter_bytes()
+            .saturating_add(image_params.height as usize);
         let data = self.raw_data();
+        if !limits.charge(data.len() as u64) {
+            return Err(DecodeFailure::StreamTooLarge);
+        }
         let filters_and_params = self.filters_and_params();
 
         let mut current: Option<FilterResult<'a>> = None;
@@ -177,11 +216,23 @@ impl<'a> Stream<'a> {
             .iter()
             .zip(filters_and_params.params.iter())
         {
+            let room = Room::new(filter_bytes);
             let new = filter.apply(
                 current.as_ref().map(|c| c.data.as_ref()).unwrap_or(&data),
                 params,
                 image_params,
-            )?;
+                &room,
+            );
+            // What the filter wrote counts even where it then failed.
+            let wrote = new.as_ref().map_or(0, |new| new.data.len() as u64);
+            let fits = limits.charge(room.wrote().max(wrote));
+            if matches!(new, Err(DecodeFailure::StreamTooLarge)) {
+                limits.reach(Limit::Stream);
+            }
+            let new = new?;
+            if !fits {
+                return Err(DecodeFailure::StreamTooLarge);
+            }
             current = Some(new);
         }
 
@@ -244,6 +295,10 @@ pub enum DecodeFailure {
     /// [`crate::MAX_IMAGE_BYTES`], by its own header or decode parameters,
     /// and was not decoded (Folio).
     ImageTooLarge,
+    /// A stream would take more memory decompressed than
+    /// [`crate::MAX_STREAM_BYTES`], or reading the file more than
+    /// [`crate::MAX_READ_BYTES`] (Folio).
+    StreamTooLarge,
 }
 
 /// An image color space.
@@ -299,6 +354,8 @@ fn parse_proper<'a>(r: &mut Reader<'a>, dict: &Dict<'a>) -> Option<Stream<'a>> {
         .or_else(|| r.forward_tag(b"\r\n"))
         .or_else(|| r.forward_tag(b"\r"))?;
     let data = r.read_bytes(length as usize)?;
+    // Folio: a stream's data is not read here.
+    r.pass(data.len());
     r.skip_white_spaces();
     r.forward_tag(b"endstream")?;
 
@@ -306,7 +363,10 @@ fn parse_proper<'a>(r: &mut Reader<'a>, dict: &Dict<'a>) -> Option<Stream<'a>> {
 }
 
 fn parse_fallback<'a>(r: &mut Reader<'a>, dict: &Dict<'a>) -> Option<Stream<'a>> {
-    let stream_offset = find_needle(r.tail()?, b"stream")?;
+    let Some(stream_offset) = find_needle(r.tail()?, b"stream") else {
+        r.search(r.data.len() - r.offset());
+        return None;
+    };
     r.read_bytes(stream_offset)?;
     r.forward_tag(b"stream")?;
 
@@ -316,7 +376,10 @@ fn parse_fallback<'a>(r: &mut Reader<'a>, dict: &Dict<'a>) -> Option<Stream<'a>>
         .or_else(|| r.forward_tag(b"\r"))?;
 
     let tail = r.tail()?;
-    let endstream_offset = find_needle(tail, b"endstream")?;
+    let Some(endstream_offset) = find_needle(tail, b"endstream") else {
+        r.search(r.data.len() - r.offset());
+        return None;
+    };
     let data_end = trim_trailing_ascii_whitespace(&tail[..endstream_offset]);
     let data = tail.get(..data_end)?;
 

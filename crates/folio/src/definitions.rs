@@ -472,7 +472,7 @@ fn check_name(name: &str) -> Result<(), DefinitionError> {
         && root.errors_and_warnings().0.is_empty()
         && !matches!(
             name,
-            "none" | "auto" | "true" | "false" | "variant" | "version"
+            "none" | "auto" | "true" | "false" | "variant" | "version" | "switch"
         );
     ok.then_some(())
         .ok_or_else(|| DefinitionError::BadName(name.into()))

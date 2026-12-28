@@ -44,9 +44,10 @@ pub(crate) enum Planning {
     /// A slide whose steps the planner is to plan: [`Self::Joined`] once
     /// it has.
     Planned,
-    /// A slide whose steps are each a slide of their own, for this reason
-    /// ([`SplitReason::Overflow`] or [`SplitReason::Samples`]).
-    Apart(SplitReason),
+    /// A slide whose steps are slides of their own, for this reason
+    /// ([`SplitReason::Overflow`] or [`SplitReason::Samples`]), with the step
+    /// each slide after the first shows.
+    Apart(SplitReason, Vec<u32>),
     /// A slide whose steps the planner joined where it could.
     Joined(Planned),
 }
@@ -59,9 +60,6 @@ pub(crate) struct Recorded {
     pub group: usize,
     /// What the step planner made of its steps.
     pub planning: Planning,
-    /// The PowerPoint slides its steps and their parts made, before motion
-    /// paths, flipbooks and samples.
-    pub fitted: u32,
     /// The sample slides of its live regions.
     pub samples: u32,
 }
@@ -168,14 +166,13 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
 
     // Whether layout sampled states of a drawing, which a frame slide's
     // shape of it shows: other drawings on a frame slide stand still.
-    let lines = std::cell::OnceCell::new();
+    let pass = std::cell::OnceCell::new();
     let sampled = |at: Location| {
-        let lines = lines.get_or_init(|| {
+        let pass = pass.get_or_init(|| {
             let settled = folio_core::pipeline::settle(db, build).clone();
-            let pass = build.pass_of(db, settled);
-            folio_core::layout::lines(db, pass).as_ref()
+            build.pass_of(db, settled)
         });
-        lines.is_some_and(|l| !l.maths.drawing_states(at).is_empty())
+        !folio_core::layout::placed_states(db, *pass, at).is_empty()
     };
 
     let mut out = Vec::new();
@@ -208,6 +205,15 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
                 coverage.effect(class, preset);
             }
             coverage.timed += slide.timelines.len() as u32;
+            for animated in slide
+                .interactive
+                .iter()
+                .flat_map(|i| i.clicks.iter().flatten())
+            {
+                let (class, preset) = effect_name(animated.effect.class, animated.effect.preset);
+                coverage.effect(class, preset);
+            }
+            coverage.interactive += slide.interactive.len() as u32;
             coverage.motions += slide.motions.len() as u32;
             coverage.flipbooks += slide.flipbooks.len() as u32;
             coverage.frame_slides += u32::from(slide.advance.is_some());
@@ -227,14 +233,9 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
                     })
                     .collect();
             }
-            Some(Planning::Apart(reason)) => {
-                // Each slide after the first, by the step it shows: a
-                // slide `slide-overflow` splits is written part by part,
-                // each part a slide per step.
-                let fitted = recorded.map_or(steps, |r| r.fitted).max(1);
-                coverage.splits = (1..fitted)
-                    .map(|slide| Split::new(slide % steps.max(1) + 1, *reason, None))
-                    .collect();
+            Some(Planning::Apart(reason, steps)) => {
+                let splits = steps.iter().map(|step| Split::new(*step, *reason, None));
+                coverage.splits = splits.collect();
             }
             _ => {}
         }
@@ -294,6 +295,7 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
             || coverage.motions > 0
             || coverage.flipbooks > 0
             || coverage.timed > 0
+            || coverage.interactive > 0
             || coverage.samples > 0
             || !coverage.still.is_empty();
         if animated {

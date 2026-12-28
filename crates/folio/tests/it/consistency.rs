@@ -4,12 +4,9 @@
 
 use folio::{Target, World};
 
-const MANIFEST: &str = "\
-[project]
-entry = \"main.fol\"
-edition = \"2027\"
-compiler = \"0.0.0\"
-";
+use super::support::manifest;
+
+const MANIFEST: &str = manifest!("");
 
 fn world(main: &str, files: &[(&str, &str)]) -> World {
     let mut world = World::builder().build(MANIFEST, None).unwrap();

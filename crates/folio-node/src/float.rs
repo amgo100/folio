@@ -68,7 +68,7 @@ impl Host {
 
     /// The change that makes the image or drawing `element` of `pages` as
     /// wide as `width` points on page `page`: its `width` as a whole
-    /// percentage of the box around it ([`float_drag::object_width`]), set
+    /// percentage of its lines' width ([`float_drag::object_width`]), set
     /// as [`Host::format_float`] sets a float's properties.
     pub fn resize_object(
         &self,

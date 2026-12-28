@@ -2,8 +2,8 @@
 //! draws over a page beside the caret (SPEC §12.4, "Page view"; #144):
 //! the block the caret is in, outlined with its element's name and a grip
 //! to drag it by, the blocks around it as a breadcrumb lists them, the
-//! places a dragged block may be dropped, markers of local overrides and
-//! the marks of diagnostics. Each comes as a [`folio_render::Mark`] of an
+//! places a dragged block may be dropped and markers of local overrides.
+//! Each comes as a [`folio_render::Mark`] of an
 //! editor's overlay, which `folio_render::wire::encode_overlay` sends
 //! beside the page's list; the caret and the selection come from
 //! [`CaretMap::overlay`](crate::caret::CaretMap::overlay).
@@ -46,19 +46,16 @@
 //! assert_eq!(handles.name(parent), "exam.question");
 //! ```
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ecow::EcoString;
 use folio_component::{Abs, ElementKind, Fragment, FragmentItem, Location, Point, Rect, Size};
 use folio_core::eval::{Element, Node, Value};
 use folio_core::model::Document;
 use folio_core::style::{Override, OverrideForm};
+use folio_core::text::{Text, TextBlock, TextFlow};
 use folio_render::{Handle, HandleKind, Mark};
 use folio_syntax::Span;
-
-use crate::Diagnostic;
-use crate::diag::Files;
-use crate::span_map::{Found, Index};
 
 /// An element of the document tree, by its index in [`Handles`].
 #[derive(Debug, Clone)]
@@ -72,8 +69,23 @@ struct Item {
     depth: usize,
     /// Whether it is of kind `float` (SPEC §7.5).
     float: bool,
+    /// Whether it is of kind `note`: a footnote or a margin note.
+    note: bool,
+    /// Whether it is a margin note (SPEC §7.6): a sidenote, a margin
+    /// figure, or a note a component or the project declares (#1614).
+    margin_note: bool,
+    /// Whether it is a margin note the build sets in the text.
+    in_text: bool,
     /// The spans of the scoped rules written directly in its content.
     rules: Vec<Span>,
+}
+
+impl Item {
+    /// Whether a component or the project declares it, whose name has its
+    /// namespace.
+    fn is_declared(&self) -> bool {
+        self.name.contains('.')
+    }
 }
 
 /// A box a page draws for an element.
@@ -91,6 +103,9 @@ pub struct Handles {
     items: Vec<Item>,
     /// The boxes, in page order and on each page in painting order.
     boxes: Vec<Placed>,
+    /// How wide the lines are that a picture's `width` is a part of, by its
+    /// page and element.
+    lines: HashMap<(usize, usize), Abs>,
 }
 
 impl Handles {
@@ -107,7 +122,13 @@ impl Handles {
             .collect();
         for (page, fragment) in pages.iter().enumerate() {
             let mut found = Vec::new();
-            located_boxes(fragment, Point::zero(), &mut found);
+            let mut lines = Vec::new();
+            located_boxes(fragment, Point::zero(), &mut found, &mut lines);
+            for (location, line) in lines {
+                if let Some(&element) = by_location.get(&location) {
+                    handles.lines.entry((page, element)).or_insert(line);
+                }
+            }
             let placed: Vec<Placed> = found
                 .into_iter()
                 .filter_map(|(location, rect)| {
@@ -147,6 +168,9 @@ impl Handles {
             children: Vec::new(),
             depth,
             float: element.kind == ElementKind::Float,
+            note: element.kind == ElementKind::Note,
+            margin_note: folio_core::text::is_margin_note(element),
+            in_text: false,
             rules: Vec::new(),
         });
         if let Some(parent) = parent {
@@ -231,11 +255,77 @@ impl Handles {
             .map(|b| (b.page, b.rect))
     }
 
+    /// How wide the lines are that the `width` of the picture `element` is a
+    /// part of on page `page` (SPEC §7.2): in a float beside text, those it
+    /// would have in the body (§7.7, D-1866-2). `None` for an element that
+    /// is no picture there.
+    pub fn picture_line(&self, page: usize, element: usize) -> Option<Abs> {
+        self.lines.get(&(page, element)).copied()
+    }
+
     /// Whether an element is of kind `float` (SPEC §7.5): a figure, a
     /// table or a component's float, which a page view drags to the places
     /// `placement` names (`folio::float_drag`).
     pub fn is_float(&self, element: usize) -> bool {
         self.items[element].float
+    }
+
+    /// Whether an element is a margin note (SPEC §7.6): a sidenote, a
+    /// margin figure, or an element of kind `note` a component or the
+    /// project declares, which a page view anchors again by its handle
+    /// (`folio::margin_note`, #1614).
+    pub fn is_margin_note(&self, element: usize) -> bool {
+        self.items[element].margin_note
+    }
+
+    /// The margin notes among the elements, in document order, without
+    /// those the build sets in the text ([`Self::set_in_text`]): the
+    /// elements whose handle drags them to another anchor (#1614).
+    pub fn margin_notes(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.items.len()).filter(|&i| self.items[i].margin_note && !self.items[i].in_text)
+    }
+
+    /// Reads from the build's text which of the notes a component or the
+    /// project declares its stylesheets set in the text rather than in the
+    /// margin (`placement: here`, SPEC §7.5): blocks there, as an editor
+    /// sees them. One placed as a float still hangs on its anchor, and a
+    /// sidenote or margin figure is written in a line wherever it is set. Without it every note counts as set in the margin.
+    pub fn set_in_text(&mut self, text: &Text) {
+        fn walk(block: &TextBlock, out: &mut HashSet<Location>) {
+            if block.note && !block.margin && !block.float && block.part.is_none() {
+                out.insert(block.location);
+            }
+            for child in &block.children {
+                if let TextFlow::Block(child) = child {
+                    walk(child, out);
+                }
+            }
+        }
+        let mut found = HashSet::new();
+        walk(&text.root, &mut found);
+        text.notes.iter().for_each(|note| walk(note, &mut found));
+        for item in &mut self.items {
+            item.in_text = item.margin_note && item.is_declared() && found.contains(&item.location);
+        }
+    }
+
+    /// Whether the document has notes a component or the project declares,
+    /// which [`Self::set_in_text`] tells apart.
+    pub fn has_declared_notes(&self) -> bool {
+        self.items
+            .iter()
+            .any(|item| item.margin_note && item.is_declared())
+    }
+
+    /// The spans of the elements of kind `note`, footnotes and margin
+    /// notes: the calls a note may not be anchored inside (#1614). Those
+    /// the build sets in the text are left out ([`Self::set_in_text`]).
+    pub fn note_spans(&self) -> HashSet<Span> {
+        self.items
+            .iter()
+            .filter(|item| item.note && !item.in_text)
+            .map(|item| item.span)
+            .collect()
     }
 
     /// The boxes of the elements of a name, `(page, rect)` in page order.
@@ -397,39 +487,6 @@ impl Handles {
     }
 }
 
-/// The marks of diagnostics on page `page`: a mark under each area of the
-/// page that shows the place a diagnostic points at, as
-/// [`span_map::find`](crate::span_map::find) finds them through `index`,
-/// made from the same pages and `files`.
-pub fn diagnostic_marks(
-    files: &dyn Files,
-    index: &Index,
-    diagnostics: &[Diagnostic],
-    page: usize,
-) -> Vec<Mark> {
-    let mut marks = Vec::new();
-    for diagnostic in diagnostics {
-        let Some(location) = crate::diag::locate(files, diagnostic.span) else {
-            continue;
-        };
-        let severity = match diagnostic.severity {
-            crate::Severity::Error => folio_render::Severity::Error,
-            crate::Severity::Warning => folio_render::Severity::Warning,
-        };
-        marks.extend(
-            index
-                .find(&location.path, location.bytes)
-                .into_iter()
-                .filter(|found| found.page == page)
-                .map(|Found { pos, size, .. }| Mark::Diagnostic {
-                    rect: wire_rect(Rect::new(pos, size)),
-                    severity,
-                }),
-        );
-    }
-    marks
-}
-
 fn bottom(rect: Rect) -> Abs {
     rect.origin.y + rect.size.height
 }
@@ -461,7 +518,12 @@ fn wire_rect(rect: Rect) -> folio_render::Rect {
 
 /// The boxes of a fragment that name an element instance, with where they
 /// are on the page.
-fn located_boxes(fragment: &Fragment, at: Point, out: &mut Vec<(Location, Rect)>) {
+fn located_boxes(
+    fragment: &Fragment,
+    at: Point,
+    out: &mut Vec<(Location, Rect)>,
+    lines: &mut Vec<(Location, Abs)>,
+) {
     for (pos, item) in &fragment.items {
         let origin = Point::new(at.x + pos.x, at.y + pos.y);
         let (location, size) = match item {
@@ -473,7 +535,8 @@ fn located_boxes(fragment: &Fragment, at: Point, out: &mut Vec<(Location, Rect)>
                 if !group.source.is_detached() {
                     out.push((location, Rect::new(origin, group.size)));
                 }
-                located_boxes(group, origin, out);
+                lines.extend(group.line.map(|line| (group.location(), line.of)));
+                located_boxes(group, origin, out, lines);
                 continue;
             }
             FragmentItem::Object(object) => (object.location, object.size),

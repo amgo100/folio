@@ -2,7 +2,9 @@
 //! `#bibliography(..)`, set by hayagriva in the style `citation-style`
 //! names, in the document's language, over the variant's own tree.
 
-use folio::{Name, Resolution, Severity, Target, World};
+use folio::{Severity, Target, World};
+
+use super::support::{name, variant_diagnostics as diagnostics, variant_resolution as resolution};
 
 const BIB: &str = r#"
 @book{newton,
@@ -65,16 +67,6 @@ fn world(text: &str) -> World {
     world_with("en", STYLE, text)
 }
 
-fn name(variant: &str) -> Name {
-    Name::new(variant).unwrap()
-}
-
-fn resolution(world: &World, variant: &str) -> Resolution {
-    folio::resolve(world, Target::Pdf, Some(&name(variant)))
-        .unwrap()
-        .unwrap()
-}
-
 /// Each citation's text, in document order.
 fn citations(world: &World, variant: &str) -> Vec<String> {
     resolution(world, variant)
@@ -109,15 +101,6 @@ fn paragraphs(world: &World, variant: &str) -> Vec<String> {
         .paragraphs
         .iter()
         .map(|p| p.shaped.text().replace('\u{a0}', " "))
-        .collect()
-}
-
-fn diagnostics(world: &World, variant: &str) -> Vec<(Severity, String)> {
-    folio::compile(world, Target::Pdf, Some(&name(variant)))
-        .unwrap()
-        .diagnostics
-        .iter()
-        .map(|d| (d.severity, d.message.to_string()))
         .collect()
 }
 

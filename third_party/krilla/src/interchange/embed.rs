@@ -29,7 +29,8 @@ pub enum EmbedError {
 }
 
 /// An embedded file.
-#[derive(Debug, Clone, Hash)]
+// Folio: `PartialEq`, as a `TagGroup` holds files.
+#[derive(Debug, Clone, Hash, PartialEq)]
 pub struct EmbeddedFile {
     /// The name of the embedded file.
     pub path: String,
@@ -165,7 +166,7 @@ impl AssociationKind {
 }
 
 /// A mime type.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, PartialEq)]
 pub struct MimeType(String);
 
 impl MimeType {

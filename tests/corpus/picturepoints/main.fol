@@ -1,0 +1,44 @@
+#doc(title: [Points of pictures], subject: "Pictures placed by their own centre and baseline")
+
+#let lens(center) = draw(unit: 1mm, alt: "A converging lens with its focal point on the right", center: center)[
+  #path((-15, 0), (45, 0))
+  #shape(ellipse((0, 0), 3, 12))
+  #path((-15, 6), (0, 6), (30, 0))
+  #label((30, 0), [F])
+]
+
+= Centred by its own centre
+
+The lens is in the middle of the page, though the rays reach further to the right.
+
+#figure(caption: [A converging lens])[#lens((0, 0))]
+
+Without a centre of its own, the middle of the whole picture is there instead.
+
+#figure(caption: [The same lens])[#lens(none)]
+
+An image takes shares of its width and height. The lamp's glass is in the middle here.
+
+#figure(caption: [A lamp and its lead])[#image("assets/bulb.svg", alt: "A lamp symbol with a lead on its right", center: (33.3%, 50%))]
+
+= Level with the words
+
+A lamp #image("assets/bulb.svg", alt: "A lamp") stands on the line by its foot. This one #image("assets/bulb.svg", alt: "A lamp", baseline: 50%) has its lead on the line of the text, and this one #image("assets/bulb.svg", class: "middle", alt: "A lamp") is level with the middle of the small letters. The last one #image("assets/bulb.svg", class: "top", alt: "A lamp") hangs from the top of the capitals, and the lines below make room for it.
+
+= Lettered drawings
+
+The letter of each drawing is level with its top.
+
+#section(class: "lettered")[
+  + #draw(unit: 1mm, alt: "A triangle")[#shape(polygon((0, 0), (20, 0), (10, 12)))]
+  + #draw(unit: 1mm, alt: "A square")[#shape(rect((0, 0), (12, 12)))]
+]
+
+By default it is level with the foot, or with the height that `baseline` gives.
+
++ #draw(unit: 1mm, alt: "A square")[#shape(rect((0, 0), (12, 12)))]
++ #draw(unit: 1mm, alt: "A wire with a resistor on it", baseline: 0)[
+    #path((0, 0), (8, 0))
+    #shape(rect((8, -2), (18, 2)))
+    #path((18, 0), (26, 0))
+  ]

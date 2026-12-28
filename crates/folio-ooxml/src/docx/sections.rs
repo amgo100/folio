@@ -151,6 +151,73 @@ impl Columns {
     }
 }
 
+/// How Word writes page numbers (`ST_NumberFormat`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum PageNumberFormat {
+    /// 1, 2, 3.
+    #[default]
+    Decimal,
+    /// i, ii, iii.
+    LowerRoman,
+    /// I, II, III.
+    UpperRoman,
+    /// a, b, c.
+    LowerLetter,
+    /// A, B, C.
+    UpperLetter,
+}
+
+impl PageNumberFormat {
+    fn value(self) -> &'static str {
+        match self {
+            Self::Decimal => "decimal",
+            Self::LowerRoman => "lowerRoman",
+            Self::UpperRoman => "upperRoman",
+            Self::LowerLetter => "lowerLetter",
+            Self::UpperLetter => "upperLetter",
+        }
+    }
+
+    /// The switch that writes a field's count so, such as `NUMPAGES`'s,
+    /// which does not follow the section's format; `None` for 1, 2, 3.
+    pub fn switch(self) -> Option<&'static str> {
+        match self {
+            Self::Decimal => None,
+            Self::LowerRoman => Some("\\* roman"),
+            Self::UpperRoman => Some("\\* ROMAN"),
+            Self::LowerLetter => Some("\\* alphabetic"),
+            Self::UpperLetter => Some("\\* ALPHABETIC"),
+        }
+    }
+}
+
+/// How the pages of a section are numbered (`w:pgNumType`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct PageNumbering {
+    /// How `PAGE` and the `PAGEREF` fields to its pages write them.
+    pub format: PageNumberFormat,
+    /// The number of its first page; `None` counts on from the section
+    /// before it.
+    pub start: Option<u32>,
+}
+
+impl PageNumbering {
+    /// Writes its `w:pgNumType`, where it is not Word's default.
+    fn write(self, w: &mut XmlWriter) {
+        let start = self.start.map(|start| start.to_string());
+        let mut attrs = Vec::new();
+        if self.format != PageNumberFormat::Decimal {
+            attrs.push(("w:fmt", self.format.value()));
+        }
+        if let Some(start) = &start {
+            attrs.push(("w:start", start.as_str()));
+        }
+        if !attrs.is_empty() {
+            w.empty("w:pgNumType", &attrs);
+        }
+    }
+}
+
 /// A section: a run of the body's blocks on the pages of one master.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Section {
@@ -169,6 +236,8 @@ pub struct Section {
     pub footers: HeaderFooter,
     /// How Word numbers its footnotes ([`super::notes`]).
     pub footnotes: super::notes::NoteNumbering,
+    /// How Word numbers its pages (D-881-1).
+    pub numbering: PageNumbering,
     /// The pitch of its baseline grid (SPEC §7.3), in twentieths of a
     /// point: written as its document grid's (`w:docGrid w:linePitch`),
     /// without Word's snapping to it, which would round the lines of
@@ -177,6 +246,16 @@ pub struct Section {
     pub grid: Option<u32>,
     /// Its text columns, `None` for one column.
     pub columns: Option<Columns>,
+    /// Whether a continuous section of one column stays where it holds no
+    /// block, so that Word balances the columns of the section before it
+    /// (SPEC §13.2).
+    pub balances: bool,
+    /// The heights of the lines of its headers and of its footers, in
+    /// twentieths of a point, where drawings make them taller than their
+    /// text (D-2058-2). They start so near the paper's edge that they end
+    /// before the text, which Word otherwise moves, whichever margins the
+    /// page takes from a template.
+    pub furniture_lines: [Option<u32>; 2],
 }
 
 impl Section {
@@ -327,7 +406,8 @@ fn part_xml(tag: &str, paragraphs: &[Paragraph], parts: &mut Parts<'_>) -> Resul
         parts.paragraph = index as u32;
         w.start("w:p", &[]);
         write_paragraph_props(&mut w, paragraph);
-        for inline in &paragraph.content {
+        let alone = super::body::alone_on_lines(&paragraph.content);
+        for (at, inline) in paragraph.content.iter().enumerate() {
             match inline {
                 Inline::Run(run) => {
                     write_run(&mut w, &run.text, &run.format);
@@ -339,6 +419,9 @@ fn part_xml(tag: &str, paragraphs: &[Paragraph], parts: &mut Parts<'_>) -> Resul
                 }
                 Inline::Mark(mark) => super::fields::write_mark(&mut w, mark),
                 Inline::Math(math) => {
+                    if alone.contains(&at) {
+                        super::body::write_beside(&mut w, math);
+                    }
                     if let Some(text) = super::body::write_math(&mut w, math) {
                         parts.run_logged(text, math.provenance);
                     }
@@ -394,8 +477,13 @@ pub(crate) fn write_section(
         size.push(("w:orient", "landscape"));
     }
     w.empty("w:pgSz", &size);
-    let header = page.header.min(page.top).to_string();
-    let footer = page.footer.min(page.bottom).to_string();
+    let from_edge = |distance: u32, margin: u32, line: Option<u32>| {
+        let most = line.map_or(margin, |line| margin.saturating_sub(line) / 2);
+        distance.min(most).to_string()
+    };
+    let [header_line, footer_line] = section.furniture_lines;
+    let header = from_edge(page.header, page.top, header_line);
+    let footer = from_edge(page.footer, page.bottom, footer_line);
     w.empty(
         "w:pgMar",
         &[
@@ -408,7 +496,9 @@ pub(crate) fn write_section(
             ("w:gutter", "0"),
         ],
     );
-    // `w:cols` stands after the margins, before `w:titlePg`.
+    // `w:pgNumType` and `w:cols` stand after the margins, before
+    // `w:titlePg`.
+    section.numbering.write(w);
     if let Some(columns) = &section.columns {
         columns.write(w);
     }

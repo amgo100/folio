@@ -35,6 +35,10 @@ if ! $allow_dirty && [ -n "$(git -C "$root" status --porcelain)" ]; then
     exit 1
 fi
 commit=$(git -C "$root" rev-parse HEAD)
+# What `folio --version` names; none for a dirty checkout, which no commit
+# describes.
+unset FOLIO_COMMIT
+if [ -z "$(git -C "$root" status --porcelain)" ]; then export FOLIO_COMMIT="$commit"; fi
 
 for target in "$@"; do
     # Fails here, before any build, for a target that is not released.

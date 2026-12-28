@@ -279,6 +279,10 @@ impl FontInfo {
         let weight = FiniteF32::new(font_ref.attributes().weight.value())?;
         let stretch = FiniteF32::new(font_ref.attributes().stretch.ratio())?;
         let units_per_em = metrics.units_per_em;
+        // Folio: a font of no units per em has no size that can be written.
+        if units_per_em == 0 {
+            return None;
+        }
 
         let global_bbox = metrics
             .bounds

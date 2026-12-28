@@ -9,15 +9,14 @@ use std::path::PathBuf;
 use folio::diag::Files;
 use folio::{Diagnostic, Name, Span, Target, World};
 
+use super::support;
+
 /// A world of one slides variant, with `sheet` as its stylesheet.
 fn world(sheet: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pdf\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world.set_source("styles/main.fsty", sheet).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::world(manifest, &[("styles/main.fsty", sheet), ("main.fol", text)])
 }
 
 fn slides() -> Option<Name> {
@@ -444,10 +443,12 @@ fn a_step_rule_counts_the_siblings_the_cascade_counts() {
     ] {
         same_selection(selector, text);
     }
-    same_selection(
-        "cell:nth-col(2)",
-        "#slide[\nA table. #pause\n\n#grid[\n| a | b |\n| c | d |\n]\n]\n",
-    );
+    for selector in ["cell:nth-col(2)", "cell:nth-row(2)", "cell:header"] {
+        same_selection(
+            selector,
+            "#slide[\nA table. #pause\n\n#grid[\n| a | b |\n|---|---|\n| c | d |\n]\n]\n",
+        );
+    }
 }
 
 /// A `:step` rule sees the previous sibling that `+` reaches as the cascade

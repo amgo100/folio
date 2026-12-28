@@ -38,7 +38,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="450" w:left="900"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">State Newton’s second law.</w:t>
@@ -51,7 +51,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="450" w:left="900"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A 2 kg trolley accelerates at 3 m/s². Find the resultant force.</w:t>
@@ -71,7 +71,7 @@
           <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
             <w:drawing>
               <wp:inline distB="0" distL="0" distR="0" distT="0">
-                <wp:extent cx="2509613" cy="3530296"/>
+                <wp:extent cx="2509613" cy="3668409"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
                 <wp:docPr descr="A timer of 6 min. Next: projectiles" id="1" name="Folio: timer"/>
                 <wp:cNvGraphicFramePr/>
@@ -82,9 +82,9 @@
                       <wpg:grpSpPr>
                         <a:xfrm>
                           <a:off x="0" y="0"/>
-                          <a:ext cx="2509613" cy="3530296"/>
+                          <a:ext cx="2509613" cy="3668409"/>
                           <a:chOff x="0" y="0"/>
-                          <a:chExt cx="2509613" cy="3530296"/>
+                          <a:chExt cx="2509613" cy="3668409"/>
                         </a:xfrm>
                       </wpg:grpSpPr>
                       <wps:wsp>
@@ -93,7 +93,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="0" y="0"/>
-                            <a:ext cx="2509613" cy="3530296"/>
+                            <a:ext cx="2509613" cy="3668409"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -111,7 +111,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="0" y="0"/>
-                            <a:ext cx="2509613" cy="3530296"/>
+                            <a:ext cx="2509613" cy="3668409"/>
                           </a:xfrm>
                           <a:custGeom>
                             <a:avLst/>
@@ -120,7 +120,7 @@
                             <a:cxnLst/>
                             <a:rect b="b" l="0" r="r" t="0"/>
                             <a:pathLst>
-                              <a:path h="3530296" stroke="0" w="2509613">
+                              <a:path h="3668409" stroke="0" w="2509613">
                                 <a:moveTo>
                                   <a:pt x="123825" y="0"/>
                                 </a:moveTo>
@@ -133,20 +133,20 @@
                                   <a:pt x="2509613" y="123825"/>
                                 </a:cubicBezTo>
                                 <a:lnTo>
-                                  <a:pt x="2509613" y="3406471"/>
+                                  <a:pt x="2509613" y="3544584"/>
                                 </a:lnTo>
                                 <a:cubicBezTo>
-                                  <a:pt x="2509613" y="3474858"/>
-                                  <a:pt x="2454174" y="3530296"/>
-                                  <a:pt x="2385788" y="3530296"/>
+                                  <a:pt x="2509613" y="3612970"/>
+                                  <a:pt x="2454174" y="3668409"/>
+                                  <a:pt x="2385788" y="3668409"/>
                                 </a:cubicBezTo>
                                 <a:lnTo>
-                                  <a:pt x="123825" y="3530296"/>
+                                  <a:pt x="123825" y="3668409"/>
                                 </a:lnTo>
                                 <a:cubicBezTo>
-                                  <a:pt x="55438" y="3530296"/>
-                                  <a:pt x="0" y="3474858"/>
-                                  <a:pt x="0" y="3406471"/>
+                                  <a:pt x="55438" y="3668409"/>
+                                  <a:pt x="0" y="3612970"/>
+                                  <a:pt x="0" y="3544584"/>
                                 </a:cubicBezTo>
                                 <a:lnTo>
                                   <a:pt x="0" y="123825"/>
@@ -410,7 +410,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="151469" y="954883"/>
-                            <a:ext cx="2206674" cy="571271"/>
+                            <a:ext cx="2206674" cy="573151"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -453,7 +453,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="566797" y="2274851"/>
-                            <a:ext cx="1376018" cy="215951"/>
+                            <a:ext cx="1376018" cy="217424"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -531,7 +531,7 @@
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
-                            <a:off x="304800" y="3352496"/>
+                            <a:off x="304800" y="3490609"/>
                             <a:ext cx="1900013" cy="1"/>
                           </a:xfrm>
                           <a:custGeom>
@@ -568,7 +568,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="311150" y="2916746"/>
-                            <a:ext cx="1" cy="442100"/>
+                            <a:ext cx="1" cy="580213"/>
                           </a:xfrm>
                           <a:custGeom>
                             <a:avLst/>
@@ -577,12 +577,12 @@
                             <a:cxnLst/>
                             <a:rect b="b" l="0" r="r" t="0"/>
                             <a:pathLst>
-                              <a:path fill="none" h="442100" w="1">
+                              <a:path fill="none" h="580213" w="1">
                                 <a:moveTo>
                                   <a:pt x="0" y="0"/>
                                 </a:moveTo>
                                 <a:lnTo>
-                                  <a:pt x="0" y="442100"/>
+                                  <a:pt x="0" y="580213"/>
                                 </a:lnTo>
                               </a:path>
                             </a:pathLst>
@@ -604,7 +604,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="2198463" y="2916746"/>
-                            <a:ext cx="1" cy="442100"/>
+                            <a:ext cx="1" cy="580213"/>
                           </a:xfrm>
                           <a:custGeom>
                             <a:avLst/>
@@ -613,12 +613,12 @@
                             <a:cxnLst/>
                             <a:rect b="b" l="0" r="r" t="0"/>
                             <a:pathLst>
-                              <a:path fill="none" h="442100" w="1">
+                              <a:path fill="none" h="580213" w="1">
                                 <a:moveTo>
                                   <a:pt x="0" y="0"/>
                                 </a:moveTo>
                                 <a:lnTo>
-                                  <a:pt x="0" y="442100"/>
+                                  <a:pt x="0" y="580213"/>
                                 </a:lnTo>
                               </a:path>
                             </a:pathLst>
@@ -640,7 +640,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="0" y="3036126"/>
-                            <a:ext cx="2509613" cy="279540"/>
+                            <a:ext cx="2509613" cy="341566"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -654,7 +654,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="440" w:lineRule="exact"/>
+                                <w:spacing w:after="0" w:before="0" w:line="462" w:lineRule="exact"/>
                                 <w:jc w:val="center"/>
                               </w:pPr>
                               <w:r>
@@ -699,7 +699,7 @@
           <mc:Fallback>
             <w:drawing>
               <wp:inline distB="0" distL="0" distR="0" distT="0">
-                <wp:extent cx="2509613" cy="3530296"/>
+                <wp:extent cx="2509613" cy="3668409"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
                 <wp:docPr descr="A timer of 6 min. Next: projectiles" id="1" name="Picture 1"/>
                 <wp:cNvGraphicFramePr>
@@ -727,7 +727,7 @@
                       <pic:spPr>
                         <a:xfrm>
                           <a:off x="0" y="0"/>
-                          <a:ext cx="2509613" cy="3530296"/>
+                          <a:ext cx="2509613" cy="3668409"/>
                         </a:xfrm>
                         <a:prstGeom prst="rect">
                           <a:avLst/>
@@ -765,7 +765,7 @@
           <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
             <w:drawing>
               <wp:inline distB="0" distL="0" distR="0" distT="0">
-                <wp:extent cx="2509613" cy="2934844"/>
+                <wp:extent cx="2509613" cy="2996756"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
                 <wp:docPr descr="A timer of 45 s" id="13" name="Folio: timer"/>
                 <wp:cNvGraphicFramePr/>
@@ -776,9 +776,9 @@
                       <wpg:grpSpPr>
                         <a:xfrm>
                           <a:off x="0" y="0"/>
-                          <a:ext cx="2509613" cy="2934844"/>
+                          <a:ext cx="2509613" cy="2996756"/>
                           <a:chOff x="0" y="0"/>
-                          <a:chExt cx="2509613" cy="2934844"/>
+                          <a:chExt cx="2509613" cy="2996756"/>
                         </a:xfrm>
                       </wpg:grpSpPr>
                       <wps:wsp>
@@ -787,7 +787,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="0" y="0"/>
-                            <a:ext cx="2509613" cy="2934844"/>
+                            <a:ext cx="2509613" cy="2996756"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -805,7 +805,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="0" y="0"/>
-                            <a:ext cx="2509613" cy="2934844"/>
+                            <a:ext cx="2509613" cy="2996756"/>
                           </a:xfrm>
                           <a:custGeom>
                             <a:avLst/>
@@ -814,7 +814,7 @@
                             <a:cxnLst/>
                             <a:rect b="b" l="0" r="r" t="0"/>
                             <a:pathLst>
-                              <a:path h="2934844" stroke="0" w="2509613">
+                              <a:path h="2996756" stroke="0" w="2509613">
                                 <a:moveTo>
                                   <a:pt x="123825" y="0"/>
                                 </a:moveTo>
@@ -827,20 +827,20 @@
                                   <a:pt x="2509613" y="123825"/>
                                 </a:cubicBezTo>
                                 <a:lnTo>
-                                  <a:pt x="2509613" y="2811019"/>
+                                  <a:pt x="2509613" y="2872931"/>
                                 </a:lnTo>
                                 <a:cubicBezTo>
-                                  <a:pt x="2509613" y="2879406"/>
-                                  <a:pt x="2454174" y="2934844"/>
-                                  <a:pt x="2385788" y="2934844"/>
+                                  <a:pt x="2509613" y="2941318"/>
+                                  <a:pt x="2454174" y="2996756"/>
+                                  <a:pt x="2385788" y="2996756"/>
                                 </a:cubicBezTo>
                                 <a:lnTo>
-                                  <a:pt x="123825" y="2934844"/>
+                                  <a:pt x="123825" y="2996756"/>
                                 </a:lnTo>
                                 <a:cubicBezTo>
-                                  <a:pt x="55438" y="2934844"/>
-                                  <a:pt x="0" y="2879406"/>
-                                  <a:pt x="0" y="2811019"/>
+                                  <a:pt x="55438" y="2996756"/>
+                                  <a:pt x="0" y="2941318"/>
+                                  <a:pt x="0" y="2872931"/>
                                 </a:cubicBezTo>
                                 <a:lnTo>
                                   <a:pt x="0" y="123825"/>
@@ -1104,7 +1104,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="151469" y="954883"/>
-                            <a:ext cx="2206674" cy="571271"/>
+                            <a:ext cx="2206674" cy="573151"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -1147,7 +1147,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="684603" y="2274851"/>
-                            <a:ext cx="1140407" cy="215951"/>
+                            <a:ext cx="1140407" cy="217424"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -1193,7 +1193,7 @@
           <mc:Fallback>
             <w:drawing>
               <wp:inline distB="0" distL="0" distR="0" distT="0">
-                <wp:extent cx="2509613" cy="2934844"/>
+                <wp:extent cx="2509613" cy="2996756"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
                 <wp:docPr descr="A timer of 45 s" id="13" name="Picture 13"/>
                 <wp:cNvGraphicFramePr>
@@ -1221,7 +1221,7 @@
                       <pic:spPr>
                         <a:xfrm>
                           <a:off x="0" y="0"/>
-                          <a:ext cx="2509613" cy="2934844"/>
+                          <a:ext cx="2509613" cy="2996756"/>
                         </a:xfrm>
                         <a:prstGeom prst="rect">
                           <a:avLst/>
@@ -1315,7 +1315,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="49306" y="206468"/>
-                            <a:ext cx="460438" cy="269939"/>
+                            <a:ext cx="460438" cy="272034"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -1329,7 +1329,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="422" w:lineRule="exact"/>
+                                <w:spacing w:after="0" w:before="0" w:line="423" w:lineRule="exact"/>
                                 <w:jc w:val="center"/>
                               </w:pPr>
                               <w:r>
@@ -1372,7 +1372,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="544" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -1517,7 +1517,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="49306" y="206468"/>
-                            <a:ext cx="460438" cy="269939"/>
+                            <a:ext cx="460438" cy="272034"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -1531,7 +1531,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="422" w:lineRule="exact"/>
+                                <w:spacing w:after="0" w:before="0" w:line="423" w:lineRule="exact"/>
                                 <w:jc w:val="center"/>
                               </w:pPr>
                               <w:r>
@@ -1574,7 +1574,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="544" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -1911,7 +1911,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="70133" y="146753"/>
-                            <a:ext cx="947355" cy="269939"/>
+                            <a:ext cx="947355" cy="272034"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -1925,7 +1925,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="422" w:lineRule="exact"/>
+                                <w:spacing w:after="0" w:before="0" w:line="423" w:lineRule="exact"/>
                                 <w:jc w:val="center"/>
                               </w:pPr>
                               <w:r>
@@ -2079,7 +2079,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="49306" y="206468"/>
-                            <a:ext cx="460438" cy="269939"/>
+                            <a:ext cx="460438" cy="272034"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -2093,7 +2093,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="422" w:lineRule="exact"/>
+                                <w:spacing w:after="0" w:before="0" w:line="423" w:lineRule="exact"/>
                                 <w:jc w:val="center"/>
                               </w:pPr>
                               <w:r>
@@ -2136,7 +2136,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="544" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -2585,7 +2585,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="151469" y="954883"/>
-                            <a:ext cx="2206674" cy="571271"/>
+                            <a:ext cx="2206674" cy="573151"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -2628,7 +2628,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="566797" y="2274851"/>
-                            <a:ext cx="1376018" cy="215951"/>
+                            <a:ext cx="1376018" cy="217424"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -2728,7 +2728,238 @@
     <w:p>
       <w:pPr>
         <w:spacing w:line="620" w:lineRule="exact"/>
+        <w:sectPr>
+          <w:type w:val="nextPage"/>
+          <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
+          <w:pgMar w:bottom="540" w:footer="90" w:gutter="0" w:header="90" w:left="960" w:right="960" w:top="540"/>
+        </w:sectPr>
       </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Between paragraphs</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Say whether each quantity is a vector.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:ind w:left="0" w:right="16226"/>
+      </w:pPr>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
+            <w:drawing>
+              <wp:inline distB="0" distL="0" distR="0" distT="0">
+                <wp:extent cx="669226" cy="1209989"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:docPr descr="A score, out of 3. Team D" id="52" name="Folio: score"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
+                    <wpg:wgp>
+                      <wpg:cNvGrpSpPr/>
+                      <wpg:grpSpPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="669226" cy="1209989"/>
+                          <a:chOff x="0" y="0"/>
+                          <a:chExt cx="669226" cy="1209989"/>
+                        </a:xfrm>
+                      </wpg:grpSpPr>
+                      <wps:wsp>
+                        <wps:cNvPr id="53" name="frame"/>
+                        <wps:cNvSpPr/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="0" y="0"/>
+                            <a:ext cx="669226" cy="1209989"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:bodyPr/>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="54" name="shape.counting"/>
+                        <wps:cNvSpPr/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="9525" y="71438"/>
+                            <a:ext cx="540000" cy="540000"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="ellipse">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln cap="flat" w="19050">
+                            <a:solidFill>
+                              <a:srgbClr val="1F5FA8"/>
+                            </a:solidFill>
+                            <a:prstDash val="solid"/>
+                            <a:miter lim="800000"/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:bodyPr/>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="55" name="label label"/>
+                        <wps:cNvSpPr txBox="1"/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="49306" y="206468"/>
+                            <a:ext cx="460438" cy="272034"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:txbx>
+                          <w:txbxContent>
+                            <w:p>
+                              <w:pPr>
+                                <w:spacing w:after="0" w:before="0" w:line="423" w:lineRule="exact"/>
+                                <w:jc w:val="center"/>
+                              </w:pPr>
+                              <w:r>
+                                <w:rPr>
+                                  <w:rFonts w:ascii="New Computer Modern" w:cs="New Computer Modern" w:eastAsia="New Computer Modern" w:hAnsi="New Computer Modern"/>
+                                  <w:b w:val="0"/>
+                                  <w:bCs w:val="0"/>
+                                  <w:i w:val="0"/>
+                                  <w:iCs w:val="0"/>
+                                  <w:color w:val="000000"/>
+                                  <w:sz w:val="30"/>
+                                  <w:szCs w:val="30"/>
+                                </w:rPr>
+                                <w:t xml:space="preserve">0</w:t>
+                              </w:r>
+                            </w:p>
+                          </w:txbxContent>
+                        </wps:txbx>
+                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="square">
+                          <a:noAutofit/>
+                        </wps:bodyPr>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="56" name="paragraph text"/>
+                        <wps:cNvSpPr txBox="1"/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="0" y="816225"/>
+                            <a:ext cx="669227" cy="393763"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:txbx>
+                          <w:txbxContent>
+                            <w:p>
+                              <w:pPr>
+                                <w:spacing w:after="0" w:before="0" w:line="544" w:lineRule="exact"/>
+                              </w:pPr>
+                              <w:r>
+                                <w:rPr>
+                                  <w:rFonts w:ascii="New Computer Modern" w:cs="New Computer Modern" w:eastAsia="New Computer Modern" w:hAnsi="New Computer Modern"/>
+                                  <w:b w:val="0"/>
+                                  <w:bCs w:val="0"/>
+                                  <w:i w:val="0"/>
+                                  <w:iCs w:val="0"/>
+                                  <w:color w:val="000000"/>
+                                  <w:sz w:val="30"/>
+                                  <w:szCs w:val="30"/>
+                                </w:rPr>
+                                <w:t xml:space="preserve">Team D</w:t>
+                              </w:r>
+                            </w:p>
+                          </w:txbxContent>
+                        </wps:txbx>
+                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                          <a:noAutofit/>
+                        </wps:bodyPr>
+                      </wps:wsp>
+                    </wpg:wgp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:inline>
+            </w:drawing>
+          </mc:Choice>
+          <mc:Fallback>
+            <w:drawing>
+              <wp:inline distB="0" distL="0" distR="0" distT="0">
+                <wp:extent cx="669226" cy="1209989"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:docPr descr="A score, out of 3. Team D" id="52" name="Picture 52"/>
+                <wp:cNvGraphicFramePr>
+                  <a:graphicFrameLocks noChangeAspect="1"/>
+                </wp:cNvGraphicFramePr>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                    <pic:pic>
+                      <pic:nvPicPr>
+                        <pic:cNvPr descr="A score, out of 3. Team D" id="52" name="Picture 52"/>
+                        <pic:cNvPicPr/>
+                      </pic:nvPicPr>
+                      <pic:blipFill>
+                        <a:blip r:embed="rId21">
+                          <a:extLst>
+                            <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                              <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId22"/>
+                            </a:ext>
+                          </a:extLst>
+                        </a:blip>
+                        <a:stretch>
+                          <a:fillRect/>
+                        </a:stretch>
+                      </pic:blipFill>
+                      <pic:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="669226" cy="1209989"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                      </pic:spPr>
+                    </pic:pic>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:inline>
+            </w:drawing>
+          </mc:Fallback>
+        </mc:AlternateContent>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Then name its unit.</w:t>
+      </w:r>
     </w:p>
     <w:sectPr>
       <w:type w:val="nextPage"/>
@@ -2760,6 +2991,8 @@
   <Relationship Id="rId18" Target="media/image7.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId19" Target="media/image8.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId20" Target="media/image8.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId21" Target="media/image9.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId22" Target="media/image9.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -2994,34 +3227,38 @@
   </w:num>
 </w:numbering>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-39162 bytes, sha256 33902b99ec0efbd491cfe3527566b293ce79df9a0049960cf99980c3fac82cc2
+20342 bytes, sha256 18ecd6e0fb283c7cde69ccafa9958b5efafce63c6346629320b71d9e9dcd3359
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-12859 bytes, sha256 bc4063dc42d768405018287ecc658a6aaf12e6b7eb4d0be90f09c0073acf0ff8
+12859 bytes, sha256 73507aff71ebbad07194c33a9cc9ef45fbb48136658ad90f2d0a304fc9e3092b
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-31536 bytes, sha256 1d916fbe39253d429ca76d7d259bb252594a84c47407f21ca35c6dc37807c8ab
+16362 bytes, sha256 ea7d8051bfb538785d085dfee63f737df6d95055aea483bfebfaa64c61c54e50
 == word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-6275 bytes, sha256 66f16dbd51b713420e70d06728978a8f6e8cff34f2f12de1d9fecdf76b7c0db7
+6279 bytes, sha256 8b0fd6ee6903a7b2167d905135a87663aa5fac9bd99b39d05752c6e77a232f35
 == word/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-7933 bytes, sha256 6a564ceb99db96ff073730ae1b50d094e17fbd4238910dbed547311f7eb1db1b
+3901 bytes, sha256 a424b45d5d8531f5a7e86890fbc9eedac641f514a2b12d8ca79b344887da57d6
 == word/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 3153 bytes, sha256 e3daa3e52ef4bd6ae97ad5275497f725d331ef84fe93858e2e8f1073dbee7d2c
 == word/media/image4.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-7892 bytes, sha256 beb1952d633394a5fa31d5de197193ff5d794efa00598dda422bfb005215ada4
+3865 bytes, sha256 9a14b28ba476395da9c07e74d9713c2b6499796c76fe68d42a994469def6bca6
 == word/media/image4.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 3244 bytes, sha256 1880e274c55c02cd7094fa1c8c9112a82071c41c1255f1039a862ca5f6ac5d8e
 == word/media/image5.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-13837 bytes, sha256 c3d8e3fdaa469cb1a4a158a5556ca5752a0b2fb7c1efee29c00319dc57854474
+5790 bytes, sha256 3ced43ab7eb0d229df0b212566f27e8ed03ed8e2b2ee6881f011b92d7808a9ed
 == word/media/image5.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 1857 bytes, sha256 6ed74447d46df442ab638a0ee13993812f0ad29a0ed4b87a597fd86fc0ac6c11
 == word/media/image6.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-4751 bytes, sha256 94470df87c15b9eb79b5599d76da328c8e7eb295053840ec606a9c9385ff23b4
+2641 bytes, sha256 792fd1374af7d165d0a88b52d15fd55fa9e40fc5f8f389cb1f172d2919f9668b
 == word/media/image6.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 1928 bytes, sha256 26b538e38b12ef0b36328311f16b3ace2f444f0e91c176df872444e67f9a15a3
 == word/media/image7.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-7995 bytes, sha256 0f3e1d51319ea8c40258e29649a77998558ce5d5884033202c0e133acc49c61d
+3931 bytes, sha256 1272a8b32b179985298af2040b4c074fc0e74b8f3eca3e33f8201d34147cadf8
 == word/media/image7.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 3199 bytes, sha256 2ece21d36da4ff7e2b9ce3ff8b7636a2b18713a24fb3ce99ffc3a6d2adb2f25a
 == word/media/image8.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-32635 bytes, sha256 29468bbd131fb26842aa82773ca21e911213ef60d13c244ea04cede03b61f3c3
+16769 bytes, sha256 391452fe17576237cfdcde350cc9b278816f28a40f37266627b7e3de10d886b3
 == word/media/image8.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 6625 bytes, sha256 bb95fe5d8835eebcc707b178f4fd18119afd3f88ca63e66a4b543f869324cba7
+== word/media/image9.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+3833 bytes, sha256 4f4808794722a6ce11783a89d73cc6eba6fb9bf25a13bd1b7dc09a27f0d980d2
+== word/media/image9.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+3163 bytes, sha256 e202e305a07949da8791a9f88bfaf74d54388846b3af0aebc9b3bf46ef93caaf

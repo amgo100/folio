@@ -84,8 +84,17 @@ function addRow(key: string, names: string[] | null, onAdd: (property: string, v
   return row;
 }
 
-/** A rule's declarations, each editable, and a row to add one. */
-function ruleBlock(rule: SheetRule, title: string, onSet: (property: string, value: string | null) => void,
+/**
+ * What names a rule's fields across redraws: what it selects and which of
+ * the rules like it in `among` it is, since an edit above it moves its bytes.
+ */
+function ruleKey(rule: SheetRule, among: readonly SheetRule[]): string {
+  const name = (r: SheetRule) => [r.path, ...r.scopes, r.master ?? "", r.selector].join(":");
+  return `${name(rule)}:${among.filter((r) => name(r) === name(rule)).indexOf(rule)}`;
+}
+
+/** A rule's declarations, each editable, and a row to add one; a package's are only shown. */
+function ruleBlock(rule: SheetRule, among: readonly SheetRule[], title: string, onSet: (property: string, value: string | null) => void,
   onReveal: (() => void) | null, names: string[] | null,
   onAdd: (property: string, value: string) => void = (p, v) => onSet(p, v)): HTMLElement {
   const box = el("div", "rule");
@@ -96,9 +105,10 @@ function ruleBlock(rule: SheetRule, title: string, onSet: (property: string, val
   const where = el("button", "where muted", rule.path);
   where.disabled = !onReveal;
   if (onReveal) where.addEventListener("click", onReveal);
+  if (rule.package) head.append(el("span", "muted", `from ${rule.package}, read-only`));
   head.append(where);
   box.append(head);
-  const key = `${rule.path}:${rule.range.start}`;
+  const key = `${title}:${ruleKey(rule, among)}`;
   rule.declarations.forEach((d, i) => {
     // A property declared again later in the rule: the later one wins and
     // is the one edited; this one is shown as overridden.
@@ -106,6 +116,9 @@ function ruleBlock(rule: SheetRule, title: string, onSet: (property: string, val
     const row = el("label", "decl");
     if (later) {
       row.append(el("span", "muted", d.property), el("s", "muted", d.value));
+    } else if (rule.package) {
+      row.setAttribute("part", "declaration");
+      row.append(el("span", undefined, d.property), el("span", undefined, d.value));
     } else {
       row.setAttribute("part", "declaration");
       row.append(el("span", undefined, d.property),
@@ -113,7 +126,7 @@ function ruleBlock(rule: SheetRule, title: string, onSet: (property: string, val
     }
     box.append(row);
   });
-  box.append(addRow(key, names, onAdd));
+  if (!rule.package) box.append(addRow(key, names, onAdd));
   return box;
 }
 
@@ -135,7 +148,7 @@ export class FolioStyleEditorElement extends PanelElement<StyleEditor> {
     body.append(el("div", "heading", "Rules"));
     if (element.rules.length === 0) body.append(el("div", "empty", "No rule of the project's stylesheets styles it."));
     for (const rule of element.rules) {
-      body.append(ruleBlock(rule, rule.selector, (p, v) => void model.setProperty(rule, p, v), () => model.reveal(rule), null));
+      body.append(ruleBlock(rule, element.rules, rule.selector, (p, v) => void model.setProperty(rule, p, v), () => model.reveal(rule), null));
     }
     const fresh = element.suggestions.filter((s): s is Extract<RuleRef, { selector: string }> =>
       "selector" in s && !element.rules.some((r) => r.selector === s.selector && r.scopes.length === 0));
@@ -148,19 +161,20 @@ export class FolioStyleEditorElement extends PanelElement<StyleEditor> {
       body.append(box);
     }
 
+    const forShown = model.forShown();
     const mode = el("div", "mode");
     mode.setAttribute("part", "formatting");
     if (model.localFormatting) {
       mode.append(el("div", "heading", "Local formatting"),
         el("div", "muted", "Tracked overrides on this element only."));
-      mode.append(addRow("local", null, (p, v) => void model.format(p, v)));
+      mode.append(addRow("local", null, (p, v) => void forShown(() => model.format(p, v))));
       const promote = el("button", undefined, "Move its overrides to an id rule");
-      promote.addEventListener("click", () => void model.promote({ kind: "id" }));
+      promote.addEventListener("click", () => void forShown(() => model.promote({ kind: "id" })));
       mode.append(promote);
     } else if (model.idRule) {
       mode.append(el("div", "heading", "This element only"),
         el("div", "muted", "Strict mode: writes its id rule in the overrides sheet."));
-      mode.append(addRow("id", null, (p, v) => void model.format(p, v)));
+      mode.append(addRow("id", null, (p, v) => void forShown(() => model.format(p, v))));
     } else if (model.classesOnly) {
       mode.append(el("div", "heading", "New class"),
         el("div", "muted", "Strict mode: formatting is possible only by creating or editing classes."));
@@ -170,7 +184,7 @@ export class FolioStyleEditorElement extends PanelElement<StyleEditor> {
       cls.placeholder = "class";
       cls.setAttribute("aria-label", "Class name");
       row.append(cls);
-      mode.append(row, addRow("class", null, (p, v) => void model.addClass(cls.value.trim(), p, v)));
+      mode.append(row, addRow("class", null, (p, v) => void forShown(() => model.addClass(cls.value.trim(), p, v))));
     }
     body.append(mode);
   }
@@ -189,13 +203,15 @@ export class FolioMasterEditorElement extends PanelElement<MasterEditor> {
       return;
     }
     let group = "";
-    for (const entry of model.entries()) {
+    const entries = model.entries();
+    const all = entries.flatMap((e) => e.rules);
+    for (const entry of entries) {
       const kind = entry.target.kind === "page" ? "Page masters" : entry.target.kind === "slide" ? "Slide masters" : "Slide layouts";
       if (kind !== group) {
         body.append(el("div", "heading", kind));
         group = kind;
       }
-      body.append(this.entry(model, entry, entry.target.kind === "page" ? masters.pageProperties : masters.slideProperties));
+      body.append(this.entry(model, entry, all, entry.target.kind === "page" ? masters.pageProperties : masters.slideProperties));
     }
     body.append(el("div", "heading", "New page master"));
     const row = el("div", "add");
@@ -212,21 +228,24 @@ export class FolioMasterEditorElement extends PanelElement<MasterEditor> {
     row.append(name, size, add);
     body.append(row);
   }
-  private entry(model: MasterEditor, entry: MasterEntry, names: string[]): HTMLElement {
+  private entry(model: MasterEditor, entry: MasterEntry, all: readonly SheetRule[], names: string[]): HTMLElement {
     const set = (p: string, v: string | null) => void model.setProperty(entry.target, p, v);
-    if (entry.rules.length === 0) {
+    const fresh = () => {
       const box = el("div", "rule");
       box.setAttribute("part", "rule");
       box.append(el("code", undefined, entry.title), addRow(`master:${entry.title}`, names, set));
       return box;
-    }
+    };
+    if (entry.rules.length === 0) return fresh();
     // A declaration is edited in its own rule; a new one goes where the
     // master's properties win, its last rule.
     const box = el("div");
     for (const rule of entry.rules) {
-      box.append(ruleBlock(rule, entry.title, (p, v) => void model.setRuleProperty(rule, p, v), null, names,
+      box.append(ruleBlock(rule, all, entry.title, (p, v) => void model.setRuleProperty(rule, p, v), null, names,
         (p, v) => set(p, v)));
     }
+    // A page master that only packages style takes the project's own rule.
+    if (!entry.readOnly && entry.rules.every((r) => !!r.package)) box.append(fresh());
     return box;
   }
 }

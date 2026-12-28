@@ -28,7 +28,8 @@ use folio_component::{Abs, Em, Location as Location2, Name, QualifiedName, Ratio
 use folio_core::eval::{self, Content, Element, Length};
 use folio_core::resolve::Target as ResolveTarget;
 use folio_core::style::{
-    AttrTest, Combinator, Compound, NodeName, NodeView, Position, Pseudo, Selector, Subject,
+    AttrTest, CellPlace, Combinator, Compound, NodeName, NodeView, Position, Pseudo, Selector,
+    Subject,
 };
 use folio_syntax::DiagSpan;
 use folio_syntax::ast::{self, AstNode, StyleItem};
@@ -44,9 +45,10 @@ pub struct Query {
     selectors: Vec<Selector>,
     /// How many previous siblings a selector looks back through (`+`).
     prev: usize,
-    /// Whether a selector tests a cell's column (`:nth-col(n)`): only then
+    /// Whether a selector tests a cell's place (`:nth-col(n)`, `:nth-row(n)`,
+    /// `:header`): only then
     /// are the build's grids placed for it (#644).
-    columns: bool,
+    places: bool,
 }
 
 /// Why a query's text is not a query: an error in the command line, not
@@ -162,10 +164,10 @@ impl Query {
         }
         Ok(Self {
             text: text.trim().into(),
-            columns: selectors.iter().any(|s| {
+            places: selectors.iter().any(|s| {
                 s.steps
                     .iter()
-                    .any(|(_, c)| c.pseudos.iter().any(|p| matches!(p, Pseudo::NthCol(_))))
+                    .any(|(_, c)| c.pseudos.iter().any(tests_place))
             }),
             selectors,
             prev,
@@ -329,15 +331,26 @@ impl Compiler<'_> {
                     QueryError::new("`:has(..)` names a child, such as `:has(answer)`")
                 })?;
                 let inner = self.compound(inner)?;
-                if !inner.pseudos.is_empty() {
+                // As the style stage allows (D-1342-1).
+                let plain = |p: &Pseudo| matches!(p, Pseudo::Not(n) if n.pseudos.is_empty());
+                if !inner.pseudos.iter().all(plain) {
                     return Err(QueryError::new(
-                        "the child in `:has(..)` cannot have pseudo-classes",
+                        "the child in `:has(..)` cannot have pseudo-classes, but for \
+                         `:not(..)` without any",
                     ));
                 }
                 Pseudo::Has(Box::new(inner))
             }
-            // A cell's column, as the style stage places it (#644).
+            "not" => {
+                let inner = pseudo.negated().ok_or_else(|| {
+                    QueryError::new("`:not(..)` names what to leave out, such as `:not(.hard)`")
+                })?;
+                Pseudo::Not(Box::new(self.compound(inner)?))
+            }
+            // A cell's place, as the style stage finds it (#644).
             "nth-col" => Pseudo::NthCol(position()?),
+            "nth-row" => Pseudo::NthRow(position()?),
+            "header" => Pseudo::Header,
             "step" => {
                 return Err(QueryError::new(
                     "`:step(..)` belongs to slides, which a query does not step through",
@@ -346,10 +359,19 @@ impl Compiler<'_> {
             other => {
                 return Err(
                     QueryError::new(eco_format!("unknown pseudo-class `:{other}`"))
-                        .hint("a query takes `:first`, `:last`, `:nth(n)` and `:has(..)`"),
+                        .hint("a query takes `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:nth-row(n)`, `:header`, `:has(..)` and `:not(..)`"),
                 );
             }
         })
+    }
+}
+
+/// Whether a pseudo-class tests a cell's place, in a `:not` too.
+fn tests_place(pseudo: &Pseudo) -> bool {
+    match pseudo {
+        Pseudo::NthCol(_) | Pseudo::NthRow(_) | Pseudo::Header => true,
+        Pseudo::Not(inner) => inner.pseudos.iter().any(tests_place),
+        _ => false,
     }
 }
 
@@ -510,10 +532,18 @@ pub(crate) fn run_in(world: &World, build: &BuildKey, query: &Query) -> Queried 
             let shown_root = folio_core::pipeline::selected_root(db, key)?;
             let mut shown = HashMap::new();
             collect_shown(Child::Element(shown_root), &mut shown);
-            // The columns the style stage placed the build's grid blocks
-            // in, which `:nth-col(n)` tests.
-            let columns = if query.columns {
-                folio_core::style::cell_columns(db, key)
+            let mut copies: HashMap<_, Vec<_>> = HashMap::new();
+            let mut order = HashMap::new();
+            if let Some(selected) = folio_core::pipeline::select(db, key) {
+                for (i, &(written, copy)) in selected.copies.iter().enumerate() {
+                    order.insert(copy, i);
+                    copies.entry(written).or_default().push(copy);
+                }
+            }
+            // Where the style stage placed the build's grid blocks, which
+            // `:nth-col(n)`, `:nth-row(n)` and `:header` test.
+            let places = if query.places {
+                folio_core::style::cell_places(db, key)
                     .iter()
                     .copied()
                     .collect()
@@ -526,7 +556,8 @@ pub(crate) fn run_in(world: &World, build: &BuildKey, query: &Query) -> Queried 
                 query,
                 resolution: &resolved.resolution,
                 shown,
-                columns,
+                copies,
+                places,
                 out: Vec::new(),
                 depths: Vec::new(),
                 instances: Vec::new(),
@@ -542,12 +573,20 @@ pub(crate) fn run_in(world: &World, build: &BuildKey, query: &Query) -> Queried 
             let root = Child::Element(drawn.as_deref().unwrap_or(&full.root));
             let view = walk.view(&[root], 0);
             walk.visit(root, &mut vec![view]);
-            Some((
-                walk.out,
-                walk.depths,
-                walk.instances,
-                walk.too_large.into_inner(),
-            ))
+            let mut found: Vec<_> = walk
+                .out
+                .into_iter()
+                .zip(walk.depths)
+                .zip(walk.instances)
+                .collect();
+            // The elements of a collection come entry by entry.
+            for run in
+                found.chunk_by_mut(|(_, a), (_, b)| order.contains_key(a) && order.contains_key(b))
+            {
+                run.sort_by_key(|(_, instance)| order.get(instance).copied());
+            }
+            let ((out, depths), instances): ((Vec<_>, Vec<_>), Vec<_>) = found.into_iter().unzip();
+            Some((out, depths, instances, walk.too_large.into_inner()))
         });
         let mut depths = Vec::new();
         let mut instances = Vec::new();
@@ -666,6 +705,10 @@ const SCRIPT_NUMBER: &str = "script-number";
 /// the document model gives it for its own use (D-1328-1).
 const LIST_ENTRY: &str = "list-entry";
 
+/// The field that names the collection a cell printed by a `#collected` is
+/// in, for the document model's own use too (D-1335-1).
+const COLLECTED_ROW: &str = "collected-row";
+
 /// The element a date a script shows in markup is (#716).
 const SCRIPT_DATE: &str = "script-date";
 
@@ -678,9 +721,12 @@ struct Walk<'a> {
     resolution: &'a folio_core::resolve::Resolution,
     /// The elements the build shows, after Select, by location.
     shown: HashMap<Location2, &'a Element>,
-    /// The column each block of a grid starts in, as the style stage
-    /// placed it, by location: what `:nth-col(n)` tests (#644).
-    columns: HashMap<Location2, u32>,
+    /// The copies printed of each element in the body of a `#collected`,
+    /// one for each entry (SPEC §6.2).
+    copies: HashMap<Location2, Vec<Location2>>,
+    /// Where each block of a grid starts, as the style stage placed it, by
+    /// location: what `:nth-col(n)`, `:nth-row(n)` and `:header` test (#644).
+    places: HashMap<Location2, CellPlace>,
     out: Vec<Match>,
     /// How many matches the tree holds each of `out` in.
     depths: Vec<usize>,
@@ -737,23 +783,34 @@ impl Walk<'_> {
         let mut matched = false;
         if let Child::Element(element) = node {
             let views: Vec<&NodeView> = chain.iter().rev().collect();
-            if self.query.matches(&views)
-                && let Some(shown) = self.shown.get(&element.location)
-            {
-                // A component's computed fields are computed from the
-                // documents as written, as templates read them (D-477-1,
-                // D-794-1).
-                let names = self.computed_names(element);
-                let computed = folio_core::aggregate::computed_fields(
-                    self.world.db(),
-                    self.build,
-                    element,
-                    &names,
-                );
-                self.out.push(self.matched(shown, &computed));
-                self.depths.push(self.within);
-                self.instances.push(element.location);
-                matched = true;
+            if self.query.matches(&views) {
+                let own = std::slice::from_ref(&element.location);
+                let printed = match self.copies.get(&element.location) {
+                    Some(copies) if !self.shown.contains_key(&element.location) => &copies[..],
+                    _ => own,
+                };
+                let printed: Vec<_> = printed
+                    .iter()
+                    .filter_map(|&location| Some((location, *self.shown.get(&location)?)))
+                    .collect();
+                if !printed.is_empty() {
+                    // A component's computed fields are computed from the
+                    // documents as written, as templates read them (D-477-1,
+                    // D-794-1).
+                    let names = self.computed_names(element);
+                    let computed = folio_core::aggregate::computed_fields(
+                        self.world.db(),
+                        self.build,
+                        element,
+                        &names,
+                    );
+                    for (location, shown) in printed {
+                        self.out.push(self.matched(shown, &computed));
+                        self.depths.push(self.within);
+                        self.instances.push(location);
+                    }
+                    matched = true;
+                }
             }
         }
         self.within += usize::from(matched);
@@ -793,11 +850,12 @@ impl Walk<'_> {
                 first: i == body.start,
                 last: i + 1 == body.end,
                 index: u32::try_from(i - body.start + 1).unwrap_or(u32::MAX),
-                column: match siblings[i] {
+                cell: match siblings[i] {
                     Child::Element(element) => {
-                        self.columns.get(&element.location).copied().unwrap_or(0)
+                        let place = self.places.get(&element.location);
+                        place.copied().unwrap_or_default()
                     }
-                    Child::Part(..) => 0,
+                    Child::Part(..) => CellPlace::default(),
                 },
                 ..Position::default()
             };
@@ -865,7 +923,7 @@ impl Walk<'_> {
             .map(|(key, value)| (key.clone(), value))
             .chain(computed)
             .filter(|(key, value)| {
-                !matches!(key.as_str(), "body" | "class" | LIST_ENTRY)
+                !matches!(key.as_str(), "body" | "class" | LIST_ENTRY | COLLECTED_ROW)
                     && !eval::is_core_field(key)
                     && **value != eval::Value::None
             })
@@ -942,7 +1000,7 @@ impl Walk<'_> {
     }
 
     fn write_text(&self, content: &Content, out: &mut String) {
-        for node in content.nodes() {
+        for node in eval::read_nodes(content.nodes()) {
             match node {
                 eval::Node::Text { text, .. } => out.push_str(text),
                 eval::Node::Space(_) | eval::Node::Linebreak(_) | eval::Node::Parbreak(_) => {

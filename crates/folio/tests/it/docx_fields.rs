@@ -7,6 +7,8 @@ use std::io::{Cursor, Read};
 
 use folio::{Name, Target, World};
 
+use super::support;
+
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                         lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                         [variants.exam]\ntargets = [\"docx\"]\n\n\
@@ -20,10 +22,10 @@ const STYLES: &str = "heading { numbering: \"1\"; }\n\
                       @variant markscheme { .scheme { display: auto; } }\n";
 
 fn world(text: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("styles/main.fsty", STYLES).unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::match_pdf_world(
+        MANIFEST,
+        &[("styles/main.fsty", STYLES), ("main.fol", text)],
+    )
 }
 
 /// The document, settings and styles parts of a variant's file.
@@ -271,12 +273,13 @@ fn a_document_without_references_updates_no_fields() {
 }
 
 fn world_with(styles: &str, text: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world
-        .set_source("styles/main.fsty", &format!("{STYLES}{styles}"))
-        .unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
+    support::match_pdf_world(
+        MANIFEST,
+        &[
+            ("styles/main.fsty", &format!("{STYLES}{styles}")),
+            ("main.fol", text),
+        ],
+    )
 }
 
 #[test]
@@ -419,13 +422,7 @@ fn a_labelled_footnote_shows_its_mark_once() {
     let variant = Name::new("markscheme").unwrap();
     let compiled = folio::compile(&world, Target::Docx, Some(&variant)).unwrap();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut notes = String::new();
-    archive
-        .by_name("word/footnotes.xml")
-        .unwrap()
-        .read_to_string(&mut notes)
-        .unwrap();
+    let notes = support::read_part(&bytes, "word/footnotes.xml");
     let shown = text(&notes);
     assert!(shown.contains("See the table."), "{shown}");
     assert!(

@@ -69,17 +69,15 @@ pub fn suggest(lang: &str, word: &str) -> Vec<String> {
 }
 
 /// The operations of a transaction that replaces a misspelling's bytes
-/// (`start..end`) with `suggestion`: the bytes removed, then the
-/// suggestion inserted as plain text, escaped where markup would read it,
-/// as `Editor.transact` takes them. They hold no path: the host runs them
+/// (`start..end`) with `suggestion` as plain text, escaped where markup
+/// would read it, as `Editor.transact` takes them. They hold no path: the host runs them
 /// on the misspelling's file, which [`Host::correction`] checks.
 pub fn correction(start: usize, end: usize, suggestion: &str) -> HostResult<serde_json::Value> {
     if end < start {
         return Err(HostError("a misspelling ends before it starts".into()));
     }
     Ok(serde_json::json!([
-        { "op": "editSource", "range": { "start": start, "end": end }, "text": "" },
-        { "op": "insertText", "at": start, "text": suggestion },
+        { "op": "replaceText", "range": { "start": start, "end": end }, "text": suggestion },
     ]))
 }
 

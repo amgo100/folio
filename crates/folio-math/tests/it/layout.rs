@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use folio_component::{Abs, Color, FontId, FragmentItem, Paint};
-use folio_math::layout::{MathFont, MathOptions, inline_chunks, layout_display, layout_inline};
+use folio_math::layout::{
+    MathFont, MathOptions, VectorStyle, inline_chunks, layout_display, layout_inline,
+};
 use folio_math::tex;
 use folio_syntax::Span;
 
@@ -23,13 +25,35 @@ fn options(font: MathFont) -> MathOptions {
         size: Abs::pt(10.0),
         fill: Paint::Solid(Color::BLACK),
         leading: Abs::pt(5.0),
-        vector: folio_math::layout::VectorStyle::default(),
+        vector: VectorStyle::default(),
         number: folio_math::NumberFormat::POINT,
+        display_style: false,
+        limits_beside: false,
+        bold: false,
     }
 }
 
 fn formula(src: &str) -> folio_math::Formula {
     tex::parse(src, Span::detached(), 64).unwrap()
+}
+
+/// An accent the font lacks is recorded as any sign it lacks is, so that a
+/// warning names it and a bold face that lacks it is not used (#2056).
+#[test]
+fn an_accent_the_font_lacks_is_missing() {
+    let missing = |file: &str| {
+        let formula = formula(r"\vec{F}");
+        let options = MathOptions {
+            vector: VectorStyle::Arrow,
+            ..options(font(file))
+        };
+        let laid = layout_inline(&formula, &options, &|_| {
+            folio_component::SourceRef::DETACHED
+        });
+        laid.missing.iter().any(|glyph| glyph.text == "\u{20d7}")
+    };
+    assert!(!missing("NewCMMath-Regular.otf"));
+    assert!(missing("SourceSerif4-Regular.otf"));
 }
 
 #[test]
@@ -47,6 +71,36 @@ fn inline_formulas_break_after_relations_and_operators() {
         );
         assert!(chunk.width > Abs::zero());
     }
+}
+
+#[test]
+fn inline_formulas_in_display_style_are_set_as_displays_and_break_alike() {
+    let text = options(font("NewCMMath-Regular.otf"));
+    let display = MathOptions {
+        display_style: true,
+        limits_beside: false,
+        ..text.clone()
+    };
+    let f = formula(r"x = \frac{a}{b} + \sum_{i=1}^n x_i");
+    let source = |_| folio_component::SourceRef::DETACHED;
+    let small = layout_inline(&f, &text, &source);
+    let large = layout_inline(&f, &display, &source);
+    assert_eq!(large.chunks.len(), inline_chunks(&f));
+    let breaks = |m: &folio_math::layout::InlineMath| -> Vec<_> {
+        m.chunks.iter().map(|c| c.after).collect()
+    };
+    assert_eq!(breaks(&small), breaks(&large));
+    // The fraction and the sum with its limits are taller.
+    let height =
+        |m: &folio_math::layout::InlineMath, i: usize| m.chunks[i].ascent + m.chunks[i].descent;
+    assert_eq!(height(&small, 0), height(&large, 0));
+    assert!(height(&large, 1) > height(&small, 1));
+    assert!(height(&large, 2) > height(&small, 2));
+    // As tall as the same formula as a display.
+    let whole = layout_display(&f, &text, &source);
+    let ascent = large.chunks.iter().map(|c| c.ascent).max().unwrap();
+    let descent = large.chunks.iter().map(|c| c.descent).max().unwrap();
+    assert!((ascent + descent - whole.height).to_pt().abs() < 1e-6);
 }
 
 #[test]
@@ -325,6 +379,119 @@ fn a_script_keeps_the_space_before_quoted_text() {
     assert!(gap(r"\text{m}^2 x", "𝑥") > word);
     // Text with pre-scripts is not spaced from what comes before it.
     assert!(gap(r"3 {}^{1}_{0}\text{n}", "1") < word);
+}
+
+/// A space typed at an end of quoted text is the gap there, in place of the
+/// one layout sets, and is kept where layout sets none, as TeX keeps it
+/// (D-2023-1, #2023).
+#[test]
+fn a_space_typed_in_quoted_text_is_the_gap() {
+    // Where each run starts and ends, by its letters.
+    let places = |src: &str| -> Vec<(String, i64, i64)> {
+        display_runs(src)
+            .into_iter()
+            .map(|r| {
+                let at = |x: f64| (x * 100.0).round() as i64;
+                (r.0.trim().to_owned(), at(r.1), at(r.2))
+            })
+            .collect()
+    };
+    // The same single gap with no space typed, with one and with several.
+    let same = |plain: &str, typed: &[&str]| {
+        let plain_places = places(plain);
+        for typed in typed {
+            assert_eq!(places(typed), plain_places, "{typed} beside {plain}");
+        }
+    };
+    same(
+        r"a \text{if} b",
+        &[
+            r"a \text{ if } b",
+            r"a \text{  if   } b",
+            r"a \text{if } b",
+            r"a \text{~if~} b",
+        ],
+    );
+    same(
+        r"\text{a}\text{b}",
+        &[
+            r"\text{a }\text{b}",
+            r"\text{a }\text{ b}",
+            r"\text{a} \text{ } \text{b}",
+        ],
+    );
+    same(r"9 \text{m}^2 s", &[r"9 \text{ m}^2 s"]);
+    same(r"x_{a \text{if} b}", &[r"x_{a \text{ if } b}"]);
+    // An alignment point keeps its place.
+    same(
+        r"a & \text{if} b \\ c & d",
+        &[
+            r"a & \text{ if } b \\ c & d",
+            r"a \text{ } & \text{if} b \\ c & d",
+        ],
+    );
+    same(
+        r"\begin{cases} x & \text{if} y \\ 0 & z \end{cases}",
+        &[r"\begin{cases} x & \text{ if } y \\ 0 & z \end{cases}"],
+    );
+
+    let gap = |src: &str, i: usize| {
+        let runs = display_runs(src);
+        ((runs[i + 1].1 - runs[i].2) * 100.0).round() / 100.0
+    };
+    // It stands in place of the space of a relation and of punctuation too.
+    let word = gap(r"a \text{b}", 0);
+    assert_eq!(gap(r"= \text{ b}", 0), word);
+    assert_eq!(gap(r"= \textbf{ b}", 0), word);
+    assert_eq!(gap(r", \text{ b}", 0), word);
+    // Kept where layout sets none: before punctuation and beside brackets.
+    assert_eq!(gap(r"\text{b} ,", 0), 0.0);
+    assert_eq!(gap(r"\text{b } ,", 0), word);
+    assert_eq!(gap(r"(\text{ b})", 0), word);
+    assert_eq!(gap(r"(\text{b })", 1), word);
+
+    // At the start and the end of a line.
+    let opts = options(font("NewCMMath-Regular.otf"));
+    let width = |src: &str| {
+        let laid = layout_inline(&formula(src), &opts, &|_| {
+            folio_component::SourceRef::DETACHED
+        });
+        laid.chunks[0].width.to_pt()
+    };
+    let bare = width(r"\text{if}");
+    assert!((width(r"\text{ if}") - bare - word).abs() < 0.01);
+    assert!((width(r"\text{ if }") - bare - 2.0 * word).abs() < 0.01);
+    assert!((width(r"\text{ }") - word).abs() < 0.01);
+    // A line that breaks after a relation drops it.
+    let laid = layout_inline(&formula(r"a = \text{ b}"), &opts, &|_| {
+        folio_component::SourceRef::DETACHED
+    });
+    let space = laid.chunks[0].after.as_ref().unwrap().space.to_pt();
+    assert!((space - word).abs() < 0.01, "{space}");
+}
+
+/// Texts of nothing but spaces are no items of their own, so a break after
+/// them still finds its relation's or operator's space (#2036).
+#[test]
+fn blank_texts_before_a_relation_keep_the_space_at_its_break() {
+    let opts = options(font("NewCMMath-Regular.otf"));
+    let spaces = |src: &str| -> Vec<Option<Abs>> {
+        let laid = layout_inline(&formula(src), &opts, &|_| {
+            folio_component::SourceRef::DETACHED
+        });
+        assert_eq!(laid.chunks.len(), inline_chunks(&formula(src)), "{src}");
+        let after = |c: &folio_math::layout::Chunk| c.after.as_ref().map(|b| b.space);
+        laid.chunks.iter().map(after).collect()
+    };
+    let plain = spaces("x = y + z");
+    assert_eq!(plain.len(), 3);
+    for src in [
+        r"x\text{ } = y + z",
+        r"x\text{ }\text{ } = y + z",
+        r"\text{ }x\text{ }\text{ }\text{ } = y\text{ } + z\text{ }",
+    ] {
+        assert_eq!(spaces(src), plain, "{src}");
+    }
 }
 
 #[test]

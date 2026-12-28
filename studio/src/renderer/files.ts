@@ -5,6 +5,8 @@
 // store; new sources and stylesheets made, and images and data files
 // imported as Studio already brings them in.
 
+import { PressGate } from "@folio/panels";
+
 /** What the Files tab calls of the window's core. */
 export interface FilesCalls {
   filePaths(): Promise<string[]>;
@@ -24,6 +26,11 @@ export interface FilesHost {
   /** Asks to confirm a step. */
   confirm(question: string): Promise<boolean>;
   status(text: string): void;
+  /**
+   * Called once a step is done: gives how to say so later, when the window
+   * has followed it. Then nothing is said if a newer message came first.
+   */
+  statusLater(): (text: string) => void;
   onError(error: unknown): void;
   /**
    * A file is about to be renamed or deleted here (`on`), so that the
@@ -60,6 +67,7 @@ export class FilesView {
   private entry: string | null = null;
   private asking: Promise<void> | null = null;
   private again = false;
+  private readonly press: PressGate;
   private readonly calls: FilesCalls;
   private readonly host: FilesHost;
 
@@ -90,6 +98,7 @@ export class FilesView {
     this.list.setAttribute("role", "tree");
     this.list.setAttribute("aria-label", "Project files");
     container.replaceChildren(actions, this.list);
+    this.press = new PressGate(this.list);
     this.list.addEventListener("click", (e) => {
       const path = this.pathOf(e.target);
       if (path !== null) void this.open(path);
@@ -132,9 +141,19 @@ export class FilesView {
     this.render();
   }
 
+  /** Makes the list again, once a file pressed in it has had its click (#1880). */
   private render(): void {
+    this.press.run(() => this.draw());
+  }
+
+  private draw(): void {
     const groups = GROUPS.map((group) => [group, this.paths.filter((p) => groupOf(p) === group)] as const)
       .filter(([, paths]) => paths.length > 0);
+    // The focus stays on its file when the items are made again, wherever a
+    // key, a click or something else put it.
+    const active = this.pathOf(document.activeElement);
+    const hadFocus = active !== null && this.list.contains(document.activeElement);
+    if (hadFocus) this.focused = this.items().findIndex((i) => i.dataset.path === active);
     const focusedPath = this.items()[this.focused]?.dataset.path;
     const nodes: HTMLElement[] = [];
     for (const [group, paths] of groups) {
@@ -172,6 +191,7 @@ export class FilesView {
     const kept = focusedPath ? items.findIndex((i) => i.dataset.path === focusedPath) : -1;
     this.focused = kept >= 0 ? kept : Math.min(this.focused, Math.max(0, items.length - 1));
     items.forEach((item, i) => { item.tabIndex = i === this.focused ? 0 : -1; });
+    if (hadFocus) items[this.focused]?.focus();
   }
 
   /** The files' items, in order; the group heads are not focusable. */
@@ -227,8 +247,9 @@ export class FilesView {
     if (name === null) return;
     const path = name.endsWith(`.${ext}`) ? name : `${name}.${ext}`;
     const made = await this.calls.newFile(path, "");
+    const done = this.host.statusLater();
     await this.refresh();
-    this.host.status(ext === "fol"
+    done(ext === "fol"
       ? `Made ${made}: include it from another file to build it.`
       : `Made ${made}: list it under styles in Project Settings to use it.`);
     await this.host.open(made);
@@ -244,26 +265,30 @@ export class FilesView {
     if (to === null || to.trim() === path) return;
     this.host.moving(path, true);
     let made: string;
+    let done: (text: string) => void;
     try {
       made = await this.calls.renameFile(path, to);
+      done = this.host.statusLater();
       await this.host.moved(path, made);
       await this.refresh();
     } finally {
       this.host.moving(path, false);
     }
-    this.host.status(`Renamed ${path} to ${made}. What names it by its old path is not changed.`);
+    done(`Renamed ${path} to ${made}. What names it by its old path is not changed.`);
   }
 
   private async remove(path: string): Promise<void> {
     if (!await this.host.confirm(`Delete ${path}? What names it will no longer find it.`)) return;
     this.host.moving(path, true);
+    let done: (text: string) => void;
     try {
       await this.calls.deleteFile(path);
+      done = this.host.statusLater();
       await this.host.moved(path, null);
       await this.refresh();
     } finally {
       this.host.moving(path, false);
     }
-    this.host.status(`Deleted ${path}.`);
+    done(`Deleted ${path}.`);
   }
 }

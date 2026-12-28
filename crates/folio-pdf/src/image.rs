@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use ecow::{EcoString, eco_format};
 use folio_component::{Image, ImageFormat, Orientation};
+use folio_render::{Rgba, gif_frame};
 use krilla::Data;
 use krilla::geom::{Size, Transform};
 use krilla::image::Image as KImage;
@@ -16,6 +17,7 @@ use krilla::pdf::{Pdf, PdfDocument};
 use krilla::surface::Surface;
 use krilla_svg::{SurfaceExt, SvgSettings};
 
+use crate::Standard;
 use crate::svg_fonts::SvgFonts;
 
 /// An image as krilla draws it.
@@ -50,11 +52,12 @@ fn data(image: &Image) -> Data {
 }
 
 /// The image ready to draw, or why it cannot be: a file broken in a way
-/// that reading its size did not show. `embed` says whether a PDF figure
-/// may be embedded as it is; else it is converted to vector paths. A PDF
-/// figure of a version newer than the output's (PDF 1.7) is converted too,
-/// with a warning, the second value (SPEC §11.1).
-pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared {
+/// that reading its size did not show. A PDF figure is embedded as it is
+/// in a file written for the standard `embed`, and converted to vector
+/// paths where that is `None`. One of a version newer than the file's, as
+/// PDF 2.0 is than the PDF 1.7 of PDF/UA-1, is converted too, with
+/// a warning, the second value (SPEC §11.1).
+pub(crate) fn prepare(image: &Image, embed: Option<Standard>, fonts: &SvgFonts) -> Prepared {
     let broken = |why: &dyn std::fmt::Display| -> EcoString {
         eco_format!(
             "this {} image cannot be drawn: {why}",
@@ -84,15 +87,24 @@ pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared 
             .map(|d| (d, None))
             .map_err(|e| broken(&e));
     }
-    let pdf = Pdf::new(Arc::new(Shared(image.bytes().clone())))
+    // Within the limits `folio_core::image::read_image` read it in: an
+    // embedded page also brings objects that reading it did not need.
+    let pdf = Pdf::new_limited(Arc::new(Shared(image.bytes().clone())))
         .map_err(|e| broken(&format_args!("{e:?}")))?;
     let pdf = Arc::new(pdf);
-    let newer = pdf.version() > hayro_svg::hayro_syntax::PdfVersion::Pdf17;
-    if embed && !newer {
+    let newer =
+        embed == Some(Standard::Ua1) && pdf.version() > hayro_svg::hayro_syntax::PdfVersion::Pdf17;
+    if embed.is_some() && !newer {
         settle(&pdf);
+        if pdf.limit_reached().is_some() {
+            return Err(broken(&"it takes more to read than Folio does"));
+        }
+        // The embedding reads the same again, and would leave out what it
+        // could not read without saying so.
+        pdf.lift_limits();
         return Ok((Drawable::Pdf(PdfDocument::new(pdf)), None));
     }
-    let note = (embed && newer).then(|| {
+    let note = newer.then(|| {
         EcoString::from(
             "this PDF image is of a newer PDF version than the output (1.7), \
              so it is converted to vector paths and its text to outlines",
@@ -212,9 +224,13 @@ fn settle(pdf: &Pdf) {
 }
 
 /// An SVG drawing parsed, with its text set in `fonts` (see
-/// [`SvgFonts`]): text no face can set is not drawn.
-fn svg(bytes: &[u8], fonts: &SvgFonts) -> Result<Drawable, usvg::Error> {
-    let tree = usvg::Tree::from_data(bytes, &fonts.options())?;
+/// [`SvgFonts`]): text no face can set is not drawn. The core has checked
+/// the work its filters take without text.
+fn svg(bytes: &[u8], fonts: &SvgFonts) -> Result<Drawable, String> {
+    let tree = usvg::Tree::from_data(bytes, &fonts.options()).map_err(|e| e.to_string())?;
+    if !resvg::TreeFilterWork::fits(&tree) {
+        return Err(resvg::TOO_MUCH_WORK.into());
+    }
     Ok(Drawable::Svg(Arc::new(tree)))
 }
 
@@ -249,10 +265,6 @@ pub(crate) fn draw(surface: &mut Surface<'_>, drawable: &Drawable, x: f32, y: f3
     }
     surface.pop();
 }
-
-/// The most pixels a GIF is decoded with, as `folio_render` and the core
-/// decode it (`folio_core::image::MAX_PIXELS`).
-const MAX_GIF_PIXELS: u64 = 8_192 * 8_192;
 
 /// A GIF's first frame on a canvas the size of the GIF's screen, for
 /// krilla: its colours and, unless every pixel is opaque, its alpha, as
@@ -293,59 +305,19 @@ impl krilla::image::CustomImage for GifCanvas {
     }
 }
 
-/// A GIF's first frame placed at its offset on a transparent canvas the
-/// size of the GIF's screen, as `folio_render` draws it (#775), or why it
-/// cannot be decoded within [`MAX_GIF_PIXELS`].
+/// A GIF's first frame as page images show it ([`gif_frame`], #775), for
+/// krilla, or why it cannot be decoded.
 pub(crate) fn gif_canvas(bytes: &[u8]) -> Result<GifCanvas, String> {
-    let mut options = gif::DecodeOptions::new();
-    options.set_color_output(gif::ColorOutput::RGBA);
-    options.set_memory_limit(gif::MemoryLimit::Bytes(
-        std::num::NonZeroU64::new(MAX_GIF_PIXELS * 4).expect("not zero"),
-    ));
-    let mut decoder = options
-        .read_info(std::io::Cursor::new(bytes))
-        .map_err(|e| e.to_string())?;
-    let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
-    if width == 0 || height == 0 {
-        return Err("its screen has no pixels".into());
-    }
-    if u64::from(width) * u64::from(height) > MAX_GIF_PIXELS {
-        return Err(format!(
-            "its screen of {width} × {height} pixels is larger than Folio draws"
-        ));
-    }
-    let frame = decoder
-        .read_next_frame()
-        .map_err(|e| e.to_string())?
-        .ok_or("it has no frames")?;
-    let (w, h) = (width as usize, height as usize);
-    let mut canvas = vec![0; w * h * 4];
-    let (fw, fh) = (usize::from(frame.width), usize::from(frame.height));
-    let (left, top) = (usize::from(frame.left), usize::from(frame.top));
-    for row in 0..fh {
-        let y = top + row;
-        if y >= h {
-            break;
-        }
-        for col in 0..fw {
-            let x = left + col;
-            if x >= w {
-                break;
-            }
-            let from = (row * fw + col) * 4;
-            let to = (y * w + x) * 4;
-            if let (Some(src), Some(dst)) =
-                (frame.buffer.get(from..from + 4), canvas.get_mut(to..to + 4))
-            {
-                dst.copy_from_slice(src);
-            }
-        }
-    }
-    let rgb: Vec<u8> = canvas
+    let Rgba {
+        width,
+        height,
+        data,
+    } = gif_frame(bytes)?;
+    let rgb: Vec<u8> = data
         .chunks_exact(4)
         .flat_map(|p| [p[0], p[1], p[2]])
         .collect();
-    let alpha: Vec<u8> = canvas.chunks_exact(4).map(|p| p[3]).collect();
+    let alpha: Vec<u8> = data.chunks_exact(4).map(|p| p[3]).collect();
     let opaque = alpha.iter().all(|&a| a == 255);
     Ok(GifCanvas {
         width,
@@ -401,7 +373,7 @@ mod tests {
             KImage::from_custom(shaped(2, 4), false).unwrap()
         );
         let image = Image::new(bytes.into(), ImageFormat::Gif);
-        let (drawable, _) = prepare(&image, false, &SvgFonts::none()).unwrap();
+        let (drawable, _) = prepare(&image, None, &SvgFonts::none()).unwrap();
         let Drawable::Raster(raster, _) = drawable else {
             panic!("a raster");
         };
@@ -415,7 +387,7 @@ mod tests {
     fn a_form_that_draws_itself_ends() {
         let bytes = include_bytes!("../../folio-core/tests/untrusted/form-cycle.pdf");
         let image = Image::new(bytes.as_slice().into(), ImageFormat::Pdf);
-        let (drawable, _) = prepare(&image, false, &SvgFonts::none()).unwrap();
+        let (drawable, _) = prepare(&image, None, &SvgFonts::none()).unwrap();
         assert!(matches!(drawable, Drawable::Svg(_)));
     }
 }

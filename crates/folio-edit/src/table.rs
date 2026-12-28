@@ -258,7 +258,7 @@ impl Transaction<'_> {
         if edits.is_empty() {
             return Ok(());
         }
-        self.edit_checked(edits)
+        self.edit_checked(edits).map(|_| ())
     }
 }
 

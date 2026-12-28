@@ -4,11 +4,12 @@
 //! project uses by unqualified and qualified names.
 
 use std::fs;
-use std::path::Path;
 
 use folio::style::{NodeName, Styled, StyledNode};
 use folio::{Diagnostic, Severity, Target, World};
 use folio_component::Value;
+
+use super::support::{self, manifest, styled, write};
 
 fn manifest(extra: &str) -> String {
     format!(
@@ -107,6 +108,7 @@ fn world_in(lang: &str, extra: &str, files: &[(&str, &str)]) -> World {
     }
     let manifest = manifest(extra).replace("lang = \"en\"", &format!("lang = \"{lang}\""));
     let mut world = World::builder().build(&manifest, None).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     for (path, text) in all {
         if path.ends_with(".toml") {
             world.set_file(path, text.as_bytes().to_vec()).unwrap();
@@ -161,10 +163,6 @@ fn located(world: &World) -> Vec<(String, String)> {
             (file, d.message.to_string())
         })
         .collect()
-}
-
-fn styled(world: &World) -> Styled {
-    folio::styles(world, Target::Pdf, None).unwrap().unwrap()
 }
 
 /// The nodes of an element of a namespace, in document order.
@@ -535,9 +533,10 @@ fn errors_in_a_package_name_the_package_and_the_file() {
         "{found:?}"
     );
     // A directory without a manifest.
-    let mut world = World::builder().build(&manifest(""), None).unwrap();
-    world.set_source("main.fol", "Text.\n").unwrap();
-    world.set_source("styles/main.fsty", "").unwrap();
+    let world = support::match_pdf_world(
+        &manifest(""),
+        &[("main.fol", "Text.\n"), ("styles/main.fsty", "")],
+    );
     assert_eq!(
         diagnostics(&world),
         [
@@ -577,6 +576,7 @@ fn a_package_with_a_component_s_namespace_is_not_hosted() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
                     [components]\nexam = {}\n\"@school/exam\" = { path = \"house\" }\n";
     let mut world = World::builder().build(manifest, None).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let package = PACKAGE
         .replace("@school/house", "@school/exam")
         .replace("style = \"house.fsty\"\n", "");
@@ -617,12 +617,6 @@ fn a_package_s_elements_reach_word_without_warnings() {
     assert!(!compiled.has_errors(), "{found:?}");
 }
 
-fn write(root: &Path, path: &str, text: &str) {
-    let path = root.join(path);
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, text).unwrap();
-}
-
 /// A package outside the project is read under a root that starts with
 /// its name, where no file of the project can be, and diagnostics in it
 /// name that path.
@@ -646,6 +640,7 @@ fn a_package_outside_the_project_is_read_by_the_loader() {
 
     let mut loader = folio::loader::Loader::new(&root).unwrap();
     let mut world = loader.world(World::builder()).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let mut warnings = Vec::new();
     loader.load(&mut world, &mut warnings).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
@@ -678,11 +673,7 @@ fn a_package_outside_the_project_is_read_by_the_loader() {
     );
 
     // A manifest that no longer declares it drops its files.
-    write(
-        &root,
-        "folio.toml",
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n",
-    );
+    write(&root, "folio.toml", manifest!(""));
     let update = loader
         .update(&mut world, [root.join("folio.toml")], &mut warnings)
         .unwrap();
@@ -715,6 +706,7 @@ fn an_edit_in_a_package_outside_the_project_is_read() {
     write(&house, "house.fsty", SHEET);
     let mut loader = folio::loader::Loader::new(&root).unwrap();
     let mut world = loader.world(World::builder()).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let mut warnings = Vec::new();
     loader.load(&mut world, &mut warnings).unwrap();
 
@@ -823,6 +815,7 @@ fn the_loader_warns_of_paths_it_cannot_read() {
     write(&root, "styles/main.fsty", "");
     let mut loader = folio::loader::Loader::new(&root).unwrap();
     let mut world = loader.world(World::builder()).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let mut warnings = Vec::new();
     loader.load(&mut world, &mut warnings).unwrap();
     let messages: Vec<&str> = warnings.iter().map(|w| w.message.as_str()).collect();
@@ -844,6 +837,7 @@ fn the_loader_warns_of_paths_it_cannot_read() {
     write(&root, "@school/house/notes.fol", "Shadowed.\n");
     let mut loader = folio::loader::Loader::new(&root).unwrap();
     let mut world = loader.world(World::builder()).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let mut warnings = Vec::new();
     loader.load(&mut world, &mut warnings).unwrap();
     let messages: Vec<&str> = warnings.iter().map(|w| w.message.as_str()).collect();
@@ -880,6 +874,7 @@ fn a_package_outside_the_project_is_in_the_store() {
     write(&house, "house.fsty", SHEET);
     let mut loader = folio::loader::Loader::new(&root).unwrap();
     let mut world = loader.world(World::builder()).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     loader.load(&mut world, &mut Vec::new()).unwrap();
 
     let mut snapshot = MemoryStore::snapshot(&mut loader).unwrap();
@@ -1162,6 +1157,10 @@ fn a_package_s_furniture_prints_in_footers() {
     assert_eq!(diagnostics(&world), Vec::<String>::new());
     let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
     assert_eq!(furniture_of(&pages.pages[0]), "Last page 1 of en, 0 marks");
+    // Its number as `page-number()` prints it (D-881-1).
+    let world = with_furniture("page.label");
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(furniture_of(&pages.pages[0]), "1");
     // `none` prints nothing.
     let world = with_furniture("none");
     let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
@@ -1215,6 +1214,24 @@ fn a_package_s_piece_of_several_classes_takes_their_rules() {
     assert!(both > one, "{both} {one}");
     // A rule of no class styles it too, where none names its classes.
     assert_eq!(fills("page footer piece { background: #eeeeee; }\n"), 1);
+    // A class that only a `:not(..)` names leaves the piece out (#1342).
+    assert_eq!(
+        fills("page footer piece:not(.num) { background: #eeeeee; }\n"),
+        0
+    );
+    assert_eq!(
+        fills("page footer piece:not(.stamp) { background: #eeeeee; }\n"),
+        1
+    );
+    // Beside more classes than have each combination of them styled.
+    let many: String = ["a", "b", "c", "d", "e", "f"]
+        .map(|c| format!("page footer piece.{c} {{ color: #333333; }}\n"))
+        .concat();
+    let rule = "page footer piece.num:not(.big) { background: #eeeeee; }\n";
+    assert_eq!(fills(&format!("{many}{rule}")), 0);
+    let rules = "page footer piece:not(.big) { background: #eeeeee; }\n\
+                 page footer piece.num { color: #333333; }\n";
+    assert_eq!(fills(&format!("{many}{rules}")), 0);
 }
 
 #[test]
@@ -1433,6 +1450,52 @@ fn a_package_maps_its_elements_to_powerpoint() {
         text.contains("On a slide: info") && text.contains("Force is measured in newtons."),
         "{text}"
     );
+}
+
+/// A package's table in a header that shows a box is no text of the
+/// header, whose own text stays whole (#1839).
+#[test]
+fn a_package_maps_to_a_table_in_a_header_with_a_box() {
+    let package = format!(
+        "{PACKAGE}\n[mappings.callout]\ntargets = [\"docx\", \"pptx\"]\n\
+         function = \"callout-office\"\n"
+    );
+    let lib = format!(
+        "{LIB}\n#let callout-office(it, target) = \
+         ((table: ((\"Tone\", (part: \"body\")),)),)\n"
+    );
+    let sheet = format!(
+        "{STYLE}\n.boxed {{ background: #ffcccc; padding: 2mm; }}\n\
+         render card {{ header: slot(head); body: slot(stem); }}\n"
+    );
+    let main = "#element card() {\n  kind: block\n  body: slots(head: blocks, stem: blocks)\n}\n\n\
+                #slide[\n#card[\n  #head[\n    First\n\n    Second\n\n    \
+                #section(class: \"boxed\")[In a box.]\n\n    \
+                #callout[#section(class: \"boxed\")[In the table.]]\n\n    Last\n  ]\n  #stem[Stem.]\n]\n]\n";
+    let world = world_with(
+        "[variants.deck]\ntargets = [\"pptx\"]\n",
+        &[
+            ("house/folio-package.toml", &package),
+            ("house/lib.fol", &lib),
+            ("styles/main.fsty", &sheet),
+            ("main.fol", main),
+        ],
+    );
+    let deck = folio::Name::new("deck").unwrap();
+    let compiled = folio::compile(&world, Target::Pptx, Some(&deck)).unwrap();
+    assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+    let text = compiled
+        .output
+        .as_ref()
+        .and_then(|bytes| folio_ooxml::extract::extract_text(bytes))
+        .map(|e| e.pages.join("\n"))
+        .unwrap_or_default();
+    let places = ["First", "Second", "In a box.", "Last"].map(|what| {
+        text.find(what)
+            .unwrap_or_else(|| panic!("no {what}: {text}"))
+    });
+    assert!(places.is_sorted(), "{text}");
+    assert!(text.contains("In the table."), "{text}");
 }
 
 /// A lint over several elements, with a hint and related places (#1588,
@@ -1683,4 +1746,191 @@ fn a_package_without_elements_lints_those_it_uses() {
         .map(|d| d.message.as_str())
         .collect();
     assert_eq!(lints, ["odd marks"], "{found:?}");
+}
+
+/// A project in `lang` with the package's word *Listen*, its furniture
+/// function `mode` and the project's stylesheet `style`, after `house`, the
+/// end of the package's own.
+fn with_words(lang: &str, house: &str, style: &str) -> World {
+    let package = format!(
+        "{PACKAGE}\n[words.listen]\nen = \"Listen\"\npl = \"Słuchaj\"\n\n\
+         [words.page]\nen = \"Sheet\"\npl = \"Arkusz\"\n\n\
+         [furniture.mode]\nfunction = \"mode\"\n"
+    );
+    let lib = format!("{LIB}\n#let mode(page) = (\"Solo\", (text: page.lang, class: \"num\"))\n");
+    let own = format!("{SHEET}\n{house}");
+    let style = format!("{STYLE}{style}");
+    world_in(
+        lang,
+        "",
+        &[
+            ("house/folio-package.toml", &package),
+            ("house/lib.fol", &lib),
+            ("house/house.fsty", &own),
+            ("styles/main.fsty", &style),
+        ],
+    )
+}
+
+/// The furniture of the first page of `world`, which has no faults.
+fn first_furniture(world: &World) -> String {
+    assert_eq!(diagnostics(world), Vec::<String>::new());
+    let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
+    furniture_of(&pages.pages[0]).replace('\u{a0}', " ")
+}
+
+/// `word(..)` prints a word in the language of the text, alone, in an item
+/// and in a piece beside a drawing (D-2127-1).
+#[test]
+fn furniture_prints_words_in_the_language_of_its_text() {
+    let style = "page header start { content: word(listen) \"!\"; }\n\
+                 page header end { content: piece(shape(circle((0.3, 0.3), 0.3)) \" \" word(listen), \
+                 class: \"chip\"); }\n\
+                 page footer { content: word(page) \" \" page-number(); }\n";
+    let shown = first_furniture(&with_words("en", "", style));
+    assert_eq!(shown.matches("Listen").count(), 2, "{shown}");
+    assert!(
+        shown.contains("Listen!") && shown.contains("page 1"),
+        "{shown}"
+    );
+    let shown = first_furniture(&with_words("pl", "", style));
+    assert_eq!(shown.matches("Słuchaj").count(), 2, "{shown}");
+    assert!(
+        shown.contains("Słuchaj!") && shown.contains("s. 1"),
+        "{shown}"
+    );
+    // The language of the text, not only the project's: the document's, a
+    // footer's own and a piece's own.
+    let doc = format!("{style}doc {{ lang: \"pl\"; }}\n");
+    let shown = first_furniture(&with_words("en", "", &doc));
+    assert_eq!(shown.matches("Słuchaj").count(), 2, "{shown}");
+    let own = format!(
+        "{style}page footer {{ lang: \"pl\"; }}\npage header piece.chip {{ lang: \"pl\"; }}\n"
+    );
+    let shown = first_furniture(&with_words("en", "", &own));
+    for text in ["Listen!", "Słuchaj", "s. 1"] {
+        assert!(shown.contains(text), "{text}: {shown}");
+    }
+}
+
+/// A component's stylesheet takes its own words first, a project's the
+/// core's; `word(house.page)` names the component, and a token may hold a
+/// word (D-2127-1).
+#[test]
+fn a_word_is_looked_up_by_the_stylesheet_that_writes_it() {
+    let shown = first_furniture(&with_words(
+        "en",
+        "page footer { content: word(page); }\n",
+        "",
+    ));
+    assert_eq!(shown, "Sheet");
+    let shown = first_furniture(&with_words(
+        "pl",
+        "",
+        "page footer { content: word(house.page); }\n",
+    ));
+    assert_eq!(shown, "Arkusz");
+    let token = "$cue: word(listen);\npage footer { content: piece($cue, class: \"chip\"); }\n";
+    assert_eq!(first_furniture(&with_words("pl", "", token)), "Słuchaj");
+}
+
+/// A blank page's words are in the document's language (D-2127-1).
+#[test]
+fn a_blank_page_prints_words() {
+    let style = "doc { lang: \"pl\"; }\npage { page-count-multiple: 2; }\n\
+                 page.blank { content: word(listen); }\n";
+    let world = with_words("en", "", style);
+    assert_eq!(diagnostics(&world), Vec::<String>::new());
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(pages.pages.len(), 2);
+    assert_eq!(furniture_of(&pages.pages[1]), "Słuchaj");
+    // Unless the page has a language of its own.
+    let own = format!("{style}page.blank {{ lang: \"en\"; }}\n");
+    let pages = folio::pages(&with_words("en", "", &own), Target::Pdf, None);
+    assert_eq!(furniture_of(&pages.unwrap().unwrap().pages[1]), "Listen");
+}
+
+/// A word given in the English of one region stands for English
+/// (D-2127-1).
+#[test]
+fn a_word_of_regional_english_prints() {
+    let package = format!("{PACKAGE}\n[words.listen]\nen-GB = \"Listen\"\n");
+    let style = format!("{STYLE}page footer {{ content: word(listen); }}\n");
+    for lang in ["en", "fr"] {
+        let files = [
+            ("house/folio-package.toml", package.as_str()),
+            ("styles/main.fsty", style.as_str()),
+        ];
+        let world = world_in(lang, "", &files);
+        let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+        assert_eq!(furniture_of(&pages.pages[0]), "Listen", "{lang}");
+    }
+}
+
+/// A component's furniture function in a piece prints its text in the
+/// piece's look, called by its name alone or its component's (D-2127-1).
+#[test]
+fn a_piece_holds_a_furniture_function() {
+    for call in ["mode()", "house.mode()"] {
+        let style = format!(
+            "page footer {{ content: piece(shape(circle((0.3, 0.3), 0.3)) \" \" {call}, class: \"chip\"); }}\n"
+        );
+        let shown = first_furniture(&with_words("en", "", &style));
+        assert_eq!(shown.trim(), "Solo en", "{call}");
+    }
+}
+
+/// What is no word, and what a piece cannot hold, are errors that say so
+/// (D-2127-1).
+#[test]
+fn wrong_words_and_pieces_are_errors() {
+    for (content, message) in [
+        ("word(lisen)", "no word `lisen`"),
+        ("word(house.lisen)", "no word `lisen`"),
+        (
+            "word(hose.listen)",
+            "no component in use has the namespace `hose`",
+        ),
+        ("word(exam.question)", "exam"),
+        ("word()", "`word` takes one key"),
+        ("word(\"listen\")", "`word` takes the key of a word"),
+        ("piece(word(lisen))", "no word `lisen`"),
+        ("piece(mode(1))", "`mode()` takes no arguments"),
+        ("piece(page-number())", "`piece(..)` takes text"),
+        ("piece(DRAFT)", "`piece(..)` takes text"),
+    ] {
+        let style = format!("page footer {{ content: {content}; }}\n");
+        let found = diagnostics(&with_words("en", "", &style));
+        assert!(
+            found.len() == 1 && found[0].contains(message),
+            "{content}: {found:?}"
+        );
+    }
+}
+
+/// Word writes a header's words as text, in a piece too, and leaves out a
+/// function in a piece as it does one beside it (D-2127-1).
+#[test]
+fn word_files_hold_the_words() {
+    let world = |style: &str| with_words("pl", "", style);
+    let compiled = |world: &World| folio::compile(world, Target::Docx, None).unwrap();
+    let words = compiled(&world(
+        "page header { content: word(listen) \" \" piece(word(house.page), class: \"chip\"); }\n",
+    ));
+    let bytes = words.output.expect("a file").to_vec();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut header = String::new();
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i).unwrap();
+        if file.name().unwrap().contains("header") {
+            std::io::Read::read_to_string(&mut file, &mut header).unwrap();
+        }
+    }
+    assert!(
+        header.contains("Słuchaj") && header.contains(">Arkusz<"),
+        "{header}"
+    );
+    let left = compiled(&world("page header { content: piece(\"A \" mode()); }\n"));
+    let said = |d: &Diagnostic| d.message.contains("Word leaves out the page furniture");
+    assert!(left.diagnostics.iter().any(said), "{:?}", left.diagnostics);
 }

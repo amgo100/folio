@@ -1,5 +1,7 @@
 // A drawing's coordinates and the page's, snapping, and what a pointer
-// hits: the moves on a graphic as data, with no core.
+// hits: the moves on a graphic as data, with no core. The coordinates,
+// the snapping and `partAt` follow `folio::graphic::Graphic`, as
+// `crates/folio-node/tests/it/editor_rules.rs` checks.
 
 import type { Graphic, GraphicPart, PagePoint, PageRect } from "./types.ts";
 
@@ -13,12 +15,15 @@ export function fromPage(graphic: Graphic, p: PagePoint): [number, number] {
   return [(p.x - graphic.origin.x) / graphic.unit[0], (graphic.origin.y - p.y) / graphic.unit[1]];
 }
 
-/** Rounds a coordinate as the core writes it: four decimal places. */
-const tidy = (v: number) => Math.round(v * 10_000) / 10_000 + 0;
+/** The nearest whole number, a half away from zero as the core rounds it: `Math.round` takes -0.5 to 0. */
+const whole = (v: number) => Math.sign(v) * Math.round(Math.abs(v));
 
-/** A point of the drawing's coordinates snapped to its grid. */
+/** Rounds a coordinate as the core writes it: four decimal places. */
+const tidy = (v: number) => whole(v * 10_000) / 10_000 + 0;
+
+/** A point of the drawing's coordinates snapped to its grid, a point halfway to the line further from zero. */
 export function snap(graphic: Graphic, [x, y]: [number, number]): [number, number] {
-  const to = (v: number, d: number) => tidy(d > 0 ? Math.round(v / d) * d : v);
+  const to = (v: number, d: number) => tidy(d > 0 ? whole(v / d) * d : v);
   return [to(x, graphic.grid[0]), to(y, graphic.grid[1])];
 }
 
@@ -81,4 +86,15 @@ export function pointAt(part: GraphicPart, p: PagePoint, radius = 5): number | n
     }
   });
   return best;
+}
+
+/** How far past a drawing's box the line of its baseline reaches at either side, in points: its grip is at the left end. */
+export const BASELINE_REACH = 5;
+
+/** Which of a drawing's own points is within `radius` of `p` and can be dragged: its centre, the grip of its baseline, or neither. */
+export function ownAt(graphic: Graphic, p: PagePoint, radius = 5): "center" | "baseline" | null {
+  const { center, baseline, frame } = graphic;
+  if (center?.draggable && Math.hypot(p.x - center.page.x, p.y - center.page.y) <= radius) return "center";
+  if (baseline?.draggable && Math.hypot(p.x - (frame.x - BASELINE_REACH), p.y - baseline.page.y) <= radius) return "baseline";
+  return null;
 }

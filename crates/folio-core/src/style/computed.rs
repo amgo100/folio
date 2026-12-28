@@ -34,13 +34,16 @@ pub enum Computed {
     /// A render template: the declaration that set it, which the template
     /// stage expands per element (SPEC §5.3).
     Template(SyntaxNode),
+    /// The `content` of page furniture that holds graphic primitives, and
+    /// its declaration ([`DeclValue::Drawn`], D-2058-1).
+    Drawn(Value, SyntaxNode),
 }
 
 impl Computed {
     /// The value, unless it is a template.
     pub fn value(&self) -> Option<&Value> {
         match self {
-            Self::Value(value) => Some(value),
+            Self::Value(value) | Self::Drawn(value, _) => Some(value),
             Self::Template(_) => None,
         }
     }
@@ -71,7 +74,7 @@ impl PropertyGroup {
         }
         let has_template = values
             .iter()
-            .any(|value| matches!(value, Computed::Template(_)));
+            .any(|value| matches!(value, Computed::Template(_) | Computed::Drawn(..)));
         Self {
             group,
             values,
@@ -230,6 +233,16 @@ impl ComputedStyle {
     /// the slide sets reach it (D-1638-1).
     pub(crate) fn with_scope(&self, scope: Option<Arc<TokenScope>>) -> Self {
         Self::new(self.0.groups.clone(), self.0.root, scope)
+    }
+
+    /// This style with `value` for the property `id`.
+    pub(crate) fn with_value(&self, props: &Properties, id: PropId, value: Computed) -> Self {
+        let prop = props.get(id);
+        let mut groups = self.0.groups.clone();
+        let mut values = groups[prop.group.index()].values.clone();
+        values.make_mut()[prop.slot as usize] = value;
+        groups[prop.group.index()] = Arc::new(PropertyGroup::new(props, prop.group, values));
+        Self::new(groups, self.0.root, self.0.scope.clone())
     }
 
     /// The tokens the rules around the node set for its subtree, by name,
@@ -785,6 +798,12 @@ impl<'a> Styler<'a> {
         self.style(groups, style.root_size(), style.0.scope.clone())
     }
 
+    /// `style` with the property `id` at its initial value.
+    pub(super) fn reset(&mut self, style: &ComputedStyle, id: PropId) -> ComputedStyle {
+        let initial = self.initial.clone();
+        self.adopt(style, &initial, &[id])
+    }
+
     /// Makes the nodes computed next roots of `rem` lengths, whatever
     /// their parent, as a slide on another slide master than the deck's
     /// is (D-1635-1), or ends that.
@@ -966,7 +985,7 @@ impl<'a> Styler<'a> {
         let prop = self.props.get(id);
         match decl {
             DeclValue::Template(_) => true,
-            DeclValue::Value(value) => compute_value(value, sizes)
+            DeclValue::Value(value) | DeclValue::Drawn(value, _) => compute_value(value, sizes)
                 .is_ok_and(|v| prop.ty.accepts(&coerce(v, &prop.ty, true))),
         }
     }
@@ -987,17 +1006,22 @@ impl<'a> Styler<'a> {
         match decl {
             DeclValue::Template(node) => Computed::Template(node.clone()),
             DeclValue::Value(_) if id == self.font_size => Computed::Value(Value::Length(size)),
-            DeclValue::Value(value) => match compute_value(value, sizes) {
-                Ok(v) => {
-                    let v = coerce(v, &prop.ty, true);
-                    if prop.ty.accepts(&v) {
-                        Computed::Value(v)
-                    } else {
-                        self.fallback(id, parent, size)
+            DeclValue::Value(value) | DeclValue::Drawn(value, _) => {
+                match compute_value(value, sizes) {
+                    Ok(v) => {
+                        let v = coerce(v, &prop.ty, true);
+                        if prop.ty.accepts(&v) {
+                            match decl {
+                                DeclValue::Drawn(_, node) => Computed::Drawn(v, node.clone()),
+                                _ => Computed::Value(v),
+                            }
+                        } else {
+                            self.fallback(id, parent, size)
+                        }
                     }
+                    Err(_) => self.fallback(id, parent, size),
                 }
-                Err(_) => self.fallback(id, parent, size),
-            },
+            }
         }
     }
 
@@ -1008,7 +1032,7 @@ impl<'a> Styler<'a> {
     pub(super) fn fits(&self, id: PropId, decl: &DeclValue) -> bool {
         match decl {
             DeclValue::Template(_) => true,
-            DeclValue::Value(value) => {
+            DeclValue::Value(value) | DeclValue::Drawn(value, _) => {
                 compute_value(value, Sizes::root(Abs::pt(11.0))).is_ok_and(|v| {
                     self.props
                         .get(id)

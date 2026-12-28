@@ -10,9 +10,9 @@ use std::io::{Cursor, Read};
 
 use folio_ooxml::ZipOptions;
 use folio_ooxml::deck::{
-    Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef, FooterPiece, Frame, Layout,
-    LayoutPlaceholder, Master, Metadata, Paragraph, PlaceholderKind, Section, Shape, Shrink, Table,
-    TableCell, TextBody, TextColumns, TextStyle,
+    Align, Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef, FooterPiece, Frame,
+    Layout, LayoutPlaceholder, LayoutTitle, Master, Metadata, Paragraph, PlaceholderKind, Section,
+    Shape, Shrink, Table, TableCell, TextBody, TextColumns, TextStyle,
 };
 use folio_ooxml::media::Image;
 use folio_ooxml::provenance::{Emitted, ProvenanceId};
@@ -47,6 +47,7 @@ fn body(paragraphs: &[&str], id: u32) -> TextBody {
             .collect(),
         shrink: None,
         columns: None,
+        grows: false,
         anchor: None,
     }
 }
@@ -85,10 +86,14 @@ fn deck() -> Deck {
             name: "Title and Content".into(),
             placeholders: vec![
                 LayoutPlaceholder {
+                    align: None,
+                    anchor: None,
                     kind: PlaceholderKind::Title,
                     frame: title,
                 },
                 LayoutPlaceholder {
+                    align: None,
+                    anchor: None,
                     kind: PlaceholderKind::Body,
                     frame: content,
                 },
@@ -98,14 +103,20 @@ fn deck() -> Deck {
             name: "Picture with Caption".into(),
             placeholders: vec![
                 LayoutPlaceholder {
+                    align: None,
+                    anchor: None,
                     kind: PlaceholderKind::Title,
                     frame: title,
                 },
                 LayoutPlaceholder {
+                    align: None,
+                    anchor: None,
                     kind: PlaceholderKind::Picture,
                     frame: frame(w / 2, h / 4, w * 2 / 5, h / 2),
                 },
                 LayoutPlaceholder {
+                    align: None,
+                    anchor: None,
                     kind: PlaceholderKind::Other("caption".into()),
                     frame: frame(w / 20, h / 4, w * 2 / 5, h / 2),
                 },
@@ -150,6 +161,11 @@ fn deck() -> Deck {
                             body: body(&["Quantity"], 5),
                             colspan: 2,
                             rowspan: 1,
+                            top: None,
+                            bottom: None,
+                            left: None,
+                            right: None,
+                            fill: None,
                         },
                         TableCell::Covered {
                             horizontal: true,
@@ -159,6 +175,11 @@ fn deck() -> Deck {
                             body: body(&["Unit"], 5),
                             colspan: 1,
                             rowspan: 1,
+                            top: None,
+                            bottom: None,
+                            left: None,
+                            right: None,
+                            fill: None,
                         },
                     ],
                 ),
@@ -169,16 +190,31 @@ fn deck() -> Deck {
                             body: body(&["v"], 6),
                             colspan: 1,
                             rowspan: 1,
+                            top: None,
+                            bottom: None,
+                            left: None,
+                            right: None,
+                            fill: None,
                         },
                         TableCell::Cell {
                             body: body(&["velocity"], 6),
                             colspan: 1,
                             rowspan: 1,
+                            top: None,
+                            bottom: None,
+                            left: None,
+                            right: None,
+                            fill: None,
                         },
                         TableCell::Cell {
                             body: body(&["m/s"], 6),
                             colspan: 1,
                             rowspan: 1,
+                            top: None,
+                            bottom: None,
+                            left: None,
+                            right: None,
+                            fill: None,
                         },
                     ],
                 ),
@@ -210,6 +246,7 @@ fn deck() -> Deck {
                 line_reduction: 10_000,
             }),
             columns: None,
+            grows: false,
             anchor: None,
         },
     });
@@ -232,9 +269,16 @@ fn deck() -> Deck {
                 size: Some(2000),
                 ..TextStyle::default()
             },
+            title_align: None,
+            layout_titles: Vec::new(),
             space_before: None,
+            raises: Vec::new(),
+            line_percent: None,
+            title_line_percent: None,
+            bullets: Vec::new(),
         },
         layouts,
+        frames: Vec::new(),
         slides: vec![first, second, third],
         metadata: Metadata {
             title: Some("Waves".into()),
@@ -257,6 +301,7 @@ fn deck() -> Deck {
         }],
         others: Vec::new(),
         backdrops: Vec::new(),
+        editable: false,
     }
 }
 
@@ -565,8 +610,26 @@ fn slides_on_several_masters() {
             size: Some(4000),
             ..TextStyle::default()
         },
+        title_align: Some(Align::Center),
+        layout_titles: vec![LayoutTitle {
+            layout: 0,
+            style: TextStyle {
+                bold: Some(true),
+                ..TextStyle::default()
+            },
+            align: Some(Align::End),
+            line_percent: Some(110_000),
+        }],
         body: TextStyle::default(),
         space_before: None,
+        raises: vec![folio_ooxml::deck::Raise {
+            layout: 0,
+            kind: PlaceholderKind::Title,
+            by: 12_700,
+        }],
+        line_percent: None,
+        title_line_percent: None,
+        bullets: Vec::new(),
     });
     deck.slides[1].master = 1;
     let written = deck.write(&ZipOptions::default()).unwrap();
@@ -586,8 +649,37 @@ fn slides_on_several_masters() {
     assert!(second.contains(r#"name="Recap""#), "{second}");
     assert!(second.contains("102030"), "{second}");
     assert!(second.contains(r#"sz="4000""#), "{second}");
+    // Its titles are centred, but on its copy of the first layout, whose
+    // title has a style of its own (D-1996-1).
+    assert!(
+        second.contains(r#"<p:titleStyle><a:lvl1pPr algn="ctr""#),
+        "{second}"
+    );
+    // On every level, as the master's, for a nested list in a title.
+    let spacing = r#"<a:lnSpc><a:spcPct val="110000"/></a:lnSpc>"#;
+    let level = |n| format!(r#"<a:lvl{n}pPr algn="r">{spacing}<a:defRPr b="1"/></a:lvl{n}pPr>"#);
+    let levels: String = (1..=9).map(level).collect();
+    let own = format!("<a:lstStyle>{levels}</a:lstStyle>");
+    let styled = |(name, data): &&(String, Vec<u8>)| {
+        name.starts_with("ppt/slideLayouts/slideLayout")
+            && String::from_utf8_lossy(data).contains(&own)
+    };
+    let styled: Vec<_> = entries.iter().filter(styled).map(|(n, _)| n).collect();
+    let copy = format!("ppt/slideLayouts/slideLayout{}.xml", layouts + 1);
+    assert_eq!(styled, [&copy]);
+    // Its titles start a point higher than the first master's.
+    let first = part(&entries, "ppt/slideMasters/slideMaster1.xml");
+    let top = |xml: &str| -> i64 {
+        let title = xml.split("type=\"title\"").nth(1).unwrap();
+        let y = title.split(" y=\"").nth(1).unwrap();
+        y.split('"').next().unwrap().parse().unwrap()
+    };
+    assert_eq!(top(&first) - top(&second), 12_700);
     let rels = part(&entries, "ppt/slideMasters/_rels/slideMaster2.xml.rels");
     assert!(rels.contains("theme3.xml"), "{rels}");
+    // PowerPoint calls a master by the name of its theme (#2024).
+    let theme = part(&entries, "ppt/theme/theme3.xml");
+    assert!(theme.contains(r#" name="Recap""#), "{theme}");
     // The ids of the masters and their layouts are unique.
     let first = part(&entries, "ppt/slideMasters/slideMaster1.xml");
     let ids = |xml: &str, tag: &str| -> Vec<String> {
@@ -693,7 +785,13 @@ fn each_masters_footer_reads_on_its_background() {
             color: Some(Color::Rgb(Rgb(0xff, 0xff, 0xff))),
             ..TextStyle::default()
         },
+        title_align: None,
+        layout_titles: Vec::new(),
         space_before: None,
+        raises: Vec::new(),
+        line_percent: None,
+        title_line_percent: None,
+        bullets: Vec::new(),
     });
     deck.slides[1].master = 1;
     let written = deck.write(&ZipOptions::default()).unwrap();
@@ -1068,6 +1166,7 @@ fn a_group_of_panels_and_lines() {
             },
         ],
         backdrop: None,
+        ruled: None,
     });
     let written = deck.write(&ZipOptions::default()).unwrap();
     let entries = entries(&written.bytes);
@@ -1158,6 +1257,7 @@ fn rounded_panels() {
             ],
         }],
         backdrop: None,
+        ruled: None,
     });
     let written = deck.write(&ZipOptions::default()).unwrap();
     let entries = entries(&written.bytes);
@@ -1214,6 +1314,7 @@ fn a_panel_in_the_masters_styles_repeats_its_levels() {
         panels: vec![panel(true), panel(false)],
         lines: Vec::new(),
         backdrop: None,
+        ruled: None,
     });
     let written = deck.write(&ZipOptions::default()).unwrap();
     let entries = entries(&written.bytes);

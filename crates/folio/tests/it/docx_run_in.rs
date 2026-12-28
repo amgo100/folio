@@ -2,9 +2,9 @@
 //! D-1643-2): the element a paragraph in its own style whose mark is
 //! Word's style separator, the paragraph after it on the same line.
 
-use std::io::{Cursor, Read};
-
 use folio::{Name, Target, World};
+
+use super::support;
 
 const RUN_IN: &str = "heading { display: run-in; font-size: 1em; space-before: 12pt; \
                       space-after: 6pt; keep-with-next: true; }\n\
@@ -15,6 +15,7 @@ fn world(styles: &str, text: &str) -> World {
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.notes]\ntargets = [\"docx\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     let sheet = format!("doc {{ font: \"Source Serif 4\"; font-size: 10pt; }}\n{styles}");
     world.set_source("styles/main.fsty", &sheet).unwrap();
     let text =
@@ -36,13 +37,7 @@ fn parts(world: &World) -> (String, String, Vec<String>) {
     let messages = compiled.diagnostics.iter().map(|d| d.message.to_string());
     let messages = messages.collect();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut read = |name: &str| {
-        let mut data = String::new();
-        let mut file = archive.by_name(name).unwrap();
-        file.read_to_string(&mut data).unwrap();
-        data
-    };
+    let read = |name: &str| support::read_part(&bytes, name);
     (read("word/document.xml"), read("word/styles.xml"), messages)
 }
 
@@ -51,11 +46,7 @@ fn part(world: &World, name: &str) -> String {
     let variant = Name::new("notes").unwrap();
     let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut data = String::new();
-    let mut file = archive.by_name(name).unwrap();
-    file.read_to_string(&mut data).unwrap();
-    data
+    support::read_part(&bytes, name)
 }
 
 /// Whether a paragraph says `what`, itself or by its style.

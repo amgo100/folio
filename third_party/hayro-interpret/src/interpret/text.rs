@@ -1,12 +1,12 @@
-use crate::GlyphDrawMode;
 use crate::context::Context;
 use crate::device::Device;
 use crate::font::Glyph;
 use crate::interpret::path::get_paint;
 use crate::interpret::state::TextStateFont;
+use crate::{GlyphDrawMode, Paint};
 use hayro_syntax::object;
 use hayro_syntax::page::Resources;
-use kurbo::Affine;
+use kurbo::{Affine, Shape};
 
 pub(crate) fn show_text_string<'a>(
     ctx: &mut Context<'a>,
@@ -75,7 +75,7 @@ pub(crate) fn show_glyph<'a>(
                 glyph,
                 ctx.get().ctm,
                 glyph_transform,
-                &get_paint(ctx, false),
+                &glyph_paint(ctx, glyph, false),
                 &GlyphDrawMode::Fill,
             );
         }
@@ -84,7 +84,7 @@ pub(crate) fn show_glyph<'a>(
                 glyph,
                 ctx.get().ctm,
                 glyph_transform,
-                &get_paint(ctx, true),
+                &glyph_paint(ctx, glyph, true),
                 &GlyphDrawMode::Stroke(stroke_props),
             );
         }
@@ -93,14 +93,14 @@ pub(crate) fn show_glyph<'a>(
                 glyph,
                 ctx.get().ctm,
                 glyph_transform,
-                &get_paint(ctx, false),
+                &glyph_paint(ctx, glyph, false),
                 &GlyphDrawMode::Fill,
             );
             device.draw_glyph(
                 glyph,
                 ctx.get().ctm,
                 glyph_transform,
-                &get_paint(ctx, true),
+                &glyph_paint(ctx, glyph, true),
                 &GlyphDrawMode::Stroke(stroke_props),
             );
         }
@@ -124,7 +124,7 @@ pub(crate) fn show_glyph<'a>(
                 glyph,
                 ctx.get().ctm,
                 glyph_transform,
-                &get_paint(ctx, false),
+                &glyph_paint(ctx, glyph, false),
                 &GlyphDrawMode::Fill,
             );
         }
@@ -134,7 +134,7 @@ pub(crate) fn show_glyph<'a>(
                 glyph,
                 ctx.get().ctm,
                 glyph_transform,
-                &get_paint(ctx, true),
+                &glyph_paint(ctx, glyph, true),
                 &GlyphDrawMode::Stroke(stroke_props),
             );
         }
@@ -144,17 +144,32 @@ pub(crate) fn show_glyph<'a>(
                 glyph,
                 ctx.get().ctm,
                 glyph_transform,
-                &get_paint(ctx, false),
+                &glyph_paint(ctx, glyph, false),
                 &GlyphDrawMode::Fill,
             );
             device.draw_glyph(
                 glyph,
                 ctx.get().ctm,
                 glyph_transform,
-                &get_paint(ctx, true),
+                &glyph_paint(ctx, glyph, true),
                 &GlyphDrawMode::Stroke(stroke_props),
             );
         }
+    }
+}
+
+/// The paint of a glyph, unless it is a shading too large to draw (Folio).
+fn glyph_paint<'a>(ctx: &Context<'a>, glyph: &Glyph<'a>, is_stroke: bool) -> Paint<'a> {
+    let paint = get_paint(ctx, is_stroke);
+    match glyph {
+        Glyph::Outline(outline) => ctx.bounded_paint(
+            paint,
+            || outline.outline().bounding_box(),
+            ctx.get().ctm,
+            is_stroke.then(|| ctx.stroke_props().line_width),
+        ),
+        // What it draws is checked as it is drawn.
+        Glyph::Type3(_) => paint,
     }
 }
 

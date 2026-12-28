@@ -12,7 +12,7 @@ main
 A teacher writing exams, notes and slides in Folio, today through the `folio` command line and AI coding agents that read its diagnostics; next in Teaching Assistant, which embeds Folio, and Folio Studio (§12.4, §15).
 
 ## read
-`CLAUDE.md` (all of it), `docs/SPEC.md` (§1.5 terminology, §2–§3, and the sections the issue names), `tests/README.md`.
+`CLAUDE.md` (all of it), the sections of `docs/code-map.md` for the crates the item touches, `docs/SPEC.md` (§1.5 terminology, §2–§3, and the sections the issue names), `tests/README.md`.
 
 ## environment
 Run the manager, and start every worker, in the cloud environment **folio** (`env_01Mvv8bmCsJLhRE8FAMwA8Gy`): pass it as `environment_id` to `create_session`. Its setup script installs everything in `setup` below, including veraPDF on `PATH`. The **Default** environment has none of it.
@@ -60,12 +60,13 @@ In the **folio** environment these are already installed. Elsewhere, run them fi
 - `Cargo.toml`, `Cargo.lock`, crate `Cargo.toml` files, `fuzz/Cargo.lock`: one dependency change at a time; regenerate lockfiles with cargo.
 - `fuzz/Cargo.toml`, `crates/folio-testkit/src/fuzz.rs`: every fuzz target is listed in both.
 - `docs/SPEC.md`: owned per section (§n.m). Two unfinished items never edit the same section.
-- `CLAUDE.md`: its project-status paragraph is one physical line, so any two branches that edit it conflict. Workers do not edit it. They put the proposed wording in the PR body, and one consolidating PR applies it.
+- `docs/history.md`: every item has an entry to add to the same section, so workers do not edit it. They propose the entry in the PR body, and one consolidating PR at the close of an epic or milestone applies them. `CLAUDE.md` changes only when a rule, a command or the milestone in progress does.
+- `docs/code-map.md`: owned per section (crate).
 - `tests/golden/layout/`, `crates/folio-text/tests/golden/`, `crates/folio/tests/determinism/digests/` (one file per corpus project, so that PRs on different projects do not conflict): items that change output may bless them in parallel. They are regenerated, never hand-merged: whichever PR merges second merges the default branch in, takes the default branch's version of every conflicting golden file, re-runs `scripts/bless.sh` (and `FOLIO_BLESS=1 cargo test -p folio --test determinism`), reviews that the diff is only its own change, and re-runs the gate. The PR body lists which golden files and digests moved and why.
 - `crates/folio-testkit/src/refdoc.rs`: changing it changes every benchmark's workload.
 - `crates/folio-core/src/style/tree.rs`, `style/rules.rs`: the styled tree, matching and the cascade.
-- `crates/folio-core/src/text.rs`: collection, pairing by location, shaping; touched by most text, layout and diagnostics work.
-- `crates/folio-core/src/layout/` (`mod.rs`, `flow.rs`, `cache.rs`, and `page/`: `mod.rs` for the pages and their report, `run.rs` for the `Run` builder and `break_page`, `assemble.rs` for assembling and drawing a page, `cache.rs` for the page cache): the layout stage.
+- `crates/folio-core/src/text.rs` (the queries and the `Collector`) and `text/` (its methods by task: `element.rs`, `template.rs`, `inline.rs`, `paragraph.rs`, `types.rs` for what the stage gives): collection, pairing by location, shaping; touched by most text, layout and diagnostics work.
+- `crates/folio-core/src/layout/` (`mod.rs`, `flow.rs` and `flow/` for the flow and its builder, `cache.rs`, and `page/`: `mod.rs` for the pages and their report, `run.rs` for the `Run` builder and `break_page`, `assemble.rs` for assembling and drawing a page, `cache.rs` for the page cache): the layout stage.
 - `crates/folio-core/src/style/base_rules.rs`, `style/component_rules.rs`: generated from `style/base.fsty` and the first-party components' stylesheets (`exam.fsty`); regenerate, never hand-merge: a branch that changes a sheet regenerates them, and a merge that conflicts in them takes the default branch's version and regenerates.
 - `crates/folio/src/lib.rs`, `crates/folio/src/pipeline.rs`: public API and the compile root.
 - `crates/folio-cli/src/cli/`: the command line.

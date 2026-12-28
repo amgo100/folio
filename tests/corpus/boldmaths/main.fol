@@ -1,0 +1,25 @@
+#doc(title: "Bold formulas")
+
+= Motion with $a = 2.5$ and $v^2 = u^2 + 2 a s$
+
+*A car moves at #qty(30, "m s^-1") along a road*, a van at
+#qty(20, "m s^-1"). *A proton has the charge #qty(1.60e-19, "C") and this
+resistor is #qty(4.7, "kohm"), one of #num(12500).*
+
+*The time is $t = sqrt((2 h) / g) = 1.4 "s"$, and $F = (Delta p) / (Delta t)$
+where $vec(F) = m vec(a)$.* In regular text it is $t = sqrt((2 h) / g)$.
+
+*Accents and alphabets: $dot(x) + hat(i) + cal(L) + bb(R)$ and
+$sum_(i=1)^n x_i >= sin(2 theta)$.*
+
+#section(class: "light")[
+== Light symbols, $E = m c^2$, and #qty(3, "m")
+
+A heading whose symbols keep the weight they have in the text: $E = m c^2$.
+]
+
+#section(class: "result")[
+== The result
+
+$ s = u t + 1/2 a t^2 = 12.5 "m" $ <eq:result>
+]

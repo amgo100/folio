@@ -6,7 +6,11 @@
 //! here against the first-party component, which every world has.
 
 use folio::{Diagnostic, Page, Pages, World};
-use folio_component::{Abs, Fragment, Point, Target};
+use folio_component::{Abs, Fragment, Point};
+
+use super::support::{
+    self, WORDS, diagnostics, mixed_prose as prose, page_runs, page_text, pages, pdf, x_of,
+};
 
 const MANIFEST: &str = "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n";
@@ -22,33 +26,6 @@ const SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm
 
 /// The project's element that holds a set, as a teacher declares one.
 const ELEMENT: &str = "#element set() {\n  kind: block\n  body: blocks\n}\n\n";
-
-const WORDS: &[&str] = &[
-    "force",
-    "energy",
-    "momentum",
-    "the",
-    "of",
-    "a",
-    "field",
-    "charge",
-    "is",
-    "and",
-    "wave",
-    "particle",
-    "mass",
-    "velocity",
-    "in",
-    "acceleration",
-];
-
-/// `words` words of prose, different for each seed.
-fn prose(seed: usize, words: usize) -> String {
-    (0..words)
-        .map(|i| WORDS[(seed * 7 + i * 3 + i / 5) % WORDS.len()])
-        .collect::<Vec<_>>()
-        .join(" ")
-}
 
 /// A paragraph before a column set of `paragraphs` paragraphs, and one
 /// after it.
@@ -67,67 +44,11 @@ fn document(paragraphs: usize, class: &str) -> String {
 }
 
 fn world_with(main: &str, sheet: &str) -> World {
-    let mut world = World::builder().build(MANIFEST, None).unwrap();
-    world.set_source("main.fsty", sheet).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fsty", sheet), ("main.fol", main)])
 }
 
 fn world(main: &str) -> World {
     world_with(main, SHEET)
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
-}
-
-fn pdf(world: &World) -> Vec<u8> {
-    let compiled = folio::compile(world, Target::Pdf, None).unwrap();
-    compiled.output.expect("a PDF").to_vec()
-}
-
-/// The glyph runs of a fragment and its descendants, with their origins on
-/// the page.
-fn runs(fragment: &Fragment, at: Point, out: &mut Vec<(Point, String)>) {
-    for (pos, item) in &fragment.items {
-        let p = Point::new(at.x + pos.x, at.y + pos.y);
-        match item {
-            folio::FragmentItem::Group(group) => runs(group, p, out),
-            folio::FragmentItem::Text(run) => out.push((p, run.text.to_string())),
-            _ => {}
-        }
-    }
-}
-
-fn page_runs(page: &Page) -> Vec<(Point, String)> {
-    let mut out = Vec::new();
-    runs(&page.fragment, Point::zero(), &mut out);
-    out
-}
-
-/// The text of a page's runs, in drawing order.
-fn page_text(page: &Page) -> String {
-    page_runs(page)
-        .into_iter()
-        .map(|(_, t)| t)
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// The leftmost x of the runs of a page that hold `needle`.
-fn x_of(page: &Page, needle: &str) -> Option<Abs> {
-    page_runs(page)
-        .into_iter()
-        .filter(|(_, t)| t.contains(needle))
-        .map(|(p, _)| p.x)
-        .reduce(Abs::min)
 }
 
 /// The vertical lines among the shapes of a fragment and its descendants:
@@ -637,6 +558,37 @@ fn a_balanced_set_keeps_its_notes_under_their_columns_without_a_word() {
     assert!(reported.is_empty(), "{reported:?}");
 }
 
+/// A note of a set at the foot of a page goes on, on a page of another
+/// master, with the text that page ended before (SPEC §7.8, D-1967-1).
+#[test]
+fn a_note_of_a_set_continues_whole_on_a_page_of_another_master() {
+    let note: String = (0..600).map(|i| format!("word{i} ")).collect();
+    let main = format!(
+        "{ELEMENT}#section(class: \"wide\")[\n#set(class: \"two\")[\nNoted#footnote[{note}] \
+         here. {}\n]\n]\n\n#section(class: \"plain\")[\nAfter it.\n]\n",
+        prose(1, 60)
+    );
+    let sheet = format!(
+        "{SHEET}page.wide {{ page-size: A5 landscape; }}\n\
+         section.wide {{ break-before: page(wide); }}\n\
+         section.plain {{ break-before: page(default); }}\n"
+    );
+    let shown: Vec<String> = pages(&world_with(&main, &sheet))
+        .pages
+        .iter()
+        .map(page_text)
+        .collect();
+    assert!(shown[1].contains("(cont.)"), "{shown:?}");
+    let plain = |text: &str| -> String { text.chars().filter(|c| c.is_alphanumeric()).collect() };
+    let all = plain(
+        &shown
+            .concat()
+            .replace("(cont.)", "")
+            .replace("After it.", ""),
+    );
+    assert!(all.contains(&plain(&note)), "{shown:?}");
+}
+
 /// `footnote-columns: page`, the initial value, sets a set's notes at the
 /// page's foot, as no declaration does (D-1124-1 = A).
 #[test]
@@ -954,7 +906,7 @@ fn in_third(x: Abs, i: usize) -> bool {
 /// balances them on the last page.
 #[test]
 fn a_glossary_set_wholly_in_three_columns_balances_on_its_last_page() {
-    let world = world_with(&glossary(120), PAGE_SHEET);
+    let world = world_with(&glossary(126), PAGE_SHEET);
     let pages = pages(&world);
     assert!(pages.pages.len() >= 2, "{} pages", pages.pages.len());
     for (i, page) in pages.pages.iter().enumerate() {
@@ -990,7 +942,7 @@ fn a_glossary_set_wholly_in_three_columns_balances_on_its_last_page() {
     );
     // Every term once.
     let all: String = pages.pages.iter().map(page_text).collect();
-    for e in 0..120 {
+    for e in 0..126 {
         assert_eq!(all.matches(&format!("Entry {e}.")).count(), 1, "{e}");
     }
 }
@@ -1382,4 +1334,931 @@ fn the_spec_section_rule_sets_a_written_section_in_columns() {
     // After the closing bracket, the text runs across the body again.
     let all: String = pages.pages.iter().map(page_text).collect();
     assert!(all.contains("After the section."));
+}
+
+/// A sheet whose sets of class `short` are balanced in two columns of six
+/// lines at least, with `extra` rules.
+fn short_sheet(extra: &str) -> String {
+    format!(
+        "{SHEET}doc {{ font-size: 10pt; leading: 1pt; }}\n\
+         .bal {{ columns: 2; column-gap: 12pt; }}\n\
+         .short {{ column-min-lines: 6; }}\n\
+         .next {{ break-before: column; }}\n\
+         .across {{ column-span: all; }}\n{extra}"
+    )
+}
+
+/// The baselines of the lines of each column of the set on `page`, whose
+/// paragraphs hold only the words `prose` writes: those left of the body's
+/// middle and those right of it.
+fn column_lines(page: &Page) -> [Vec<f64>; 2] {
+    let mut out = [Vec::new(), Vec::new()];
+    let half = (Abs::mm(15.0) + Abs::mm(59.0)).to_pt();
+    let runs = page_runs(page);
+    let top = runs.iter().find(|(_, t)| t.contains("Before")).unwrap().0.y;
+    let foot = runs.iter().find(|(_, t)| t.contains("After")).unwrap().0.y;
+    for (at, _) in runs.iter().filter(|(p, _)| p.y > top && p.y < foot) {
+        let column = &mut out[usize::from(at.x.to_pt() > half)];
+        if !column.iter().any(|y: &f64| (y - at.y.to_pt()).abs() < 1e-3) {
+            // To a thousandth of a point: sums of the same lengths in
+            // another order differ below that.
+            column.push((at.y.to_pt() * 1000.0).round() / 1000.0);
+        }
+    }
+    out.iter_mut().for_each(|c| c.sort_by(f64::total_cmp));
+    out
+}
+
+/// A set of class `class` that holds `body`, between two short paragraphs.
+fn set_of(class: &str, body: &str) -> String {
+    format!("{ELEMENT}Before it.\n\n#set(class: \"{class}\")[\n{body}\n]\n\nAfter it.\n")
+}
+
+/// `column-min-lines: 6` sets a set as one column exactly where its
+/// balanced columns are shorter than six lines, on a grid and off it (SPEC
+/// §13.2, D-1344-1).
+#[test]
+fn a_set_whose_columns_would_be_short_is_one_column() {
+    for grid in ["", "page { baseline-grid: 15pt; }\n"] {
+        let sheet = short_sheet(grid);
+        let (mut one, mut two) = (0, 0);
+        for words in (10..130).step_by(6) {
+            let body = format!("{}\n\n{}", prose(words, words), prose(3, 12));
+            let lay = |class: &str| {
+                let world = world_with(&set_of(class, &body), &sheet);
+                assert!(warnings(&diagnostics(&world)).is_empty());
+                column_lines(&pages(&world).pages[0])
+            };
+            let balanced = lay("bal");
+            let tallest = balanced[0].len().max(balanced[1].len());
+            let set = lay("bal short");
+            let whole = world_with(&set_of("plain", &body), &sheet);
+            if tallest < 6 {
+                // As a set of no columns.
+                assert_eq!(set, column_lines(&pages(&whole).pages[0]), "{words} words");
+                one += 1;
+            } else {
+                assert_eq!(set, balanced, "{words} words");
+                two += 1;
+            }
+        }
+        assert!(one > 3 && two > 3, "{one} in one column, {two} in two");
+    }
+}
+
+/// What a short set decides by, and where it ends, in the cases that a
+/// column's height alone does not tell (SPEC §13.2, D-1344-1).
+#[test]
+fn a_short_set_counts_the_lines_of_its_text() {
+    let lay = |rules: &str, body: &str| {
+        let world = world_with(&set_of("bal", body), &short_sheet(rules));
+        pages(&world)
+    };
+    let columns = |rules: &str, body: &str| {
+        let [_, right] = column_lines(&lay(rules, body).pages[0]);
+        if right.is_empty() { 1 } else { 2 }
+    };
+    // Paragraphs of a leading other than the set's: their lines count.
+    let text = "wave ".repeat(120);
+    let start = |rules: &str| {
+        let page = &lay(rules, &text).pages[0];
+        let [left, right] = column_lines(page);
+        assert!(!right.is_empty());
+        left.len().max(right.len())
+    };
+    for leading in ["1pt", "14pt"] {
+        let loose = format!("paragraph {{ leading: {leading}; hyphens: none; }}\n");
+        let lines = start(&loose);
+        let at = |n: usize| {
+            let rules = format!("{loose}.bal {{ column-min-lines: {n}; }}\n");
+            lay(&rules, &text).hashes == lay(&loose, &text).hashes
+        };
+        assert!(at(lines), "{leading}: {lines} lines are enough");
+        assert!(!at(lines + 1), "{leading}: {lines} lines are too few");
+    }
+    // One column taller than a page.
+    let items: String = (0..60).map(|i| format!("Item{i}.\n\n")).collect();
+    let tight = "paragraph { space-before: 0pt; space-after: 0pt; }\n";
+    assert_eq!(columns(tight, &items), 2);
+    let short = format!("{tight}.bal {{ column-min-lines: 40; }}\n");
+    let laid = lay(&short, &items);
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let mut runs = laid.pages.iter().flat_map(page_runs);
+    assert!(laid.pages.len() > 1 && runs.all(|(at, _)| at.x < half));
+    // Notes under their columns are no lines of them.
+    let noted = format!("{} Noted.#footnote[A note.]", prose(3, 60));
+    let per = "footnote-columns: per-column;";
+    let plain = format!(".bal {{ {per} }}\n");
+    let page = &lay(&plain, &noted).pages[0];
+    let text = "Noted.";
+    assert!(x_of(page, text).is_some());
+    let lines = {
+        let bare = lay("", &noted.replace("#footnote[A note.]", ""));
+        let [left, right] = column_lines(&bare.pages[0]);
+        left.len().max(right.len())
+    };
+    let short = format!(".bal {{ {per} column-min-lines: {}; }}\n", lines + 1);
+    let laid = lay(&short, &noted);
+    assert_eq!(laid.pages.len(), 1);
+    let right = page_runs(&laid.pages[0]);
+    let start = |t: &str| right.iter().find(|(_, r)| r.contains(t)).unwrap().0;
+    assert!(start("A note").x < half, "the note is under the one column");
+    // And the set ends below its note, not at the page's foot.
+    let gap = start("After").y - start("A note").y;
+    assert!(gap > Abs::zero() && gap < Abs::pt(60.0), "{gap:?}");
+}
+
+/// A short set with a figure at its foot is as tall as what it holds, and
+/// the text after it follows (SPEC §13.2, D-1344-1).
+#[test]
+fn a_short_set_ends_below_its_figure() {
+    let body = "One.\n\n#figure(class: \"box\")[][Its caption]\n\nTwo.";
+    let sheet = short_sheet(
+        "figure { placement: bottom; }\nfigure.box { min-height: 30mm; }\n\
+         .bal { column-min-lines: 30; }\n",
+    );
+    let laid = pages(&world_with(&set_of("bal", body), &sheet));
+    assert_eq!(laid.pages.len(), 1);
+    let runs = page_runs(&laid.pages[0]);
+    let at = |t: &str| runs.iter().find(|(_, r)| r.contains(t)).unwrap().0;
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    assert!(at("Two").x < half && at("Two").y > at("One").y);
+    assert!(at("caption").y > at("Two").y, "the figure is at the foot");
+    // The box stands as far below its caption as it is tall, 85pt.
+    let gap = at("After").y - at("caption").y;
+    assert!(gap > Abs::zero() && gap < Abs::pt(100.0), "{gap:?}");
+}
+
+/// A short set with a note under its column, filled in order or in a table
+/// cell, keeps the note with its text (SPEC §13.2, D-1344-1).
+#[test]
+fn a_short_set_with_notes_ends_below_them() {
+    let noted = format!("{} Noted.#footnote[A note.]", prose(3, 30));
+    let rules = "footnote-columns: per-column; column-min-lines: 8;";
+    let set = set_of("bal", &noted);
+    let cell = format!(
+        "{ELEMENT}Before it.\n\n#grid[\n#cell[#set(class: \"bal\")[{noted}]]\n]\n\nAfter it.\n"
+    );
+    for (main, fill) in [(&set, "auto"), (&set, "balance"), (&cell, "balance")] {
+        let sheet = short_sheet(&format!(".bal {{ {rules} column-fill: {fill}; }}\n"));
+        let world = world_with(main, &sheet);
+        let reported = warnings(&diagnostics(&world));
+        assert!(reported.is_empty(), "{reported:?}");
+        let laid = pages(&world);
+        assert_eq!(laid.pages.len(), 1, "{fill}");
+        let runs = page_runs(&laid.pages[0]);
+        let at = |t: &str| runs.iter().find(|(_, r)| r.contains(t)).unwrap().0;
+        assert!(at("A note").y > at("Noted").y, "{fill}");
+        let gap = at("After").y - at("A note").y;
+        assert!(gap > Abs::zero() && gap < Abs::pt(60.0), "{fill}: {gap:?}");
+    }
+}
+
+/// Notes under its columns count as no lines of a set in a table cell, and
+/// a set around one with such notes leaves none of them out.
+#[test]
+fn notes_in_nested_layouts_count_for_what_they_are() {
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let per = "footnote-columns: per-column;";
+    let noted = format!("{} Noted.#footnote[{}]", prose(3, 40), prose(5, 30));
+    let cell = format!(
+        "{ELEMENT}Before it.\n\n#grid[\n#cell[#set(class: \"bal\")[{noted}]]\n]\n\nAfter it.\n"
+    );
+    let lay = |main: &str, rules: &str| {
+        let world = world_with(main, &short_sheet(rules));
+        let reported = warnings(&diagnostics(&world));
+        assert!(reported.is_empty(), "{reported:?}");
+        page_runs(&pages(&world).pages[0])
+    };
+    let plain = lay(&cell, &format!(".bal {{ {per} }}\n"));
+    // The lines of its text: all of its first column, and those above the
+    // note in the second.
+    let note = plain.iter().find(|(_, t)| t.starts_with("1\u{a0}"));
+    let note = note.unwrap().0;
+    assert!(note.x > half, "{plain:?}");
+    let mut lines: Vec<(bool, i64)> = (plain.iter())
+        .filter(|(_, t)| !t.contains(" it.") && t != "1")
+        .filter(|(at, _)| at.x < half || at.y < note.y)
+        .map(|(at, _)| (at.x < half, at.y.to_pt().round() as i64))
+        .collect();
+    lines.sort_unstable();
+    lines.dedup();
+    let words = |runs: &[(Point, String)]| {
+        let text: String = runs.iter().map(|(_, t)| t.replace('-', "")).collect();
+        text.matches("energy").count()
+    };
+    let rules = format!(".bal {{ {per} column-min-lines: {}; }}\n", lines.len() + 1);
+    let runs = lay(&cell, &rules);
+    // In one column, no line starts past the middle.
+    let right = runs.iter().filter(|(at, t)| at.x > half && t.len() > 12);
+    assert_eq!(right.count(), 0, "{} lines: {runs:?}", lines.len());
+    // Neither leaves any of the note out.
+    assert_eq!(words(&plain), words(&runs));
+    // A set in a set, with a note of several lines.
+    let inner = format!(
+        "{}\n\n#set(class: \"in\")[{} Noted.#footnote[{} Its end.]]\n\n{}",
+        prose(1, 30),
+        prose(2, 20),
+        prose(5, 40),
+        prose(4, 20)
+    );
+    let runs = lay(
+        &set_of("bal", &inner),
+        &format!(".in {{ columns: 1; {per} }}\n"),
+    );
+    assert!(runs.iter().any(|(_, t)| t.contains("end.")), "{runs:?}");
+}
+
+/// A set in a table cell takes room for its notes, and no more; and one
+/// whose note is longer than its page is balanced where it ends, not filled
+/// in order.
+#[test]
+fn a_set_gives_its_notes_the_room_they_take() {
+    let per = "footnote-columns: per-column;";
+    let noted = format!("{} Noted.#footnote[A note.]", prose(3, 60));
+    let cell = format!(
+        "{ELEMENT}Before it.\n\n#grid[\n#cell[#set(class: \"bal\")[{noted}]]\n]\n\nAfter it.\n"
+    );
+    for rules in ["columns: 1;", "column-fill: auto;"] {
+        let sheet = short_sheet(&format!(".bal {{ {per} {rules} }}\n"));
+        let laid = pages(&world_with(&cell, &sheet));
+        let runs = page_runs(&laid.pages[0]);
+        let at = |t: &str| runs.iter().find(|(_, r)| r.contains(t)).unwrap().0.y;
+        let gap = at("A note") - at("Noted");
+        assert!(gap > Abs::zero() && gap < Abs::pt(45.0), "{rules} {gap:?}");
+    }
+    let long = format!("{}.#footnote[{}]", prose(3, 60), prose(5, 900));
+    let sheet = short_sheet(&format!(".bal {{ {per} }}\n"));
+    let laid = pages(&world_with(&set_of("bal", &long), &sheet));
+    let runs = page_runs(laid.pages.last().unwrap());
+    // Not filled in order down to the page's foot, 552pt below its top.
+    let after = runs.iter().find(|(_, t)| t.contains("After")).unwrap().0.y;
+    assert!(after < Abs::pt(400.0), "{after:?}");
+}
+
+/// A set in a table cell uses its columns where the note of its text's
+/// last line finds no room below that line: the line moves on to the next
+/// column with its note, on a baseline grid too (SPEC §13.2, D-2003-1).
+#[test]
+fn a_set_laid_out_alone_moves_a_line_on_with_its_note() {
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    for (words, long) in [(20, 60), (26, 30), (26, 60), (32, 60), (38, 60)] {
+        let (text, noted) = (prose(3, words), prose(5, long));
+        let set = format!("#set(class: \"bal\")[{text} Noted.#footnote[{noted} Its end.]]");
+        let main = format!("{ELEMENT}Before it.\n\n#grid[\n#cell[{set}]\n]\n\nAfter it.\n");
+        for grid in ["", "page { baseline-grid: 12pt; }\n"] {
+            let laid = pages(&world_with(&main, &short_sheet(grid)));
+            let runs = page_runs(&laid.pages[0]);
+            let case = format!("{words} words, a note of {long}, {grid:?}: {runs:?}");
+            assert!(runs.iter().any(|(at, _)| at.x > half), "{case}");
+            assert!(runs.iter().any(|(_, t)| t.contains("end.")), "{case}");
+        }
+    }
+
+    // But not where a heading would be left alone.
+    let noted = prose(5, 60);
+    let set = format!("#set(class: \"bal\")[= Mass\n\nNoted.#footnote[{noted}]]");
+    let grid = format!("#grid(column-tracks: (1fr,))[\n#cell[{set}]\n]");
+    let main = format!("{ELEMENT}Before it.\n\n{grid}\n\nAfter it.\n");
+    let page = &pages(&world_with(&main, &short_sheet(""))).pages[0];
+    assert!(x_of(page, "Mass").unwrap() < half);
+    assert!(x_of(page, "Noted.").unwrap() < half);
+
+    // Nor is a set's `column-min-lines` lost to a note taller than a few
+    // lines.
+    let (text, noted) = (prose(3, 24), prose(5, 60));
+    let set = format!("#set(class: \"bal\")[{text} Noted.#footnote[{noted}]]");
+    let grid = format!("#grid(column-tracks: (1fr,))[\n#cell[{set}]\n]");
+    let main = format!("{ELEMENT}Before it.\n\n{grid}\n\nAfter it.\n");
+    let sheet = short_sheet(".bal { column-min-lines: 6; }\n");
+    let laid = pages(&world_with(&main, &sheet));
+    let runs = page_runs(&laid.pages[0]);
+    let widest = runs.iter().filter(|(_, t)| t.starts_with("a is particle"));
+    assert!(widest.clone().any(|(_, t)| t.len() > 45), "{runs:?}");
+}
+
+/// A set in the page's body with its notes under its columns uses its
+/// columns where its text's last line anchors a note, on a baseline grid
+/// too; where the page has no room for both, the line goes on to the next
+/// page with its note (SPEC §13.2, D-2012-1).
+#[test]
+fn a_set_in_the_body_moves_a_line_on_with_its_note() {
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let per = ".bal { footnote-columns: per-column; }\n";
+    let grid = "page { baseline-grid: 12pt; }\n";
+    let lay = |before: usize, words: usize, long: usize, sheet: &str| {
+        let (text, noted) = (prose(3, words), prose(5, long));
+        let set = set_of("bal", &format!("{text} Noted.#footnote[{noted} Its end.]"));
+        let main = set.replace("Before it.", &format!("{} Before it.", prose(7, before)));
+        let world = world_with(&main, sheet);
+        let reported = warnings(&diagnostics(&world));
+        assert!(reported.is_empty(), "{before} {words} {long}: {reported:?}");
+        pages(&world)
+            .pages
+            .iter()
+            .map(page_runs)
+            .collect::<Vec<_>>()
+    };
+    for sheet in [short_sheet(per), short_sheet(&format!("{per}{grid}"))] {
+        for (words, long) in [(20, 12), (20, 60), (26, 30), (38, 60), (80, 60)] {
+            let laid = lay(0, words, long, &sheet);
+            let case = format!("{words} words, a note of {long}: {laid:?}");
+            assert_eq!(laid.len(), 1, "{case}");
+            let noted = laid[0].iter().find(|(_, t)| t.contains("Noted."));
+            assert!(noted.unwrap().0.x > half, "{case}");
+            assert!(laid[0].iter().any(|(_, t)| t.contains("end.")), "{case}");
+        }
+    }
+    // At a page's foot.
+    let laid = lay(440, 68, 30, &short_sheet(&format!("{per}{grid}")));
+    let page = |needle: &str| {
+        let holds = |runs: &Vec<(Point, String)>| runs.iter().any(|(_, t)| t.contains(needle));
+        laid.iter().position(holds).unwrap()
+    };
+    assert!(page("Before it.") < page("Noted."), "{laid:?}");
+    assert_eq!(page("Noted."), page("end."), "{laid:?}");
+}
+
+/// The same holds for a set in the columns of another, in the body and in
+/// a table cell (SPEC §13.2, D-2012-1).
+#[test]
+fn a_set_in_a_set_moves_a_line_on_with_its_note() {
+    let (text, noted) = (prose(3, 26), prose(5, 12));
+    let inner = format!("#set(class: \"in\")[{text} Noted.#footnote[{noted} Its end.]]");
+    let body = set_of("bal", &inner);
+    let set = format!("#grid(column-tracks: (1fr,))[\n#cell[#set(class: \"bal\")[{inner}]]\n]");
+    let cell = format!("{ELEMENT}Before it.\n\n{set}\n\nAfter it.\n");
+    let rules = ".in { columns: 2; footnote-columns: per-column; }\n.bal { columns: 1; }\n";
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    for main in [body, cell] {
+        let world = world_with(&main, &short_sheet(rules));
+        let reported = warnings(&diagnostics(&world));
+        assert!(reported.is_empty(), "{reported:?}");
+        let runs = page_runs(&pages(&world).pages[0]);
+        let noted = runs.iter().find(|(_, t)| t.contains("Noted."));
+        assert!(noted.unwrap().0.x > half, "{runs:?}");
+        assert!(runs.iter().any(|(_, t)| t.contains("end.")), "{runs:?}");
+    }
+}
+
+/// `words` words of a note that no other text holds, each its own.
+fn note_words(name: &str, words: usize) -> String {
+    (0..words)
+        .map(|i| format!("{name}{i}x"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Whether the pages show each of the words of [`note_words`] once, in
+/// order, and with no warning; what is wrong else.
+fn whole_note(world: &World, name: &str, words: usize) -> Result<Pages, String> {
+    let reported = warnings(&diagnostics(world));
+    if !reported.is_empty() {
+        return Err(format!("{reported:?}"));
+    }
+    let laid = pages(world);
+    let text = (laid.pages.iter().map(page_text))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let shown: Vec<&str> = (text.split_whitespace())
+        .filter(|w| {
+            let rest = w.strip_prefix(name).and_then(|w| w.strip_suffix('x'));
+            rest.is_some_and(|n| n.parse::<usize>().is_ok())
+        })
+        .collect();
+    let all = note_words(name, words);
+    if shown != all.split(' ').collect::<Vec<_>>() {
+        return Err(format!(
+            "{} of {words} words of {name}: {shown:?}",
+            shown.len()
+        ));
+    }
+    Ok(laid)
+}
+
+/// What of a note finds no room under its column goes on under the next
+/// one, and from the last column of a page under the first of the next: no
+/// word of it is left out (SPEC §13.2, D-2017-1).
+#[test]
+fn a_long_note_goes_on_under_the_next_column() {
+    let per = ".bal, .in { footnote-columns: per-column; }\n";
+    let grid = "page { baseline-grid: 12pt; }\n";
+    let set = |before: usize, body: &str| {
+        let before = format!("{} Before it.", prose(7, before));
+        set_of("bal", body).replace("Before it.", &before)
+    };
+    let noted = |words: usize, long: usize| {
+        let note = note_words("n", long);
+        format!("{} Noted.#footnote[{note}]", prose(3, words))
+    };
+    let across = |body: &str| format!("#set(class: \"across\")[Spanner {body}]");
+    let on_grid = |rules: &str| short_sheet(&format!("{per}{grid}{rules}"));
+    let plain = |rules: &str| short_sheet(&format!("{per}{rules}"));
+    let in_set = format!(
+        "Some words.\n\n#set(class: \"in\")[{}]\n\nMore words {}.",
+        noted(20, 250),
+        prose(4, 30)
+    );
+    let cases = [
+        // The samples of #2017: near a page's end, on a baseline grid.
+        (set(440, &noted(20, 60)), 60, on_grid("")),
+        (set(440, &noted(50, 60)), 60, on_grid("")),
+        (set(470, &noted(20, 60)), 60, on_grid("")),
+        // In the middle of a set.
+        (
+            set(300, &format!("{} {}", noted(50, 250), prose(4, 150))),
+            250,
+            on_grid("footnote { font-size: 8pt; }\n"),
+        ),
+        // Longer than a page.
+        (set(0, &noted(50, 900)), 900, plain("")),
+        (
+            set(300, &noted(50, 900)),
+            900,
+            on_grid(".bal { column-fill: auto; columns: 3; }\n"),
+        ),
+        // Above a block that spans the columns, and in one.
+        (
+            set(
+                300,
+                &format!(
+                    "{}\n\n{}\n\n{}",
+                    noted(50, 250),
+                    across("ends."),
+                    prose(8, 40)
+                ),
+            ),
+            250,
+            on_grid(""),
+        ),
+        (
+            set(
+                440,
+                &format!(
+                    "{}\n\n{}\n\n{}",
+                    prose(6, 20),
+                    across(&noted(50, 400)),
+                    prose(8, 40)
+                ),
+            ),
+            400,
+            plain(""),
+        ),
+        // In a set in a set.
+        (set(440, &in_set), 250, plain(".in { columns: 2; }\n")),
+    ];
+    for (i, (main, words, sheet)) in cases.iter().enumerate() {
+        let world = world_with(main, sheet);
+        let laid = whole_note(&world, "n", *words).unwrap_or_else(|e| panic!("case {i}: {e}"));
+        let text: String = laid.pages.iter().map(page_text).collect();
+        assert!(text.contains("(cont.)"), "case {i}: {text}");
+        assert!(text.contains("After it."), "case {i}: {text}");
+    }
+}
+
+/// Two long notes of a set go on in the order of their marks (D-2017-1).
+#[test]
+fn two_long_notes_of_a_set_go_on_in_order() {
+    let body = format!(
+        "{} One.#footnote[{}] {} Two.#footnote[{}] {}",
+        prose(5, 20),
+        note_words("m", 200),
+        prose(3, 10),
+        note_words("n", 200),
+        prose(4, 60)
+    );
+    let sheet = short_sheet(".bal { footnote-columns: per-column; }\n");
+    let world = world_with(&set_of("bal", &body), &sheet);
+    whole_note(&world, "m", 200).unwrap();
+    let laid = whole_note(&world, "n", 200).unwrap();
+    // By page, then column, then height on it.
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let place = |needle: &str| {
+        let on = |(i, page): (usize, &Page)| {
+            let runs = page_runs(page);
+            let (at, _) = runs.iter().find(|(_, t)| t.contains(needle))?;
+            Some((i, at.x > half, at.y.to_pt()))
+        };
+        laid.pages.iter().enumerate().find_map(on).unwrap()
+    };
+    let (first, second) = (place("m199x"), place("n0x"));
+    assert!(first < second, "{first:?} {second:?}");
+}
+
+/// A set in a table cell holds its notes whole under their columns, but
+/// where that would make it taller than the page they go on from column to
+/// column (D-2017-1).
+#[test]
+fn a_set_in_a_cell_splits_a_note_rather_than_outgrow_the_page() {
+    for (long, split) in [(60, false), (250, true)] {
+        let note = note_words("n", long);
+        let set = format!(
+            "#set(class: \"bal\")[{} Noted.#footnote[{note}]]",
+            prose(3, 50)
+        );
+        let main = format!("{ELEMENT}Before it.\n\n#grid[\n#cell[{set}]\n]\n\nAfter it.\n");
+        let world = world_with(&main, &short_sheet(""));
+        let laid = whole_note(&world, "n", long).unwrap_or_else(|e| panic!("{long}: {e}"));
+        let text: String = laid.pages.iter().map(page_text).collect();
+        assert_eq!(text.contains("(cont.)"), split, "{long}: {text}");
+    }
+    // In a column near the page's foot, which holds less than the page, the
+    // cell goes on whole in the next column.
+    let note = note_words("n", 60);
+    let set = format!(
+        "#set(class: \"in\")[{} Noted.#footnote[{note}]]",
+        prose(3, 20)
+    );
+    let grid = format!("#grid(column-tracks: (1fr,))[\n#cell[{set}]\n]");
+    for before in [300, 400, 440] {
+        let body = set_of("bal", &format!("Some words.\n\n{grid}\n\n{}", prose(4, 80)));
+        let main = body.replace("Before it.", &format!("{} Before it.", prose(7, before)));
+        let rules = ".in { columns: 1; footnote-columns: per-column; }\n";
+        let world = world_with(&main, &short_sheet(rules));
+        let laid = whole_note(&world, "n", 60).unwrap_or_else(|e| panic!("{before}: {e}"));
+        let text: String = laid.pages.iter().map(page_text).collect();
+        assert!(!text.contains("(cont.)"), "{before}: {text}");
+    }
+}
+
+/// Edits around a note that goes on from a set on the next page, and of the
+/// note, lay the pages out as a fresh build does.
+#[test]
+fn incremental_layout_of_a_note_carried_between_columns_matches_a_fresh_build() {
+    let sheet =
+        short_sheet(".bal { footnote-columns: per-column; }\npage { baseline-grid: 12pt; }\n");
+    let body = format!(
+        "Start {} Noted.#footnote[Note {} Its end.] {}",
+        prose(3, 50),
+        prose(5, 500),
+        prose(4, 60)
+    );
+    let mut text =
+        set_of("bal", &body).replace("Before it.", &format!("Before it. {}", prose(7, 400)));
+    let mut world = world_with(&text, &sheet);
+    pages(&world);
+    let longer = prose(9, 30);
+    let edits = [
+        ("Its end.", "Its other end.".to_string()),
+        ("[Note ", format!("[Note {longer} ")),
+        (
+            "Start ",
+            "Start one.\n\nAnother.#footnote[Short.] ".to_string(),
+        ),
+        ("Before it. ", format!("Before it. {longer} ")),
+        ("Before it. ", "Before it.\n\n".to_string()),
+        ("After it.", "After all of it.".to_string()),
+    ];
+    for (from, to) in edits {
+        let start = text.find(from).unwrap();
+        world
+            .edit_source("main.fol", start..start + from.len(), &to)
+            .unwrap();
+        text.replace_range(start..start + from.len(), &to);
+        let fresh = world_with(&text, &sheet);
+        assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {from:?}");
+        assert_eq!(pdf(&world), pdf(&fresh), "after {from:?}");
+    }
+}
+
+/// Edits of a set in the body with a note under its last line, of the text
+/// above it and of the note, lay it out as a fresh build does.
+#[test]
+fn incremental_layout_of_a_set_with_its_own_notes_matches_a_fresh_build() {
+    let sheet =
+        short_sheet(".bal { footnote-columns: per-column; }\npage { baseline-grid: 12pt; }\n");
+    let body = format!(
+        "Start {} Noted.#footnote[Note {}]",
+        prose(3, 38),
+        prose(5, 30)
+    );
+    let mut text =
+        set_of("bal", &body).replace("Before it.", &format!("Before it. {}", prose(7, 440)));
+    let mut world = world_with(&text, &sheet);
+    pages(&world);
+    let longer = prose(9, 30);
+    let edits = [
+        ("Start ", format!("Start {longer} ")),
+        ("[Note ", format!("[Note {longer} ")),
+        ("Before it. ", format!("Before it. {longer} ")),
+        ("Noted.#", "Noted. More words.#".to_string()),
+        ("Before it. ", "Before it.\n\n".to_string()),
+    ];
+    for (from, to) in edits {
+        let start = text.find(from).unwrap();
+        world
+            .edit_source("main.fol", start..start + from.len(), &to)
+            .unwrap();
+        text.replace_range(start..start + from.len(), &to);
+        let fresh = world_with(&text, &sheet);
+        assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {from:?}");
+        assert_eq!(pdf(&world), pdf(&fresh), "after {from:?}");
+    }
+}
+
+/// A set with its notes under its columns, in another set in a table cell,
+/// is as tall as its text and its notes (#2011).
+#[test]
+fn a_noted_set_in_a_set_in_a_cell_keeps_its_height() {
+    let (text, noted) = (prose(3, 30), prose(5, 30));
+    let inner = format!("#set(class: \"in\")[{text} Noted.#footnote[{noted} Its end.]]");
+    let outer = format!("#set(class: \"bal\")[Some words.\n\n{inner}\n\nMore words.]");
+    let grid = format!("#grid(column-tracks: (1fr,))[\n#cell[{outer}]\n]");
+    let main = format!("{ELEMENT}Before it.\n\n{grid}\n\nAfter it.\n");
+    for (inner, outer) in [(2, 1), (2, 2), (1, 2)] {
+        let rules = format!(
+            ".in {{ columns: {inner}; footnote-columns: per-column; }}\n\
+             .bal {{ columns: {outer}; }}\n"
+        );
+        let world = world_with(&main, &short_sheet(&rules));
+        let reported = warnings(&diagnostics(&world));
+        assert!(reported.is_empty(), "{reported:?}");
+        let laid = pages(&world);
+        assert_eq!(laid.pages.len(), 1);
+        let runs = page_runs(&laid.pages[0]);
+        assert!(runs.iter().any(|(_, t)| t.contains("end.")), "{runs:?}");
+    }
+}
+
+/// Levelling columns breaks no paragraph that fits a line, and leaves no
+/// word alone (SPEC §13.2, D-1344-2).
+#[test]
+fn level_columns_strand_no_word() {
+    let sheet = short_sheet(
+        "page { baseline-grid: 15pt; }\n\
+         paragraph { space-before: 0pt; space-after: 0pt; justify: false; }\n",
+    );
+    let body = "Force.\n\nEnergy and momentum of a wave.\n\nMass.\n\nCharge.\n\nField.";
+    let world = world_with(&set_of("bal", body), &sheet);
+    let [left, right] = column_lines(&pages(&world).pages[0]);
+    assert_eq!((left.len(), right.len()), (3, 2));
+}
+
+/// A short set stays one column where a page breaks it, every segment of a
+/// set decides with the others, and a set that asks for a column break
+/// keeps its columns (SPEC §13.2, D-1344-1).
+#[test]
+fn a_short_set_is_one_column_as_a_whole() {
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let sheet = short_sheet("");
+    // Broken across two pages: on each, its lines are those of the set in
+    // no columns.
+    let mut broken = false;
+    for lines in 15..40 {
+        let above = "Above.\n\n".repeat(lines);
+        let lay = |class: &str| {
+            let set = format!(
+                "#set(class: \"{class}\")[\nStart {} end.\n]\n",
+                prose(5, 50)
+            );
+            pages(&world_with(&format!("{ELEMENT}{above}{set}"), &sheet))
+        };
+        let short = lay("bal short");
+        assert_eq!(short.pages.len(), lay("plain").pages.len());
+        if short.pages.len() < 2 || x_of(&short.pages[0], "Start").is_none() {
+            continue;
+        }
+        broken = true;
+        for (page, plain) in short.pages.iter().zip(&lay("plain").pages) {
+            assert_eq!(page_text(page), page_text(plain));
+            let (a, b) = (page_runs(page), page_runs(plain));
+            assert!(
+                a.iter()
+                    .zip(&b)
+                    .all(|(a, b)| (a.0.y - b.0.y).to_pt().abs() < 1e-3)
+            );
+        }
+    }
+    assert!(broken, "no set broke across the pages");
+    // Two segments, both short, and then one of them long.
+    for (words, columns) in [(40, false), (200, true)] {
+        let body = format!(
+            "First {}\n\n#set(class: \"across\")[Across.]\n\nSecond {}",
+            prose(1, 40),
+            prose(2, words)
+        );
+        let lay = |class: &str| {
+            let laid = pages(&world_with(&set_of(class, &body), &sheet));
+            let mut runs = page_runs(&laid.pages[0]);
+            // A set ends without the leading below its last line.
+            runs.retain(|(_, text)| text != "After it.");
+            runs
+        };
+        // One column has no columns for a block to span.
+        let expected = if columns { "bal" } else { "plain" };
+        assert_eq!(lay("bal short"), lay(expected), "{words} words");
+    }
+    // However long a block across the columns is.
+    let body = format!(
+        "First.\n\nSecond.\n\n#set(class: \"across\")[\n{}]",
+        format!("{}\n\n", prose(3, 300)).repeat(30)
+    );
+    let laid = pages(&world_with(&set_of("bal short", &body), &sheet));
+    assert!(laid.pages.len() > 5, "{}", laid.pages.len());
+    assert!(x_of(&laid.pages[0], "Second.").unwrap() < half);
+    // A column break asks for columns.
+    let body = "First.\n\n#set(class: \"next\")[Second.]";
+    let world = world_with(&set_of("bal short", body), &sheet);
+    let page = &pages(&world).pages[0];
+    assert!(x_of(page, "First.").unwrap() < half);
+    assert!(x_of(page, "Second.").unwrap() > half);
+    // And so does one before a block that spans them, which does not move
+    // it to the next page.
+    let body = "First.\n\n#set(class: \"across next\")[Across.]\n\nSecond.";
+    let lay = |class: &str| pages(&world_with(&set_of(class, body), &sheet));
+    assert_eq!(lay("bal short").pages.len(), 1);
+    assert_eq!(
+        page_runs(&lay("bal short").pages[0]),
+        page_runs(&lay("bal").pages[0])
+    );
+}
+
+/// `words` words in no pattern, the same for each seed: prose whose lines
+/// differ, as `prose` repeats its words.
+fn varied(seed: usize, words: usize) -> String {
+    let mut state = seed as u32 * 7919 + 17;
+    let mut word = || {
+        state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        WORDS[(state >> 16) as usize % WORDS.len()]
+    };
+    (0..words).map(|_| word()).collect::<Vec<_>>().join(" ")
+}
+
+/// On a baseline grid, the balanced columns of a set that would end a line
+/// apart end level: by a line of space between two paragraphs, or, where
+/// there is no space between them, by a paragraph set a line longer, as
+/// often as its lines stretch that far (SPEC §13.2, D-1344-2).
+#[test]
+fn columns_a_line_apart_on_a_grid_end_level() {
+    // Ten sets, each of `paragraphs` paragraphs of `words` words or more:
+    // how many end level, how many a line apart, and how many have a gap
+    // between two lines of a column.
+    let count = |rules: &str, paragraphs: usize, words: usize| {
+        let sheet = short_sheet(&format!(
+            "page {{ baseline-grid: 15pt; }}\nparagraph {{ space-after: 0pt; {rules} }}\n"
+        ));
+        let (mut level, mut near, mut gaps) = (0, 0, 0);
+        for seed in 0..10 {
+            let body: Vec<String> = (0..paragraphs)
+                .map(|i| varied(seed * 9 + i, words + (seed * 5 + i * 11) % 30))
+                .collect();
+            let world = world_with(&set_of("bal", &body.join("\n\n")), &sheet);
+            assert!(warnings(&diagnostics(&world)).is_empty());
+            let columns = column_lines(&pages(&world).pages[0]);
+            let first = columns[0][0];
+            let ends = columns.each_ref().map(|c| (c[c.len() - 1] - first) / 15.0);
+            for y in columns.iter().flatten() {
+                let lines = (y - first) / 15.0;
+                assert!((lines - lines.round()).abs() < 1e-3, "off the grid: {y}");
+            }
+            match (ends[0] - ends[1]).abs().round() as i64 {
+                0 => level += 1,
+                1 => near += 1,
+                _ => {}
+            }
+            let gap = |c: &Vec<f64>| c.windows(2).any(|w| w[1] - w[0] > 15.5);
+            gaps += usize::from(columns.iter().any(gap));
+        }
+        (level, near, gaps)
+    };
+    // A space always takes a line: no two columns end a line apart.
+    let (level, near, gaps) = count("space-before: 15pt;", 5, 21);
+    assert!(level >= 6 && near == 0, "{level} level, {near} near");
+    assert_eq!(gaps, 10);
+    // Nor where the first column is the shorter one and the last holds many
+    // spaces.
+    let (level, near, _) = count("space-before: 15pt;", 9, 6);
+    assert!(level >= 4 && near == 0, "{level} level, {near} near");
+    // Without spaces none is made, and most of the sets have a paragraph that
+    // stretches.
+    let (level, _, gaps) = count("space-before: 0pt; justify: false;", 2, 60);
+    assert!(level >= 6, "{level} level");
+    assert_eq!(gaps, 0);
+    let (_, _, gaps) = count("space-before: 0pt; justify: true;", 2, 60);
+    assert_eq!(gaps, 0);
+}
+
+/// Short sets and level columns are laid out after an edit as in a fresh
+/// build.
+#[test]
+fn incremental_layout_of_short_and_level_sets_matches_a_fresh_build() {
+    let sheet = short_sheet("page { baseline-grid: 15pt; }\n");
+    let mut text = set_of(
+        "bal short",
+        &format!("Start {}\n\nThen {}", prose(1, 60), prose(2, 40)),
+    );
+    let mut world = world_with(&text, &sheet);
+    pages(&world);
+    for (from, to) in [
+        (
+            "Start",
+            "Start with a sentence that is a good deal longer than it was before",
+        ),
+        (
+            "Then",
+            "Then with another one of about the same length as the one above it",
+        ),
+        (
+            "Start with a sentence that is a good deal longer than it was before",
+            "S",
+        ),
+        ("Before it.", "Before the set."),
+    ] {
+        let start = text.find(from).unwrap();
+        world
+            .edit_source("main.fol", start..start + from.len(), to)
+            .unwrap();
+        text.replace_range(start..start + from.len(), to);
+        let fresh = world_with(&text, &sheet);
+        assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {from:?}");
+        assert_eq!(pdf(&world), pdf(&fresh), "after {from:?}");
+    }
+}
+
+/// Where the first line on a page of `sheet` and `main` that starts with
+/// `text` stands, from the page's top left corner.
+fn line_at(sheet: &str, main: &str, text: &str) -> Point {
+    let world = world_with(main, &format!("{SHEET}{sheet}"));
+    let pages = pages(&world);
+    let runs = pages.pages.iter().flat_map(page_runs);
+    (runs.into_iter().find(|(_, t)| t.starts_with(text)))
+        .unwrap_or_else(|| panic!("a line that starts with {text:?}"))
+        .0
+}
+
+/// The spaces after the last paragraph of a column set collapse with those
+/// after the set, as they would without columns (#1166).
+#[test]
+fn the_space_after_a_set_is_as_without_columns() {
+    let gap = |sheet: &str, class: &str| {
+        let main = format!(
+            "{ELEMENT}#set(class: \"{class}\")[\nLeft column.\n\n\
+             #set(class: \"cut\")[Right column.]\n]\n\n#set(class: \"after\")[After.]\n"
+        );
+        (line_at(sheet, &main, "After").y - line_at(sheet, &main, "Right").y).to_pt()
+    };
+    let spaces = "paragraph { space-before: 0pt; space-after: 9pt; }\n\
+                  .after { space-before: 4pt; }\n.cut { break-before: column; }\n";
+    for sheet in [
+        spaces.to_string(),
+        // The larger space is outside the set.
+        spaces.replace("space-before: 4pt", "space-before: 20pt"),
+        // Inside the padding of the set's element.
+        format!("{spaces}.one, .two {{ padding: 5pt; }}\n"),
+        // Held in the box of the set's last block.
+        format!("{spaces}.cut {{ padding: 5pt; }}\n"),
+        // A box that shows, without padding.
+        format!("{spaces}.cut {{ background: #eeeeee; }}\n"),
+    ] {
+        let (one, two) = (gap(&sheet, "one"), gap(&sheet, "two"));
+        assert!(
+            (two - one).abs() < 0.01,
+            "{one}pt, in columns {two}pt: {sheet}"
+        );
+    }
+}
+
+/// A set in a table cell that starts or ends with a padded block keeps its
+/// columns: the room it is laid out in counts the spaces that the padding
+/// holds (#1167).
+#[test]
+fn a_set_in_a_cell_with_padded_blocks_keeps_its_columns() {
+    let sheet = "paragraph { space-before: 9pt; space-after: 9pt; }\n.boxed { padding: 4pt; }\n\
+                 .right { break-before: column; }\n";
+    let main = format!(
+        "{ELEMENT}#grid(column-tracks: (1fr,))[#cell[#set(class: \"two\")[\n\
+         #set(class: \"boxed\")[Left column.]\n\n\
+         #set(class: \"boxed right\")[Right column.]\n]]]\n"
+    );
+    let left = line_at(sheet, &main, "Left");
+    let right = line_at(sheet, &main, "Right");
+    assert!(
+        right.x.to_pt() > left.x.to_pt() + 100.0,
+        "{left:?} {right:?}"
+    );
+    assert!(
+        (right.y - left.y).to_pt().abs() < 0.01,
+        "{left:?} {right:?}"
+    );
+}
+
+/// An answer over its space that ends in a column set takes the space the
+/// blank one has: the space after the set's last paragraph does not come
+/// below it.
+#[test]
+fn a_set_that_ends_an_answer_over_its_space_adds_no_space() {
+    let main = format!(
+        "{ELEMENT}#set(class: \"answer\")[\n#set(class: \"two\")[\nLeft column.\n\n\
+         #set(class: \"cut\")[Right column.]\n]\n]\n\nAfter.\n"
+    );
+    let after = |space: &str| {
+        let sheet = format!(
+            "paragraph {{ space-before: 0pt; }}\n.cut {{ break-before: column; }}\n\
+             .cut paragraph {{ space-after: {space}; }}\n\
+             .answer {{ display: overlay; space-after: 0pt; }}\n"
+        );
+        line_at(&sheet, &main, "After").y.to_pt()
+    };
+    let (without, with) = (after("0pt"), after("9pt"));
+    assert!((with - without).abs() < 0.01, "{without}pt, {with}pt");
 }

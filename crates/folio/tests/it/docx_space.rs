@@ -6,9 +6,9 @@
 //! text; and a master's baseline grid carried by exact line spacing and
 //! padding to whole grid lines.
 
-use std::io::{Cursor, Read};
-
 use folio::{BuildKey, Name, ReportItem, Target, World};
+
+use super::support;
 
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
@@ -16,6 +16,7 @@ fn world(styles: &str, text: &str) -> World {
                     [variants.paper]\ntargets = [\"docx\"]\n\n\
                     [components]\nmulticol = {}\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "styles/main.fsty",
@@ -45,10 +46,7 @@ fn compile_part(world: &World, name: &str) -> (String, Vec<String>) {
         .map(|d| d.message.to_string())
         .collect();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut file = archive.by_name(name).unwrap();
-    let mut text = String::new();
-    file.read_to_string(&mut text).unwrap();
+    let text = support::read_part(&bytes, name);
     (text, messages)
 }
 
@@ -82,6 +80,27 @@ fn exact_empty<'a>(paragraphs: &[&'a str]) -> Vec<&'a str> {
                 && !p.contains("<m:oMath")
         })
         .collect()
+}
+
+/// Word has the lines and the height that `space-scale` leaves (D-1336-1).
+#[test]
+fn scaled_space_is_as_layout_makes_it() {
+    let document = |style: &str| {
+        let world = world(
+            &format!("figure.space {{ display: space; rule-spacing: 10mm; {style} }}"),
+            "Find it.\n\n#figure(class: \"space\")[It is 4 m/s.]\n\nNext.\n",
+        );
+        let (document, messages) = compile(&world);
+        assert!(messages.is_empty(), "{messages:?}");
+        document
+    };
+    let scaled = document("rule-lines: 5; space-scale: 50%;");
+    assert_eq!(exact_empty(&paragraphs(&scaled)).len(), 3, "{scaled}");
+    assert_eq!(scaled, document("rule-lines: 3;"));
+    assert_eq!(
+        document("space-height: 40mm; space-scale: 50%;"),
+        document("space-height: 20mm;")
+    );
 }
 
 #[test]
@@ -407,6 +426,29 @@ fn an_overlaid_answer_stays_in_the_flow_and_an_empty_one_keeps_its_lines() {
 }
 
 #[test]
+fn the_lines_left_empty_above_a_list_start_where_the_others_do() {
+    // The gap is lines of the answer, not of the list below it (D-1924-1).
+    let world = world(
+        "figure.answer { display: overlay; rule-lines: 9; }\n\
+         list { padding: 60pt 0pt 0pt 30pt; }",
+        "Find it.\n\n#figure(class: \"answer\")[\n  It is this:\n\n  - One\n]\n",
+    );
+    let (document, _) = compile(&world);
+    let paragraphs = paragraphs(&document);
+    let lines = exact_empty(&paragraphs);
+    let item = (paragraphs.iter())
+        .position(|p| p.contains(">One<"))
+        .unwrap();
+    assert!(
+        !exact_empty(&paragraphs[..item]).is_empty() && lines.len() >= 3,
+        "{document}"
+    );
+    for line in lines {
+        assert!(!line.contains("w:left=\""), "{line}");
+    }
+}
+
+#[test]
 fn an_empty_overlaid_answer_breaks_as_its_space_does() {
     for display in ["space", "overlay"] {
         let world = world(
@@ -453,6 +495,8 @@ fn ruled(world: &World) -> Vec<(u32, String)> {
             });
             // The rule's width, in eighths of a point.
             let rule = attr(p, "w:between", "w:sz").unwrap() * 5 / 2;
+            // Word adds the space between the text and the rule too.
+            let rule = rule + attr(p, "w:bottom", "w:space").unwrap() * 20;
             (
                 line.split('"').next().unwrap().parse::<u32>().unwrap() + rule,
                 text.collect(),
@@ -491,6 +535,43 @@ fn an_answer_over_ruled_lines_is_a_paragraph_for_each_line() {
     let (document, _) = compile(&key);
     assert_eq!(document.matches("<w:numPr>").count(), 1, "{document}");
     assert_eq!(document.matches("<w:tab/>").count(), 1, "{document}");
+}
+
+#[test]
+fn a_formula_over_a_ruled_line_stands_clear_of_the_rule() {
+    let text = "#figure(class: \"answer\")[Plain words.\n\nSpeed $v = s / t$ here.#footnote[A note.]\n\n\
+                Again $v = s / t$ here.\n\n$ a = F / m $\n\nThe end.]\n";
+    let (_, key) = paper_and_key("rule-lines: 10;", text);
+    let (document, _) = compile(&key);
+    let lines: Vec<&str> = paragraphs(&document)
+        .into_iter()
+        .filter(|p| p.contains("<w:between "))
+        .collect();
+    let space = |p: &&str| {
+        (
+            p.contains("<m:oMath"),
+            attr(p, "w:bottom", "w:space").unwrap(),
+            attr(p, "w:between", "w:space").unwrap(),
+        )
+    };
+    let spaces: Vec<_> = lines.iter().map(space).collect();
+    // No two neighbours with a formula say the same: Word would add the
+    // space below the rule between them too, off the lines' pitch.
+    assert_eq!(
+        spaces[..5],
+        [
+            (false, 0, 0),
+            (true, 1, 1),
+            (true, 1, 0),
+            (true, 1, 1),
+            (false, 0, 0),
+        ],
+        "{document}"
+    );
+    // Every line keeps the pitch.
+    let heights: Vec<u32> = ruled(&key).into_iter().map(|(h, _)| h).collect();
+    assert_eq!(heights[1], heights[0]);
+    assert_eq!(heights[2], heights[0]);
 }
 
 #[test]
@@ -888,11 +969,12 @@ fn a_grid_stands_at_the_frame_of_its_space() {
         let (document, _) = compile(&world(&paper, text));
         assert_eq!(backdrops(&document), [top], "{after}: {document}");
         // Around an answer, a table's frame, a border and padding above
-        // the text in its cell.
+        // the text in its cell, whose margin gives half of what the line
+        // has beyond its text to the one below (D-1780-1).
         let key = format!(".answer {{ display: overlay; {style}{after}; }}");
         let (document, _) = compile(&world(&key, text));
         assert!(document.contains("<w:tbl>"), "{after}: {document}");
-        assert_eq!(backdrops(&document), [-90], "{after}: {document}");
+        assert_eq!(backdrops(&document), [-19], "{after}: {document}");
     }
     // At the top of a page that a section starts, the space before is whole,
     // whatever stands above; where the page breaks by itself, Word has none.

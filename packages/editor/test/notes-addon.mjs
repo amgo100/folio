@@ -108,5 +108,44 @@ await session.undo();
 await session.settled();
 assert.equal(session.text(source), original, "one undo takes the move back");
 
+// A note the project declares (#1614): the same page with the first
+// sidenote written as a `hint`, whose handle drags it as a note, or, where
+// the stylesheet sets it in the text, as a block.
+for (const inText of [false, true]) {
+  const hinted = new Project(text("folio.toml"), text("folio.lock"));
+  for (const [path, disk] of all) {
+    if (path === "folio.toml" || path === "folio.lock") continue;
+    if (path === source) {
+      const main = readFileSync(disk, "utf8").replace("#sidenote[A short note", "#hint[A short note");
+      hinted.setSource(path, `#element hint() {\n  kind: note\n  body: inline\n}\n\n${main}`);
+    } else if (path.endsWith(".fsty")) {
+      hinted.setSource(path, readFileSync(disk, "utf8") + (inText ? "\nhint { placement: here; extend: outer; }\n" : ""));
+    } else if (path.endsWith(".fol")) hinted.setSource(path, readFileSync(disk, "utf8"));
+    else hinted.setFile(path, readFileSync(disk));
+  }
+  const hintSession = new EditorSession(addonCore(hinted, new Editor()));
+  hintSession.onError = (e) => failures.push(e);
+  await hintSession.open(source);
+  const hintHandles = new BlockHandles(hintSession);
+  const hintPages = hinted.pages("pdf", null, null);
+  let rect = null;
+  let listed = null;
+  for (let i = 0; rect === null; i++) {
+    const element = hintPages.element(i);
+    if (!element) break;
+    if (element.name !== "project.hint") continue;
+    const marks = decode(hintPages.overlay(0, { block: i })).overlay.marks;
+    const mark = marks.find((m) => m.kind === "handle" && m.handle === "block");
+    rect = mark?.rect ?? null;
+    listed = mark ? hintPages.marginNotes().includes(`${mark.span.source}:${mark.span.instance}`) : null;
+  }
+  assert.ok(rect, "the hint is on the first page");
+  await hintHandles.hover(0, rect.x + rect.width / 2, rect.y + rect.height / 2);
+  assert.equal(listed, !inText, "the pages list the hint where it is in the margin");
+  assert.equal(hintHandles.note !== null, !inText);
+  assert.equal(await hintHandles.startDrag(), true);
+  assert.equal(hintHandles.noting, !inText, inText ? "a hint in the text drags as a block" : "a hint in the margin drags as a note");
+}
+
 assert.deepEqual(failures, []);
 console.log("margin notes added and moved");

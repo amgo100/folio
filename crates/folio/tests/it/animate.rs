@@ -6,6 +6,8 @@ use std::io::{Cursor, Read};
 
 use folio::{Diagnostic, Name, Severity, Target, World};
 
+use super::support;
+
 const MANIFEST: &str = "[components]\ninputs = {}\n\"@school/clock\" = { path = \"clock\" }\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                         [variants.slides]\ntargets = [\"pdf\", \"pptx\"]\n";
@@ -27,6 +29,7 @@ const PROJECTILE: &str = "#let g = 9.81\n\
 
 fn world(text: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     super::clock::add(&mut world);
     world.set_source("styles/main.fsty", "").unwrap();
     world.set_source("main.fol", text).unwrap();
@@ -73,13 +76,7 @@ fn the_projectile_shows_its_final_state_in_pptx() {
         .collect();
     assert!(errors.is_empty(), "{errors:?}");
     let bytes = compiled.output.expect("a PPTX");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut slide = String::new();
-    archive
-        .by_name("ppt/slides/slide1.xml")
-        .unwrap()
-        .read_to_string(&mut slide)
-        .unwrap();
+    let slide = support::read_part(&bytes, "ppt/slides/slide1.xml");
     let text: String = slide
         .split("<a:t>")
         .skip(1)

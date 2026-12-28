@@ -4,7 +4,7 @@
 use napi::bindgen_prelude::Result;
 use napi_derive::napi;
 
-use super::{JsProject, js};
+use super::{JsProject, JsReadFile, js};
 
 #[napi]
 impl JsProject {
@@ -63,5 +63,16 @@ impl JsProject {
     #[napi]
     pub fn checks_leaks(&self) -> bool {
         self.host.checks_leaks()
+    }
+
+    /// The files that evaluating any build of the project reads, or tries
+    /// to read, each once: its sources, and the data files and images its
+    /// content names. No output may be written over one (API 0.2.52,
+    /// #1826). A build's own `Built.files` also has what its stylesheets
+    /// name.
+    #[napi]
+    pub fn files_read(&self) -> Result<Vec<JsReadFile>> {
+        let files = self.host.files_read().map_err(js)?;
+        Ok(files.into_iter().map(JsReadFile::from).collect())
     }
 }

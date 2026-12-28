@@ -161,6 +161,10 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .fields([
                 FieldDecl::required(name("path"), FieldType::Str),
                 optional("alt", FieldType::Str),
+                // Its own centre and baseline (SPEC §7.1, D-965-3), as
+                // shares of its box, which evaluation checks.
+                optional("center", FieldType::Any),
+                optional("baseline", FieldType::Any),
             ])
             .positional(["path"])
             .build(),
@@ -171,8 +175,22 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .fields([
                 FieldDecl::required(name("path"), FieldType::Str),
                 optional("alt", FieldType::Str),
+                // Its own centre and baseline (SPEC §7.1, D-965-3), as
+                // shares of its box, which evaluation checks.
+                optional("center", FieldType::Any),
+                optional("baseline", FieldType::Any),
             ])
             .positional(["path"])
+            .build(),
+        // A horizontal space of a set width (SPEC §4.2, D-1345-1). Evaluation
+        // adds a body, the space it is in plain text, which the stages that
+        // read content as text take.
+        element(crate::eval::HSPACE, ElementKind::Inline, true)
+            .fields([
+                FieldDecl::required(name("amount"), FieldType::Length).with_layout_data(true),
+                FieldDecl::with_default(name("breakable"), FieldType::Bool, Value::Bool(true)),
+            ])
+            .positional(["amount"])
             .build(),
         // A footnote (SPEC §7.8): a marker at its anchor, and its blocks
         // at the foot of the anchor's page.
@@ -231,19 +249,22 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .body(content(Inline))
             .build(),
         // Content for one variant, or for all but one (SPEC §6.2):
-        // `#in-variant("markscheme")[Accept 7.2 to 7.4 m.]`. The Select
+        // `#in-variant("markscheme")[Accept 7.2 to 7.4 m.]`. A call may
+        // also name several variants, or switches (`audience: "teacher"`,
+        // D-1329-1), which evaluation gathers in the fields `variants` and
+        // `switches` (`eval::element`). The Select
         // stage leaves it out of the variants it is not for; elsewhere it
         // is styled like any element (`in-variant { .. }`). Its kind is
         // chosen per instance: a block where its body holds a paragraph
         // break or a block, whose body is then blocks, and inline
         // otherwise (evaluation's `element`, the document model).
         element("in-variant", ElementKind::Inline, true)
-            .fields([FieldDecl::required(name("variant"), FieldType::Str)])
+            .fields(variant_condition())
             .positional(["variant", "body"])
             .body(content(Inline))
             .build(),
         element("except-variant", ElementKind::Inline, true)
-            .fields([FieldDecl::required(name("variant"), FieldType::Str)])
+            .fields(variant_condition())
             .positional(["variant", "body"])
             .body(content(Inline))
             .build(),
@@ -305,6 +326,19 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
                 optional("target", FieldType::Str),
                 optional("instance", FieldType::Int),
             ])
+            .build(),
+        // `#collected("schemes")` prints the elements a stylesheet collects
+        // under that name (SPEC §6.2, D-1335-1), in entries that the
+        // document model and Select make ([`super::collected`]).
+        element(super::collected::COLLECTED, Block, true)
+            .fields([FieldDecl::required(name("name"), FieldType::Str)])
+            .positional(["name"])
+            .body(content(Blocks))
+            .build(),
+        element(super::collected::SLOT, Block, false).build(),
+        element(super::collected::ENTRY, Block, false)
+            .fields([optional(super::collected::HEADER, FieldType::Content)])
+            .body(content(Blocks))
             .build(),
         element("total", ElementKind::Inline, true)
             .fields([
@@ -419,6 +453,10 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
                 )
                 .with_layout_data(true),
                 optional("alt", FieldType::Str),
+                // Its own centre and baseline, in its coordinates (SPEC
+                // §7.1, D-965-3).
+                optional("center", FieldType::Array(Box::new(FieldType::Number))),
+                optional("baseline", FieldType::Number),
             ])
             .body(content(Blocks))
             .build(),
@@ -560,6 +598,19 @@ fn side() -> FieldDecl {
             .collect(),
         ),
     )
+}
+
+/// What `#in-variant` and `#except-variant` name (SPEC §6.2): one variant,
+/// several, any of which is enough, or switches, each with a value or an
+/// array of values, all of which must match. `variant` is declared required,
+/// so that an editor writes it in a new call and does not remove it from
+/// one; evaluation takes any of the three.
+fn variant_condition() -> [FieldDecl; 3] {
+    [
+        FieldDecl::required(name("variant"), FieldType::Str),
+        optional("variants", FieldType::Array(Box::new(FieldType::Str))),
+        optional("switches", FieldType::Dict(Box::new(FieldType::Any))),
+    ]
 }
 
 fn optional(field: &str, ty: FieldType) -> FieldDecl {

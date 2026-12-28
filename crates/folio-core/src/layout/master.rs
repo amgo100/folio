@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use ecow::EcoString;
 use folio_component::{
-    Abs, Color, Dash, GridLevel, LineCap, Paint, Point, Ratio, Rect, Scalar, Size, Stroke, Value,
+    Abs, Color, GridLevel, Paint, Point, Ratio, Rect, Scalar, Size, Stroke, Value,
 };
 use folio_syntax::Span;
 
@@ -77,6 +77,19 @@ impl BaselineGrid {
         Self {
             step: (self.step * fraction.get()).max(Abs::pt(0.01)),
             offset: self.offset,
+        }
+    }
+
+    /// The grid as it stands from `top`, below the top it stands from now,
+    /// so that what is laid out there on its own lands on it.
+    pub fn below(self, top: Abs) -> Self {
+        let step = self.step.to_pt();
+        let offset = (self.offset - top).to_pt().rem_euclid(step);
+        Self {
+            step: self.step,
+            // From zero up to the step: float noise near a line of the grid
+            // can make the remainder the step itself.
+            offset: Abs::pt(if offset >= step - 1e-6 { 0.0 } else { offset }),
         }
     }
 
@@ -293,6 +306,29 @@ impl PageMaster {
         ))
     }
 
+    /// The region of a header or footer that takes in the margin column on
+    /// the sides `extend` says (SPEC §7.8, D-2051-1): `region` out to the
+    /// column's far edge, or as it is where the page has no column there.
+    pub fn furniture_region(&self, region: Region, extend: Extend) -> Rect {
+        let rect = self.region(region);
+        let covered = self
+            .margin_column
+            .is_some_and(|column| extend.covers(column.outer));
+        // A margin narrower than the gap leaves a column of no width.
+        let column = self
+            .margin_column()
+            .filter(|column| covered && column.size.width > Abs::zero());
+        let Some(column) = column else {
+            return rect;
+        };
+        let left = rect.origin.x.min(column.origin.x);
+        let right = (rect.origin.x + rect.size.width).max(column.origin.x + column.size.width);
+        Rect::new(
+            Point::new(left, rect.origin.y),
+            Size::new(right - left, rect.size.height),
+        )
+    }
+
     /// A region of a page, relative to its top-left corner: the body; the
     /// header and footer above and below it, as wide as it; and the inner
     /// and outer margins beside it, as tall as it. A margin of no width
@@ -375,6 +411,16 @@ pub struct BlockBox {
     pub keep_with_next: bool,
     /// Whether a page break inside it is avoided.
     pub keep_together: bool,
+    /// Whether it is to be seen on one spread (`keep-on-spread`, SPEC
+    /// §7.1): a page break inside it is avoided where a right-hand page of
+    /// a two-sided document ends.
+    pub keep_on_spread: bool,
+    /// What a page break inside it costs (`break-cost`, SPEC §7.1), of the
+    /// [`FILL`](super::FILL) an empty page costs: zero for nothing.
+    pub break_cost: Scalar,
+    /// The fewest of its lines that a page break inside it leaves on either
+    /// side (`break-min-lines`, SPEC §7.1): 0 and 1 ask for nothing.
+    pub break_min_lines: usize,
     /// Whether it may be broken across pages at all: `false` avoids a
     /// break inside it more strongly than `keep-together`.
     pub breakable: bool,
@@ -582,6 +628,20 @@ pub enum Extend {
 }
 
 impl Extend {
+    /// What the `extend` of a block's style, or of a header's or footer's,
+    /// gives.
+    pub fn of(style: &ComputedStyle, props: &Properties) -> Self {
+        match style.value(props, super::builtin(props, "extend")) {
+            Some(Value::Keyword(k)) => match k.as_str() {
+                "outer" => Self::Outer,
+                "inner" => Self::Inner,
+                "both" => Self::Both,
+                _ => Self::None,
+            },
+            _ => Self::None,
+        }
+    }
+
     /// Whether it takes in a margin column that stands in the outer margin
     /// (`outer`) or the inner one.
     pub fn covers(self, outer: bool) -> bool {
@@ -599,8 +659,39 @@ impl Extend {
 /// build lay out lines without end.
 pub const MAX_RULE_LINES: usize = 15_000;
 
-/// Ruled lines of a block (SPEC §6.3): `rule-lines`, `rule-spacing`,
-/// `rule-stroke` and `rule-breakable`.
+/// How much a style's `space-scale` scales its space for writing: its
+/// `rule-lines`, and the height of a space without them (SPEC §6.3,
+/// D-1336-1).
+pub(super) fn space_scale(style: &ComputedStyle, props: &Properties) -> f64 {
+    scale(style, props, "space-scale")
+}
+
+/// How much more room than its content a style's `space-allowance` gives a
+/// space as tall as its content (SPEC §6.3, D-1336-1).
+pub(super) fn space_allowance(style: &ComputedStyle, props: &Properties) -> f64 {
+    scale(style, props, "space-allowance")
+}
+
+/// The factor `name`, one of the scales of a space, holds in a style.
+fn scale(style: &ComputedStyle, props: &Properties, name: &str) -> f64 {
+    style
+        .value(props, super::builtin(props, name))
+        .and_then(crate::style::scale)
+        .map_or(1.0, |n| n.clamp(0.0, super::MAX_ANSWER_SCALE))
+}
+
+/// `lines` ruled lines times `scale`, in whole lines: to the nearest, a
+/// half up, and at least one, so that a scaled space still asks for writing
+/// (D-1336-1).
+fn scaled_lines(lines: usize, scale: f64) -> usize {
+    // Without the float's last digits, so that 29% of 50 lines, 14.5, is
+    // 15 however the product falls.
+    let lines = (lines as f64 * scale * 1e6).round() / 1e6;
+    (lines.round() as usize).clamp(1, MAX_RULE_LINES)
+}
+
+/// Ruled lines of a block (SPEC §6.3): `rule-lines` times `space-scale`,
+/// `rule-spacing`, `rule-stroke` and `rule-breakable`.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Rules {
     /// How many lines there are: at least one.
@@ -622,15 +713,15 @@ impl Rules {
     fn of(style: &ComputedStyle, props: &Properties) -> Option<Self> {
         let value = |name: &str| style.value(props, super::builtin(props, name));
         let count = match value("rule-lines") {
-            Some(Value::Int(n)) => usize::try_from(*n)
-                .ok()
-                .filter(|&n| n > 0)?
-                .min(MAX_RULE_LINES),
+            Some(Value::Int(n)) => {
+                let lines = usize::try_from(*n).ok().filter(|&n| n > 0)?;
+                scaled_lines(lines, space_scale(style, props))
+            }
             _ => return None,
         };
         let stroke = match value("rule-stroke") {
             Some(Value::Auto) | None => Some(Stroke::solid(Color::BLACK, Abs::pt(0.5))),
-            Some(v) => stroke(v),
+            Some(v) => Stroke::from_border(v, None),
         };
         Some(Self {
             count,
@@ -675,6 +766,22 @@ impl BlockBox {
             width,
             ..Self::clone(&derived)
         }
+    }
+
+    /// Whether the box is seen where it holds nothing: by a background, a
+    /// border, a `min-height` or ruled lines. The leading above its first
+    /// line then stands inside it, also at the top of a container.
+    pub fn shows(&self) -> bool {
+        let Sides {
+            top,
+            right,
+            bottom,
+            left,
+        } = &self.border;
+        self.background.is_some()
+            || [top, right, bottom, left].iter().any(|s| s.is_some())
+            || self.min_height > Abs::zero()
+            || self.rules.is_some()
     }
 
     /// The box of a block of a style as the Office writers read it, wherever
@@ -733,11 +840,11 @@ impl BlockBox {
         let (span, x, width) = (Span::detached(), Abs::zero(), Abs::zero());
         let value = |name: &str| style.value(props, super::builtin(props, name));
         let flag = |name: &str| matches!(value(name), Some(Value::Bool(true)));
-        let all = value("border").and_then(stroke);
+        let all = value("border").and_then(|v| Stroke::from_border(v, None));
         // A side's `auto` takes `border`'s value, and its `none` removes it.
         let side = |name: &str| match value(name) {
             Some(Value::Auto) | None => all.clone(),
-            Some(v) => stroke(v),
+            Some(v) => Stroke::from_border(v, None),
         };
         // `border-color` paints the borders there are (D-1641-3): `none`
         // keeps their room without a line.
@@ -784,6 +891,17 @@ impl BlockBox {
             radius: radii(value("border-radius")),
             keep_with_next: flag("keep-with-next"),
             keep_together: flag("keep-together"),
+            keep_on_spread: flag("keep-on-spread"),
+            break_cost: Scalar::new(match value("break-cost") {
+                Some(Value::Int(n)) => *n as f64,
+                Some(Value::Number(n)) => n.get(),
+                _ => 0.0,
+            }),
+            break_min_lines: match value("break-min-lines") {
+                // No page holds more lines than that.
+                Some(Value::Int(n)) => usize::try_from(*n).unwrap_or(0).min(1000),
+                _ => 0,
+            },
             breakable: !matches!(value("breakable"), Some(Value::Bool(false))),
             break_before: match value("break-before") {
                 Some(Value::Keyword(k)) => match k.as_str() {
@@ -836,15 +954,7 @@ impl BlockBox {
             fit: None,
             in_body: false,
             frames: false,
-            extend: match value("extend") {
-                Some(Value::Keyword(k)) => match k.as_str() {
-                    "outer" => Extend::Outer,
-                    "inner" => Extend::Inner,
-                    "both" => Extend::Both,
-                    _ => Extend::None,
-                },
-                _ => Extend::None,
-            },
+            extend: Extend::of(style, props),
         }
     }
 
@@ -962,6 +1072,40 @@ impl BlockBox {
             fit: Some(fit),
             ..Self::of(style, props, span, x, width)
         })
+    }
+
+    /// Whether its `width` is a part of the width around it.
+    pub(super) fn takes_part(&self) -> bool {
+        matches!(&self.fit, Some(fit) if matches!(fit.asked, FitWidth::Part(_)))
+    }
+
+    /// It asking for the width it has, not for the part it is of the width
+    /// around it.
+    pub(super) fn held(&self) -> Arc<Self> {
+        Arc::new(Self {
+            fit: self.fit.map(|fit| Fit {
+                asked: FitWidth::Length(self.width),
+                ..fit
+            }),
+            ..self.clone()
+        })
+    }
+
+    /// How much wider than its content the content would be of it and the
+    /// blocks around it as wide as their content (`fit-content`), were they
+    /// to fill the width there is; `around` is the same of what is around
+    /// it.
+    pub(super) fn beyond(&self, around: Abs) -> Abs {
+        // One in the body's box is as wide whatever is around it.
+        let around = if self.in_body { Abs::zero() } else { around };
+        match &self.fit {
+            None => around,
+            Some(fit) => match fit.asked {
+                FitWidth::Content(_) => around + (fit.available - self.width),
+                FitWidth::Length(_) => Abs::zero(),
+                FitWidth::Part(bits) => around * f64::from_bits(bits),
+            },
+        }
     }
 
     /// It on a page where its parent's content starts `dx` further right
@@ -1198,72 +1342,10 @@ fn gutter(mut sides: Sides<Abs>, gutter: Option<Abs>) -> Sides<Abs> {
     sides
 }
 
-/// The word of a keyword or string.
-fn item_word(value: &Value) -> &str {
-    match value {
-        Value::Keyword(k) => k.as_str(),
-        Value::Str(s) => s.as_str(),
-        _ => "",
-    }
-}
-
-/// A border from its value: a thickness, a style keyword (`solid`,
-/// `dashed`, `dotted`, `none`) and a colour, in any order and each
-/// optional (`1.5pt solid $accent`). A thickness alone is solid black; a
-/// colour or style alone is a point thick. `None` for no border.
-pub fn stroke(value: &Value) -> Option<Stroke> {
-    let items: &[Value] = match value {
-        Value::Array(items) => items,
-        Value::None | Value::Auto => return None,
-        single => std::slice::from_ref(single),
-    };
-    let mut thickness = None;
-    let mut color = None;
-    let mut style = "solid";
-    for item in items {
-        match item {
-            Value::Length(l) => thickness = Some(*l),
-            Value::Color(c) => color = Some(*c),
-            // Content writes the style as a string (SPEC §4.2).
-            Value::Keyword(_) | Value::Str(_) => match item_word(item) {
-                "none" | "hidden" => return None,
-                "dashed" => style = "dashed",
-                "dotted" => style = "dotted",
-                _ => style = "solid",
-            },
-            Value::None => return None,
-            _ => {}
-        }
-    }
-    let thickness = thickness.unwrap_or(Abs::pt(1.0));
-    if thickness <= Abs::zero() {
-        return None;
-    }
-    let mut stroke = Stroke::solid(color.unwrap_or(Color::BLACK), thickness);
-    match style {
-        "dashed" => {
-            stroke.dash = Some(Dash {
-                array: [thickness * 3.0, thickness * 2.0].into_iter().collect(),
-                phase: Abs::zero(),
-            });
-        }
-        "dotted" => {
-            stroke.cap = LineCap::Round;
-            stroke.dash = Some(Dash {
-                array: [Abs::zero(), thickness * 2.0].into_iter().collect(),
-                phase: Abs::zero(),
-            });
-        }
-        _ => {}
-    }
-    Some(stroke)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use ecow::EcoVec;
-    use folio_component::Name;
 
     /// An A4 master with margins of 10mm at the top, 20mm at the bottom,
     /// 30mm inside and 15mm outside.
@@ -1407,6 +1489,9 @@ mod tests {
             background: None,
             keep_with_next: false,
             keep_together: false,
+            keep_on_spread: false,
+            break_cost: Scalar::new(0.0),
+            break_min_lines: 0,
             breakable: true,
             break_before: BreakBefore::Auto,
             min_height: Abs::zero(),
@@ -1450,26 +1535,5 @@ mod tests {
         let p = padding(Some(&arr(&[1.0, 2.0, 3.0, 4.0])));
         assert_eq!(p.left, Abs::pt(4.0));
         assert_eq!(padding(None), Sides::default());
-    }
-
-    #[test]
-    fn borders_from_values() {
-        let kw = |w: &str| Value::Keyword(Name::new(w).unwrap());
-        let red = Color::rgb(255, 0, 0);
-        let s = stroke(&Value::Array(EcoVec::from([
-            Value::Length(Abs::pt(1.5)),
-            kw("dashed"),
-            Value::Color(red),
-        ])))
-        .unwrap();
-        assert_eq!(s.thickness, Abs::pt(1.5));
-        assert_eq!(s.paint, Paint::Solid(red));
-        assert!(s.dash.is_some());
-        let s = stroke(&Value::Length(Abs::pt(2.0))).unwrap();
-        assert_eq!(s.paint, Paint::Solid(Color::BLACK));
-        assert!(s.dash.is_none());
-        assert_eq!(stroke(&kw("none")), None);
-        assert_eq!(stroke(&Value::None), None);
-        assert_eq!(stroke(&Value::Length(Abs::zero())), None);
     }
 }

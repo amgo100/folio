@@ -8,7 +8,9 @@ use std::io::{Cursor, Read};
 use folio_ooxml::ZipOptions;
 use folio_ooxml::content::Run;
 use folio_ooxml::docx::tables::{CellBorders, CellFormat, Line, LineStyle, Margins, TableBorders};
-use folio_ooxml::docx::{Block, Cell, Docx, Inline, Paragraph, Row, RowMerge, Table, TableStyle};
+use folio_ooxml::docx::{
+    Block, Cell, Docx, Inline, Paragraph, Row, RowMerge, Table, TableStyle, TableWidth,
+};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::theme::Rgb;
 
@@ -29,6 +31,8 @@ fn cell(content: Vec<Block>) -> Cell {
 fn docx() -> Docx {
     let rule = Line::new(4, Rgb(0x80, 0x80, 0x80), LineStyle::Single);
     let inner = Table {
+        width: TableWidth::Columns,
+        centered: false,
         style: "Inner".into(),
         indent: 0,
         columns: vec![720, 720],
@@ -44,6 +48,8 @@ fn docx() -> Docx {
         }],
     };
     let table = Table {
+        width: TableWidth::Columns,
+        centered: false,
         style: "Results".into(),
         indent: 0,
         columns: vec![1440, 1440],
@@ -97,6 +103,8 @@ fn docx() -> Docx {
         ],
     };
     let style = |id: &str, default: bool| TableStyle {
+        header_bold: false,
+        header_fill: None,
         id: id.into(),
         name: id.into(),
         default,

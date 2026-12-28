@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use folio::World;
 use folio::promote::{PromoteError, PromoteTo, apply, promote};
 
+use super::support::{self, manifest};
+
 fn cases() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/promote")
 }
@@ -237,13 +239,10 @@ fn refusals() {
 /// over the class rule that the override becomes.
 #[test]
 fn a_move_that_changes_the_output_is_refused() {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    styles = [\"styles/main.fsty\"]\n";
+    let manifest = manifest!("styles = [\"styles/main.fsty\"]\n");
     let main = "#figure(override: (space-before: 40pt))[A ball.][Caption] <fig:a>\n";
     let sheet = "#{fig:a} {\n  space-before: 1pt;\n}\n";
-    let mut world = World::builder().build(manifest, None).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world.set_source("styles/main.fsty", sheet).unwrap();
+    let mut world = support::world(manifest, &[("main.fol", main), ("styles/main.fsty", sheet)]);
     let to = PromoteTo::Class {
         name: "roomy".into(),
         sheet: None,

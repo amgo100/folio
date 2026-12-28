@@ -768,6 +768,13 @@ mod tests {
         );
     }
 
+    /// Spaces typed at the ends of quoted text change nothing (#2023).
+    #[test]
+    fn typed_spaces_at_the_ends_of_text_are_not_said() {
+        assert_eq!(say("x \\text{ if } y"), say("x \\text{if} y"));
+        assert_eq!(say("x \\text{ } y"), say("x y"));
+    }
+
     #[test]
     fn fractions_powers_and_roots_are_named() {
         assert_eq!(say("\\frac{a}{b}"), "a over b");

@@ -47,8 +47,8 @@ use folio_component::{
 };
 use folio_core::diag::{self, Diagnostic};
 use folio_core::layout::BlockBox;
-use folio_core::style::OfficeClass;
 use folio_core::text::{TableRole, TextBlock, TextFlow, TextImage};
+use folio_ooxml::docx::tables::LineStyle;
 use folio_ooxml::docx::{
     Border, FrameSide, Inline, ParagraphBorders, ParagraphFormat, Run, RunFormat,
 };
@@ -69,8 +69,6 @@ pub(super) struct State {
     alts: Option<HashMap<Location, EcoString>>,
     /// The elements whose fallback to a picture has been reported.
     warned: HashSet<QualifiedName>,
-    /// The elements whose dashed frame has been reported.
-    dashed: HashSet<QualifiedName>,
     /// The blocks whose frame or fill does not go round all they hold,
     /// which the export report lists once each ([`frame`]).
     unframed: HashSet<(Location, Option<Name>)>,
@@ -99,7 +97,7 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                 if items.is_empty() {
                     continue;
                 }
-                let style = cx.text_style(&owner.style);
+                let style = cx.text_style(&owner.style, &items);
                 cx.drafts.push(Draft {
                     style,
                     format: ParagraphFormat::default(),
@@ -113,10 +111,11 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                         false => "•\t".to_owned(),
                     };
                     let first = cx.drafts.len();
-                    cx.depth = cx.depth.saturating_add(1);
+                    let place = cx.place;
+                    cx.place.deeper();
+                    let indent = cx.text_indent(&owner.style);
                     export_blocks(cx, item, owner);
-                    cx.depth = cx.depth.saturating_sub(1);
-                    let indent = super::numbering::indent(cx.depth.saturating_add(1));
+                    cx.place = place;
                     // A nested list's items keep their own, deeper indent.
                     for draft in &mut cx.drafts[first..] {
                         draft.format.indent_start.get_or_insert(indent);
@@ -124,7 +123,7 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                     let provenance = cx.id(owner.span, owner.location);
                     // An item that shows nothing keeps its marker.
                     if cx.drafts.len() == first {
-                        let style = cx.text_style(&owner.style);
+                        let style = cx.text_style(&owner.style, &[]);
                         cx.drafts.push(Draft {
                             style,
                             format: ParagraphFormat {
@@ -168,8 +167,10 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                     fit: std::array::from_fn(|_| Value::Auto),
                 };
                 let provenance = cx.id(owner.span, owner.location);
-                let line = cx.width;
-                if let Some(picture) = cx.render.picture(&image, line, provenance) {
+                let (start, end) = cx.place.sides(false);
+                let padded = super::styles::points((start + end).max(0) as u32);
+                let line = (cx.width - padded).max(Abs::zero());
+                if let Some(picture) = cx.render.picture(&image, line, Abs::zero(), provenance) {
                     let style = paragraph_style(cx, owner);
                     cx.drafts.push(Draft {
                         style,
@@ -378,12 +379,15 @@ pub(super) fn framed(
         return None;
     }
     let block = *cx.enclosing.get(at)?;
-    let inset = super::body::block_box(cx.props, block).inset();
+    let boxed = super::body::block_box(cx.props, block);
+    let inset = boxed.inset();
+    let edged = block.part.is_none() && super::backdrop::edges(cx, block).is_some();
     Some(Framed {
         block: at,
         borders,
         fill,
         holds: (inset.top > Abs::zero(), inset.bottom > Abs::zero()),
+        bordered: boxed.border != Default::default() || edged,
         span: block.span,
         location: block.location,
         element: block.element.to_string(),
@@ -398,7 +402,6 @@ fn frame_of(
 ) -> Option<Framed> {
     let mut found = None;
     let props = cx.props;
-    let mut dashed = None;
     let mut lost = Vec::new();
     // What is out of the flow is out of the frames around its anchor.
     let floor = cx.frame_floor.min(cx.enclosing.len());
@@ -457,17 +460,11 @@ fn frame_of(
         if !framed_as_block(cx, element) && !in_cell && !own_box {
             continue;
         }
-        let boxed = BlockBox::for_office(&block.style, props, block.span);
+        let boxed = super::body::frame_box(props, block);
         let side = |stroke: &Option<folio_component::Stroke>, padding: Abs| {
-            stroke.as_ref().map(|stroke| {
-                let folio_component::Paint::Solid(color) = &stroke.paint;
-                FrameSide {
-                    border: Border {
-                        width: (stroke.thickness.to_pt() * 8.0).round().clamp(2.0, 96.0) as u32,
-                        color: Rgb(color.r, color.g, color.b),
-                    },
-                    space: padding.to_pt().round().clamp(0.0, 31.0) as u32,
-                }
+            stroke.as_ref().map(|stroke| FrameSide {
+                border: super::body::stroke_border(stroke),
+                space: padding.to_pt().round().clamp(0.0, f64::from(MOST_SPACE)) as u32,
             })
         };
         let fill = boxed.background.as_ref().map(|paint| {
@@ -491,23 +488,38 @@ fn frame_of(
                 border: Border {
                     width: (thickness.to_pt() * 8.0).round() as u32,
                     color,
+                    style: LineStyle::Single,
                 },
-                space: (padding - thickness).to_pt().round().clamp(0.0, 31.0) as u32,
+                space: (padding - thickness)
+                    .to_pt()
+                    .round()
+                    .clamp(0.0, f64::from(MOST_SPACE)) as u32,
             })
         };
         let padded = |stroke: &Option<folio_component::Stroke>, padding: Abs, e| {
             side(stroke, padding)
                 .or_else(|| edge(e, padding))
-                .or_else(|| padding_side(fill, padding))
+                .or_else(|| padding_side(fill, padding, MOST_SPACE))
         };
         let [top, left, bottom, right] = edges;
-        let borders = ParagraphBorders {
-            top: padded(&boxed.border.top, boxed.padding.top, top),
-            left: padded(&boxed.border.left, boxed.padding.left, left),
-            bottom: padded(&boxed.border.bottom, boxed.padding.bottom, bottom),
-            right: padded(&boxed.border.right, boxed.padding.right, right),
+        // Drawn by shapes behind the text ([`super::framing`]): its sides
+        // only hold the text off, whatever their padding, border or not.
+        let behind = super::framing::drawn(cx, block);
+        let borders = match behind {
+            true => super::framing::sides(cx, block),
+            false => ParagraphBorders {
+                top: padded(&boxed.border.top, boxed.padding.top, top),
+                left: padded(&boxed.border.left, boxed.padding.left, left),
+                bottom: padded(&boxed.border.bottom, boxed.padding.bottom, bottom),
+                right: padded(&boxed.border.right, boxed.padding.right, right),
+                ..ParagraphBorders::default()
+            },
         };
         if borders == ParagraphBorders::default() && fill.is_none() {
+            continue;
+        }
+        // Its shapes stand behind all it holds, a table too.
+        if behind && format.is_none() {
             continue;
         }
         // An element whose backdrop Word anchors has its background at
@@ -519,19 +531,6 @@ fn frame_of(
             lost.push((*block, bordered, fill.is_some() && !anchored));
             continue;
         };
-        // A paragraph's border is a solid line.
-        let sides = [
-            &boxed.border.top,
-            &boxed.border.left,
-            &boxed.border.bottom,
-            &boxed.border.right,
-        ];
-        if sides
-            .iter()
-            .any(|s| s.as_ref().is_some_and(|s| s.dash.is_some()))
-        {
-            dashed = Some((element.element.clone(), block.element.to_string()));
-        }
         if borders != ParagraphBorders::default() {
             format.borders = Some(borders);
         }
@@ -555,16 +554,6 @@ fn frame_of(
             }
         }
     }
-    // Once an element.
-    if let Some((name, element)) = dashed
-        && cx.templates.dashed.insert(name)
-    {
-        cx.omitted.push(folio_ooxml::docx::Omitted {
-            property: "border-style".into(),
-            element,
-            at: None,
-        });
-    }
     found
 }
 
@@ -573,7 +562,13 @@ fn frame_of(
 /// Word takes a paragraph's `w:left` for its style's, so the style's
 /// inset by its frame ([`folio_ooxml::docx::ParagraphBorders::inset`])
 /// would be lost and the frame stand out of Folio's box (#1100).
-pub(super) fn inset_direct_indents(docx: &mut folio_ooxml::docx::Docx) {
+///
+/// `shifts` says how much further in from the end than its frame's side
+/// each style stands, by its id, beside a frame it would join (#1740).
+pub(super) fn inset_direct_indents(
+    docx: &mut folio_ooxml::docx::Docx,
+    shifts: &HashMap<String, i32>,
+) {
     let styles: HashMap<&str, &folio_ooxml::docx::ParagraphStyle> =
         docx.styles.iter().map(|s| (s.id.as_str(), s)).collect();
     // The frame a style has, its own or the nearest base's.
@@ -591,30 +586,6 @@ pub(super) fn inset_direct_indents(docx: &mut folio_ooxml::docx::Docx) {
         }
         None
     }
-    // How much further in from the end than its frame's side a style
-    // stands, beside a frame it would join (#1740).
-    fn shift(
-        styles: &HashMap<&str, &folio_ooxml::docx::ParagraphStyle>,
-        id: &str,
-        right: i32,
-    ) -> i32 {
-        let mut id = id;
-        for _ in 0..styles.len() {
-            let Some(style) = styles.get(id) else {
-                return 0;
-            };
-            match (style.paragraph.borders, style.paragraph.indent_end) {
-                (Some(_), end) => return end.unwrap_or(0),
-                (None, Some(end)) => return end - right,
-                (None, None) => {}
-            }
-            let Some(base) = style.based_on.as_deref() else {
-                return 0;
-            };
-            id = base;
-        }
-        0
-    }
     let mut each = |paragraph: &mut folio_ooxml::docx::Paragraph, _| {
         if paragraph.format.borders.is_some() {
             return;
@@ -626,9 +597,12 @@ pub(super) fn inset_direct_indents(docx: &mut folio_ooxml::docx::Docx) {
         if let Some(indent) = &mut paragraph.format.indent_start {
             *indent += left;
         }
+        if let Some(at) = &mut paragraph.format.text_tab {
+            *at += left;
+        }
         // A fitted block's indent from the end (D-1632-1).
         if let Some(indent) = &mut paragraph.format.indent_end {
-            *indent += right + shift(&styles, &paragraph.style, right);
+            *indent += right + shifts.get(&paragraph.style).copied().unwrap_or(0);
         }
     };
     folio_ooxml::docx::paragraphs_mut(&mut docx.body, &mut each);
@@ -640,21 +614,25 @@ pub(super) fn inset_direct_indents(docx: &mut folio_ooxml::docx::Docx) {
 /// The thinnest border Word draws, in eighths of a point.
 const HAIRLINE: u32 = 2;
 
+/// The furthest Word sets a border from the text, in points.
+pub(super) const MOST_SPACE: u32 = 31;
+
 /// The side of a frame filled with `fill` that has `padding` but no
 /// border: Word shades a paragraph only as far as its borders, so the
 /// padding is a hairline in the fill's colour, as far from the text less
 /// its own width, which the fill reaches, as Folio draws the box (#1074,
 /// #1085). None without a fill, or for padding under three quarters of
 /// a point, whose space would round to none.
-pub(super) fn padding_side(fill: Option<Rgb>, padding: Abs) -> Option<FrameSide> {
+pub(super) fn padding_side(fill: Option<Rgb>, padding: Abs, most: u32) -> Option<FrameSide> {
     let color = fill?;
     let space = (padding.to_pt() - f64::from(HAIRLINE) / 8.0).round();
     (space >= 1.0).then(|| FrameSide {
         border: Border {
             width: HAIRLINE,
             color,
+            style: LineStyle::Single,
         },
-        space: space.min(31.0) as u32,
+        space: space.min(f64::from(most)) as u32,
     })
 }
 
@@ -689,11 +667,22 @@ pub(super) fn bordered(cx: &Cx<'_>, element: &TextBlock) -> bool {
     }
 }
 
+/// Whether an element is exported as a table: of a template's header and
+/// body, or of its grid.
+pub(super) fn in_table(cx: &Cx<'_>, element: &TextBlock) -> bool {
+    element.part.is_none()
+        && match cx.mapping(&element.location) {
+            Some(Mapping::Template(ExportClass::Grid)) => true,
+            Some(Mapping::Template(ExportClass::HeaderBody)) => !framed_as_block(cx, element),
+            _ => false,
+        }
+}
+
 /// Whether an element's own block is exported as its text, framed and
 /// filled as its box is: one shown without a template, one whose template
 /// is of block properties only, or one of a header and a body whose header
 /// hiding emptied, which is no table ([`export`]).
-fn framed_as_block(cx: &Cx<'_>, element: &TextBlock) -> bool {
+pub(super) fn framed_as_block(cx: &Cx<'_>, element: &TextBlock) -> bool {
     match cx.mapping(&element.location) {
         None | Some(Mapping::Text | Mapping::Component | Mapping::Template(ExportClass::Block)) => {
             true
@@ -805,26 +794,14 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
     else {
         return;
     };
-    let folio_component::Paint::Solid(color) = &stroke.paint;
-    let border = Border {
-        width: (stroke.thickness.to_pt() * 8.0).round().clamp(2.0, 96.0) as u32,
-        color: Rgb(color.r, color.g, color.b),
-    };
+    let border = super::body::stroke_border(stroke);
     let space = |abs: Abs| Some(twips(abs.max(Abs::zero())));
     let provenance = cx.id(block.span, block.location);
-    // A paragraph's border is a solid line.
-    if stroke.dash.is_some() {
-        cx.omitted.push(folio_ooxml::docx::Omitted {
-            property: "border-style".into(),
-            element: format!("{} rule", block.element),
-            at: Some(provenance),
-        });
-    }
     let mut format = ParagraphFormat {
         space_before: space(boxed.space_before),
         space_after: space(boxed.space_after),
         line_exact: Some(twips(stroke.thickness).clamp(20, MAX_LINE)),
-        border_bottom: Some(border),
+        border_bottom: Some(folio_ooxml::docx::Rule::new(border)),
         ..ParagraphFormat::default()
     };
     // In a framed element, the frame's sides and fill go on past the
@@ -833,6 +810,8 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
     // paragraphs whose borders differ as several, each closed.
     frame(cx, &mut format);
     match &mut format.borders {
+        // Shapes behind it draw the frame.
+        Some(borders) if borders.behind => {}
         Some(borders) if borders.top.is_none() && borders.bottom.is_none() => {
             borders.bottom = Some(FrameSide { border, space: 1 });
         }
@@ -841,6 +820,21 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
             format.shading = None;
         }
         None => {}
+    }
+    // As far in as the text around it. One that goes on with a frame, which
+    // adds its own sides, starts and ends with that, as text in it does.
+    let (start, end) = (cx.place.framed().filter(|_| format.borders.is_some()))
+        .unwrap_or_else(|| cx.place.around().text());
+    format.indent_start = Some(start).filter(|at| *at != 0);
+    format.indent_end = Some(end).filter(|at| *at != 0);
+    // One in a frame or fill Word draws ends at its sides.
+    let framed = format.borders.as_ref().is_some_and(|b| !b.behind);
+    if !framed && format.shading.is_none() {
+        cx.drawn_past.push(cx.drafts.len());
+        // Word draws paragraphs of the same borders and indents as one
+        // group, its rules at other heights: not with the ruled lines of an
+        // answer below or above, which shift at their end.
+        format.indent_start = Some(start + super::styles::SHIFT);
     }
     cx.drafts.push(Draft {
         style: "Normal".into(),
@@ -864,7 +858,7 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
 pub(super) fn picture<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let provenance = cx.id(block.span, block.location);
     let alt = alt(cx, block);
-    let style = paragraph_style(cx, block);
+    let style = cx.box_style(&block.style);
     cx.drafts.push(Draft {
         style,
         format: ParagraphFormat::default(),
@@ -973,76 +967,4 @@ fn collect_value(value: &folio_core::eval::Value, out: &mut HashMap<Location, Ec
         }
         _ => {}
     }
-}
-
-/// The mappings by which the instances a component maps to DOCX itself
-/// without output of its own ([`Component::export`] gave none) are
-/// written: their declared fallback (SPEC §3.5), as
-/// [`folio_component::resolve_mapping`] works it out for an instance that
-/// holds content (an empty one writes nothing as its text), by the class
-/// of the template it is shown with, as `folio_core::mapping` classes
-/// templates. The
-/// component sets such an instance through its styles; no fallback is
-/// reported, as it is the component's own mapping.
-///
-/// [`Component::export`]: folio_component::Component::export
-pub(super) fn fallbacks(
-    db: &dyn folio_core::db::Db,
-    build: folio_core::db::Build<'_>,
-    mappings: Option<&folio_core::mapping::TargetMappings>,
-    exports: Option<&folio_core::mapping::ComponentExports>,
-) -> HashMap<Location, Mapping> {
-    let mut out = HashMap::new();
-    let Some(mappings) = mappings else {
-        return out;
-    };
-    let own: HashSet<Location> = mappings
-        .instances()
-        .iter()
-        .filter(|(location, mapping)| {
-            *mapping == Mapping::Component && exports.is_none_or(|e| e.get(location).is_none())
-        })
-        .map(|(location, _)| *location)
-        .collect();
-    if own.is_empty() {
-        return out;
-    }
-    let (Some(styled), Some(host)) = (
-        folio_core::pipeline::step_styled(db, build),
-        folio_core::db::component_host(db, build.project(db)).as_ref(),
-    ) else {
-        return out;
-    };
-    let mut stack = vec![&styled.root];
-    while let Some(node) = stack.pop() {
-        stack.extend(node.children.iter());
-        if !own.contains(&node.location) {
-            continue;
-        }
-        let folio_core::style::NodeName::Element(name) = &node.name else {
-            continue;
-        };
-        let Some(component) = name
-            .namespace
-            .as_ref()
-            .and_then(|ns| host.components().find(|c| c.manifest.namespace() == *ns))
-        else {
-            continue;
-        };
-        let (_, fallback) = component.mapping(name.name.as_str());
-        let class = node.template.as_ref().map(|t| match t.office {
-            OfficeClass::Block => ExportClass::Block,
-            OfficeClass::HeaderBody => ExportClass::HeaderBody,
-            OfficeClass::Grid => ExportClass::Grid,
-            OfficeClass::Graphic => ExportClass::Graphic,
-        });
-        let mapping = folio_component::resolve_mapping(
-            folio_component::Target::Docx,
-            &[],
-            fallback,
-            folio_component::MappingFacts::new(class, true),
-        );
-        out.insert(node.location, mapping);
-    }
-    out
 }

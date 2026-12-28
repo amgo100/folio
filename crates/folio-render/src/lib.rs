@@ -46,14 +46,19 @@
 #![forbid(unsafe_code)]
 
 mod export;
+mod figure;
 mod image;
 mod list;
 mod overlay;
 mod raster;
+mod serve;
 mod svg;
 pub mod wire;
 
-pub use self::export::{ExportError, ExportOptions, Exported, MAX_FALLBACK_PIXELS, export};
+pub use self::export::{
+    ExportError, ExportOptions, Exported, Fallback, MAX_FALLBACK_PIXELS, export, export_svg,
+};
+pub use self::figure::{Rgba, fold_family, gif_frame, select_svg_font};
 pub use self::list::{
     Command, DisplayList, FRAME_THICKNESS, GlyphItem, GlyphSpan, Glyphs, Hit, ImageClip, ImageItem,
     Item, PathShape, Point, Rect, Segment, Span, SpanMap, SpanMismatch, Stroke, Unknown,
@@ -66,6 +71,9 @@ pub use self::raster::{
     FontBytes, Fonts, GlyphBitmap, Image, MAX_SIDE, Options, Outlines, RenderError,
     rasterize_glyph, render, render_overlay,
 };
-pub use self::svg::{svg, svg_with_overlay};
+pub use self::serve::{
+    GlyphsRefused, MAX_GLYPH_SIZE, MAX_GLYPHS, figure_hash, figure_svg, glyph_message, parse_glyph,
+};
+pub use self::svg::svg;
 /// The font database of [`Fonts::svg_fonts`], as `usvg` reads it.
 pub use usvg::fontdb;

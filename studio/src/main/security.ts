@@ -119,10 +119,18 @@ export function isAllowedRequest(url: string): boolean {
   }
 }
 
-/** Denies every permission and every request off the app's scheme in a session. */
+/**
+ * Whether a renderer has a permission: only to put text on the clipboard,
+ * as a copy does whose text the pages show a moment later than the keys.
+ */
+export function isAllowedPermission(permission: string): boolean {
+  return permission === "clipboard-sanitized-write";
+}
+
+/** Denies every other permission and every request off the app's scheme in a session. */
 export function hardenSession(session: Session): void {
-  session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  session.setPermissionCheckHandler(() => false);
+  session.setPermissionRequestHandler((_contents, permission, callback) => callback(isAllowedPermission(permission)));
+  session.setPermissionCheckHandler((_contents, permission) => isAllowedPermission(permission));
   session.setDevicePermissionHandler(() => false);
   session.webRequest.onBeforeRequest((details, callback) => {
     callback({ cancel: !isAllowedRequest(details.url) });

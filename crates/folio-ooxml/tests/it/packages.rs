@@ -31,7 +31,7 @@ fn png() -> Vec<u8> {
 fn svg() -> Image {
     Image::Svg {
         svg: br##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="18" fill="#2563EB"/></svg>"##.to_vec(),
-        fallback: png(),
+        fallback: png().into(),
     }
 }
 

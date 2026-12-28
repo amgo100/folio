@@ -295,6 +295,7 @@ pub fn inspect(
     // Written positional arguments, by the names evaluation binds them to.
     if let Some(schema) = schema {
         let named: Vec<&str> = written.unscoped.iter().map(EcoString::as_str).collect();
+        let named = folio_edit::given_by_name(schema, named);
         let by_position: Vec<(EcoString, Written)> = schema
             .bind_positional(&named, &written.content)
             .into_iter()
@@ -320,6 +321,9 @@ pub fn inspect(
                 name,
             });
         }
+    }
+    if crate::switches::takes_switches(&at.name) {
+        condition_fields(&mut fields, &written);
     }
     for (name, value) in &written.named {
         if fields.iter().any(|f| f.name == *name) {
@@ -352,6 +356,28 @@ pub fn inspect(
         body: schema.map(BodyShape::of).unwrap_or(BodyShape::None),
         ancestors,
     }))
+}
+
+/// Of the fields an `#in-variant` or `#except-variant` can have, keeps what
+/// goes with what its call writes: variants or switches, since a call takes
+/// not both, and the only switch written as a required field, since a call
+/// needs one.
+fn condition_fields(fields: &mut Vec<Field>, written: &Args) {
+    let is_variant = |f: &Field| matches!(f.name.as_str(), "variant" | "variants");
+    let given = |f: &Field| f.written.is_some();
+    // The dictionary of switches only where a call writes it.
+    fields.retain(|f| f.name != "switches" || given(f));
+    let switches = fields.iter().filter(|f| !is_variant(f) && given(f)).count();
+    if switches > 0 {
+        // Nor another value for a switch the dictionary may give.
+        let dictionary = fields.iter().any(|f| f.name == "switches");
+        fields.retain(|f| given(f) || !(is_variant(f) || dictionary));
+        for field in fields.iter_mut().filter(|f| f.written.is_some()) {
+            field.required = switches == 1;
+        }
+    } else if !written.positional.is_empty() || fields.iter().any(given) {
+        fields.retain(|f| is_variant(f) || given(f));
+    }
 }
 
 /// The classes a `class` field's source text names: the words of a string
@@ -425,7 +451,7 @@ fn written_args(call: &LinkedNode<'_>, text: &str) -> Args {
 }
 
 fn schema_of<'a>(world: &'a World, name: &QualifiedName) -> Option<&'a ElementSchema> {
-    folio_core::model::schema(world.db(), world.project(), name)
+    folio_core::model::editing_schema(world.db(), world.project(), name)
 }
 
 /// An element the insert menu offers.

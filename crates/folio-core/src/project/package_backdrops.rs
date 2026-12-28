@@ -26,57 +26,25 @@ pub struct PackageBackdrop {
 
 /// Reads `[backdrops]`: a function per table.
 pub(super) fn read_backdrops(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageBackdrop> {
-    let mut out = Vec::new();
-    for (key, value) in table.entries() {
-        let name = match parse_name(key.name) {
-            Ok(name) => cx.spanned(name, key.span.clone()),
-            Err(invalid) => {
-                cx.invalid(key.span.clone(), invalid);
-                continue;
-            }
-        };
-        let Some(entry) = value.table(cx, eco_format!("page backdrop `{}`", name.v)) else {
-            continue;
-        };
+    let what = |name: &Name| eco_format!("page backdrop `{name}`");
+    table.named(cx, what, |cx, name, entry| {
         entry.check_keys(cx, &["function"]);
-        let Some(function) = entry
-            .require(cx, "function")
-            .and_then(|v| v.parse(cx, parse_name))
-        else {
-            continue;
-        };
-        out.push(PackageBackdrop { name, function });
-    }
-    out
+        let function = entry.parse(cx, "function", parse_name)?;
+        Some(PackageBackdrop { name, function })
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use folio_syntax::FileId;
-
-    use super::super::PackageManifest;
+    use super::super::package::testing::{errors, parse};
 
     #[test]
     fn backdrops_are_read_and_checked() {
-        let parse = |extra: &str| {
-            PackageManifest::parse(
-                &format!(
-                    "[package]\nname = \"@school/house\"\nversion = \"1.2.0\"\n\
-                     folio-component = \"1\"\nedition = \"2027\"\n\n{extra}"
-                ),
-                FileId::DETACHED,
-            )
-        };
         let manifest = parse("[backdrops.margin]\nfunction = \"margin-marks\"\n").unwrap();
         assert_eq!(manifest.backdrops[0].name.v.as_str(), "margin");
         assert_eq!(manifest.backdrops[0].function.v.as_str(), "margin-marks");
-        let errors: Vec<String> = parse("[backdrops.margin]\nfn = \"x\"\n")
-            .unwrap_err()
-            .into_iter()
-            .map(|e| e.message.to_string())
-            .collect();
         assert_eq!(
-            errors,
+            errors("[backdrops.margin]\nfn = \"x\"\n"),
             [
                 "missing key `function` in page backdrop `margin`",
                 "unknown key `fn` in page backdrop `margin`"

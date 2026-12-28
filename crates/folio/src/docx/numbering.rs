@@ -27,9 +27,10 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use folio_component::{Location, Value};
+use folio_component::{Abs, Location, Value};
 use folio_core::resolve::{NBSP, Target};
-use folio_core::text::{CollectedParagraph, TextBlock};
+use folio_core::style::Properties;
+use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::{
     AbstractList, Block, Field, Inline, Instance, Level, NumFormat, NumRef, Numbering,
     ParagraphFormat, ParagraphStyle, RunFormat, Suffix, paragraphs_mut,
@@ -40,6 +41,7 @@ use folio_ooxml::report::DirectReason;
 pub(super) use folio_ooxml::docx::numbering::LIST_INDENT;
 
 use super::Cx;
+use super::styles::twips;
 
 /// The deepest level of Word's lists, from 0.
 const MAX_LEVEL: usize = 8;
@@ -51,7 +53,8 @@ const PROVISIONAL: char = '\u{1}';
 /// Whether a block is a list item's own block, which nests what it holds
 /// a level deeper: a list's item, or the element of a component that maps
 /// it to DOCX itself (an exam's part in Word) whose marker starts its
-/// first paragraph, which [`start`] makes an item of a list.
+/// first paragraph, or stands beside the formula below it, which [`start`]
+/// makes an item of a list.
 pub(super) fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
     match &block.element.namespace {
         None => matches!(
@@ -72,13 +75,16 @@ pub(super) fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
             let mut children = &block.children;
             loop {
                 match children.first() {
-                    Some(folio_core::text::TextFlow::Paragraph(index)) => {
-                        break cx.collected.paragraphs[*index]
-                            .paragraph
-                            .text
-                            .starts_with(marker.text.as_str());
+                    Some(TextFlow::Paragraph(index)) => {
+                        let first = &cx.collected.paragraphs[*index];
+                        let marker = marker.text.as_str();
+                        // Its marks alone take the number of a formula below.
+                        break first.paragraph.text.starts_with(marker)
+                            || first.trailer == Some(0)
+                                && beside_formula(cx, &[(block.location, false)], marker)
+                                    .is_some();
                     }
-                    Some(folio_core::text::TextFlow::Block(inner)) => children = &inner.children,
+                    Some(TextFlow::Block(inner)) => children = &inner.children,
                     None => break false,
                 }
             }
@@ -93,43 +99,323 @@ pub(super) fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
 /// `w:ind` and PowerPoint's `marL` take it, with the gutter as the first
 /// line's hang (D-1332-4).
 pub(crate) fn hanging_start<'b>(
-    props: &folio_core::style::Properties,
+    props: &Properties,
     blocks: impl Iterator<Item = &'b TextBlock>,
-) -> folio_component::Abs {
-    use folio_component::Abs;
+) -> Abs {
     // A run-in element's box is an inline element's: it moves no paragraph.
     let blocks: Vec<&TextBlock> = blocks.filter(|b| b.run_in.is_none()).collect();
-    let list = |b: &TextBlock| {
-        b.part.is_none()
-            && ((b.element.namespace.is_none()
-                && matches!(b.element.name.as_str(), "list" | "enum" | "terms"))
-                || folio_core::layout::hanging(&b.style, props).is_some())
-    };
     // A block aligned in the body's box leaves the lists around it
     // (D-1646-1).
     let body = |b: &&TextBlock| folio_core::layout::in_body(b, props);
     let blocks = &blocks[blocks.iter().rposition(body).unwrap_or(0)..];
-    let from = blocks.iter().position(|b| list(b)).unwrap_or(blocks.len());
+    let from = blocks
+        .iter()
+        .position(|b| is_list(props, b))
+        .unwrap_or(blocks.len());
     blocks[from..]
         .iter()
-        .map(|b| {
-            folio_core::layout::BlockBox::of(
-                &b.style,
-                props,
-                b.span,
-                Abs::zero(),
-                Abs::pt(14_400.0),
-            )
-            .content()
-            .0
-        })
+        .map(|b| content_start(props, b))
         .fold(Abs::zero(), |a, b| a + b)
 }
 
-/// The indent of the paragraphs of a list item `depth` levels deep, at
-/// most nine levels, as Word's lists have.
-pub(super) fn indent(depth: u8) -> i32 {
-    LIST_INDENT * i32::from(depth.min(9))
+/// How far in from a block's box its content starts: its start border and
+/// padding, the gutter of its markers among them.
+pub(crate) fn content_start(props: &Properties, block: &TextBlock) -> Abs {
+    folio_core::layout::BlockBox::of(
+        &block.style,
+        props,
+        block.span,
+        Abs::zero(),
+        Abs::pt(14_400.0),
+    )
+    .content()
+    .0
+}
+
+/// Where the blocks being written stand in what is around them, as layout
+/// sets them: in the padding and borders of the blocks around (D-1752-1)
+/// and in lists (D-1741-1). Word's paragraphs take their indents from it.
+/// A cell, a note, a text box, a column set and a block aligned in the
+/// body's box start anew.
+#[derive(Debug, Copy, Clone, Default, PartialEq)]
+pub(super) struct Place {
+    /// Whether they are in a list, or an element whose markers hang.
+    within: bool,
+    /// Where their text starts, and how far before the end of the column it
+    /// ends.
+    left: Abs,
+    right: Abs,
+    /// How much of `left` is the padding and borders of blocks outside any
+    /// list, which the paragraphs' styles say; the rest is their own.
+    outside: Abs,
+    /// How much of `left` is a level of Word's lists that layout does not
+    /// have ([`Self::deeper`]).
+    levels: Abs,
+    /// How much of `left` is the room of numbers beside the text
+    /// ([`Self::shift`]), by which the width of the blocks written is less
+    /// than their column's.
+    beside: Abs,
+    /// Where the box of the innermost block starts and ends.
+    edge: (Abs, Abs),
+    /// [`Self::outside`] where that box starts.
+    outside_edge: Abs,
+    /// The box of the innermost block that has a border or a fill, whose
+    /// border and padding Word's frame adds to the indents of its
+    /// paragraphs itself.
+    frame: Option<FramePlace>,
+}
+
+/// Where a block with a border or a fill stands ([`Place`]).
+#[derive(Debug, Copy, Clone, Default, PartialEq)]
+struct FramePlace {
+    left: Abs,
+    right: Abs,
+    /// [`Place::outside`] where it starts.
+    outside: Abs,
+    /// Its border and padding at each side, without the gutter of its
+    /// marker.
+    inset: (Abs, Abs),
+}
+
+impl Place {
+    /// Enters `block`, whose border and padding move its text in, the
+    /// gutter of a list's markers among them.
+    pub(super) fn enter(&mut self, props: &Properties, block: &TextBlock) {
+        // A run-in element's box is an inline element's: it moves no
+        // paragraph.
+        if block.run_in.is_some() {
+            return;
+        }
+        // A block aligned in the body's box leaves what is around it
+        // (D-1646-1).
+        if folio_core::layout::in_body(block, props) {
+            *self = Self {
+                beside: self.beside,
+                ..Self::default()
+            };
+        }
+        self.within |= is_list(props, block);
+        let boxed = super::body::block_box(props, block);
+        let inset = boxed.inset();
+        self.edge = (self.left - self.levels, self.right);
+        self.outside_edge = self.outside;
+        // A template's rule is a line in the frame around it, not one.
+        let rule = block.children.is_empty()
+            && (block.part.as_ref()).is_some_and(|part| part.as_str() == "rule");
+        if !rule && (boxed.border != Default::default() || boxed.background.is_some()) {
+            self.frame = Some(FramePlace {
+                left: self.left,
+                right: self.right,
+                outside: self.outside,
+                inset: (
+                    super::body::frame_box(props, block).inset().left,
+                    inset.right,
+                ),
+            });
+        }
+        self.left += inset.left;
+        self.right += inset.right;
+        if !self.within {
+            self.outside += inset.left;
+        }
+    }
+
+    /// The place of `block` in a table's cell of its own, whose margins are
+    /// its padding: entered, its text starts at the cell's.
+    pub(super) fn cell(props: &Properties, block: &TextBlock) -> Self {
+        let inset = super::body::block_box(props, block).inset();
+        Self {
+            left: Abs::zero() - inset.left,
+            right: Abs::zero() - inset.right,
+            outside: Abs::zero() - inset.left,
+            ..Self::default()
+        }
+    }
+
+    /// Enters an item a level deeper that has no box of its own to say
+    /// where its text starts, as an exam's part in Word.
+    pub(super) fn deeper(&mut self) {
+        let level = super::styles::points(LIST_INDENT as u32);
+        self.left += level;
+        self.levels += level;
+    }
+
+    /// Moves in by `gutter` twentieths of a point, the room of a number
+    /// beside the text.
+    pub(super) fn shift(&mut self, gutter: i32) {
+        let gutter = super::styles::points(gutter.max(0) as u32);
+        self.left += gutter;
+        self.beside += gutter;
+        self.edge.0 = self.left;
+    }
+
+    /// The room of the numbers beside the text in it. A place in Word is
+    /// counted from the column's side, so it is this much farther out than
+    /// the width of the blocks written says.
+    pub(super) fn beside(&self) -> Abs {
+        self.beside
+    }
+
+    /// Where the text in it starts, and how far before the end of the column
+    /// it ends, in twentieths of a point.
+    pub(super) fn text(&self) -> (i32, i32) {
+        (signed(self.left), signed(self.right))
+    }
+
+    /// Where the box of the innermost block starts, and how far before the
+    /// end of the column it ends, as layout sets it: a table's place.
+    pub(super) fn edge(&self) -> (Abs, Abs) {
+        self.edge
+    }
+
+    /// Where the box of the innermost block with a frame or a fill starts,
+    /// and how far before the end of the column it ends, in twentieths of a
+    /// point.
+    pub(super) fn framed(&self) -> Option<(i32, i32)> {
+        let frame = self.frame?;
+        Some((signed(frame.left), signed(frame.right)))
+    }
+
+    /// Where paragraphs that a frame or fill of their own stands around
+    /// start and end, in twentieths of a point, without what Word adds for
+    /// it.
+    pub(super) fn in_frame(&self) -> (i32, i32) {
+        let inset = self.frame.map(|frame| frame.inset).unwrap_or_default();
+        (signed(self.left - inset.0), signed(self.right - inset.1))
+    }
+
+    /// The place of the box of the innermost block, which a picture of it
+    /// takes.
+    pub(super) fn around(&self) -> Self {
+        Self {
+            left: self.edge.0 + self.levels,
+            right: self.edge.1,
+            outside: self.outside_edge,
+            ..*self
+        }
+    }
+
+    /// The gutter of an item in a level of Word's lists that layout does not
+    /// have ([`Self::deeper`]), in twentieths of a point; 0 elsewhere.
+    pub(super) fn level(&self) -> i32 {
+        match self.levels > Abs::zero() {
+            true => LIST_INDENT,
+            false => 0,
+        }
+    }
+
+    /// The place of a paragraph in a cell that holds only the number of an
+    /// item, its gutter the cell's width: a `level` of Word's lists where
+    /// layout has none ([`Self::deeper`]).
+    pub(super) fn number_cell(level: bool) -> Self {
+        let mut place = Self::default();
+        if level {
+            place.deeper();
+        }
+        place
+    }
+
+    /// The indents from the start and the end that the style of the
+    /// paragraphs in it gives them, in twentieths of a point (D-1752-1);
+    /// where it draws a frame or a fill (`drawn`), those of its box.
+    pub(super) fn sides(&self, drawn: bool) -> (i32, i32) {
+        let (start, end) = match self.frame.filter(|_| drawn) {
+            // The frame of a block that is a cell of its own, such as a
+            // template's header, goes no farther out than the cell's text.
+            Some(frame) => (frame.outside.max(Abs::zero()), frame.right.max(Abs::zero())),
+            None => (self.outside, self.right),
+        };
+        (signed(start), signed(end))
+    }
+
+    /// The indent of the paragraphs in it, in twentieths of a point, whose
+    /// style draws `borders` or a `fill`; none where it is their style's.
+    pub(super) fn indent(&self, borders: bool, fill: bool) -> Option<i32> {
+        let inset = match self.frame {
+            Some(frame) if borders => frame.inset.0,
+            _ => Abs::zero(),
+        };
+        self.own(self.left - inset, borders || fill)
+    }
+
+    /// The indent of a display formula in it outside a frame, which stands
+    /// in the middle of its line: without the levels layout does not have.
+    pub(super) fn display_indent(&self) -> Option<i32> {
+        self.own(self.left - self.levels, false)
+    }
+
+    /// `at` as a paragraph's own indent. An item of a list always says its
+    /// own: a style's would not stand beside its number's.
+    fn own(&self, at: Abs, drawn: bool) -> Option<i32> {
+        let at = signed(at);
+        Some(at).filter(|at| *at != self.sides(drawn).0 || self.within && *at != 0)
+    }
+
+    /// How far before the end of the box around them the text in it ends
+    /// that a paragraph in a frame cannot say: Word draws one frame around
+    /// paragraphs only where they end together.
+    pub(super) fn end_in_frame(&self) -> Abs {
+        self.frame.map_or(Abs::zero(), |frame| {
+            self.right - frame.right - frame.inset.1
+        })
+    }
+
+    /// How far the frame or fill around the paragraphs in it starts before
+    /// their text, in twentieths of a point, as [`Self::indent`] counts it.
+    fn past_frame(&self) -> i32 {
+        let frame = self.frame.unwrap_or_default();
+        twips(self.left - frame.inset.0 - frame.left) as i32
+    }
+
+    /// Whether a label that hangs by `gutter` stands inside the frame or
+    /// fill around the paragraphs in it, not at its edge.
+    fn label_inside(&self, gutter: i32) -> bool {
+        self.past_frame() > gutter
+    }
+
+    /// Hangs the first line of an item whose label is `tabbed` from the
+    /// edge of the frame or fill around it: Word starts a paragraph's frame
+    /// at the first of its lines, and draws one frame around paragraphs
+    /// only where theirs start together. The tab in the label takes it to
+    /// its place, and one after the label its text to the indent.
+    pub(super) fn hang(&self, format: &mut ParagraphFormat) {
+        let gutter = format.hanging.replace(self.past_frame()).unwrap_or(0);
+        format.label_tab = Some(self.past_frame() - gutter);
+    }
+
+    /// Hangs the first line of a paragraph without a label from the edge of
+    /// the frame or fill around it, for the reason [`Self::hang`] gives
+    /// (D-1759-1), and returns how many tabs take its text from there to
+    /// `first` past its indent, or before it where that is negative. Word
+    /// stops a tab at the indent of the lines below too. None for text that
+    /// starts at the edge.
+    pub(super) fn lead(&self, format: &mut ParagraphFormat, first: i32) -> usize {
+        let past = self.past_frame();
+        if past <= 0 || past + first <= 0 {
+            return 0;
+        }
+        format.hanging = Some(past);
+        if first != 0 {
+            format.text_tab = Some(format.indent_start.unwrap_or(0) + first);
+        }
+        match first > 0 {
+            true => 2,
+            false => 1,
+        }
+    }
+}
+
+/// Twentieths of a point, before the edge where negative.
+fn signed(abs: Abs) -> i32 {
+    (abs.to_pt() * 20.0).round().clamp(-31_680.0, 31_680.0) as i32
+}
+
+/// Whether a block is a list, or an element whose markers hang.
+fn is_list(props: &Properties, block: &TextBlock) -> bool {
+    block.part.is_none()
+        && ((block.element.namespace.is_none()
+            && matches!(block.element.name.as_str(), "list" | "enum" | "terms"))
+            || folio_core::layout::hanging(&block.style, props).is_some())
 }
 
 /// What the walk keeps track of for lists and numbers.
@@ -214,6 +500,11 @@ pub(super) struct Start {
     /// Whether the paragraph is a list item's, written even where nothing
     /// is left of its text, as a number in a cell of its own is.
     pub(super) numbered: bool,
+    /// Whether its label starts with a tab, for [`Place::hang`].
+    pub(super) tabbed: bool,
+    /// The paragraph of the marker, where it is none of this one's text:
+    /// beside the formula below it.
+    pub(super) lead: Option<usize>,
 }
 
 /// Notes the markers a block's paragraph will start with: its element's,
@@ -239,14 +530,45 @@ pub(super) fn leave(cx: &mut Cx<'_>, block: &TextBlock) {
         .retain(|w| *w != (block.location, caption));
 }
 
+/// The element whose one marker the next paragraph takes: `None` where
+/// none waits, or several, which stay text together.
+pub(super) fn waits<'a>(cx: &Cx<'a>) -> Option<&'a TextBlock> {
+    match cx.numbers.waiting[..] {
+        [(location, false)] => own_block(cx, location),
+        _ => None,
+    }
+}
+
+/// Whether no marker waits for a paragraph: one written before has it.
+pub(super) fn marked_already(cx: &Cx<'_>) -> bool {
+    cx.numbers.waiting.is_empty()
+}
+
+/// Notes in the export report that the markers which layout sets beside a
+/// display have no place in Word: over ruled lines and in notes, where the
+/// formula is a paragraph ([`super::tables::formula_item`]).
+pub(super) fn unmarked(cx: &mut Cx<'_>, math: &folio_core::text::TextMath) {
+    if math.lead.is_none() {
+        return;
+    }
+    for (location, _) in std::mem::take(&mut cx.numbers.waiting) {
+        if let Some(block) = own_block(cx, location) {
+            let provenance = cx.id(block.span, location);
+            omit(cx, block, provenance);
+        }
+    }
+}
+
 /// Plans the start of a paragraph about to be written: a list item's
-/// marker made its numbering, or a figure's number made a field.
+/// marker made its numbering, or a figure's number made a field. `framed`
+/// says whether its style draws a frame or a fill.
 pub(super) fn start(
     cx: &mut Cx<'_>,
     paragraph: &CollectedParagraph,
     format: &mut ParagraphFormat,
+    framed: bool,
 ) -> Start {
-    let start = marked(cx, paragraph, format);
+    let start = marked(cx, paragraph, format, framed);
     if format.numbering.is_none() {
         count_unseen(cx, paragraph, format);
     }
@@ -340,7 +662,12 @@ fn hide_levels(state: &mut State) {
 }
 
 /// The start of a paragraph by the markers it starts with.
-fn marked(cx: &mut Cx<'_>, paragraph: &CollectedParagraph, format: &mut ParagraphFormat) -> Start {
+fn marked(
+    cx: &mut Cx<'_>,
+    paragraph: &CollectedParagraph,
+    format: &mut ParagraphFormat,
+    framed: bool,
+) -> Start {
     let waiting = std::mem::take(&mut cx.numbers.waiting);
     // Footnotes go to their own part (#110), and furniture has none.
     if cx.note_style {
@@ -355,7 +682,19 @@ fn marked(cx: &mut Cx<'_>, paragraph: &CollectedParagraph, format: &mut Paragrap
         .filter_map(|(location, _)| resolution.marker(*location))
         .map(|m| m.text.as_str())
         .collect();
-    if joined.is_empty() || !text.starts_with(&joined) {
+    let beside = match text.starts_with(&joined) {
+        true => None,
+        false => beside_formula(cx, &waiting, &joined),
+    };
+    // The marks of an item that starts with a formula stand on a line of
+    // their own above it, which takes the number, as on the page.
+    let marks = beside.filter(|_| waiting.len() == 1 && paragraph.trailer == Some(0));
+    if (joined.is_empty() || !text.starts_with(&joined)) && marks.is_none() {
+        // Another paragraph of the item comes first: the marker is beside
+        // the formula that starts it.
+        if beside.is_some() {
+            cx.numbers.waiting = waiting;
+        }
         // A render template sets no marker: it places the number itself.
         return counter_cell(cx, paragraph, format);
     }
@@ -380,26 +719,134 @@ fn marked(cx: &mut Cx<'_>, paragraph: &CollectedParagraph, format: &mut Paragrap
     let provenance = cx.id(paragraph.span, location);
     // Word shows the number of the first paragraph on a line alone.
     if cx.run_ins.follows() {
+        // Beside its formula it can still be text.
+        if marks.is_some() {
+            cx.numbers.waiting = waiting;
+            return Start::default();
+        }
         omit(cx, block, provenance);
         return Start::default();
     }
-    match plan(cx, block, kind, &joined, RunFormat::default(), provenance) {
+    let gutter = match paragraph.hang {
+        Some(hang) => twips(hang.gutter) as i32,
+        None if block.element.namespace.is_some() => LIST_INDENT,
+        None => 0,
+    };
+    let tabbed = framed && kind != Kind::Heading && cx.place.label_inside(gutter);
+    // Word's label in the look of the marker (D-2050-1), which where it
+    // stands beside a formula is a paragraph of its own.
+    let set = marks.map_or(paragraph, |lead| &cx.collected.paragraphs[lead]);
+    let look = Look {
+        run: match set.segments.first() {
+            // Without a rule for it, it follows its paragraph.
+            Some(segment) if segment.style != block.style => {
+                marker_run(cx, set, &set.style, block, provenance)
+            }
+            _ => RunFormat::default(),
+        },
+        tabbed,
+    };
+    match plan(cx, block, kind, &joined, look, provenance) {
         Some(reference) => {
             format.numbering = Some(reference);
-            if kind != Kind::Heading && format.indent_start.is_some() {
+            // A component's item hangs its number in its level's indent; a
+            // list's stands where layout sets it, with its lines after the
+            // first below it (SPEC §4.5).
+            if block.element.namespace.is_some() && format.indent_start.is_some() {
                 format.hanging = Some(LIST_INDENT);
             }
             Start {
-                skip: joined.len(),
+                skip: if marks.is_some() { 0 } else { joined.len() },
+                lead: marks,
                 field: None,
                 numbered: true,
+                tabbed,
             }
+        }
+        None if marks.is_some() => {
+            cx.numbers.waiting = waiting;
+            Start::default()
         }
         None => {
             omit(cx, block, provenance);
             Start::default()
         }
     }
+}
+
+/// Whether two styles differ in one of the properties `names`.
+pub(crate) fn differ(
+    props: &Properties,
+    one: &folio_core::style::ComputedStyle,
+    other: &folio_core::style::ComputedStyle,
+    names: &[&str],
+) -> bool {
+    let value = |style: &folio_core::style::ComputedStyle, name: &str| {
+        style.value(props, props.builtin(name)).cloned()
+    };
+    (names.iter()).any(|name| value(one, name) != value(other, name))
+}
+
+/// What the marker of `block` that starts `paragraph` has beyond text styled
+/// `text`, that of the paragraph, where a rule for its part `marker` gives it a look
+/// of its own (SPEC §4.5, D-2050-1): the run properties of Word's label.
+/// The tracking and font features a rule gives it are left out, as in all
+/// text, and named in the export report.
+fn marker_run(
+    cx: &mut Cx<'_>,
+    paragraph: &CollectedParagraph,
+    text: &folio_core::style::ComputedStyle,
+    block: &TextBlock,
+    at: ProvenanceId,
+) -> RunFormat {
+    let Some(segment) = paragraph.segments.first() else {
+        return RunFormat::default();
+    };
+    if differ(cx.props, &segment.style, text, &["tracking", "features"]) {
+        cx.omitted.push(folio_ooxml::docx::Omitted {
+            property: "marker".into(),
+            element: block.element.to_string(),
+            at: Some(at),
+        });
+    }
+    let own = super::styles::run_format(cx.props, &segment.style, &cx.refs);
+    let text = super::styles::run_format(cx.props, text, &cx.refs);
+    fn beyond<T: PartialEq>(own: Option<T>, text: Option<T>) -> Option<T> {
+        own.filter(|own| Some(own) != text.as_ref())
+    }
+    RunFormat {
+        font: beyond(own.font, text.font),
+        size: beyond(own.size, text.size),
+        color: beyond(own.color, text.color),
+        bold: beyond(own.bold, text.bold),
+        italic: beyond(own.italic, text.italic),
+        vert: beyond(own.vert, text.vert),
+        caps: beyond(own.caps, text.caps),
+        ..RunFormat::default()
+    }
+}
+
+/// The paragraph of the markers `waiting`, whose text is `joined`, where
+/// they stand beside a display formula that starts the innermost of their
+/// elements
+/// ([`super::tables::formula_item`]).
+fn beside_formula(cx: &Cx<'_>, waiting: &[(Location, bool)], joined: &str) -> Option<usize> {
+    fn holds(block: &TextBlock, at: Location) -> bool {
+        block.location == at
+            || (block.children.iter()).any(|child| match child {
+                TextFlow::Block(child) => holds(child, at),
+                TextFlow::Paragraph(_) => false,
+            })
+    }
+    let block = waiting.last().and_then(|w| own_block(cx, w.0))?;
+    if joined.is_empty() {
+        return None;
+    }
+    let beside = cx.formulas.led().iter().find(|(lead, math)| {
+        let text = &cx.collected.paragraphs[*lead].paragraph.text;
+        text.starts_with(joined) && holds(block, math.location)
+    });
+    beside.map(|&(lead, _)| lead)
 }
 
 /// The element's own block among the blocks being written.
@@ -450,6 +897,15 @@ fn counter_cell(
     if !in_template {
         return Start::default();
     }
+    // Another figure that happens to be the same, such as a point's marks,
+    // stands in a later cell.
+    let first = |cells: &[&TextBlock]| {
+        !matches!(cells[1].table, Some(TableRole::Cell(_)))
+            || matches!(cells[0].children.first(), Some(TextFlow::Block(b)) if std::ptr::eq(b, cells[1]))
+    };
+    if cx.plain.is_some() && !cx.enclosing.windows(2).all(first) {
+        return Start::default();
+    }
     let Some(block) = own_block(cx, location) else {
         return Start::default();
     };
@@ -475,10 +931,13 @@ fn counter_cell(
         .first()
         .map(|s| super::styles::run_format(cx.props, &s.style, &cx.refs))
         .unwrap_or_default();
-    let label = RunFormat {
-        bold: run.bold.filter(|b| *b),
-        italic: run.italic.filter(|i| *i),
-        ..RunFormat::default()
+    let label = Look {
+        run: RunFormat {
+            bold: run.bold.filter(|b| *b),
+            italic: run.italic.filter(|i| *i),
+            ..RunFormat::default()
+        },
+        tabbed: false,
     };
     let provenance = cx.id(paragraph.span, location);
     let marker = format!("{number}{NBSP}");
@@ -486,9 +945,11 @@ fn counter_cell(
         Some(reference) => {
             format.numbering = Some(reference);
             Start {
+                lead: None,
                 skip: text.len(),
                 field: None,
                 numbered: true,
+                tabbed: false,
             }
         }
         None => {
@@ -496,6 +957,13 @@ fn counter_cell(
             Start::default()
         }
     }
+}
+
+/// How the label of an item looks beyond its number.
+struct Look {
+    run: RunFormat,
+    /// Whether it starts with a tab ([`Place::hang`]).
+    tabbed: bool,
 }
 
 /// Makes an element an item of a list, its level defined by its numbering
@@ -507,7 +975,7 @@ fn plan(
     block: &TextBlock,
     kind: Kind,
     marker: &str,
-    label: RunFormat,
+    label: Look,
     provenance: ProvenanceId,
 ) -> Option<NumRef> {
     let resolution = folio_core::pipeline::resolution(cx.db, cx.build)?;
@@ -566,7 +1034,13 @@ fn plan(
                 .iter()
                 .rev()
                 .filter(|b| b.location != location)
-                .find_map(|b| cx.numbers.items.get(&b.location))
+                .find_map(|b| Some((b, cx.numbers.items.get(&b.location)?)))
+                // In an easy-to-edit document a question's list is linked
+                // to its styles, and a list in it is one of its own.
+                .filter(|(b, _)| {
+                    cx.plain.is_none() || b.element.namespace == block.element.namespace
+                })
+                .map(|(_, item)| item)
                 .filter(|i| !i.unseen);
             if let Some(parent) = parent
                 && usize::from(parent.level) < MAX_LEVEL
@@ -592,8 +1066,21 @@ fn plan(
         Kind::Heading if !hangs => Suffix::Space,
         Kind::Heading => Suffix::Tab,
         Kind::Cell => Suffix::Nothing,
-        Kind::Item | Kind::Bullet => Suffix::Tab,
+        Kind::Item | Kind::Bullet if hangs || block.element.namespace.is_some() => Suffix::Tab,
+        // As in Folio's lines, a space after the marker (D-1741-1).
+        Kind::Item | Kind::Bullet => Suffix::Space,
     };
+    // In an easy-to-edit document the level places its number and text.
+    let indent = cx.plain.as_ref().and_then(|plain| plain.indent);
+    let suffix = match (cx.plain.is_some(), kind) {
+        (false, _) => suffix,
+        (true, Kind::Heading) if !hangs => Suffix::Space,
+        (true, _) if indent.is_some() => Suffix::Tab,
+        (true, _) => suffix,
+    };
+    // Each depth of the core's lists has its own place; a component's
+    // items stand where the first does.
+    let placed = cx.plain.is_none() || block.element.namespace.is_none();
     for (list, level, all) in candidates {
         let (text, formats) = match &pattern {
             None => (
@@ -608,14 +1095,21 @@ fn plan(
         let Some(&format) = formats.last() else {
             continue;
         };
+        // LibreOffice shows only the first character of a bullet, so one
+        // after a tab is a number whose text has no value.
+        let (text, format) = match (label.tabbed, format) {
+            (false, _) => (text, format),
+            (true, NumFormat::Bullet) => (format!("\t{text}"), NumFormat::Decimal),
+            (true, _) => (format!("\t{text}"), format),
+        };
         let definition = Level {
             format,
             text,
             start: 1,
             style: None,
             suffix,
-            indent: None,
-            run: label.clone(),
+            indent,
+            run: label.run.clone(),
         };
         let state = &mut cx.numbers;
         let list = match list {
@@ -638,19 +1132,27 @@ fn plan(
         let agrees =
             formats.iter().enumerate().all(|(offset, f)| {
                 list_def.formats[first + offset].is_none_or(|known| known == *f)
-            }) && list_def.levels[level]
+            }) && list_def.levels[level].as_ref().is_none_or(|known| {
+                let indent = if placed {
+                    definition.indent
+                } else {
+                    known.indent
+                };
+                *known
+                    == Level {
+                        indent,
+                        ..definition.clone()
+                    }
+            }) && list_def.counters[level]
                 .as_ref()
-                .is_none_or(|known| *known == definition)
-                && list_def.counters[level]
-                    .as_ref()
-                    .is_none_or(|c| *c == counter);
+                .is_none_or(|c| *c == counter);
         if !agrees {
             continue;
         }
         for (offset, f) in formats.iter().enumerate() {
             list_def.formats[first + offset] = Some(*f);
         }
-        list_def.levels[level] = Some(definition);
+        list_def.levels[level].get_or_insert(definition);
         list_def.counters[level] = Some(counter.clone());
         let item = Item {
             list,
@@ -703,7 +1205,7 @@ fn caption_field(
     let location = block.location;
     let provenance = cx.id(paragraph.span, location);
     match seq_field(cx, Target::element(location), provenance) {
-        Some((shown, field)) => {
+        Some((shown, mut field)) => {
             // The number stands after the word and its no-break space, or
             // starts the marker where there is no word.
             let at = match marker.starts_with(shown.full.as_str()) {
@@ -717,11 +1219,17 @@ fn caption_field(
                 cx.numbers.seqs.pop();
                 return Start::default();
             };
+            // In the look of the marker, as the text beside it (D-2050-1).
+            if let Inline::Field(field) = &mut field {
+                field.format = marker_run(cx, paragraph, &paragraph.style, block, provenance);
+            }
             let from = at + shown.prefix;
             Start {
+                lead: None,
                 skip: 0,
                 field: Some((from..from + shown.value.len(), field)),
                 numbered: false,
+                tabbed: false,
             }
         }
         None => {

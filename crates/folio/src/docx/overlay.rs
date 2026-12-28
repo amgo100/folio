@@ -15,15 +15,16 @@ use std::ops::Range;
 use folio_component::{Abs, ExportClass, Location, Mapping, Value};
 use folio_core::layout::{BreakBefore, GridSnap, Line, SpaceHeight};
 use folio_core::style::Properties;
-use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow, TextMath};
-use folio_ooxml::docx::{Border, Inline, LineHeight, ParagraphBorders, ParagraphFormat, Run};
+use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
+use folio_ooxml::docx::{Border, Inline, LineHeight, ParagraphBorders, ParagraphFormat, Rule, Run};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::theme::Rgb;
 use folio_syntax::Span;
 
 use super::Cx;
-use super::body::{Draft, Item, above_rule, stroke_border, trim};
+use super::body::{Draft, Item, above_rule, stroke_border};
 use super::grid::{Snap, SnapKind};
+use super::runs::trim;
 use super::styles::twips;
 
 /// How much of a line rounding may take.
@@ -40,6 +41,8 @@ const SPACE: f64 = 0.3;
 #[derive(Debug)]
 pub(super) struct Over<'a> {
     block: &'a TextBlock,
+    /// Where the lines that nothing stands on start and end.
+    place: super::numbering::Place,
     /// How many blocks are open around what is directly in it.
     depth: usize,
     space: &'a SpaceHeight,
@@ -59,6 +62,9 @@ pub(super) struct Over<'a> {
     bare: bool,
     /// How many of [`SpaceHeight::over`] have their rules below them.
     ruled: usize,
+    /// The space between its last line of text and one that says the same
+    /// ([`Rule::between`]).
+    between: u32,
 }
 
 /// The lines a paragraph is written in.
@@ -116,8 +122,13 @@ impl<'a> Cx<'a> {
     }
 
     /// Opens `block`, where its content lies over ruled lines, for
-    /// [`Self::close_over`] to close. Returns whether it does.
-    pub(super) fn open_over(&mut self, block: &'a TextBlock) -> bool {
+    /// [`Self::close_over`] to close, its lines at `place`. Returns whether
+    /// it does.
+    pub(super) fn open_over(
+        &mut self,
+        block: &'a TextBlock,
+        place: super::numbering::Place,
+    ) -> bool {
         let boxed = super::body::block_box(self.props, block);
         let Some(rules) = boxed.rules.as_ref().filter(|_| boxed.overlay) else {
             return false;
@@ -133,6 +144,7 @@ impl<'a> Cx<'a> {
         let breakable = rules.breakable || self.space_breakable(block);
         self.over.push(Over {
             block,
+            place,
             depth: self.enclosing.len(),
             bare: false,
             space,
@@ -143,6 +155,7 @@ impl<'a> Cx<'a> {
             next: 0,
             taken: 0,
             ruled: 0,
+            between: 0,
         });
         true
     }
@@ -156,7 +169,7 @@ impl<'a> Cx<'a> {
             b.location != table.location
                 && (matches!(b.table, Some(TableRole::Grid { .. }))
                     && super::body::block_box(self.props, b).grid_snap != GridSnap::Rows
-                    || super::sections::columns_of(self.props, &b.style).is_some())
+                    || super::sections::opens(self, b).is_some())
         };
         if self.enclosing.iter().skip(over.depth).any(apart) {
             return None;
@@ -195,11 +208,15 @@ impl<'a> Cx<'a> {
         let lines = above.saturating_sub(over.taken);
         over.taken += lines;
         let (block, breakable, bare) = (over.block, over.breakable, over.bare);
+        let lines_at = over.place;
         if bare || lines == 0 {
             return;
         }
         let first = self.drafts.len();
+        // Not where a list on the lines below them does.
+        let place = std::mem::replace(&mut self.place, lines_at);
         self.empty_lines(block, lines, breakable);
+        self.place = place;
         for draft in &mut self.drafts[first..] {
             // The spaces of the blocks in the space are not in it.
             draft.format.space_before = Some(0);
@@ -328,7 +345,8 @@ impl<'a> Cx<'a> {
                 if let Some(tighter) = pieces.tightening(from, &text, size) {
                     for item in &mut items {
                         if let Item::Styled { run, .. } = item {
-                            run.format.tracking = Some(tighter);
+                            // On top of what makes a horizontal space.
+                            run.format.tracking = Some(run.format.tracking.unwrap_or(0) + tighter);
                         }
                     }
                 }
@@ -339,6 +357,9 @@ impl<'a> Cx<'a> {
                 // Its label is its first line's. Its text starts after the
                 // same hang, so that Word draws the rules of both alike.
                 format.numbering = None;
+                format.label_tab = None;
+                format.text_tab = None;
+                format.first_line = format.first_line.map(|_| 0);
                 if format.hanging.is_some() {
                     let tab = Run::new("\t", provenance);
                     items.insert(0, Item::Inline(Inline::Run(tab)));
@@ -364,9 +385,22 @@ impl<'a> Cx<'a> {
         rows: u32,
         lines: u32,
     ) {
-        let Some(over) = self.over.last() else { return };
+        let Some(over) = self.over.last_mut() else {
+            return;
+        };
         let height = twips(over.step).saturating_mul(rows);
-        let line = above_rule(height, lines, over.rule);
+        // Word sets a formula lower than Folio may, down to the rule: it
+        // stands a point clear of it, which Word adds to the line (#1768).
+        let formula = |item: &Item| match item {
+            Item::Styled { math, .. } => math.is_some(),
+            Item::Inline(inline) => matches!(inline, Inline::Math(_)),
+            _ => false,
+        };
+        let space = u32::from(over.rule.is_some() && items.iter().any(formula));
+        let line = above_rule(height.saturating_sub(space * 20), lines, over.rule);
+        // Two such lines differ in the space between them, as Word would
+        // add it below the rule too between two that say the same.
+        let between = space.saturating_sub(over.between);
         // Word cuts off what does not fit a line of exact height: one with
         // a formula, which it sets a little taller than Folio may, or a
         // picture, which it sets on the baseline, grows.
@@ -374,16 +408,24 @@ impl<'a> Cx<'a> {
             Item::Styled { math, .. } => math.is_some(),
             Item::Inline(inline) => matches!(
                 inline,
-                Inline::Math(_) | Inline::Picture(_) | Inline::Drawing(_)
+                Inline::Math(_)
+                    | Inline::Picture(_)
+                    | Inline::FormattedPicture(..)
+                    | Inline::Drawing(_)
             ),
-            Item::Laid { .. } | Item::Native(_) | Item::Slide { .. } => true,
+            Item::Laid { .. } | Item::Native(_) | Item::Missing(..) | Item::Slide { .. } => true,
             _ => false,
         };
         match items.iter().any(tall) {
             true => format.line = Some(LineHeight::AtLeast(line)),
             false => format.line_exact = Some(line),
         }
-        format.border_bottom = over.rule;
+        over.between = between;
+        format.border_bottom = over.rule.map(|border| Rule {
+            border,
+            space,
+            between,
+        });
         format.space_before = Some(0);
         format.space_after = Some(0);
         if !over.breakable {
@@ -585,36 +627,33 @@ impl Cx<'_> {
 
     /// Makes the column as wide as the box layout gives `block` on the page
     /// where it starts, for the table that frames it, and returns how far
-    /// from the start of the body it stands, in twentieths of a point.
-    pub(super) fn frame_box(&mut self, block: &TextBlock) -> u32 {
+    /// from the start of the body it stands, in twentieths of a point; none
+    /// where layout's box does not say.
+    pub(super) fn frame_box(&mut self, block: &TextBlock) -> Option<u32> {
         let settled = folio_core::pipeline::settle(self.db, self.build).clone();
         let pass = self.build.pass_of(self.db, settled);
-        let Some(pages) = folio_core::layout::pages(self.db, pass).as_ref() else {
-            return 0;
-        };
+        let pages = folio_core::layout::pages(self.db, pass).as_ref()?;
         let wanted = std::iter::once(block.location).collect();
         let places = super::drawing::places(pages, &wanted);
-        let Some(place) = places.get(&block.location) else {
-            return 0;
-        };
+        let place = places.get(&block.location)?;
         // Word's indents are from the sides of a cell or a column, which
         // layout's box does not tell: only a `width` narrows it there.
         let body = self.in_body(block);
         let width = block.style.value(self.props, self.props.builtin("width"));
-        if body || !matches!(width, None | Some(Value::Auto)) {
-            self.width = place.size.width.min(self.width).max(Abs::pt(1.0));
+        if !body && matches!(width, None | Some(Value::Auto)) {
+            return None;
         }
-        match body {
+        self.width = place.size.width.min(self.width).max(Abs::pt(1.0));
+        Some(match body {
             true => twips(place.at.x),
-            false => 0,
-        }
+            false => twips(self.place.edge().0),
+        })
     }
 
     /// Whether anything in `block` is a table, indented or a display
     /// formula, `block` itself among them.
     fn indents(&self, block: &TextBlock) -> bool {
-        let formula = |m: &TextMath| m.display && m.location == block.location;
-        self.collected.maths.iter().any(formula)
+        self.formulas.display(block.location).is_some()
             || block.children.iter().any(|child| match child {
                 TextFlow::Paragraph(_) => false,
                 TextFlow::Block(child) => {

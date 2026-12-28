@@ -20,6 +20,10 @@ pub enum FontOrigin {
     /// In the project's font directory; the project pins it. Holds its path
     /// in the project, such as `fonts/Serif-Regular.otf`.
     Project(EcoString),
+    /// In the font directory of a package the project declares, which
+    /// `folio.lock` pins by the hash of its files. Holds its path in the
+    /// world, such as `@school/theme/fonts/Serif-Regular.otf`.
+    Package(EcoString),
     /// From the immutable font cache, where fonts locked in `folio.lock`
     /// are kept under their hash.
     Cache,
@@ -33,6 +37,7 @@ impl Display for FontOrigin {
         match self {
             Self::Bundled(name) => write!(f, "the bundled font `{name}`"),
             Self::Project(path) => write!(f, "the project font `{path}`"),
+            Self::Package(path) => write!(f, "the package font `{path}`"),
             Self::Cache => f.write_str("the font cache"),
             Self::System(path) => write!(f, "the system font `{path}`"),
         }

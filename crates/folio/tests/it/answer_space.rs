@@ -1,11 +1,13 @@
 //! Answer space and hidden content (SPEC §6.3): `display: space`
 //! as ruled lines, a box of `space-height`, or the answer's own height
-//! times `space-scale`; `display: hidden` keeping the height of what it
-//! hides, so that a paper and its mark scheme break pages alike; the
+//! times `space-allowance`, and `space-scale` scaling them all;
+//! `display: hidden` keeping the height of what it hides, so that a paper and its mark scheme break pages alike; the
 //! heights layout gives them, for the Office writers; and nothing of what
 //! they leave out reaching the output (SPEC §6.4).
 
-use folio::{Abs, Compiled, Fragment, FragmentItem, Name, Pages, Point, Severity, Target, World};
+use folio::{Abs, Compiled, Fragment, FragmentItem, Pages, Severity, Target, World};
+
+use super::support::{self, name, runs_of_pages as runs, variant_pages as pages};
 
 /// A5 with 15mm margins: a body of 118mm by 180mm. The figures these tests
 /// hide stay where they are written in every variant, as a float hidden in
@@ -21,25 +23,14 @@ fn world(style: &str, markscheme: &str, text: &str) -> World {
                     [variants.exam]\ntargets = [\"pdf\", \"docx\"]\n\n\
                     [variants.markscheme]\ntargets = [\"pdf\"]\n\
                     styles = [\"styles/markscheme.fsty\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world
-        .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
-        .unwrap();
-    world
-        .set_source("styles/markscheme.fsty", markscheme)
-        .unwrap();
-    world.set_source("main.fol", text).unwrap();
-    world
-}
-
-fn name(variant: &str) -> Name {
-    Name::new(variant).unwrap()
-}
-
-fn pages(world: &World, variant: &str) -> Pages {
-    folio::pages(world, Target::Pdf, Some(&name(variant)))
-        .unwrap()
-        .unwrap()
+    support::world(
+        manifest,
+        &[
+            ("styles/main.fsty", &format!("{PAGE}{style}")),
+            ("styles/markscheme.fsty", markscheme),
+            ("main.fol", text),
+        ],
+    )
 }
 
 fn compile(world: &World, variant: &str) -> Compiled {
@@ -58,41 +49,7 @@ fn diagnostics(world: &World, variant: &str) -> Vec<String> {
 
 /// A paragraph of `n` words.
 fn prose(n: usize) -> String {
-    let words = ["force", "energy", "momentum", "field", "charge", "wave"];
-    let mut out = String::from("Text");
-    for i in 0..n {
-        out.push(' ');
-        out.push_str(words[i % words.len()]);
-    }
-    out.push('.');
-    out
-}
-
-/// Every glyph run on the pages: its page, where its baseline starts on
-/// the page, and its text.
-fn runs(pages: &Pages) -> Vec<(usize, Point, String)> {
-    fn walk(fragment: &Fragment, at: Point, page: usize, out: &mut Vec<(usize, Point, String)>) {
-        for (pos, item) in &fragment.items {
-            let here = Point::new(at.x + pos.x, at.y + pos.y);
-            match item {
-                FragmentItem::Group(group) => walk(group, here, page, out),
-                FragmentItem::Text(run) => {
-                    let text: String = run
-                        .glyphs
-                        .iter()
-                        .map(|g| &run.text[g.range.start as usize..g.range.end as usize])
-                        .collect();
-                    out.push((page, here, text));
-                }
-                _ => {}
-            }
-        }
-    }
-    let mut out = Vec::new();
-    for (i, page) in pages.pages.iter().enumerate() {
-        walk(&page.fragment, Point::zero(), i, &mut out);
-    }
-    out
+    support::prose("Text", n)
 }
 
 /// All the text the pages show.
@@ -207,21 +164,94 @@ fn auto_answer_space_is_as_tall_as_the_answer_shown() {
     let exam = pages(&shown_world, "exam");
     let markscheme = pages(&shown_world, "markscheme");
     assert!(!shown(&exam).contains("SECRET"));
-    // With `space-scale: 1` the box is as tall as the answer set in it,
+    // With `space-allowance: 1` the box is as tall as the answer set in it,
     // so what follows starts where it does in the mark scheme.
     assert_same(find(&exam, "After"), find(&markscheme, "After"), "After");
     assert!(exam.spaces[0].height > Abs::mm(20.0));
 
-    // `space-scale` multiplies the content's height, not the box's.
+    // `space-allowance` multiplies the content's height, not the box's.
     let scaled = world(
         "figure.answer { display: space; border: 0.5pt; padding: 2mm; \
-         space-scale: 1.5; }\n",
+         space-allowance: 1.5; }\n",
         SHOWN,
         &text,
     );
     let scaled = pages(&scaled, "exam");
     let ratio = scaled.spaces[0].height.to_pt() / exam.spaces[0].height.to_pt();
     assert!((ratio - 1.5).abs() < 1e-6, "{ratio}");
+}
+
+/// `space-scale` scales the ruled lines that are set, in whole lines and
+/// at least one, and a set `space-height`, but no `min-height` (D-1336-1).
+#[test]
+fn a_space_scale_scales_the_space_that_is_set() {
+    let text = "Before.\n\n#figure(class: \"s\")[One\n\nTwo\n\nThree]\n\nAfter.\n";
+    let exam = |style: &str| {
+        let world = world(
+            &format!("figure.s {{ display: space; rule-spacing: 10mm; {style} }}\n"),
+            SHOWN,
+            text,
+        );
+        assert_eq!(diagnostics(&world, "exam"), Vec::<String>::new());
+        pages(&world, "exam")
+    };
+    for (lines, scale, expected) in [
+        (6, "50%", 3),
+        (6, "0.5", 3),
+        // A half up, and to the nearest.
+        (5, "50%", 3),
+        (4, "30%", 1),
+        // 14.5, just below it in floats.
+        (50, "0.29", 15),
+        // At least one line.
+        (3, "1%", 1),
+        (3, "2", 6),
+        (4, "100%", 4),
+        // An allowance is for the content's height, not for set lines.
+        (6, "100%; space-allowance: 1.5", 6),
+        (6, "50%; space-allowance: 1.5", 3),
+        // No lines are still none.
+        (0, "200%", 0),
+    ] {
+        let pages = exam(&format!("rule-lines: {lines}; space-scale: {scale};"));
+        assert_eq!(rules(&pages), expected, "{lines} lines at {scale}");
+        if expected > 0 {
+            let height = Abs::mm(10.0) * expected as f64;
+            assert!(close(pages.spaces[0].height, height), "{lines} at {scale}");
+        }
+    }
+    let height = |style: &str| exam(style).spaces[0].height;
+    assert!(close(
+        height("space-height: 30mm; space-scale: 50%;"),
+        Abs::mm(15.0)
+    ));
+    assert!(close(height("space-scale: 50%;") * 2.0, height("")));
+    // Nor for a set height; the two multiply for the content's.
+    assert!(close(
+        height("space-height: 30mm; space-allowance: 1.5; space-scale: 50%;"),
+        Abs::mm(15.0)
+    ));
+    assert!(close(
+        height("space-allowance: 150%; space-scale: 50%;"),
+        height("") * 0.75
+    ));
+    assert!(close(
+        height("space-height: 30mm; min-height: 20mm; space-scale: 50%;"),
+        Abs::mm(20.0)
+    ));
+}
+
+/// A variant halves the lines each answer asks for without restating them.
+#[test]
+fn a_variant_scales_the_lines_of_every_answer() {
+    let world = world(
+        "figure.s { display: space; }\n",
+        "figure.s { space-scale: 50%; }\n",
+        "#figure(class: \"s\", override: (rule-lines: 4))[One]\n\n\
+         #figure(class: \"s\", override: (rule-lines: 7))[Two]\n",
+    );
+    assert_eq!(rules(&pages(&world, "exam")), 11);
+    assert_eq!(rules(&pages(&world, "markscheme")), 2 + 4);
 }
 
 /// An integer `space-scale` scales as the same number written as a float
@@ -940,23 +970,21 @@ fn shared_numbers_do_not_count_measured_content_twice() {
                     styles = [\"styles/markscheme.fsty\"]\n\n\
                     [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
                     shared-counters = [\"figure\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world
-        .set_source(
-            "styles/main.fsty",
-            &format!("{PAGE}figure.h {{ display: hidden; }}\n"),
-        )
-        .unwrap();
-    world
-        .set_source("styles/markscheme.fsty", "figure.h { display: block; }\n")
-        .unwrap();
-    world
-        .set_source(
-            "main.fol",
-            "#figure[A.] <a>\n\n#figure(class: \"h\")[#figure[Inner.] <inner>\n\nSee @inner.]\n\n\
+    let world = support::world(
+        manifest,
+        &[
+            (
+                "styles/main.fsty",
+                &format!("{PAGE}figure.h {{ display: hidden; }}\n"),
+            ),
+            ("styles/markscheme.fsty", "figure.h { display: block; }\n"),
+            (
+                "main.fol",
+                "#figure[A.] <a>\n\n#figure(class: \"h\")[#figure[Inner.] <inner>\n\nSee @inner.]\n\n\
              #figure[Last.] <last>\n\nSee @inner and @last.\n",
-        )
-        .unwrap();
+            ),
+        ],
+    );
     let markscheme = shown(&pages(&world, "markscheme")).replace('\u{a0}', " ");
     assert!(
         markscheme.contains("Figure 3") && markscheme.contains("Figure 4"),

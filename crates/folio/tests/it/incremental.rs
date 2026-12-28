@@ -8,9 +8,10 @@ use std::sync::{Arc, Mutex};
 
 use folio::{Event, FragmentItem, Page, Pages, Target, World};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
-                        [components]\nplot = {}\n";
+use super::support::{self, manifest, pages};
+
+const MANIFEST: &str =
+    manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n\n[components]\nplot = {}\n");
 
 /// A5 pages in one font.
 const SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
@@ -36,10 +37,6 @@ fn counted(main: &str) -> (World, Counts) {
     world.set_source("main.fol", main).unwrap();
     world.set_source("main.fsty", SHEET).unwrap();
     (world, counts)
-}
-
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
 }
 
 /// A document of sections, each a heading and paragraphs of distinct
@@ -192,15 +189,16 @@ fn the_pages_laid_out_first_are_not_laid_out_again() {
 
 #[test]
 fn an_edit_that_forces_a_full_reparse_reuses_calls_of_unchanged_closures() {
-    // An unbalanced `]` at the top level cannot be reparsed incrementally,
-    // so the whole file is parsed again (#241). The items it leaves alone
+    // A file with a remark on a passage is parsed again in full after every
+    // edit (#241, SPEC §12.5). The items an edit leaves alone, here one that
+    // types an unbalanced `]`,
     // keep their spans, so the calls of `g`, defined in the edited file,
     // and of `f`, from another file, are reused.
     let main = "#import \"lib.fol\": f\n\n\
                 #let g(x) = x + 1\n\n\
                 #g(2) and #f(3).\n\n\
                 Some text here.\n\n\
-                More text after.\n";
+                More text /*{after}? why */.\n";
     let (mut world, counts) = counted(main);
     world.set_source("lib.fol", "#let f(x) = x * 2\n").unwrap();
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
@@ -426,6 +424,7 @@ fn a_style_edit_lays_the_flow_out_as_a_fresh_cache_does() {
         "figure.wrap { placement: wrap; }\n",
         "figure.wrap { placement: wrap; }\ndoc { wrap-clear: none; }\n",
         "doc { widows: 3; orphans: 3; }\n",
+        "section { break-min-lines: 4; }\n",
         "heading { keep-with-next: false; space-before: 20pt; }\n",
     ] {
         world
@@ -436,6 +435,138 @@ fn a_style_edit_lays_the_flow_out_as_a_fresh_cache_does() {
             paginate(&world, &folio::layout::PageCache::new()),
             "{rules}"
         );
+    }
+}
+
+/// Figures beside their own paragraphs (SPEC §7.7, D-1778-1): the pages
+/// before an edit are reused, and every edit and style gives the pages a
+/// fresh cache does, a figure level with a line after its page's end
+/// included.
+#[test]
+fn figures_beside_their_paragraphs_are_as_a_fresh_cache_lays_them_out() {
+    let figure = "#figure(class: \"wrap\")[#rule()][Caption]";
+    let main = document(4)
+        .replace(
+            "Sentence 0 of paragraph 1 in",
+            &format!("{figure}Opening of"),
+        )
+        .replace("Sentence 7 of", &format!("Sentence{figure} 7 of"));
+    let (mut world, _) = counted(&main);
+    let cache = folio::layout::PageCache::new();
+    for rules in [
+        "figure.wrap { placement: wrap; }\n",
+        "figure.wrap { placement: wrap; wrap-align: anchor-line; }\n",
+        "figure.wrap { placement: wrap; wrap-align: anchor-line; align-point: center; }\n",
+        "figure.wrap { placement: wrap; wrap-align: anchor-line; align-point: baseline(caption); }\n",
+    ] {
+        world
+            .set_source("main.fsty", &format!("{SHEET}{rules}"))
+            .unwrap();
+        for word in [
+            "Sentence 3 of paragraph 2 in section 3",
+            "Sentence 1 of paragraph 0 in section 0",
+            "says little. Sentence 9",
+        ] {
+            let before = paginate(&world, &cache);
+            let at = find(&main, word).start;
+            for (from, to) in [
+                ("", "Some longer words come first. "),
+                ("Some longer words come first. ", ""),
+            ] {
+                world
+                    .edit_source("main.fol", at..at + from.len(), to)
+                    .unwrap();
+                let pages = paginate(&world, &cache);
+                assert_eq!(
+                    pages,
+                    paginate(&world, &folio::layout::PageCache::new()),
+                    "{rules} {word} {to:?}"
+                );
+                if from.is_empty() && word.ends_with("section 3") {
+                    assert_eq!(pages.hashes[0], before.hashes[0], "{rules}");
+                }
+            }
+        }
+    }
+}
+
+/// Margin notes that move on to a page of another master (SPEC §7.6,
+/// D-1963-1): an edit on the page of their anchors that moves one over, or
+/// back, gives the pages a fresh cache does, and keeps the pages after.
+#[test]
+fn notes_moved_to_a_page_of_another_master_are_as_a_fresh_cache_sets_them() {
+    let words = |word: &str, n: usize| format!("{word} ").repeat(n);
+    let main = format!(
+        "#section(class: \"wide\")[\nAnchor#sidenote[Long {}]#sidenote[Next {}] here.\n]\n\n\
+         #section(class: \"plain\")[\nLanding#sidenote[Own.] here.\n\n{}\n]\n",
+        words("filling", 30),
+        words("moving", 30),
+        words("Some body text.", 400),
+    );
+    let sheet = format!(
+        "{SHEET}page {{ margin-outer: 45mm; margin-column: outer, width 34mm, gap 5mm; }}\n\
+         page.wide {{ page-size: A5 landscape; margin-outer: 60mm; \
+         margin-column: outer, width 48mm, gap 6mm; }}\n\
+         section.wide {{ break-before: page(wide); }}\n\
+         section.plain {{ break-before: page(default); }}\n"
+    );
+    let (mut world, _) = counted(&main);
+    world.set_source("main.fsty", &sheet).unwrap();
+    let cache = folio::layout::PageCache::new();
+    let start = paginate(&world, &cache);
+    assert!(start.pages.len() > 2, "{}", start.pages.len());
+    let at = find(&main, "Long ").end;
+    let more = words("filling", 60);
+    for (from, to) in [("", more.as_str()), (more.as_str(), "")] {
+        world
+            .edit_source("main.fol", at..at + from.len(), to)
+            .unwrap();
+        let pages = paginate(&world, &cache);
+        assert_eq!(pages, paginate(&world, &folio::layout::PageCache::new()));
+        // The second note is on the next page only while the first is long.
+        assert_eq!(pages.hashes[1] == start.hashes[1], to.is_empty());
+        assert_eq!(pages.hashes[2..], start.hashes[2..]);
+    }
+}
+
+/// A footnote that continues on pages of other masters (SPEC §7.8,
+/// D-1967-1): an edit of its start that moves where it continues gives the
+/// pages a fresh cache does, and one that leaves that alone keeps the pages
+/// after.
+#[test]
+fn notes_continued_on_a_page_of_another_master_are_as_a_fresh_cache_sets_them() {
+    let words = |word: &str, n: usize| format!("{word} ").repeat(n);
+    let main = format!(
+        "#section(class: \"wide\")[\nAnchor#footnote[Long {}] here.\n]\n\n\
+         #section(class: \"plain\")[\nLanding here.\n\n{}\n]\n",
+        words("Some note text.", 230),
+        words("Some body text.", 600),
+    );
+    let sheet = format!(
+        "{SHEET}page.wide {{ page-size: A5 landscape; }}\n\
+         section.wide {{ break-before: page(wide); }}\n\
+         section.plain {{ break-before: page(default); }}\n"
+    );
+    let (mut world, _) = counted(&main);
+    world.set_source("main.fsty", &sheet).unwrap();
+    let cache = folio::layout::PageCache::new();
+    let start = paginate(&world, &cache);
+    assert!(start.pages.len() > 3, "{}", start.pages.len());
+    let at = find(&main, "Long ").end;
+    let more = words("filling", 40);
+    for (from, to, same) in [
+        ("", more.as_str(), false),
+        (more.as_str(), "", true),
+        // A word as wide as the one it takes the place of.
+        ("Some", "Same", true),
+        ("Same", "Some", true),
+    ] {
+        world
+            .edit_source("main.fol", at..at + from.len(), to)
+            .unwrap();
+        let pages = paginate(&world, &cache);
+        assert_eq!(pages, paginate(&world, &folio::layout::PageCache::new()));
+        assert_eq!(pages.hashes[1] == start.hashes[1], same, "{to}");
     }
 }
 
@@ -579,10 +710,7 @@ fn top_level_items_that_bind_or_use_the_files_variables_are_evaluated_in_place()
 
 /// A world with `main` and `sheet` as its sources.
 fn fresh(main: &str, sheet: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fol", main).unwrap();
-    world.set_source("main.fsty", sheet).unwrap();
-    world
+    support::world(MANIFEST, &[("main.fol", main), ("main.fsty", sheet)])
 }
 
 #[test]
@@ -946,11 +1074,7 @@ fn composed_part(i: usize) -> String {
 /// A world of a deck composed from `n` sources in memory.
 fn composed(n: usize) -> World {
     let mut world = World::builder()
-        .build(
-            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-             compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n",
-            None,
-        )
+        .build(manifest!("lang = \"en\"\nstyles = [\"main.fsty\"]\n"), None)
         .unwrap();
     for i in 0..n {
         world
@@ -1101,4 +1225,84 @@ fn a_label_names_the_slide_a_host_jumps_to_in_a_composed_deck() {
         .unwrap();
     assert_eq!(at(&world, "empty"), None);
     assert_eq!(at(&world, "act5"), Some(0));
+}
+
+/// Setting page numbers takes further layout passes (SPEC §2.3), which
+/// style and select nothing again.
+#[test]
+fn a_layout_pass_does_not_style_the_document_again() {
+    let plain = document(8);
+    let numbered = format!("{plain}\nSee page #ref(<last>, form: \"page\").\n\n= Last <last>\n");
+    let unnumbered = format!("{plain}\nSee page #ref(<last>).\n\n= Last <last>\n");
+    let counts_of = |main: &str| {
+        let (world, counts) = counted(main);
+        pages(&world);
+        let counts = counts.lock().unwrap();
+        ["styled_block", "match_node", "text"].map(|q| counts.get(q).copied().unwrap_or(0))
+    };
+    let [blocks, nodes, once] = counts_of(&unnumbered);
+    let [again, rematched, passes] = counts_of(&numbered);
+    assert!(passes > once, "{passes} passes");
+    assert_eq!((again, rematched), (blocks, nodes));
+}
+
+/// The line that closes a template keeps with the row above it (SPEC §5.3,
+/// D-1939-1): lines added and removed above the break, and the total
+/// itself, move it as a fresh cache does, and an edit after it leaves its
+/// pages alone.
+#[test]
+fn a_closing_line_is_kept_as_a_fresh_cache_keeps_it() {
+    let sheet = format!(
+        "{SHEET}render task {{ body: stack(grid(\"1\", slot(), columns: 8mm 1fr)) \
+         box(\"(Total)\") if field(total); }}\n\
+         task > stack > grid {{ row-breakable: true; }}\n"
+    );
+    let task = "#task(total: true)[First.\n\nSecond.\n\nThird.\n\nLast.]\n\n";
+    let main = format!(
+        "#element task(total: bool = false) {{ kind: block\n body: blocks }}\n\n\
+         Top.\n\n{}{}",
+        task.repeat(12),
+        document(1)
+    );
+    let (mut world, _) = counted(&main);
+    world.set_source("main.fsty", &sheet).unwrap();
+    let cache = folio::layout::PageCache::new();
+    let mut text = main.clone();
+    let mut moved = std::collections::HashSet::new();
+    let mut check = |world: &World, what: &str| {
+        let pages = paginate(world, &cache);
+        assert_eq!(
+            pages,
+            paginate(world, &folio::layout::PageCache::new()),
+            "{what}"
+        );
+        moved.insert(pages.hashes.clone());
+        pages
+    };
+    check(&world, "as written");
+    // Lines added above the breaks, one after another.
+    for n in 0..8 {
+        let at = find(&text, "Top.").end;
+        world.edit_source("main.fol", at..at, "\n\nMore.").unwrap();
+        text.insert_str(at, "\n\nMore.");
+        check(&world, &format!("line {n}"));
+        // A total less, and back.
+        for (from, to) in [
+            ("total: true", "total: false"),
+            ("total: false", "total: true"),
+        ] {
+            let at = text.rfind(from).or(text.find(from)).unwrap();
+            world
+                .edit_source("main.fol", at..at + from.len(), to)
+                .unwrap();
+            text.replace_range(at..at + from.len(), to);
+            check(&world, to);
+        }
+    }
+    let before = check(&world, "before");
+    let at = find(&text, "Sentence 9 of paragraph 2");
+    world.edit_source("main.fol", at, "Words").unwrap();
+    let after = check(&world, "an edit after the totals");
+    assert_eq!(before.hashes[0], after.hashes[0]);
+    assert!(moved.len() > 8);
 }

@@ -53,3 +53,8 @@
 .export-leaks[data-state=leaked] { color: var(--studio-error); }
 .export-leaks[data-state=incomplete] { color: var(--studio-warning); }
 .export-leaks[hidden] { display: none; }
+/* How Word and PowerPoint files are written, in this dialog. */
+.export-office { grid-template-columns: minmax(0, 1fr); }
+.export-office .settings-office { display: grid; grid-template-columns: 200px auto minmax(0, 1fr); align-items: center; gap: 12px;
+  font-size: 14px; font-weight: 500; }
+.export-office .settings-note { margin: 0; font-weight: 400; }

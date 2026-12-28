@@ -38,3 +38,7 @@ A figure too tall to wrap#figure(class: "wrap")[W] beside these words.
 #figure[Tall]
 
 See @nowhere.
+
+#heading(class: "limited")[Limited]
+
+#draw(unit: 1mm, alt: "A line", center: (0, 0))[#path((0, 0), (40, 0))]

@@ -1,7 +1,9 @@
 //! Blocks aligned in the body's width (`align-box: body`, SPEC §7.2,
 //! D-1646-1), whatever the blocks around them are indented by.
 
-use folio::{Abs, Fragment, FragmentItem, Page, Point, Target, World};
+use folio::{Abs, Fragment, FragmentItem, Point, Target, World};
+
+use super::support::{self, first_page, shape_extents as shapes};
 
 /// A5 with 15mm margins: a body of 118mm, from 15mm.
 const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
@@ -15,44 +17,13 @@ fn world(style: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [components]\nmulticol = {}\n";
-    let mut world = World::new(manifest).unwrap();
-    world
-        .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
-        .unwrap();
-    world
-        .set_source("main.fol", &format!("{DECLS}{text}"))
-        .unwrap();
-    world
-}
-
-fn first_page(world: &World) -> Page {
-    let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
-    pages.pages[0].clone()
-}
-
-/// The left edge and width of each shape of a fragment and its
-/// descendants, in page coordinates.
-fn shapes(fragment: &Fragment, at: Point, out: &mut Vec<(Abs, Abs)>) {
-    for (pos, item) in &fragment.items {
-        let here = Point::new(at.x + pos.x, at.y + pos.y);
-        match item {
-            FragmentItem::Group(group) => shapes(group, here, out),
-            FragmentItem::Shape { shape, .. } => {
-                // The crate's path types are not re-exported: read the
-                // points from their debug form (`x: 12.5pt`).
-                let debug = format!("{:?}", shape.path);
-                let xs: Vec<f64> = debug
-                    .split("x: ")
-                    .skip(1)
-                    .map(|rest| rest[..rest.find("pt").unwrap()].parse().unwrap())
-                    .collect();
-                let max = xs.iter().copied().fold(f64::MIN, f64::max);
-                let min = xs.iter().copied().fold(f64::MAX, f64::min);
-                out.push((here.x + Abs::pt(min), Abs::pt(max - min)));
-            }
-            _ => {}
-        }
-    }
+    support::match_pdf_world(
+        manifest,
+        &[
+            ("styles/main.fsty", &format!("{PAGE}{style}")),
+            ("main.fol", &format!("{DECLS}{text}")),
+        ],
+    )
 }
 
 /// The boxes of the backgrounds on the first page, top to bottom.
@@ -221,10 +192,7 @@ fn powerpoint_leaves_the_levels_of_the_lists_around_it() {
 /// Part `name` of the Office file a build of `target` writes.
 fn part_of(world: &World, target: Target, name: &str) -> String {
     let output = folio::compile(world, target, None).unwrap().output.unwrap();
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(output.to_vec())).unwrap();
-    let mut xml = String::new();
-    std::io::Read::read_to_string(&mut zip.by_name(name).unwrap(), &mut xml).unwrap();
-    xml
+    support::read_part(&output, name)
 }
 
 #[test]

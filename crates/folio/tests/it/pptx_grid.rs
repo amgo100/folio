@@ -7,6 +7,8 @@ use std::io::{Cursor, Read};
 use folio::{BuildKey, Name, Target, World};
 use folio_ooxml::report::ReportItem;
 
+use super::support;
+
 const STYLES: &str = r#"
 doc { font: "Source Serif 4"; font-size: 11pt; }
 slide-master "Lesson" {
@@ -26,10 +28,8 @@ fn world(styles: &str, slide: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n";
-    let mut world = World::new(manifest).unwrap();
-    world
-        .set_source("main.fsty", &format!("{STYLES}{styles}"))
-        .unwrap();
+    let mut world =
+        support::match_pdf_world(manifest, &[("main.fsty", &format!("{STYLES}{styles}"))]);
     let text = format!("#slide[\n  == Grids\n\n{slide}\n]\n");
     world.set_source("main.fol", &text).unwrap();
     world
@@ -361,4 +361,272 @@ fn a_hanging_marker_in_a_cell_is_indented_once() {
         "{slide}"
     );
     assert!(slide.contains("lIns=\"127000\""), "{slide}");
+}
+
+/// The tables of a slide.
+fn tables(slide: &str) -> Vec<&str> {
+    let frames = slide.split("</p:graphicFrame>");
+    frames
+        .filter_map(|t| t.split_once("<p:graphicFrame>").map(|(_, t)| t))
+        .collect()
+}
+
+/// The numbers of an attribute wherever `before` stands before it.
+fn numbers(text: &str, before: &str) -> Vec<i64> {
+    let after = text.split(before).skip(1);
+    after
+        .map(|t| t[..t.find('"').unwrap()].parse().unwrap())
+        .collect()
+}
+
+#[test]
+fn tracks_narrower_than_the_grid_keep_their_width() {
+    // The body area is 90% of a slide 13⅓in wide, and the base stylesheet
+    // draws the grid's rules across it (#1869). A cell's padding is half of
+    // its 20pt text's size.
+    let full = 12_192_000 * 9 / 10;
+    let pad = 127_000;
+    let near = |a: i64, b: i64| (a - b).abs() <= 1_300;
+    let table = |styles: &str, grid: &str| -> (Vec<i64>, i64, Vec<i64>) {
+        let styles = format!("cell {{ background: none; }}\n{styles}");
+        let (slides, messages, _) = build(&world(&styles, grid));
+        assert!(messages.is_empty(), "{messages:?}");
+        let tables = tables(&slides[0]);
+        assert_eq!(tables.len(), 1, "{}", slides[0]);
+        let columns = numbers(tables[0], r#"<a:gridCol w=""#);
+        let frame = numbers(tables[0], r#"<a:ext cx=""#)[0];
+        assert!(near(columns.iter().sum(), frame), "{columns:?} {frame}");
+        (columns, frame, numbers(tables[0], r#"marR=""#))
+    };
+    let one = |track: &str| format!("#grid(column-tracks: ({track},))[\n#cell[Some words]\n]");
+
+    // The rules go on over the room, which is in the cell's right margin: its
+    // text is as wide as in layout.
+    let (columns, _, margins) = table("", &one("50%"));
+    assert!(near(columns[0], full), "{columns:?}");
+    let text = full / 2 - 2 * pad;
+    assert!(near(margins[0], full - pad - text), "{margins:?}");
+
+    // A fraction fills the grid: the margins are the cells' padding (#1986).
+    let padded = |margins: &[i64]| margins.iter().all(|m| near(*m, pad));
+    let (columns, _, margins) = table("", &one("1fr"));
+    assert!(near(columns[0], full), "{columns:?}");
+    assert!(padded(&margins), "{margins:?}");
+
+    // Borders of the cell's own, or no rules: the table ends at the track.
+    for styles in [
+        "cell { border: 0.5pt solid; }\n",
+        "grid { border-top: none; border-bottom: none; }\n",
+    ] {
+        let (columns, _, margins) = table(styles, &one("50%"));
+        assert!(near(columns[0], full / 2), "{styles}: {columns:?}");
+        // With the cell's own border.
+        assert!(
+            margins.iter().all(|m| (m - pad).abs() <= 6_350 + 1_300),
+            "{margins:?}"
+        );
+    }
+
+    // Lines above and below that run along the grid's own, or along the rule
+    // below its header, stop nothing (#1942); one between two rows does.
+    let lined = "cell { border-top: 0.5pt solid; border-bottom: 0.5pt solid; }\n";
+    let rows = |hints: &str, rows: &str| format!("#grid(column-tracks: (50%,){hints})[\n{rows}]");
+    let two = "#cell[a]\n#cell[b]\n";
+    let spanning = "#cell(rowspan: 2)[a]\n#cell[b]\n";
+    for (grid, wide) in [
+        (one("50%"), true),
+        (rows(", header-rows: 1", two), true),
+        (rows(", header-rows: 1", spanning), true),
+        (rows("", two), false),
+        (
+            rows(", header-rows: 1", "#cell[a]\n#cell[b]\n#cell[c]\n"),
+            false,
+        ),
+    ] {
+        let (columns, _, margins) = table(lined, &grid);
+        let expected = if wide { full } else { full / 2 };
+        assert!(near(columns[0], expected), "{grid}: {columns:?}");
+        assert_eq!(padded(&margins), !wide, "{grid}: {margins:?}");
+    }
+    // Where the grid has no line there, the cell's own is the last.
+    let open = format!("{lined}grid {{ border-bottom: none; }}\n");
+    let (columns, ..) = table(&open, &one("50%"));
+    assert!(near(columns[0], full / 2), "{columns:?}");
+
+    // Two tracks and a cell over both: the room is beside the last alone.
+    let spans = "#grid(column-tracks: (4cm, 4cm))[\n| a | b |\n#cell(colspan: 2)[Both]\n]";
+    let (columns, _, margins) = table("", spans);
+    assert!(near(columns[0], 1_440_000), "{columns:?}");
+    assert!(near(columns[1], full - 1_440_000), "{columns:?}");
+    let room = full - 2 * 1_440_000 + pad;
+    assert_eq!(margins.len(), 3);
+    assert!(near(margins[0], pad), "{margins:?}");
+    assert!(margins[1..].iter().all(|m| near(*m, room)), "{margins:?}");
+
+    // An automatic track breaks no line, so the room beside it is in no
+    // margin, but where its text does not start at the left. The one before
+    // it gives its line room.
+    let auto = "#grid(column-tracks: (auto, auto))[\n| a | Some words |\n]";
+    let (columns, _, margins) = table("", auto);
+    assert!(near(columns.iter().sum(), full), "{columns:?}");
+    assert!(margins[0] < pad && near(margins[1], pad), "{margins:?}");
+    let (columns, _, margins) = table("cell { align: end; }\n", auto);
+    let (tight, ..) = table("grid { border-top: none; border-bottom: none; }\n", auto);
+    // The room for its line in a table that ends with it is the same.
+    let text = columns[1] - margins[1] - pad;
+    assert!(near(tight[1] - text, 2 * pad), "{tight:?} {text}");
+}
+
+#[test]
+fn a_grid_as_shapes_keeps_its_boxes() {
+    let grid = "#grid(column-tracks: (50%,))[\n#cell[Some words]\n]";
+    let (slides, _, _) = build(&world("grid { pptx-grid: shapes; }\n", grid));
+    assert!(tables(&slides[0]).is_empty());
+    let widths = numbers(&slides[0], r#"<a:ext cx=""#);
+    let half = 12_192_000 * 9 / 20;
+    assert!(
+        widths.iter().any(|w| (w - half).abs() < 1_300),
+        "{widths:?}"
+    );
+}
+
+#[test]
+fn words_that_just_fit_a_table_cell_have_room() {
+    // Automatic columns are as wide as their longest word and the cells'
+    // padding, 10pt a side (#1890).
+    let grid = "#grid(column-tracks: (auto, auto, 1fr))[\n| Temperature | Resistance | x |\n\
+                |---|---|---|\n| thermometer | a | x |\n]";
+    // Each cell's `marL` and `marR`, row by row.
+    let margins = |styles: &str| -> Vec<(i64, i64)> {
+        let (slides, _, _) = build(&world(styles, grid));
+        let table = tables(&slides[0])[0].to_owned();
+        let one = |cell: &str, name: &str| {
+            numbers(cell, &format!("{name}=\""))
+                .first()
+                .copied()
+                .unwrap_or(91_440)
+        };
+        let cells = table.split("<a:tcPr").skip(1);
+        cells
+            .map(|c| &c[..c.find('>').unwrap()])
+            .map(|c| (one(c, "marL"), one(c, "marR")))
+            .collect()
+    };
+    let own = (127_000, 127_000);
+    // Text at the left takes the room at its right alone; a cell with room
+    // to spare keeps its padding.
+    let start = margins("");
+    for tight in [0, 1, 3] {
+        assert_eq!(start[tight].0, own.0, "{start:?}");
+        assert!((1..100_000).contains(&start[tight].1), "{start:?}");
+    }
+    assert_eq!((start[2], start[4], start[5]), (own, own, own));
+    // Text at the right, at its left; centred text stays in the middle.
+    let end = margins("cell { align: end; }\n");
+    assert_eq!(end[3], (start[3].1, own.1), "{end:?}");
+    let centred = margins("cell { align: center; }\n");
+    let (left, right) = centred[3];
+    assert_eq!(left, right, "{centred:?}");
+    assert!(
+        (left + right - start[3].1 - own.1).abs() <= 1,
+        "{centred:?}"
+    );
+
+    // Where the padding has too little, the line takes all of it.
+    let small = margins("cell { padding: 4pt; }\n");
+    assert_eq!(small[3], (50_800, 0), "{small:?}");
+    assert_eq!((small[2], small[4].0), ((50_800, 50_800), 50_800));
+}
+
+#[test]
+fn a_header_row_is_bold_where_its_text_is() {
+    // PowerPoint's table style makes the first row bold (#1890).
+    let grid = "#grid[\n| Plain $R$ | *Strong* |\n|---|---|\n| body | x |\n]";
+    let (slides, _, _) = build(&world("", grid));
+    let table = tables(&slides[0])[0].to_owned();
+    let before = |text: &str| {
+        let head = &table[..table.find(text).unwrap()];
+        let props = &head[head.rfind("<a:rPr").unwrap()..];
+        props[..props.find('>').unwrap()].to_owned()
+    };
+    assert!(before("<a:t>Plain ").contains("b=\"0\""), "{table}");
+    assert!(before(">R</m:t>").contains("b=\"0\""), "{table}");
+    assert!(before("<a:t>Strong").contains("b=\"1\""), "{table}");
+    assert!(!before("<a:t>body").contains("b=\""), "{table}");
+}
+
+#[test]
+fn words_that_just_fit_a_cell_as_a_shape_have_room() {
+    let grid = "#grid(column-tracks: (auto, 4.2cm, 4.2cm))[\n\
+                #cell[Temperature]\n#cell[Resistances fall slowly with it]\n\
+                #cell[a—b—c—d—e—f—g—h—i—j—k—l—m—n—o—p—q—r—s—t]\n]";
+    let insets = |styles: &str| {
+        let styles = format!("grid {{ pptx-grid: shapes; hyphenate: false; }}\n{styles}");
+        let (slides, _, _) = build(&world(&styles, grid));
+        let boxes = slides[0].split("<p:sp>").filter(|s| s.contains("txBox"));
+        boxes
+            .map(|s| (numbers(s, "lIns=\"")[0], numbers(s, "rIns=\"")[0]))
+            .collect::<Vec<_>>()
+    };
+    // 10pt a side, as its padding, less what the word lacks.
+    let start = insets("");
+    let (word, wrapped) = (start[0], start[1]);
+    assert_eq!(word.0, 127_000, "{start:?}");
+    assert!((25_400..80_000).contains(&word.1), "{start:?}");
+    // A word alone on a line of wrapped text, too.
+    assert_eq!(wrapped.0, 127_000, "{start:?}");
+    assert!(wrapped.1 < 127_000, "{start:?}");
+    // Lines without spaces that may break inside need none.
+    assert_eq!(start[2], (127_000, 127_000), "{start:?}");
+    let centred = insets("cell { align: center; }\n");
+    assert_eq!(centred[0].0, centred[0].1, "{centred:?}");
+    let end = insets("cell { align: end; }\n");
+    assert_eq!(end[0], (word.1, word.0), "{end:?}");
+}
+
+#[test]
+fn a_tight_last_column_keeps_the_room_beside_it() {
+    // Tracks that leave 8pt of the body's 864pt free, under the grid's own
+    // rules: the last column's text ends 10pt from the table's end, with
+    // its padding (#1890).
+    let styles = "cell { background: none; padding: 2pt; align: end; }\n\
+                  grid { hyphenate: false; }\n";
+    let grid = "#grid(column-tracks: (716pt, 140pt))[\n| a | Representations |\n]";
+    let (slides, _, _) = build(&world(styles, grid));
+    let right = numbers(tables(&slides[0])[0], "marR=\"");
+    let last = *right.last().unwrap();
+    assert!((last - 127_000).abs() <= 1_300, "{right:?}");
+}
+
+#[test]
+fn every_paragraph_of_a_cell_counts() {
+    // Text around a list is several paragraphs of one cell.
+    let grid = "#grid(column-tracks: (auto, 1fr))[\n\
+                #cell[\nHi\n- b\nTemperature\n]\n#cell[x]\n]";
+    let (slides, _, _) = build(&world("", grid));
+    let right = numbers(tables(&slides[0])[0], "marR=\"");
+    assert!(right[0] < 80_000, "{right:?}");
+    assert_eq!(right[1], 127_000, "{right:?}");
+}
+
+/// Rules on header rows and rows reach PowerPoint's tables and the shapes
+/// of a grid (D-2049-1).
+#[test]
+fn header_cells_and_rows_take_their_look() {
+    let look = "cell:header { color: #112233; font-weight: 700; }\n\
+                cell:nth-row(3) { color: #445566; }\n";
+    let text =
+        "  #grid(column-tracks: 2)[\n  | A | B |\n  |---|---|\n  | 1 | 2 |\n  | 3 | 4 |\n  ]";
+    let (slides, ..) = build(&world(look, text));
+    let rows: Vec<&str> = slides[0].split("</a:tr>").collect();
+    let runs = |of: &str| [0, 1, 2].map(|r| rows[r].matches(of).count());
+    // Each cell's text and the mark of its paragraph's end.
+    let coloured = |of: &str| runs(of).map(|n| n > 0);
+    assert_eq!(coloured("112233"), [true, false, false], "{}", slides[0]);
+    assert_eq!(coloured("445566"), [false, false, true], "{}", slides[0]);
+    let shapes = "grid { pptx-grid: shapes; }\ncell:header { background: #112233; }\n\
+                  cell:nth-row(3) { background: #445566; }\n";
+    let (slides, ..) = build(&world(shapes, text));
+    let fills = |of: &str| slides[0].matches(of).count();
+    assert_eq!((fills("112233"), fills("445566")), (2, 2), "{}", slides[0]);
 }

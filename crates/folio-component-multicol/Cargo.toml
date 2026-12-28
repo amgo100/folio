@@ -9,7 +9,7 @@ license.workspace = true
 publish.workspace = true
 
 # A first-party component reaches the compiler only through
-# `folio-component` (SPEC §2.2, §3): tests/it/dependency_direction.rs checks
+# `folio-component` (SPEC §2.2, §3): the test `dependency_direction` checks
 # that it depends on no other workspace crate. Dev-dependencies are exempt:
 # the tests lay out column sets with `folio`.
 [dependencies]

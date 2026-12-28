@@ -63,8 +63,34 @@ overrides-sheet = "styles/overrides.fsty"   # rules for single elements
 
 - A stylesheet can read another with `@import "tokens.fsty";` at its top level. The path is relative to the stylesheet that imports it.
 - `@import` inside an `@variant` or `@target` block is a syntax error.
+- `@import` of a package's file, such as `@import "@school/theme/x.fsty";`, is an error. List the package's stylesheet in `styles` instead ([below](#stylesheets-of-a-package)).
 - A stylesheet reached twice (listed and imported, or imported by two sheets) is read once.
 - A project with no stylesheets builds too: Folio's [base stylesheet](#the-base-stylesheet) gives every element a readable look.
+
+### Stylesheets of a package
+
+A package, such as a school's theme, has stylesheets of its own. It names them in its `folio-package.toml`:
+
+```toml
+[package]
+name = "@school/theme"
+style = ["styles/base.fsty", "styles/slides.fsty"]   # one file, or a list read in order
+optional-styles = ["styles/access.fsty"]             # read only where a project lists them
+```
+
+The files of `style` are the package's default stylesheet. Every project that declares the package reads them, and the project's own rules win over them. A stylesheet in `optional-styles` is a variation the package offers, such as larger type. List it by the package's name and the file's path in the package, for the whole project or for one variant:
+
+```toml
+[variants.large-print]
+targets = ["pdf"]
+styles = ["@school/theme/styles/access.fsty"]
+```
+
+- It stands where the list has it, so it wins over the package's default stylesheet and over the stylesheets listed before it.
+- Names of elements and properties in a package's stylesheets are the package's. When an optional stylesheet defines a token of the package again, such as `$ink`, the package's rules and yours take the new value.
+- A package's stylesheet can define page masters, an `@export theme` block, and [slide masters and layouts](slides.md#masters-layouts-and-roles).
+- It cannot use `@import`: list the files in `style` instead.
+- An error in a package's stylesheet is shown with its file, line and column, as an error in your own is.
 
 ## Rules and selectors
 
@@ -84,15 +110,19 @@ A rule is a selector and a block of declarations: `heading { font-size: 14pt; }`
 | `paragraph:first`, `paragraph:last` | The first or last paragraph among its siblings |
 | `enum-item:nth(2)` | The second item among its siblings (counting from 1) |
 | `cell:nth-col(1)` | The cells of a table's first column |
+| `cell:header` | The cells of a table's header rows, also where the next page repeats them |
+| `cell:nth-row(2)` | The cells of a table's second row, header rows counted |
 | `question:has(figure)` | A question with a figure directly inside it |
+| `question:not(:has(part))` | A question with no part directly inside it. `:not(..)` takes one compound selector and counts as specific as it |
 
 - Several selectors can share one block: `list, enum, terms { .. }`.
-- The parts of an element, such as a figure's caption, are named like elements and reached with `>` or a space: `figure > caption`. Parts never count as siblings for `:first`, `:last`, `:nth` or `+`, except the cells of a render template's grid: those are siblings for `+` and have columns for `:nth-col(n)`, but no `:first`, `:last` or `:nth`.
+- The parts of an element, such as a figure's caption, are named like elements and reached with `>` or a space: `figure > caption`. Parts never count as siblings for `:first`, `:last`, `:nth` or `+`, except the cells of a render template's grid: those are siblings for `+` and have columns for `:nth-col(n)` and rows for `:nth-row(n)`, but no `:first`, `:last` or `:nth`.
 - An element of a component can be named with its namespace: `exam.question`. A plain `question` works too while no other component uses that name.
 - An unknown element name is a warning ("unknown element `questoin`; the rule matches nothing"), and the rule is ignored.
 - There is no `~` (general sibling) selector, and `:has` looks only at direct children.
+- `:not(..)` tests the element itself: `paragraph:not(:first)`, `figure:not(.key)`, `:not(heading)`. It takes one compound selector, so write `:not(.a):not(.b)` to leave out both, and it cannot hold another `:not`, a step or a component state. It may stand beside a state: `slider:not(.plain):dragging`. For the pages after the first, write it on the page: `page:not(:first) header { .. }`.
 - `:step(..)` styles the steps of a slide (`arrow:step(3-) { color: $accent; }`): each step of a slide takes the rules of its steps. Folio records every step's style; PDF shows one page per slide at present, so step pages come later.
-- A component's element can have states, such as a slider's `dragging`, written as pseudo-classes: `slider:dragging { color: $accent; }`. The state may also be another element's: `toggle:on + .hint` is what follows a toggle that is on, and `paragraph:has(toggle:on) + .hint` what follows a paragraph that holds one. A state rule may set colours and other paint properties and `state-effect` only, so a change of state never moves anything; a size or spacing in one is an error. `visibility: hidden` and `visible` hide and show text in its place. PDF and Word show each element in the state it starts in, or the one `static-state` names (`score { static-state: won; }`), and so does PowerPoint where it cannot play the element. PowerPoint plays what the states of a timed element of a package restyle on its slide: whole paragraphs that change colour or come into view, and shapes that are painted otherwise.
+- A component's element can have states, such as a slider's `dragging`, written as pseudo-classes: `slider:dragging { color: $accent; }`. The state may also be another element's: `toggle:on + .hint` is what follows a toggle that is on, and `paragraph:has(toggle:on) + .hint` what follows a paragraph that holds one. A state rule may set colours and other paint properties and `state-effect` only, so a change of state never moves anything; a size or spacing in one is an error. `visibility: hidden` and `visible` hide and show text in its place. PDF and Word show each element in the state it starts in, or the one `static-state` names (`score { static-state: won; }`), and so does PowerPoint where it cannot play the element. PowerPoint plays what the states of a package's element that runs by time, or changes by clicks on it, restyle on its slide: whole paragraphs that change colour or come into view, and shapes that are painted otherwise.
 
 The element names (`doc`, `title`, `heading`, `paragraph`, `list`, `list-item`, `enum`, `enum-item`, `terms`, `terms-item`, `term`, `figure`, `caption`, `grid`, `cell`, `strong`, `emph`, `raw`, `footnote`, `math`, `image` and more) are those of the [markup guide](markup.md).
 
@@ -130,7 +160,7 @@ error: unknown property `colour`
 [`examples/stylesheets/unknown-property`](examples/stylesheets/unknown-property/) shows that error on purpose: its build fails.
 
 - Lengths must lie within ±1,000,000pt and numbers must be finite. Nothing on a real page comes near that limit.
-- Some properties check more than the kind of value. These are errors too: a `font-size` that is not positive, a negative `leading`, `widows` or `orphans`, a `font-weight` outside 1 to 1000, more than four `padding` lengths, and a border with more than one width, style or colour, a negative width, or a style other than `solid`, `dashed`, `dotted`, `none` and `hidden`.
+- Some properties check more than the kind of value. These are errors too: a `font-size` that is not positive, a negative `leading`, `widows` or `orphans`, a `line-height` that is not positive, a `font-weight` outside 1 to 1000, more than four `padding` lengths, and a border with more than one width, style or colour, a negative width, or a style other than `solid`, `dashed`, `dotted`, `none` and `hidden`.
 - A property that Folio accepts but does not lay out yet, such as `reveal` or `entrance`, gives a warning that the declaration has no effect. The [property reference](properties.md) marks each one.
 
 ## Tokens
@@ -198,7 +228,8 @@ Folio ships one stylesheet, always on, at the lowest origin. It gives a project 
 - a bold, larger document title;
 - bold headings sized by level, with more space above than below, kept with what follows;
 - space between paragraphs and no indent;
-- indented lists, with items marked •, – and ◦ and enum items numbered *1.*, *(a)* and *(i)* by depth;
+- indented lists, with items marked •, – and ◦ and enum items numbered *1.*, *(a)* and *(i)* by depth, and later lines starting under the item's text (`list-item, enum-item { marker-position: inside; }` starts them under the marker in PDF and Word; PowerPoint hangs a slide's markers either way);
+- bold terms in `/ term: description` lists, each kept with its description;
 - centred figures with space around them, and a figure with a caption kept together;
 - tables with light rules above, below and under the header rows;
 - bold `strong`, italic `emph`, and code in Source Code Pro;
@@ -230,6 +261,21 @@ page {
 - `counter-reset: footnote;` in `page` numbers footnotes from 1 on every page. Without it they are numbered through the document.
 - `margin-column: outer, width 32mm, gap 5mm;` sets a column for margin notes (`#sidenote[...]`) in the outer margin, 5mm from the text; make `margin-outer` wide enough to hold it. Each note stands level with the line it is anchored on, below the note before it. A note that would pass the foot of the column moves to the top of the next page's column, with a marker such as *→ p. 4* beside its anchor line, unless the notes above it can move up far enough: as far as the column's top, or `note-max-raise` above their anchors where a rule sets it. A margin note needs a margin column: on a page without one, or with one narrower than `note-min-width`, it is an error.
 - To start an element on a new page, give it `break-before: page` (or `odd-page`, `even-page`) in a rule.
+- In a PDF, Folio looks a few pages ahead before it ends a page, so that a figure or a box that just misses the foot of a page does not leave a large gap: the pages before it end a little earlier and share the gap. Typing can therefore move the end of a page up to three pages before the one you type on. `page { page-breaks: forward; }` turns this off, and `page.handout { page-breaks: forward; }` for one named page master. A Word file can end its pages elsewhere than the PDF.
+- To keep a block whole where that wastes little paper, give it a `break-cost`. `.box { break-cost: 90; }` moves a box that does not fit to the next page, unless that would leave more than about a third of the page empty: then the box breaks. The number says how much of the page you would rather leave empty than break the block:
+
+  | `break-cost` | The block moves if it leaves empty at most |
+  | --- | --- |
+  | `0` | nothing: it breaks wherever the page ends |
+  | `10` | a tenth of the page |
+  | `40` | a fifth |
+  | `90` | about a third |
+  | `250` | half |
+  | `1000` | the whole page: it breaks only if it is taller than a page |
+
+  Costs of blocks inside each other add up, so a page ends between two parts of a question rather than inside one. `keep-together: true;` is stronger than any cost, and is reported by `folio check --layout` when it cannot be kept; a cost never is. Word breaks its own pages and does not know the cost.
+- To let a box break, but never with only a line or two of it on a page, give it `break-min-lines`. One rule can cover every box of a document: `.tip, .warning, .example { break-min-lines: 3; }`. A page break then leaves at least three lines of a box on each page, and a box too short for that stays whole. `widows` and `orphans` count the lines of one paragraph; this counts the lines of the whole box, its title included, and something tall, such as a figure, counts as the lines it takes the place of. Where nothing better is possible the page breaks anyway, and `folio check --layout` says so. Word breaks its own pages and does not know the setting.
+- In a document with `sides: two;`, `keep-on-spread: true;` keeps an element on two facing pages, such as a question and the graph it reads: rather than start part-way down a right-hand page and run overleaf, it starts the next left-hand page. It never adds a blank page, so one that starts at the top of a right-hand page may still cross. One that crosses is a warning (`crosses-spread`) with its page numbers; `break-before: even-page` starts it at the top of a spread.
 
 Some pages can be set up apart from the rest:
 
@@ -252,7 +298,17 @@ page:first header { content: none; }
 page footer { content: "Page " page-number(); align: center; }
 ```
 
-The header is set in the top margin and the footer in the bottom margin, as wide as the text and centred in the margin's height. `page-number()` is the page's number, counted from 1. `page-count()` is how many pages the document has, so `content: "Page " page-number() " of " page-count();` prints *Page 2 of 5*; in Word it is a `NUMPAGES` field. In a deck, `section-number()` is the number of the deck section the slide is in and `section-count()` how many sections the deck has, so `"Part " section-number() " of " section-count()` prints *Part 2 of 3*.
+The header is set in the top margin and the footer in the bottom margin, as wide as the text and centred in the margin's height. `page-number()` is the page's number. `page-count()` is how many pages the document has, so `content: "Page " page-number() " of " page-count();` prints *Page 2 of 5*; in Word it is a field that Word keeps up to date. In a deck, `section-number()` is the number of the deck section the slide is in and `section-count()` how many sections the deck has, so `"Part " section-number() " of " section-count()` prints *Part 2 of 3*.
+
+To number the front pages separately, give their master a `page-numbering`:
+
+```
+page.front { page-numbering: "i"; }
+section.front { break-before: page(front); }
+page:first { page-numbering: none; }      // a cover without a number
+```
+
+The pages of `#section(class: "front")[..]` are i, ii, iii, and the text after it starts at page 1 by itself, as each numbering counts its own pages. `"A-1"` numbers an appendix A-1, A-2. References to pages, contents lists and the page box of a PDF viewer show the same numbers, and `page-count()` counts the pages numbered like the page it is on: *Page ii of iii*, then *Page 2 of 5*. A Word file numbers its pages the same way, with Word's own page numbers, which follow your edits. In a two-sided document Word adds a blank page where one is needed for page 1 to be a right-hand page. A count of pages in several sections is fixed text there, and references lose the `A-` of *A-1* once Word updates them.
 
 A header or footer can set text at the start, the centre and the end of its line, each part styled on its own:
 
@@ -263,7 +319,40 @@ page header end { content: piece("TEACHER COPY", class: "stamp"); }
 page header piece.stamp { border: 0.5pt solid #c00; padding: 2pt; color: #c00; }
 ```
 
-`field(doc.title)` prints the title the document's `#doc` gives, and `field(doc.subject)` its subject. `piece(..)` prints its text in a box of its own, which `page header piece` rules style by its classes. When any item prints something, the header's own `content` is not printed, with a warning. In Word the items are one line with Word's alignment tabs, the title and subject are Word's `TITLE` and `SUBJECT` fields, and a piece is a character style named by its `export-name` or its class, with its border around the text; Word cannot pad a run above and below or round its corners, which the export report lists.
+`field(doc.title)` prints the title the document's `#doc` gives, and `field(doc.subject)` its subject. `piece(..)` prints its text in a box of its own, which `page header piece` rules style by its classes. When any item prints something, the header's own `content` is not printed, with a warning. In Word the items are one line with Word's alignment tabs, the title and subject are Word's `TITLE` and `SUBJECT` fields, and a piece is a character style named by its `export-name` or its class, with its border around the text; Word cannot pad a run above and below or round its corners, which the export report lists. On a PowerPoint slide a piece is a text box with its background and border.
+
+On pages with a margin column, `page header { extend: outer; }` sets the header across the text and the column, so its end stands over the notes' far edge; `page footer` takes it too. On two-sided pages it mirrors with the column. It reaches as far in Word.
+
+A header, a footer or a piece can hold small drawings beside its text, made with the primitives a template draws with:
+
+```
+page header start { content: shape(circle((0.3, 0.3), 0.3), class: "mark") " Physics"; }
+page header shape.mark { fill: #1f5fa8; stroke: none; }
+page footer end { content: "Turn over " arrow((0, 0), (0.6, 0)); }
+```
+
+Only rules that start with the header or footer style them, so a rule on `shape` for the document's own drawings leaves them alone. They are decoration: a screen reader skips them. Their labels are text in quotes. In Word each is a small picture in the header's line, in PowerPoint a shape you can edit.
+
+`word(key)` prints a word in the document's language, so one stylesheet serves
+an English and a Polish document. Folio's own words have the keys `section`,
+`figure`, `equation`, `page` and `slide`; a package gives its own in its
+manifest, and an `#element` in its `words`:
+
+```
+page footer { content: word(page) " " page-number(); }
+```
+
+This prints *page 2* in English and *s. 2* in Polish. A word can stand in a
+piece, beside a drawing too, and so can a component's furniture function. Where
+two components give the same key, name one: `word(theme.listen)`.
+
+The document can say more of itself in named fields of your own, such as
+`#doc(title: "Forces", kind: "Worksheet", course: [Physics])`. A header or
+footer prints them with `field(doc.kind)`, or as a piece, and a template of the
+document places them, `render doc { header: row(field(title) " " field(kind));
+body: slot(body); }`. They hold text, a number or a list of them, printed joined
+by commas. A field no stylesheet uses is warned of, and one the document does
+not give prints nothing.
 
 A slide says what it is in fields of its own, `#slide(eyebrow: [Worked example], mode: "solo", keywords: ("momentum", "impulse"))[..]`, and a slide's header and footer print them with `field(slide.eyebrow)`, a list joined by commas, or as a piece, `piece(field(slide.mode), class: "chip")`. A field no header or footer prints is warned of. A slide's header, footer and backdrop take the tokens the slide sets, so `slide.solo { $mode: $mode-solo; }` and `page footer piece.chip { background: $mode; }` colour the chip of each solo slide. A package's page backdrop is told the slide's deck section and the deck's sections, so it can draw a mark per section with the slide's of class `current`.
 
@@ -335,6 +424,7 @@ figure { ref-format: number; }
 
 - `numbering` takes a pattern string: `"1."`, `"(a)"`, `"i"`, `"A"`, `"1.1"`, or `none`.
 - `marker` replaces the number shown before an element: `list-item { marker: "–"; }`.
+- The part `marker` styles a number or bullet by itself: `heading > marker { color: #1f5fa8; }` colours the numbers of headings and leaves their text as it is. It takes the text properties (`font`, `font-size`, `font-weight`, `color` …). With `>` the rule reaches the element's own marker only; `question marker` reaches those of the lists inside it too. For a figure write `figure marker`.
 - `counter-reset` restarts counters on an element: `heading[level=1] { counter-reset: figure; }` numbers figures from 1 in each chapter. A component's counter is written as a string: `counter-reset: "exam.question";`.
 - `ref-format: number` makes a reference such as `@fig:plates` show *2* rather than *Figure 2*.
 
@@ -370,6 +460,7 @@ A block inside any stylesheet can apply to some variants or targets only:
 ```
 
 - Both take a comma-separated list: `@variant markscheme, teacher { .. }`.
+- `@variant[audience=teacher] { .. }` applies to every variant whose [switch](variants.md#switches) `audience` is `teacher`.
 - Their rules rank as the variant or target overlay, above the project's plain rules.
 - A variant's stylesheets also rank as the variant overlay, so their tokens win over the project's.
 - `@target docx` blocks are checked but have no output yet: at present Folio writes PDF and PowerPoint files.

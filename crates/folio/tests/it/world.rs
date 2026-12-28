@@ -11,6 +11,8 @@ use std::thread;
 use folio::{Cancelled, Event, FileKind, Name, Target, World, WorldError};
 use folio_syntax::DiagSpanKind;
 
+use super::support::manifest;
+
 const MANIFEST: &str = r#"
 [project]
 entry = "main.fol"
@@ -588,17 +590,19 @@ fn a_panic_in_a_query_unwinds_in_an_ordinary_world() {
     assert_eq!(message, "injected into `lines`");
 }
 
-/// A query that an edit stops gives up its claim as if it had panicked,
-/// so a handle waiting for it on another thread sees a panic there: an
-/// edit, not a bug, in either kind of world.
+/// A query that an edit stops releases the handles waiting for it on other
+/// threads as cancelled, not as panicked: an edit, not a bug, in either kind
+/// of world (D-486-1).
 #[test]
 fn an_edit_is_not_a_panic_for_a_handle_that_waits() {
     for long_lived in [false, true] {
         let (started_tx, started_rx) = mpsc::channel();
+        let (blocked_tx, blocked_rx) = mpsc::channel();
         let (resume_tx, resume_rx) = mpsc::channel::<()>();
         let resume_tx = Mutex::new(resume_tx);
         let resume_rx = Mutex::new(resume_rx);
         let started_tx = Mutex::new(started_tx);
+        let blocked_tx = Mutex::new(blocked_tx);
         let armed = Arc::new(AtomicBool::new(false));
         let hook_armed = armed.clone();
         let waiting = AtomicBool::new(false);
@@ -616,6 +620,10 @@ fn an_edit_is_not_a_panic_for_a_handle_that_waits() {
                 }
                 Event::Cancel if waiting.swap(false, Ordering::SeqCst) => {
                     resume_tx.lock().unwrap().send(()).unwrap();
+                }
+                Event::Block => {
+                    // Nobody listens any more once the test has ended.
+                    let _ = blocked_tx.lock().unwrap().send(());
                 }
                 _ => {}
             })
@@ -640,11 +648,84 @@ fn an_edit_is_not_a_panic_for_a_handle_that_waits() {
         started_rx.recv().unwrap();
         // The second handle waits for the first's queries.
         let second = compile(world.clone());
-        thread::sleep(std::time::Duration::from_millis(200));
+        blocked_rx.recv().unwrap();
 
         world.set_source("main.fol", "= Energy\n").unwrap();
         assert_eq!(first.join().unwrap(), Err(Cancelled), "{long_lived}");
         assert_eq!(second.join().unwrap(), Err(Cancelled), "{long_lived}");
+    }
+}
+
+/// A query that panics while an edit is pending is a panic, not the
+/// edit's cancellation, for a handle that waits for it on another thread
+/// too: the long-lived world reports it at once, not one revision late
+/// (#486, D-486-1).
+#[test]
+fn a_panic_while_an_edit_is_pending_is_a_panic_for_a_handle_that_waits() {
+    let (started_tx, started_rx) = mpsc::channel();
+    let (blocked_tx, blocked_rx) = mpsc::channel();
+    let (resume_tx, resume_rx) = mpsc::channel::<()>();
+    let resume_tx = Mutex::new(resume_tx);
+    let resume_rx = Mutex::new(resume_rx);
+    let started_tx = Mutex::new(started_tx);
+    let blocked_tx = Mutex::new(blocked_tx);
+    let armed = Arc::new(AtomicBool::new(false));
+    let hook_armed = armed.clone();
+    let waiting = AtomicBool::new(false);
+    let mut world = World::builder()
+        .long_lived(true)
+        .on_event(move |event| match event {
+            // The first handle reaches `lines`, waits for the edit and then
+            // panics, with the edit pending.
+            Event::Execute { query }
+                if query == "lines" && hook_armed.swap(false, Ordering::SeqCst) =>
+            {
+                waiting.store(true, Ordering::SeqCst);
+                started_tx.lock().unwrap().send(()).unwrap();
+                resume_rx.lock().unwrap().recv().unwrap();
+                panic!("injected into `lines`");
+            }
+            Event::Cancel if waiting.swap(false, Ordering::SeqCst) => {
+                resume_tx.lock().unwrap().send(()).unwrap();
+            }
+            Event::Block => {
+                // Nobody listens any more once the test has ended.
+                let _ = blocked_tx.lock().unwrap().send(());
+            }
+            _ => {}
+        })
+        .build(MANIFEST, None)
+        .unwrap();
+    world.set_source("main.fol", MAIN).unwrap();
+    world
+        .set_source("questions/q1.fol", "A question.\n")
+        .unwrap();
+    for path in ["styles/exam.fsty", "styles/markscheme.fsty"] {
+        world.set_source(path, "").unwrap();
+    }
+
+    armed.store(true, Ordering::SeqCst);
+    let compile = |world: World| {
+        thread::spawn(move || {
+            let exam = Name::new("exam").unwrap();
+            folio::compile(&world, Target::Pdf, Some(&exam))
+        })
+    };
+    let first = compile(world.clone());
+    started_rx.recv().unwrap();
+    // The second handle waits for the first's queries.
+    let second = compile(world.clone());
+    blocked_rx.recv().unwrap();
+
+    world.set_source("main.fol", "= Energy\n").unwrap();
+    for (handle, which) in [(first, "first"), (second, "second")] {
+        let compiled = handle.join().unwrap().expect(which);
+        assert_eq!(
+            compiled.diagnostics.first().and_then(|d| d.code.as_deref()),
+            Some("internal-error"),
+            "{which}: {:?}",
+            compiled.diagnostics
+        );
     }
 }
 
@@ -676,9 +757,7 @@ fn compiles_all_builds_in_parallel() {
     // entry file and the `office.fol` it imports.
     assert_eq!(log.iter().filter(|q| *q == "dependencies").count(), 7);
 
-    let plain =
-        World::new("[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n")
-            .unwrap();
+    let plain = World::new(manifest!("")).unwrap();
     assert_eq!(plain.builds(), [(None, Target::Pdf)]);
 }
 
@@ -1015,4 +1094,42 @@ fn a_panic_in_a_version_keeps_its_last_output() {
             folio::check_versioned(&world, Target::Pdf, Some(&exam), Some(version)).unwrap();
         assert!(checked.writes, "version {version:?}");
     }
+}
+
+/// Another content file is built in place of `project.entry` until it is
+/// taken back, across a new manifest, and one the output path would mix
+/// up with the others is refused (D-2097-1).
+#[test]
+fn an_entry_chosen_in_place_of_the_manifests() {
+    let manifest = manifest!("");
+    let mut world = World::builder().build(manifest, None).unwrap();
+    world.set_source("main.fol", "= One\n").unwrap();
+    world.set_source("two/main.fol", "= Two\n").unwrap();
+    let path = |world: &World| {
+        let manifest = world.manifest();
+        manifest.output_path(None, Target::Pdf).unwrap()
+    };
+    let output = |world: &World| {
+        let compiled = folio::compile(world, Target::Pdf, None).unwrap();
+        compiled.output.unwrap()
+    };
+    let one = output(&world);
+    let two = folio::ProjectPath::content_file("two/main.fol").unwrap();
+    world.set_entry(Some(two.clone())).unwrap();
+    assert_eq!(world.entry(), Some(&two));
+    assert_eq!(path(&world), "out/two/main.pdf");
+    assert_ne!(output(&world), one);
+
+    let polish = format!("{manifest}lang = \"pl\"\n");
+    world.set_manifest(&polish).unwrap();
+    assert_eq!(path(&world), "out/two/main.pdf");
+    let mixed = format!("{manifest}\n[output]\npath = \"out/{{stem}}.{{ext}}\"\n");
+    assert!(world.set_manifest(&mixed).is_err());
+
+    world.set_entry(None).unwrap();
+    world.set_manifest(&mixed).unwrap();
+    assert!(world.set_entry(Some(two)).is_err());
+    assert_eq!(world.entry(), None);
+    assert_eq!(path(&world), "out/main.pdf");
+    assert_eq!(output(&world), one);
 }

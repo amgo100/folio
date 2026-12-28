@@ -1,0 +1,22 @@
+// A two-sided A5 document with a margin column on the outer side, so that
+// blocks reach into it on the right and on the left.
+$rule: #7a7a7a;
+
+page { page-size: A5; margin-top: 16mm; margin-bottom: 16mm;
+       margin-inner: 16mm; margin-outer: 42mm; sides: two;
+       margin-column: outer, width 26mm, gap 5mm; }
+doc { font: "Source Serif 4"; font-size: 9pt; leading: 2.5pt; }
+paragraph { space-after: 4pt; }
+heading { space-before: 8pt; space-after: 4pt; }
+
+section.two { columns: 2; column-gap: 6mm; column-rule: 0.4pt $rule; }
+section.inner { columns: 2; column-gap: 4mm; }
+grid.across { column-span: all; }
+grid.centred { width: 60%; align: center; }
+// Reaches past the body's edge on right-hand pages and on left-hand ones.
+.wide { extend: outer; }
+grid.boxed { border: 0.5pt solid $rule; padding: 3pt; border-radius: 4pt; }
+
+// Pages of a master that sets its whole body in columns.
+section.glossary { break-before: page(glossary); }
+page.glossary { columns: 3; column-gap: 4mm; margin-outer: 16mm; margin-column: none; }

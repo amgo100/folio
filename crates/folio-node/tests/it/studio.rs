@@ -28,7 +28,7 @@ fn electron(root: &Path) -> Option<PathBuf> {
 #[test]
 fn studio_opens_the_acceptance_exam() {
     let root = repository();
-    let skip = |why: &str| eprintln!("{why}: Studio's smoke test is skipped");
+    let skip = |why: &str| crate::skip_studio(why, "Studio's smoke test is skipped");
     let Some(addon) = crate::node::addon() else {
         return skip("the addon was not built beside the tests");
     };
@@ -61,6 +61,7 @@ fn studio_opens_the_acceptance_exam() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let copy = dir.path().join("folio.node");
     std::fs::copy(&addon, &copy).expect("the addon copies");
+    let _screen = crate::studio_screen();
     let output = command
         .arg(&smoke)
         .arg(root.join("tests/corpus/acceptance"))

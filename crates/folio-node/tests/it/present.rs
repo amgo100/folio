@@ -22,7 +22,7 @@ fn lesson() -> Present {
 fn slider(present: &mut Present) -> folio_node::host::ElementView {
     for slide in 0..present.deck().slide_count() {
         let steps = present.deck().outline().expect("an outline").slides[slide].steps;
-        present.go_to(slide, steps);
+        present.go_to(slide, steps, 0);
         let state = present.presenter().expect("started");
         if let Some(e) = state
             .elements
@@ -54,7 +54,7 @@ fn navigation_answers_with_the_next_step() {
     }
     assert!(walked > 20);
     assert!(present.previous_step());
-    assert!(present.go_to(0, 1));
+    assert!(present.go_to(0, 1, 0));
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn an_element_of_a_package_answers_a_host_s_clicks() {
     let mut host = open_in_memory(&dir);
     let deck = host.deck(Some("slides")).expect("lays out");
     let mut present = Present::new(deck.expect("a deck"));
-    present.go_to(2, 1);
+    present.go_to(2, 1, 0);
     let score = |present: &Present| {
         let state = present.presenter().expect("started");
         let mut elements = state.elements.into_iter();
@@ -176,6 +176,7 @@ fn the_host_clock_and_paint_times_reach_the_session() {
     assert_eq!(presenter.missed_count, 2);
     assert_eq!(presenter.missed[0].took, Some(40_000));
     assert_eq!(presenter.missed[1].took, None);
+    assert_eq!(presenter.cut_cascades, 0);
     // The start and pause keys: the presenter's data follows them.
     present.pause();
     present.start();
@@ -198,20 +199,20 @@ fn node_drives_two_windows_in_step() {
             String::from_utf8_lossy(&output.stderr)
         );
     };
-    // The window tests draw with @folio/viewer's compiled modules, which
+    // The controller and the windows need @folio/viewer's compiled modules, which
     // `scripts/check.sh` builds (`npm run check`) before the cargo tests.
     let viewer = package.join("../viewer/dist/index.js");
     if !viewer.exists() {
         eprintln!(
             "packages/viewer/dist is not built (run `npm run --silent check` or \
-             scripts/check.sh): the @folio/present window tests are skipped"
+             scripts/check.sh): the @folio/present tests are skipped"
         );
+        return;
     }
     let tests: Vec<_> = std::fs::read_dir(package.join("test"))
         .expect("the tests")
         .map(|e| e.expect("a test").path())
         .filter(|p| p.to_string_lossy().ends_with(".test.mjs"))
-        .filter(|p| viewer.exists() || !p.to_string_lossy().ends_with("element.test.mjs"))
         .collect();
     run(Command::new("node").arg("--test").args(&tests));
     let Some(addon) = crate::node::addon() else {
@@ -225,6 +226,13 @@ fn node_drives_two_windows_in_step() {
         .arg("test/addon.mjs")
         .arg(&copy)
         .arg(lesson_dir()));
+    // The lesson's effects in two windows in Chromium (#2119).
+    run(Command::new("node")
+        .arg("test/effects.mjs")
+        .arg(&copy)
+        .arg(lesson_dir()));
+    // A large picture beside a slider reaches each window once (#2121).
+    run(Command::new("node").arg("test/pictures.mjs").arg(&copy));
 }
 
 #[test]
@@ -314,4 +322,91 @@ fn a_deck_jumps_to_a_label() {
         .expect("a deck");
     assert!(deck.go_to_label("fig:forces").expect("a label on a slide"));
     assert!(deck.go_to_label("missing").is_err());
+}
+
+#[test]
+fn a_slide_longer_than_its_page_is_presented_whole() {
+    // `tests/corpus/longslides` (#2044, D-2044-1).
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/longslides");
+    let mut host = open_in_memory(&dir);
+    let deck = host.deck(Some("slides")).expect("lays out");
+    let mut present = Present::new(deck.expect("a deck"));
+    let place = |present: &Present| {
+        let at = present.place().expect("started");
+        (at.slide, at.step, at.part)
+    };
+    let mut walked = vec![place(&present)];
+    while present.next_step() {
+        walked.push(place(&present));
+    }
+    let expected = [
+        (0, 1, 0),
+        (1, 1, 0),
+        (1, 2, 0),
+        (1, 2, 1),
+        (2, 1, 0),
+        (2, 1, 1),
+        (2, 2, 1),
+        (3, 1, 0),
+        (3, 1, 1),
+        (4, 1, 0),
+    ];
+    assert_eq!(walked, expected);
+    for at in expected.iter().rev().skip(1) {
+        assert!(present.previous_step());
+        assert_eq!(place(&present), *at);
+    }
+    // A jump past a step's pages is its last place.
+    assert!(present.go_to(1, 2, usize::MAX));
+    assert_eq!(place(&present), (1, 2, 1));
+    // A page the step left as it was is shown where the deck shows it, as
+    // from the last step page an editor shows; the step alone is the step.
+    assert!(present.go_to(2, 2, 0));
+    assert_eq!(place(&present), (2, 1, 0));
+    assert!(present.go_to(2, 2, None));
+    assert_eq!(place(&present), (2, 2, 1));
+
+    // The slider on the second page takes no input until it is shown, then
+    // moves, and the live region beside it is painted at its value.
+    let slider = |present: &Present| {
+        let state = present.presenter().expect("started");
+        let mut elements = state.elements.into_iter();
+        elements
+            .find(|e| e.values.contains_key("value"))
+            .expect("the slider")
+    };
+    assert!(present.go_to(2, 1, 0));
+    let hidden = slider(&present);
+    assert!(hidden.hidden);
+    let lists = present.deck_mut().step(2, 1).expect("a step");
+    assert_eq!(lists.lists.len(), 2);
+    let window = Viewport::new(0.0, 0.0, lists.width.into(), lists.height.into()).unwrap();
+    let [x, y, w, h] = hidden.rect;
+    let drag = |present: &mut Present| {
+        for kind in ["down", "move", "up"] {
+            present
+                .pointer(kind, x + w - 1.0, y + h / 2.0, window)
+                .expect("input");
+        }
+    };
+    drag(&mut present);
+    assert_eq!(slider(&present).values["value"], hidden.values["value"]);
+    assert!(present.next_step());
+    assert!(!slider(&present).hidden);
+    let before = present.deck_mut().painted().expect("paints");
+    drag(&mut present);
+    assert_ne!(slider(&present).values["value"], hidden.values["value"]);
+    let after = present.deck_mut().painted().expect("paints");
+    assert!(after.is_some() && after != before);
+
+    // The animation on the last page starts when the page is shown.
+    let deck = host
+        .deck(Some("slides"))
+        .expect("lays out")
+        .expect("a deck");
+    let mut present = Present::new(deck);
+    assert!(present.go_to(3, 1, 0));
+    assert_eq!(present.deck_mut().animations()[0].run, "waiting");
+    assert!(present.next_step());
+    assert_eq!(present.deck_mut().animations()[0].run, "running");
 }

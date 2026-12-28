@@ -55,7 +55,7 @@
                   <wp:align>center</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>273274</wp:posOffset>
+                  <wp:posOffset>276737</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="395639"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -136,7 +136,7 @@
                   <wp:align>center</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>16607</wp:posOffset>
+                  <wp:posOffset>20070</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="600998"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -212,7 +212,7 @@
                   <wp:align>center</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>688726</wp:posOffset>
+                  <wp:posOffset>692189</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="600998"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -306,7 +306,7 @@
                   <wp:align>center</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>-110992</wp:posOffset>
+                  <wp:posOffset>-107529</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="806358"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -398,7 +398,7 @@
                   <wp:align>center</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>1556609</wp:posOffset>
+                  <wp:posOffset>1560072</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="3270669"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -513,7 +513,7 @@
                   <wp:align>center</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>40640</wp:posOffset>
+                  <wp:posOffset>115443</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="1111072"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -651,7 +651,7 @@
                   <wp:align>outside</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>81915</wp:posOffset>
+                  <wp:posOffset>128143</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="2052000" cy="1332916"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -801,7 +801,7 @@
                   <wp:align>center</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>273274</wp:posOffset>
+                  <wp:posOffset>276737</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="395639"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -896,7 +896,7 @@
                   <wp:align>center</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>1651762</wp:posOffset>
+                  <wp:posOffset>1667925</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="806358"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -977,7 +977,7 @@
                   <wp:align>center</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>913038</wp:posOffset>
+                  <wp:posOffset>903801</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="395639"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -1386,6 +1386,6 @@
   </w:p>
 </w:ftr>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-4882 bytes, sha256 c178f43e075cb13507a6674ec8d2ee71774766040528613bc157411877ea4028
+2445 bytes, sha256 cb18acb739e0d943275f2608ce8250fbde54c9812b91ac496ded95a5b97d42e0
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 6597 bytes, sha256 78a3cea0a7ca21b252303bbc63bc8c3766011d323d87f17eb5295785c6385b8f

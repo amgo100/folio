@@ -8,12 +8,18 @@ yet a release. The design is in [docs/SPEC.md](docs/SPEC.md); the roadmap in its
 
 ## Unreleased
 
-An exam and its mark scheme, from one source, to PDF.
+Exams with their mark schemes, notes and lesson slides, from shared sources,
+to PDF, live presentations, Word and PowerPoint.
 The [user guide](docs/guide/README.md) shows how to build Folio and
 write with it, starting with [Getting started](docs/guide/getting-started.md).
 
 "Folio" is a working name: the project is renamed before anything is
 published (SPEC §16.1).
+
+The version is `0.1.0-alpha.7`, a pre-release: `folio --version` and
+Folio Studio's *Help > About Folio Studio…* name it with the commit it was
+built from. A project made with one pre-release builds with the next, with a
+warning that offers to move its pin.
 
 ### What you can do
 
@@ -48,7 +54,8 @@ published (SPEC §16.1).
   axes with ticks and labels, set on a coordinate system. The stylesheet
   gives them their look (line widths and colours, fills, hatching, arrow
   heads, symbols, a palette of colours), so a greyscale version for
-  photocopying is one token change. Labels are set in the document's fonts,
+  photocopying is one token change. `series { fill: palette; }` fills
+  each series of a bar chart in its own colour. Labels are set in the document's fonts,
   with maths, and placed where they overlap nothing; a label that cannot be
   placed is reported. Drawings are vector paths in the PDF, tagged as
   figures with their `alt` text.
@@ -63,7 +70,11 @@ published (SPEC §16.1).
   "t", "s"), y: ..)` with `#series(fn: t => 4.9 * t)` or
   `#series(data: csv("trolley.csv"), x: "t", y: "v")`, axes with round
   ticks and titles like `v / m s⁻¹`, and graph paper a rule can show or
-  hide. Functions are sampled more densely where they bend, and editing a
+  hide. Measured points stand over every line of the plot, so a point
+  with `fill: #ffffff` is a hollow symbol that no line crosses.
+  A legend stands over the data, so its text stays readable wherever
+  `legend-position` puts it.
+  Functions are sampled more densely where they bend, and editing a
   data file redraws only the plot that reads it. On slides, a series in
   `#only`, `#uncover`, `#alert` or `#styled` appears on the steps that
   show it, in the same colour on every step. In PowerPoint each plot is
@@ -100,6 +111,12 @@ published (SPEC §16.1).
   avoided, footnotes at the foot of the page, page references, bookmarks
   and links. The PDF is tagged for accessibility, and meets PDF/UA-1 when
   the document has a title.
+- **Pages that end in good places**: Folio looks at the three pages after a
+  page before it ends it, so a figure or a box that just misses the foot of
+  a page no longer leaves half of it empty. `break-cost` says how much paper
+  a block may waste to stay whole, and an exam's questions have one.
+  `break-min-lines: 3;` on a kind of box stops a page from holding only a
+  line or two of it.
 - **Make slides from the same source**: each `#slide[..]` is a slide.
   A heading between slides starts a section of the deck, and the other
   text between them is notes for a handout, on no slide. The sections
@@ -111,8 +128,9 @@ published (SPEC §16.1).
   a document of pages with the slides as blocks in it.
   A `slide-master` gives the slides their size (`slide-size: 16:9`) and
   the text of their titles and bodies its style, and a `slide-layout`
-  places the title and body; `slide-role` marks titles, pictures and
-  speaker notes. The PDF has one page per slide.
+  places the title and body, and a picture beside them where it has a
+  `picture` area, made smaller where it is too tall; `slide-role` marks
+  titles, pictures and speaker notes. The PDF has one page per slide.
 - **Write the slides as a PowerPoint file**: a variant with the `pptx`
   target writes a presentation on a slide master made from your
   `slide-master`, with a layout for each `slide-layout`. Titles, body text
@@ -132,6 +150,12 @@ published (SPEC §16.1).
   same title. `slide-overflow: shrink`, `split` or `error` chooses one way
   for a slide or the whole deck, and `slide-fit-margin` keeps more room
   free.
+- **Keep a school's look in one package**: a theme package carries its
+  fonts, stylesheets, page and slide masters, and every project that
+  declares it looks the same. Rules reach the parts a design needs: a
+  list's numbers (`list-item > marker`), a table's header row
+  (`cell:header`), the distance between lines (`line-height`), the total
+  below a question (`trailer-position: below`) and drawings in headers.
 - **Restyle a deck from PowerPoint's theme**: `@export theme { accent1:
   $accent; major-font: $heading-font; }` maps your tokens to the Office
   theme, and text in those colours follows the theme when you change it in
@@ -145,6 +169,10 @@ published (SPEC §16.1).
   master, theme and layouts, matched to your `slide-layout` names, so the
   slides look like the rest of the school's. Folio warns of what the
   template replaces, of layout names it lacks, and leaves its macros out.
+- **Number front pages separately**: `page.front {
+  page-numbering: "i"; }` numbers its pages i, ii, iii, and the body after
+  them starts at page 1. References, contents lists and a PDF viewer's page
+  box show the same numbers, and a Word file numbers its pages so itself.
 - **A footer on every slide in PowerPoint**: the slide master's `footer {
   content: field(doc.title) " · " slide-number(); }` becomes PowerPoint's
   footer, its slide number one PowerPoint keeps up to date.
@@ -157,6 +185,16 @@ published (SPEC §16.1).
   elements can be slides the same way, with `slide: true` in their
   `#element` declaration. `step: next` makes any element appear on a
   step of its own from a stylesheet.
+- **Page ends in Word exams**: in an easy-to-edit Word file, a part stays on
+  the page of its answer lines, a question's total on the page of the lines
+  above it, and a table or a figure's caption on the page of the part that
+  follows. These are Word's own *Keep with next* settings, so you can change
+  them in Word.
+- **Layout grids are not tables in Office files**: in an easy-to-edit
+  PowerPoint file a grid of `#cell`s becomes text, boxes and pictures side by
+  side, and coloured cells are shapes that hold their text. In Word it is a
+  table without lines only where cells stand side by side. Grids with `|`
+  rows, data rows or header rows stay tables.
 - **Pictures above text stay clear of it in PowerPoint**: where a slide
   sets a picture, table or drawing above its text, the body placeholder
   starts below it on that slide, so the two no longer overlap; the text
@@ -176,6 +214,17 @@ published (SPEC §16.1).
   with a countdown, a graph that sliders redraw, drawings, plots and an
   animation. It builds the slides as step pages and as a PowerPoint deck,
   and a handout for students with space to write the worked answers.
+- **Present a lesson live**: `folio present` shows the slides in the
+  browser, step by step, with countdowns, sliders and the drawings they
+  change, and a presenter view with the next step, the speaker notes and
+  the time.
+- **Write Word files**: a variant with the `docx` target writes a document
+  with Word's own styles, numbering, tables and equations, so changing a
+  style in Word changes everything set in it.
+- **Edit on the page** in Folio Studio, the desktop editor: type into the
+  pages, change their look, present the slides and export every file.
+- **Move figures out of the text** where a stylesheet asks: to the top or
+  foot of a page, into the margin, or with the text wrapped beside them.
 - **See every edit at once**: `folio watch` rebuilds as you save and shows
   the pages in your browser; clicking a page jumps to its source in your
   editor.
@@ -197,23 +246,15 @@ published (SPEC §16.1).
 
 ### Known limitations
 
-- **Figures sit in the flow** of the text, where they are written. Floats
-  (figures that move to the top or bottom of a page), margin notes and text
-  wrapped around figures come with page layout (M3 in SPEC §15), with
-  exam page furniture.
-- **PDF and PowerPoint only.** Word (DOCX) and live presentations are
-  designed but not written yet: a build that asks for them reports that
-  they are not supported. PowerPoint files get displayed formulas as
-  pictures and inline formulas as their reading until editable equations.
-  A DOCX or PPTX build already says, once per element and way of export,
-  which components' elements have no Word or PowerPoint mapping of their
-  own and how they will be exported instead (by their template, as a
-  picture, as their text, or as a placeholder); such an element never
-  fails the build. Drawings are ready for those writers: each
-  exports as an SVG picture, with its labels as outlines and its `alt`
-  text as its description, and a PNG for readers without SVG, the same
-  bytes on every platform. `export-as: native` (editable Office shapes) is
-  accepted but warns, and exports the picture.
+- **Word and PowerPoint files are not the PDF.** In the files written by
+  default, for editing, lines and pages may break elsewhere and decoration
+  Office has no ordinary form for is left out; `office = "match-pdf"` stays
+  as close to the PDF as Office allows. `folio build --report export` lists
+  what a file leaves out. To print or to teach from, use the PDF and
+  `folio present`.
+- **Drawings and plots are pictures in Office files** unless a rule asks for
+  editable shapes with `export-as: native`; a drawing that shapes cannot
+  express stays a picture, listed in the same report.
 - **macOS output is not yet verified byte-identical** with Linux and
   Windows output. The same sources should give the same PDF on every
   platform; that is checked on Linux and on 64-bit ARM, not yet on macOS

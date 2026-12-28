@@ -21,7 +21,7 @@ pub fn script_runs(text: &str) -> Vec<(Range<usize>, Script)> {
     // Open brackets, with the script of the run they opened in.
     let mut brackets: Vec<(char, Option<Script>)> = Vec::new();
     for (i, c) in text.char_indices() {
-        let script = c.script();
+        let script = script_of(c);
         if !is_neutral(script) {
             match current {
                 Some(s) if s != script => {
@@ -55,6 +55,16 @@ pub fn script_runs(text: &str) -> Vec<(Range<usize>, Script)> {
         out.push((start..text.len(), current.unwrap_or(Script::Common)));
     }
     out
+}
+
+/// The script of a character. Those of ASCII are Latin letters and
+/// characters of no particular script, told without a search of the tables.
+fn script_of(c: char) -> Script {
+    match c {
+        'a'..='z' | 'A'..='Z' => Script::Latin,
+        '\0'..='\x7F' => Script::Common,
+        _ => c.script(),
+    }
 }
 
 /// How many open brackets the pairing remembers.
@@ -99,6 +109,13 @@ mod tests {
             .into_iter()
             .map(|(r, s)| (&text[r], iso_code(s)))
             .collect()
+    }
+
+    #[test]
+    fn ascii_has_the_scripts_of_the_tables() {
+        for c in '\0'..='\x7F' {
+            assert_eq!(script_of(c), c.script(), "{c:?}");
+        }
     }
 
     #[test]

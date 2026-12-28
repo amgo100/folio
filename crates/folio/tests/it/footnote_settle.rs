@@ -2,70 +2,24 @@
 //! today's behaviour, pinned so that a change to the page-number fixpoint
 //! is seen. The fixpoint's shape is to be decided before floats (#80, #588).
 
-use folio::{Diagnostic, Resolution, Target, World};
+use folio::{Target, World};
+
+use super::support::manifest;
+
+use super::support::{diagnostics, footnote_numbers as numbers, random_prose as prose, resolution};
 
 /// A6-sized pages: a body of about 81mm by 124mm.
 const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bottom: 12mm; \
                     margin-inner: 12mm; margin-outer: 12mm; }\n";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+    let manifest = manifest!("lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n");
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
         .unwrap();
     world.set_source("main.fol", text).unwrap();
     world
-}
-
-fn resolution(world: &World) -> Resolution {
-    folio::resolve(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
-}
-
-fn numbers(world: &World) -> Vec<String> {
-    let resolution = resolution(world);
-    resolution
-        .footnotes
-        .iter()
-        .map(|f| {
-            resolution
-                .number(folio::ResolveTarget::element(f.location))
-                .and_then(|n| n.number.clone())
-                .map(|n| n.to_string())
-                .unwrap_or_default()
-        })
-        .collect()
-}
-
-const WORDS: &[&str] = &[
-    "force", "energy", "momentum", "the", "of", "a", "field", "charge", "is", "and", "wave",
-    "particle", "mass", "velocity", "in", "gravity", "with", "light", "to", "measured",
-];
-
-/// A sentence of `words` words, the same for the same seed.
-fn prose(seed: usize, words: usize) -> String {
-    let mut out = String::new();
-    let mut state = seed.wrapping_mul(2_654_435_761).wrapping_add(1);
-    for i in 0..words {
-        state = state
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        let word = WORDS[(state >> 33) % WORDS.len()];
-        if i > 0 {
-            out.push(' ');
-        }
-        out.push_str(word);
-    }
-    out.push('.');
-    out
 }
 
 /// One paragraph of `notes` sentences of `words` words, each followed by a
@@ -93,7 +47,7 @@ fn one_paragraph(notes: usize, words: usize, note: usize) -> String {
 #[test]
 fn per_page_notes_that_do_not_settle_warn_and_keep_their_numbers() {
     let world = world(
-        "page { counter-reset: footnote; }\n",
+        "page { counter-reset: footnote; page-breaks: forward; }\n",
         &one_paragraph(30, 4, 4),
     );
     let diags = diagnostics(&world);

@@ -137,373 +137,612 @@ fn draw_at(plot: &Instance, cx: &mut dyn GraphicCx, squared: bool) -> Option<Gra
         .enumerate()
         .filter(|(_, c)| c.name.name.as_str() == SERIES)
         .collect();
+    let found = read_series(&series, &mut out);
+    let shapes = shaping_series(&found, (&x, &y), cx, &mut out);
+    let contents = Contents::new(found, shapes, &mut out);
+    let paper = Paper::new(plot, cx, &contents.categories, squared, &mut out);
+
+    let xs = x_range(&x, &contents, &paper, &mut out);
+    let (sampled, ys) = sample_functions(cx, &contents, xs, &y, &paper, &mut out);
+    let frame = Frame::new(xs, ys);
+    if !frame.drawable() {
+        out.problem(None, "the plot's values are too large to draw");
+        return Some(out);
+    }
+    if paper.too_many_squares(&frame) {
+        return None;
+    }
+    paper.set_unit(&frame, &mut out);
+
+    let ticks = Ticks::new(&contents, &paper, &frame);
+    draw_grid(&ticks, &frame, &mut out);
+    let foot = draw_axes(cx, (&x, &y), ticks, &contents, &paper, &frame, &mut out);
+    draw_categories(&contents.categories, foot, &frame, &mut out);
+
+    warn_of_cut_series(&contents, &sampled, &frame, &mut out);
+    // The fits are drawn after the series, but their warnings come first.
+    let (fit_items, fits_drawn) = fit_curves(
+        plot,
+        &series,
+        &contents.found,
+        cx,
+        (&x, &y),
+        &frame,
+        &mut out,
+    );
+    draw_series(&contents, &sampled, &frame, &mut out);
+    for item in fit_items {
+        out.push(item);
+    }
+    draw_legend(plot, fits_drawn, &frame, &mut out);
+    Some(out)
+}
+
+/// What each series of a plot draws, by the series' place among the plot's
+/// children; a series with nothing to draw is left out with a warning.
+fn read_series(series: &[(usize, &Instance)], out: &mut Graphic) -> Vec<(usize, Points)> {
     let mut found: Vec<(usize, Points)> = Vec::new();
-    for &(i, s) in &series {
+    for &(i, s) in series {
         let kind = match s.field("kind") {
             Some(Value::Str(kind)) => kind.as_str(),
             _ => "line",
         };
         let data = s.field("data").filter(|d| **d != Value::None);
-        match (kind, data) {
+        let points = match (kind, data) {
             ("bar", Some(data)) => {
                 let stack = matches!(s.field("stack"), Some(Value::Bool(true)));
-                found.push((i, Points::Bars(bars::bar_rows(s, data, i, &mut out), stack)));
+                Points::Bars(bars::bar_rows(s, data, i, out), stack)
             }
             ("histogram", Some(data)) => {
-                let values = bars::histogram_values(s, data, i, &mut out);
-                let bins = bars::bins(s, i, &mut out);
+                let values = bars::histogram_values(s, data, i, out);
+                let bins = bars::bins(s, i, out);
                 let density = matches!(s.field("density"), Some(Value::Bool(true)));
-                found.push((
-                    i,
-                    Points::Histogram(bars::histogram(&values, &bins, density, i, &mut out)),
-                ));
+                Points::Histogram(bars::histogram(&values, &bins, density, i, out))
             }
             ("bar" | "histogram", None) => {
                 out.problem(
                     Some(i),
                     format!("a `{kind}` series draws its `data`, which it has none of"),
                 );
+                continue;
             }
-            (_, Some(data)) => {
-                found.push((i, Points::Data(data_points(s, data, i, &mut out))));
-            }
-            (_, None) => {
-                let domain = match s.field("domain") {
-                    Some(Value::Array(d)) => match d.as_slice() {
-                        [a, b] => number(a).zip(number(b)),
-                        _ => None,
-                    },
+            (_, Some(data)) => Points::Data(data_points(s, data, i, out)),
+            (_, None) => Points::Function(match s.field("domain") {
+                Some(Value::Array(d)) => match d.as_slice() {
+                    [a, b] => number(a).zip(number(b)),
                     _ => None,
-                };
-                found.push((i, Points::Function(domain)));
-            }
-        }
+                },
+                _ => None,
+            }),
+        };
+        found.push((i, points));
     }
+    found
+}
 
-    // The series that shape the automatic ranges: those every variant
-    // shows, so that a series only the mark scheme shows, its answer,
-    // gives the paper's axes no hint of it (SPEC §6.4); all of them where
-    // every series is for some variants.
-    let some: Vec<usize> = found
+/// The series that shape the automatic ranges: those every variant
+/// shows, so that a series only the mark scheme shows, its answer,
+/// gives the paper's axes no hint of it (SPEC §6.4); all of them where
+/// every series is for some variants.
+fn shaping_series(
+    found: &[(usize, Points)],
+    (x, y): (&AxisSpec, &AxisSpec),
+    cx: &mut dyn GraphicCx,
+    out: &mut Graphic,
+) -> Vec<usize> {
+    let (some, every): (Vec<usize>, Vec<usize>) = found
         .iter()
         .map(|(i, _)| *i)
-        .filter(|&i| cx.in_some_variants(i))
-        .collect();
-    let shapes: Vec<usize> = {
-        let every: Vec<usize> = found
+        .partition(|&i| cx.in_some_variants(i));
+    if !every.is_empty() {
+        return every;
+    }
+    let automatic = [x.min, x.max, y.min, y.max].iter().any(Option::is_none);
+    if !some.is_empty() && automatic {
+        out.problem(
+            None,
+            "every series of this plot is for some variants, so its automatic \
+             ranges come from them in every variant; give the plot `x` and `y` \
+             ranges so that its axes show nothing of a series a variant hides",
+        );
+    }
+    some
+}
+
+/// What a plot draws, in the coordinates of its data.
+struct Contents {
+    /// What each series draws, by its place among the plot's children.
+    found: Vec<(usize, Points)>,
+    /// The series that shape the automatic ranges ([`shaping_series`]).
+    shapes: Vec<usize>,
+    /// The categories of the x axis, in the order the series first name
+    /// them; none where the axis is of numbers.
+    categories: Vec<EcoString>,
+    /// The bars of the bar series and histograms; bars at categories
+    /// stand at their places among the plot's categories.
+    bars: Vec<Bar>,
+}
+
+impl Contents {
+    /// Places the bars of the series in `found`, and leaves out the series
+    /// at numbers of a plot whose x axis is of categories.
+    fn new(mut found: Vec<(usize, Points)>, shapes: Vec<usize>, out: &mut Graphic) -> Self {
+        let categories = categories(&found, &shapes);
+        let categorical = !categories.is_empty();
+        let bar_series: Vec<BarSeries<'_>> = found
             .iter()
-            .map(|(i, _)| *i)
-            .filter(|i| !some.contains(i))
+            .filter_map(|(i, p)| match p {
+                Points::Bars(rows, stack) => Some(BarSeries {
+                    at: *i,
+                    rows,
+                    stack: *stack,
+                    shaping: shapes.contains(i),
+                }),
+                _ => None,
+            })
             .collect();
-        if every.is_empty() {
-            let automatic = [x.min, x.max, y.min, y.max].iter().any(Option::is_none);
-            if !some.is_empty() && automatic {
+        for s in &bar_series {
+            if categorical && s.rows.iter().any(|r| !categories.contains(&r.label)) {
                 out.problem(
-                    None,
-                    "every series of this plot is for some variants, so its automatic \
-                     ranges come from them in every variant; give the plot `x` and `y` \
-                     ranges so that its axes show nothing of a series a variant hides",
+                    Some(s.at),
+                    "this bar series, for some variants, names categories the series every \
+                     variant shows do not, so its bars there are left out",
                 );
             }
-            found.iter().map(|(i, _)| *i).collect()
-        } else {
-            every
+            if !s.shaping && !(s.stack && bars::shaping_stack(&bar_series)) {
+                out.problem(
+                    Some(s.at),
+                    "this bar series is for some variants, so the bars every variant shows \
+                     leave no room beside them for it, and it stands across their places; give \
+                     it `stack: true` to stand on them instead",
+                );
+            }
         }
-    };
-    let shaping = |i: &usize| shapes.contains(i);
-
-    // The bars of the bar series and histograms, in the data's
-    // coordinates; bars at categories stand at their places among the
-    // plot's categories, in the order the series first name them.
-    // The categories, and the places of the bars, come from the series
-    // every variant shows, so that a series for some variants, such as
-    // the answer of a mark scheme, leaves no trace on the axis or the
-    // spacing of the others (SPEC §6.4).
-    let categorical = found.iter().any(|(i, p)| {
-        shaping(i) && matches!(p, Points::Bars(rows, _) if rows.iter().any(|r| matches!(r.x, BarX::Cat(_))))
-    });
-    let mut categories: Vec<EcoString> = Vec::new();
-    if categorical {
-        for (i, p) in &found {
-            if let Points::Bars(rows, _) = p
-                && shaping(i)
-            {
-                for row in rows {
-                    if !categories.contains(&row.label) {
-                        categories.push(row.label.clone());
-                    }
+        let mut bars = bars::layout(&bar_series, &categories);
+        if categorical {
+            found.retain(|(i, p)| {
+                let stays = matches!(p, Points::Bars(..));
+                if !stays {
+                    out.problem(
+                        Some(*i),
+                        "this series stands at numbers, and the plot's x axis is of categories, \
+                         so it is left out",
+                    );
                 }
-            }
+                stays
+            });
         }
-    }
-    let bar_series: Vec<BarSeries<'_>> = found
-        .iter()
-        .filter_map(|(i, p)| match p {
-            Points::Bars(rows, stack) => Some(BarSeries {
-                at: *i,
-                rows,
-                stack: *stack,
-                shaping: shaping(i),
-            }),
-            _ => None,
-        })
-        .collect();
-    for s in &bar_series {
-        if categorical && s.rows.iter().any(|r| !categories.contains(&r.label)) {
-            out.problem(
-                Some(s.at),
-                "this bar series, for some variants, names categories the series every \
-                 variant shows do not, so its bars there are left out",
-            );
-        }
-        if !s.shaping && !(s.stack && bars::shaping_stack(&bar_series)) {
-            out.problem(
-                Some(s.at),
-                "this bar series is for some variants, so the bars every variant shows \
-                 leave no room beside them for it, and it stands across their places; give \
-                 it `stack: true` to stand on them instead",
-            );
-        }
-    }
-    if categorical {
         for (i, p) in &found {
-            if matches!(
-                p,
-                Points::Data(_) | Points::Function(_) | Points::Histogram(_)
-            ) {
-                out.problem(
-                    Some(*i),
-                    "this series stands at numbers, and the plot's x axis is of categories, \
-                     so it is left out",
-                );
+            if let Points::Histogram(bins) = p {
+                bars.extend(bins.iter().map(|&(lo, hi, h)| Bar {
+                    series: *i,
+                    x: (lo, hi),
+                    y: (0.0, h),
+                }));
             }
         }
-    }
-    let mut rects = bars::layout(&bar_series, &categories);
-    drop(bar_series);
-    if categorical {
-        found.retain(|(_, p)| matches!(p, Points::Bars(..)));
-    }
-    for (i, p) in &found {
-        if let Points::Histogram(bins) = p {
-            rects.extend(bins.iter().map(|&(lo, hi, h)| Bar {
-                series: *i,
-                x: (lo, hi),
-                y: (0.0, h),
-            }));
+        Self {
+            found,
+            shapes,
+            categories,
+            bars,
         }
     }
-    let shaping_rects = || rects.iter().filter(|r| shaping(&r.series));
 
-    // The ranges: as given, or the data's (and the functions' domains, and
-    // the bars) rounded out to ticks; an axis of categories runs half a
-    // place past the first and the last.
-    let data_x = found
-        .iter()
-        .filter(|(i, _)| shaping(i))
-        .flat_map(|(_, p)| match p {
-            // The error bars too.
-            Points::Data(points) => points.iter().flat_map(Datum::xs).collect::<Vec<_>>(),
-            Points::Function(Some((a, b))) => vec![*a, *b],
-            Points::Function(None) | Points::Bars(..) | Points::Histogram(_) => Vec::new(),
-        })
-        .chain(shaping_rects().flat_map(|r| [r.x.0, r.x.1]));
-    let levels = match cx.property(None, GRID_LEVELS) {
-        Some(value) => GridLevel::list(&value).unwrap_or_default(),
-        None => EcoVec::new(),
-    };
-    let square = squared
-        .then(|| square(plot, &categories, &levels, &mut out))
-        .flatten();
-    let (x0, x1) = if categories.is_empty() {
-        whole_squares(range(&x, data_x.collect()), square.map(|s| s.0))
-    } else {
-        if x.min.is_some() || x.max.is_some() {
-            out.problem(
-                None,
-                "this plot's x axis is of categories, which stand at their places, so its `x` \
-                 range is left out; its title stays",
-            );
-        }
-        (-0.5, categories.len() as f64 - 0.5)
-    };
-    // Functions are sampled over the x range to find the y range.
-    let mut sampled: Vec<(usize, Refined)> = Vec::new();
-    let mut domains: Vec<(f64, f64)> = Vec::new();
-    for (i, points) in &found {
-        if let Points::Function(domain) = points {
-            let (a, b) = domain.unwrap_or((x0, x1));
-            let first = uniform(cx, *i, a, b);
-            if first.iter().all(Option::is_none) {
-                out.problem(
-                    Some(*i),
-                    "this series draws nothing: it needs `fn`, a function of one number, or \
-                     `data`",
-                );
-            }
-            sampled.push((*i, Refined::plain(first)));
-            domains.push((a, b));
-        }
+    /// Whether the series at `i` shapes the automatic ranges.
+    fn shaping(&self, i: usize) -> bool {
+        self.shapes.contains(&i)
     }
-    // Each function's first samples, which set how far its line may run
-    // towards a pole and still shape the range (`steady`), and from which
-    // it is refined again where the range then shrinks.
-    let firsts = sampled.clone();
-    let caps: Vec<(usize, Option<(f64, f64)>)> = firsts
-        .iter()
-        .map(|(i, f)| (*i, pole_cap(&f.samples)))
-        .collect();
-    let cap = |i: &usize| caps.iter().find(|(j, _)| j == i).and_then(|c| c.1);
-    // The y values of what stands within the x range, of the series that
-    // shape the range; of a function, those that do not run to a pole.
-    let in_x = |p: &&GraphicPoint| p.0 >= x0 && p.0 <= x1;
-    let datum_in_x = |d: &&Datum| d.p.0 >= x0 && d.p.0 <= x1;
-    let y_values = |sampled: &[(usize, Refined)]| -> Vec<f64> {
-        found
+
+    /// The bars of the series at `i`.
+    fn bars_of(&self, i: usize) -> impl Iterator<Item = &Bar> {
+        self.bars.iter().filter(move |b| b.series == i)
+    }
+
+    /// The bars of the series that shape the ranges.
+    fn shaping_bars(&self) -> impl Iterator<Item = &Bar> {
+        self.bars.iter().filter(|b| self.shaping(b.series))
+    }
+
+    /// The x values of what shapes the x range: the data with its error
+    /// bars, the functions' domains and the bars.
+    fn x_values(&self) -> Vec<f64> {
+        self.found
             .iter()
-            .filter(|(i, _)| shaping(i))
+            .filter(|(i, _)| self.shaping(*i))
+            .flat_map(|(_, p)| match p {
+                Points::Data(points) => points.iter().flat_map(Datum::xs).collect::<Vec<_>>(),
+                Points::Function(Some((a, b))) => vec![*a, *b],
+                Points::Function(None) | Points::Bars(..) | Points::Histogram(_) => Vec::new(),
+            })
+            .chain(self.shaping_bars().flat_map(|b| [b.x.0, b.x.1]))
+            .collect()
+    }
+
+    /// The y values of what stands within the x range `xs`, of the series
+    /// that shape the y range; of a function, those that do not run to a
+    /// pole.
+    fn y_values(&self, (x0, x1): (f64, f64), functions: &[Function]) -> Vec<f64> {
+        let in_x = |p: GraphicPoint| p.0 >= x0 && p.0 <= x1;
+        self.found
+            .iter()
+            .filter(|(i, _)| self.shaping(*i))
             .flat_map(|(_, p)| match p {
                 Points::Data(points) => points
                     .iter()
-                    .filter(datum_in_x)
+                    .filter(|d| in_x(d.p))
                     .flat_map(Datum::ys)
                     .collect::<Vec<_>>(),
                 Points::Function(_) | Points::Bars(..) | Points::Histogram(_) => Vec::new(),
             })
-            .chain(shaping_rects().flat_map(|r| [r.y.0, r.y.1]))
+            .chain(self.shaping_bars().flat_map(|b| [b.y.0, b.y.1]))
             .chain(
-                sampled
+                functions
                     .iter()
-                    .filter(|(i, _)| shaping(i))
-                    .flat_map(|(i, s)| {
-                        steady(s, cap(i))
-                            .into_iter()
-                            .filter(|p| in_x(&p))
-                            .map(|p| p.1)
-                    }),
+                    .filter(|f| self.shaping(f.series))
+                    .flat_map(|f| steady(&f.refined, f.cap))
+                    .filter(|p| in_x(*p))
+                    .map(|p| p.1),
             )
             .collect()
+    }
+}
+
+/// The categories of a plot's x axis, in the order its bar series first
+/// name them; none where no bar stands at one. They, and the places of the
+/// bars, come from the series every variant shows, so that a series for
+/// some variants, such as the answer of a mark scheme, leaves no trace on
+/// the axis or the spacing of the others (SPEC §6.4).
+fn categories(found: &[(usize, Points)], shapes: &[usize]) -> Vec<EcoString> {
+    let rows = || {
+        found
+            .iter()
+            .filter(|(i, _)| shapes.contains(i))
+            .filter_map(|(_, p)| match p {
+                Points::Bars(rows, _) => Some(rows),
+                _ => None,
+            })
+            .flatten()
     };
+    let mut categories: Vec<EcoString> = Vec::new();
+    if rows().any(|r| matches!(r.x, BarX::Cat(_))) {
+        for row in rows() {
+            if !categories.contains(&row.label) {
+                categories.push(row.label.clone());
+            }
+        }
+    }
+    categories
+}
+
+/// The graph paper of a plot.
+struct Paper {
+    /// Its levels, the finest first (`grid-levels`).
+    levels: EcoVec<GridLevel>,
+    /// What a square of its coarsest level is worth along x and y, where
+    /// the plot is drawn to scale ([`square`]).
+    square: Option<(f64, f64)>,
+}
+
+impl Paper {
+    /// The graph paper of `plot`, drawn to its `square` where `squared`.
+    fn new(
+        plot: &Instance,
+        cx: &mut dyn GraphicCx,
+        categories: &[EcoString],
+        squared: bool,
+        out: &mut Graphic,
+    ) -> Self {
+        let levels = match cx.property(None, GRID_LEVELS) {
+            Some(value) => GridLevel::list(&value).unwrap_or_default(),
+            None => EcoVec::new(),
+        };
+        let square = squared
+            .then(|| square(plot, categories, &levels, out))
+            .flatten();
+        Self { levels, square }
+    }
+
+    /// What a square is worth along x.
+    fn across(&self) -> Option<f64> {
+        self.square.map(|s| s.0)
+    }
+
+    /// What a square is worth along y.
+    fn up(&self) -> Option<f64> {
+        self.square.map(|s| s.1)
+    }
+
+    /// Whether the plot's ranges take more squares than it may have.
+    fn too_many_squares(&self, frame: &Frame) -> bool {
+        let ((x0, x1), (y0, y1)) = (frame.xs, frame.ys);
+        self.square.is_some_and(|(sx, sy)| {
+            (x1 - x0) / sx > MAX_SQUARES + 0.5 || (y1 - y0) / sy > MAX_SQUARES + 0.5
+        })
+    }
+
+    /// Sets the size of the drawing's units, so that a square of the paper
+    /// is worth what `square` says.
+    fn set_unit(&self, frame: &Frame, out: &mut Graphic) {
+        if let Some((sx, sy)) = self.square
+            && let Some(coarsest) = self.levels.last()
+        {
+            let unit = |span: f64, worth: f64, size: f64| coarsest.spacing * (span / worth / size);
+            out.set_unit(
+                unit(frame.spans.0, sx, FRAME.0),
+                unit(frame.spans.1, sy, FRAME.1),
+            );
+        }
+    }
+
+    /// The minor ticks of a range: on graph paper at the lines of its level
+    /// below the coarsest, where those divide a square, worth `worth`, into
+    /// a few parts.
+    fn minor_ticks(&self, (lo, hi): (f64, f64), worth: Option<f64>) -> Vec<f64> {
+        let Some(worth) = worth else {
+            return minor_ticks(lo, hi);
+        };
+        let [.., finer, coarsest] = self.levels.as_slice() else {
+            return Vec::new();
+        };
+        let parts = coarsest.spacing.to_pt() / finer.spacing.to_pt();
+        let whole = parts.round();
+        if (parts - whole).abs() < 1e-6 && whole <= MAX_PARTS {
+            divisions(worth, whole as i64, lo, hi)
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+/// The x range: as given, or the data's (and the functions' domains, and
+/// the bars) rounded out to ticks; an axis of categories runs half a place
+/// past the first and the last.
+fn x_range(x: &AxisSpec, contents: &Contents, paper: &Paper, out: &mut Graphic) -> (f64, f64) {
+    if contents.categories.is_empty() {
+        return whole_squares(range(x, contents.x_values()), paper.across());
+    }
+    if x.min.is_some() || x.max.is_some() {
+        out.problem(
+            None,
+            "this plot's x axis is of categories, which stand at their places, so its `x` \
+             range is left out; its title stays",
+        );
+    }
+    (-0.5, contents.categories.len() as f64 - 0.5)
+}
+
+/// A function series, sampled.
+struct Function {
+    /// The series, by its place among the plot's children.
+    series: usize,
+    /// The x values it is sampled over.
+    domain: (f64, f64),
+    /// Its first samples, from which it is refined.
+    first: Vec<Option<GraphicPoint>>,
+    /// How far its line may run towards a pole and still shape the range
+    /// ([`steady`]), as its first samples set it.
+    cap: Option<(f64, f64)>,
+    /// Its samples as last refined.
+    refined: Refined,
+}
+
+impl Function {
+    /// Samples the series at `series` across `domain`.
+    fn new(cx: &mut dyn GraphicCx, series: usize, domain: (f64, f64), out: &mut Graphic) -> Self {
+        let first = uniform(cx, series, domain.0, domain.1);
+        if first.iter().all(Option::is_none) {
+            out.problem(
+                Some(series),
+                "this series draws nothing: it needs `fn`, a function of one number, or \
+                 `data`",
+            );
+        }
+        Self {
+            series,
+            domain,
+            cap: pole_cap(&first),
+            refined: Refined::plain(first.clone()),
+            first,
+        }
+    }
+
+    /// Refines it for `view`, from its first samples.
+    fn refine(&mut self, cx: &mut dyn GraphicCx, view: &View) {
+        self.refined = refine(cx, self.series, self.first.clone(), self.domain, view);
+    }
+}
+
+/// Samples the function series over the x range `xs`, and gives the y range
+/// that they and the rest of the plot take: as `y` gives it, or theirs
+/// rounded out to ticks.
+fn sample_functions(
+    cx: &mut dyn GraphicCx,
+    contents: &Contents,
+    xs: (f64, f64),
+    y: &AxisSpec,
+    paper: &Paper,
+    out: &mut Graphic,
+) -> (Vec<Function>, (f64, f64)) {
+    let mut functions: Vec<Function> = Vec::new();
+    for (i, points) in &contents.found {
+        if let Points::Function(domain) = points {
+            functions.push(Function::new(cx, *i, domain.unwrap_or(xs), out));
+        }
+    }
     // The functions refined where they bend, in the frame the plot is
     // drawn in, as the x range and the y range of their first samples give
     // it, so that the y range then takes in the peaks between those
     // samples too. A larger final y range only makes the refinement finer
     // than it needs to be; a smaller one, where samples near a pole are
     // left out of it, has the functions refined again in its frame.
-    let y_range = |values: Vec<f64>| whole_squares(range(&y, values), square.map(|s| s.1));
-    let provisional = y_range(y_values(&sampled));
+    let y_range = |functions: &[Function]| {
+        whole_squares(range(y, contents.y_values(xs, functions)), paper.up())
+    };
     let view_of = |(lo, hi): (f64, f64)| View {
-        x: (x0, x1 + (x1 - x0) * OVERHANG),
-        shown: (x0, x1),
-        y: (lo, hi + (hi - lo) * OVERHANG),
+        x: overhung(xs),
+        shown: xs,
+        y: overhung((lo, hi)),
         // Only a range the plot gives is a bound: an automatic one grows
         // to what the samples find. Whole squares may take in more of it.
-        y_min: y.min.map(|_| lo.min(y.min.unwrap_or(lo))),
-        y_max: y.max.map(|_| hi.max(y.max.unwrap_or(hi))),
+        y_min: y.min.map(|min| lo.min(min)),
+        y_max: y.max.map(|max| hi.max(max)),
     };
-    let view = view_of(provisional);
     // The series that shape the ranges first; then the others, which are
     // cut off at the ranges those set, so no more of them shows.
-    let mut sampled: Vec<(usize, Refined)> = sampled
-        .into_iter()
-        .zip(&domains)
-        .map(|((i, first), domain)| {
-            let first = if shaping(&i) {
-                refine(cx, i, first.samples, *domain, &view)
-            } else {
-                first
-            };
-            (i, first)
-        })
-        .collect();
-    let (mut y0, mut y1) = y_range(y_values(&sampled));
-    if y1 - y0 < provisional.1 - provisional.0 {
-        let view = view_of((y0, y1));
-        for (((i, samples), (_, first)), domain) in sampled.iter_mut().zip(&firsts).zip(&domains) {
-            if shaping(i) {
-                *samples = refine(cx, *i, first.samples.clone(), *domain, &view);
-            }
+    let provisional = y_range(&functions);
+    let view = view_of(provisional);
+    for f in functions.iter_mut().filter(|f| contents.shaping(f.series)) {
+        f.refine(cx, &view);
+    }
+    let mut ys = y_range(&functions);
+    if ys.1 - ys.0 < provisional.1 - provisional.0 {
+        let view = view_of(ys);
+        for f in functions.iter_mut().filter(|f| contents.shaping(f.series)) {
+            f.refine(cx, &view);
         }
-        (y0, y1) = y_range(y_values(&sampled));
+        ys = y_range(&functions);
     }
     let cut = View {
-        y: (y0, y1 + (y1 - y0) * OVERHANG),
-        y_min: Some(y0),
-        y_max: Some(y1),
-        ..view
+        y_min: Some(ys.0),
+        y_max: Some(ys.1),
+        ..view_of(ys)
     };
-    for ((i, samples), domain) in sampled.iter_mut().zip(&domains) {
-        if !shaping(i) {
-            *samples = refine(cx, *i, std::mem::take(samples).samples, *domain, &cut);
+    for f in functions.iter_mut().filter(|f| !contents.shaping(f.series)) {
+        f.refine(cx, &cut);
+    }
+    (functions, ys)
+}
+
+/// A range with its axis's overhang: the axes run a little past their last
+/// ticks, so that their titles stand clear of the ticks' numbers.
+fn overhung((lo, hi): (f64, f64)) -> (f64, f64) {
+    (lo, hi + (hi - lo) * OVERHANG)
+}
+
+/// The frame a plot is drawn in, the same whatever the data's units, so
+/// that values far from 1 lose no precision when the drawing is scaled to
+/// its size.
+struct Frame {
+    /// The x range.
+    xs: (f64, f64),
+    /// The y range.
+    ys: (f64, f64),
+    /// Where the x axis and the y axis end, past their ranges.
+    ends: (f64, f64),
+    /// How much of x and y the axes span, their overhang with them.
+    spans: (f64, f64),
+}
+
+impl Frame {
+    /// The frame of a plot of these ranges.
+    fn new(xs: (f64, f64), ys: (f64, f64)) -> Self {
+        let ends = (overhung(xs).1, overhung(ys).1);
+        Self {
+            xs,
+            ys,
+            ends,
+            spans: (ends.0 - xs.0, ends.1 - ys.0),
         }
     }
 
-    // The axes run a little past their last ticks, so that their titles
-    // stand clear of the ticks' numbers.
-    let (xe, ye) = (x1 + (x1 - x0) * OVERHANG, y1 + (y1 - y0) * OVERHANG);
-    let spans = [xe - x0, ye - y0];
-    if !spans.iter().all(|s| s.is_finite() && *s > 0.0) {
-        out.problem(None, "the plot's values are too large to draw");
-        return Some(out);
+    /// Whether it has a finite, positive width and height.
+    fn drawable(&self) -> bool {
+        [self.spans.0, self.spans.1]
+            .iter()
+            .all(|s| s.is_finite() && *s > 0.0)
     }
-    // On graph paper, a square of it is worth what `square` says.
-    if square.is_some_and(|(sx, sy)| {
-        (x1 - x0) / sx > MAX_SQUARES + 0.5 || (y1 - y0) / sy > MAX_SQUARES + 0.5
-    }) {
-        return None;
-    }
-    if let Some((sx, sy)) = square
-        && let Some(coarsest) = levels.last()
-    {
-        let unit = |span: f64, worth: f64, frame: f64| coarsest.spacing * (span / worth / frame);
-        out.set_unit(unit(spans[0], sx, FRAME.0), unit(spans[1], sy, FRAME.1));
-    }
-    // Everything is drawn in a frame of its own, the same whatever the
-    // data's units, so that values far from 1 lose no precision when the
-    // drawing is scaled to its size.
-    let at = |(px, py): GraphicPoint| {
+
+    /// Where a point of the data stands in the drawing.
+    fn at(&self, (px, py): GraphicPoint) -> GraphicPoint {
         (
-            (px - x0) / spans[0] * FRAME.0,
-            (py - y0) / spans[1] * FRAME.1,
+            (px - self.xs.0) / self.spans.0 * FRAME.0,
+            (py - self.ys.0) / self.spans.1 * FRAME.1,
         )
-    };
+    }
 
-    // Graph paper, hidden until a rule shows it (`plot grid-paper {
-    // display: block; }`), and a gridline at every tick, wrapped so that
-    // rules address it (`plot gridline { display: block; }`).
+    /// The straight lines through points of the data.
+    fn line(&self, points: impl IntoIterator<Item = GraphicPoint>) -> Primitive {
+        Primitive::Path {
+            points: points.into_iter().map(|p| self.at(p)).collect(),
+            closed: false,
+            smooth: false,
+        }
+    }
+
+    /// The rectangle between two points of the data.
+    fn rect(&self, from: GraphicPoint, to: GraphicPoint) -> Primitive {
+        Primitive::Shape {
+            geometry: Geometry::Rect(self.at(from), self.at(to)),
+        }
+    }
+
+    /// Whether a point of the data stands within the ranges.
+    fn holds(&self, p: &GraphicPoint) -> bool {
+        within(p, self.xs, self.ys)
+    }
+}
+
+/// The ticks of a plot's axes.
+struct Ticks {
+    x: Vec<f64>,
+    y: Vec<f64>,
+}
+
+impl Ticks {
+    /// The ticks at round values, or at the squares of the plot's paper.
+    fn new(contents: &Contents, paper: &Paper, frame: &Frame) -> Self {
+        let along = |(lo, hi): (f64, f64), worth: Option<f64>| match worth {
+            Some(worth) => ticks_every(worth, lo, hi),
+            None => ticks(lo, hi),
+        };
+        Self {
+            // An axis of categories has no ticks of numbers: its
+            // categories' names stand below it instead.
+            x: if contents.categories.is_empty() {
+                along(frame.xs, paper.across())
+            } else {
+                Vec::new()
+            },
+            y: along(frame.ys, paper.up()),
+        }
+    }
+}
+
+/// Draws the graph paper, hidden until a rule shows it (`plot grid-paper {
+/// display: block; }`), and a gridline at every tick, wrapped so that rules
+/// address it (`plot gridline { display: block; }`).
+fn draw_grid(ticks: &Ticks, frame: &Frame, out: &mut Graphic) {
+    let ((x0, x1), (y0, y1)) = (frame.xs, frame.ys);
     out.push(GraphicItem::new(Primitive::GridPaper {
-        from: at((x0, y0)),
-        to: at((x1, y1)),
+        from: frame.at((x0, y0)),
+        to: frame.at((x1, y1)),
     }));
-    // An axis of categories has no ticks of numbers: its categories'
-    // names stand below it instead.
-    let x_ticks = match square {
-        _ if !categories.is_empty() => Vec::new(),
-        Some((sx, _)) => ticks_every(sx, x0, x1),
-        None => ticks(x0, x1),
-    };
-    let y_ticks = match square {
-        Some((_, sy)) => ticks_every(sy, y0, y1),
-        None => ticks(y0, y1),
-    };
-    let line = |points: [GraphicPoint; 2]| Primitive::Path {
-        points: points.into_iter().map(at).collect(),
-        closed: false,
-        smooth: false,
-    };
     let gridline = Name::new(GRIDLINE).expect("an identifier");
-    for &t in &x_ticks {
-        out.push(GraphicItem::new(line([(t, y0), (t, y1)])).wrapped(gridline.clone()));
+    let upright = ticks.x.iter().map(|&t| [(t, y0), (t, y1)]);
+    let level = ticks.y.iter().map(|&t| [(x0, t), (x1, t)]);
+    for ends in upright.chain(level) {
+        out.push(GraphicItem::new(frame.line(ends)).wrapped(gridline.clone()));
     }
-    for &t in &y_ticks {
-        out.push(GraphicItem::new(line([(x0, t), (x1, t)])).wrapped(gridline.clone()));
-    }
+}
 
-    // The axes, where `axis-style` places them: at the left and the foot
-    // (`left-bottom`), there with the plot closed by lines at its top and
-    // right (`box`), or through the origin where the ranges hold it
-    // (`crossing`); their titles joined as `axis-title-form` asks; minor
-    // ticks between the ticks, which a rule shows (`axis > minor-tick`).
+/// Draws the axes, where `axis-style` places them: at the left and the foot
+/// (`left-bottom`), there with the plot closed by lines at its top and
+/// right (`box`), or through the origin where the ranges hold it
+/// (`crossing`); their titles joined as `axis-title-form` asks; minor
+/// ticks between the ticks, which a rule shows (`axis > minor-tick`).
+/// Returns the y at which the x axis stands.
+fn draw_axes(
+    cx: &mut dyn GraphicCx,
+    (x, y): (&AxisSpec, &AxisSpec),
+    mut ticks: Ticks,
+    contents: &Contents,
+    paper: &Paper,
+    frame: &Frame,
+    out: &mut Graphic,
+) -> f64 {
+    let ((x0, x1), (y0, y1), (xe, ye)) = (frame.xs, frame.ys, frame.ends);
+    let numbers = contents.categories.is_empty();
     let keyword = |name: &str| match cx.property(None, name) {
         Some(Value::Keyword(k)) => Some(k.as_str().to_string()),
         Some(Value::Str(k)) => Some(k.to_string()),
@@ -513,104 +752,78 @@ fn draw_at(plot: &Instance, cx: &mut dyn GraphicCx, squared: bool) -> Option<Gra
     let form = keyword(AXIS_TITLE_FORM)
         .and_then(|f| AxisTitleForm::from_name(&f))
         .unwrap_or_default();
-    let (ox, oy) = match style.as_str() {
-        // An axis of categories has no origin: the y axis stays at its left.
-        "crossing" => (
-            if categories.is_empty() && x0 <= 0.0 && 0.0 < x1 {
-                0.0
-            } else {
-                x0
-            },
-            if y0 <= 0.0 && 0.0 < y1 { 0.0 } else { y0 },
-        ),
-        _ => (x0, y0),
-    };
-    // Axes that cross at the origin label it once: a tick at 0 is left out
-    // of an axis where the other runs on past the origin, through it.
-    let (mut x_ticks, mut y_ticks) = (x_ticks, y_ticks);
+    let (mut ox, mut oy) = (x0, y0);
     if style == "crossing" {
-        if ox == 0.0 && oy == 0.0 && y0 < 0.0 {
-            x_ticks.retain(|t| *t != 0.0);
+        // An axis of categories has no origin: the y axis stays at its left.
+        if numbers && x0 <= 0.0 && 0.0 < x1 {
+            ox = 0.0;
         }
-        // Where each runs on through the other, the y axis keeps the 0.
-        if ox == 0.0 && oy == 0.0 && x0 < 0.0 && y0 >= 0.0 {
-            y_ticks.retain(|t| *t != 0.0);
+        if y0 <= 0.0 && 0.0 < y1 {
+            oy = 0.0;
+        }
+        // Axes that cross at the origin label it once: a tick at 0 is left
+        // out of an axis where the other runs on past the origin, through
+        // it. Where each runs on through the other, the y axis keeps the 0.
+        if ox == 0.0 && oy == 0.0 {
+            if y0 < 0.0 {
+                ticks.x.retain(|t| *t != 0.0);
+            } else if x0 < 0.0 {
+                ticks.y.retain(|t| *t != 0.0);
+            }
         }
     }
-    // On graph paper they stand at the lines of its level below the
-    // coarsest, where those divide a square into a few parts.
-    let parts = match levels.as_slice() {
-        [.., finer, coarsest] => {
-            let parts = coarsest.spacing.to_pt() / finer.spacing.to_pt();
-            let whole = parts.round();
-            ((parts - whole).abs() < 1e-6 && whole <= MAX_PARTS).then_some(whole as i64)
-        }
-        _ => None,
+    let axis = |from, to, range, ticks: Vec<f64>, title: Option<AxisTitle>| {
+        GraphicItem::new(Primitive::Axis {
+            from: frame.at(from),
+            to: frame.at(to),
+            range,
+            ticks: ticks.into_iter().collect(),
+            title: title.map(|t| t.form(form)),
+        })
     };
-    let minor = |lo: f64, hi: f64, worth: Option<f64>| match worth {
-        Some(worth) => parts.map_or_else(Vec::new, |n| divisions(worth, n, lo, hi)),
-        None => minor_ticks(lo, hi),
-    };
-    let x_minor = if categories.is_empty() {
-        minor(x0, x1, square.map(|s| s.0))
+    let x_minor = if numbers {
+        paper.minor_ticks(frame.xs, paper.across())
     } else {
         Vec::new()
     };
-    out.push(
-        GraphicItem::new(Primitive::Axis {
-            from: at((x0, oy)),
-            to: at((xe, oy)),
-            range: (x0, xe),
-            ticks: x_ticks.into_iter().collect(),
-            title: x.title.clone().map(|t| t.form(form)),
-        })
-        .minor_ticks(x_minor),
-    );
-    out.push(
-        GraphicItem::new(Primitive::Axis {
-            from: at((ox, y0)),
-            to: at((ox, ye)),
-            range: (y0, ye),
-            ticks: y_ticks.into_iter().collect(),
-            title: y.title.clone().map(|t| t.form(form)),
-        })
-        .minor_ticks(minor(y0, y1, square.map(|s| s.1))),
-    );
+    let y_minor = paper.minor_ticks(frame.ys, paper.up());
+    out.push(axis((x0, oy), (xe, oy), (x0, xe), ticks.x, x.title.clone()).minor_ticks(x_minor));
+    out.push(axis((ox, y0), (ox, ye), (y0, ye), ticks.y, y.title.clone()).minor_ticks(y_minor));
     if style == "box" {
         // The top and right of the box: axes without ticks or titles, so
         // that `plot axis` rules style them as the others. They meet the
         // axes' ends, past the last ticks, so the corners close.
-        for (from, to, range) in [
-            ((x0, ye), (xe, ye), (x0, xe)),
-            ((xe, y0), (xe, ye), (y0, ye)),
-        ] {
-            out.push(GraphicItem::new(Primitive::Axis {
-                from: at(from),
-                to: at(to),
-                range,
-                ticks: EcoVec::new(),
-                title: None,
-            }));
-        }
+        out.push(axis((x0, ye), (xe, ye), (x0, xe), Vec::new(), None));
+        out.push(axis((xe, y0), (xe, ye), (y0, ye), Vec::new(), None));
     }
+    oy
+}
 
-    // The names of the categories, each below its place on the x axis
-    // (`plot label.category`).
+/// Draws the names of the categories, each below its place on the x axis,
+/// which stands at `foot` (`plot label.category`).
+fn draw_categories(categories: &[EcoString], foot: f64, frame: &Frame, out: &mut Graphic) {
     for (k, name) in categories.iter().enumerate() {
         out.push(
             GraphicItem::new(Primitive::Label {
-                at: at((k as f64, oy)),
+                at: frame.at((k as f64, foot)),
                 text: name.clone(),
             })
             .class("category"),
         );
     }
+}
 
-    // A series for some variants that leaves the ranges the others set
-    // is cut off there: a warning, so that its variant shows it whole.
-    let outside = |p: &GraphicPoint| !within(p, (x0, x1), (y0, y1));
-    for (i, points) in &found {
-        if shaping(i) {
+/// Warns of each series for some variants that leaves the ranges the others
+/// set: it is cut off there, and its variant should show it whole.
+fn warn_of_cut_series(
+    contents: &Contents,
+    functions: &[Function],
+    frame: &Frame,
+    out: &mut Graphic,
+) {
+    let outside = |p: &GraphicPoint| !frame.holds(p);
+    for (i, points) in &contents.found {
+        if contents.shaping(*i) {
             continue;
         }
         let leaves = match points {
@@ -618,14 +831,13 @@ fn draw_at(plot: &Instance, cx: &mut dyn GraphicCx, squared: bool) -> Option<Gra
                 d.xs().into_iter().any(|x| outside(&(x, d.p.1)))
                     || d.ys().into_iter().any(|y| outside(&(d.p.0, y)))
             }),
-            Points::Function(_) => sampled
+            Points::Function(_) => functions
                 .iter()
-                .filter(|(j, _)| j == i)
-                .any(|(_, s)| s.samples.iter().flatten().any(outside)),
-            Points::Bars(..) | Points::Histogram(_) => rects
-                .iter()
-                .filter(|r| r.series == *i)
-                .any(|r| outside(&(r.x.0, r.y.0)) || outside(&(r.x.1, r.y.1))),
+                .filter(|f| f.series == *i)
+                .any(|f| f.refined.samples.iter().flatten().any(outside)),
+            Points::Bars(..) | Points::Histogram(_) => contents
+                .bars_of(*i)
+                .any(|b| outside(&(b.x.0, b.y.0)) || outside(&(b.x.1, b.y.1))),
         };
         if leaves {
             out.problem(
@@ -636,149 +848,116 @@ fn draw_at(plot: &Instance, cx: &mut dyn GraphicCx, squared: bool) -> Option<Gra
             );
         }
     }
+}
 
-    // The fits, each a curve over its series' data, drawn after the series.
-    let (fit_items, fits_drawn) = fit_curves(
-        plot,
-        &series,
-        &found,
-        cx,
-        (&x, &y),
-        ((x0, x1), (y0, y1)),
-        &at,
-        &mut out,
-    );
-
-    // The series, each a line inside its element; a data series' points
-    // and error bars too, each in its element.
-    let point = Name::new(POINT).expect("an identifier");
-    let errorbar = Name::new(ERRORBAR).expect("an identifier");
-    for (i, points) in found {
-        let pieces = match points {
-            // Bars: rectangles inside their series, cut off at the plot's
-            // edges, so that `fill` and `hatch` on the series style them.
+/// Draws the series, each inside its element.
+fn draw_series(contents: &Contents, functions: &[Function], frame: &Frame, out: &mut Graphic) {
+    for (i, points) in &contents.found {
+        match points {
             Points::Bars(..) | Points::Histogram(_) => {
-                for r in rects.iter().filter(|r| r.series == i) {
-                    let xs = (r.x.0.max(x0), r.x.1.min(x1));
-                    let ys = (r.y.0.max(y0), r.y.1.min(y1));
-                    if xs.0 >= xs.1 || ys.0 > ys.1 {
-                        continue;
-                    }
-                    out.push(
-                        GraphicItem::new(Primitive::Shape {
-                            geometry: Geometry::Rect(at((xs.0, ys.0)), at((xs.1, ys.1))),
-                        })
-                        .within(i),
-                    );
-                }
-                continue;
+                draw_bars(*i, contents.bars_of(*i), frame, out);
             }
-            // Measured points: those outside the plot are left out, and the
-            // line breaks there rather than joining the points around them.
-            Points::Data(points) => {
-                let mut pieces: Vec<Vec<GraphicPoint>> = vec![Vec::new()];
-                let mut marks: Vec<GraphicItem> = Vec::new();
-                let mut bars: Vec<GraphicItem> = Vec::new();
-                for d in points {
-                    let p = d.p;
-                    if !within(&p, (x0, x1), (y0, y1)) {
-                        if !pieces.last().expect("one piece").is_empty() {
-                            pieces.push(Vec::new());
-                        }
-                        continue;
-                    }
-                    pieces.last_mut().expect("one piece").push(p);
-                    // Its error bars, cut off at the plot's edges, along
-                    // y and then along x.
-                    let ends = [
-                        d.ey.map(|e| ((p.0, p.1 - e), (p.0, p.1 + e))),
-                        d.ex.map(|e| ((p.0 - e, p.1), (p.0 + e, p.1))),
-                    ];
-                    for (a, b) in ends.into_iter().flatten() {
-                        if let Some((ca, cb)) = clip(a, b, (x0, x1), (y0, y1)) {
-                            let mut item = GraphicItem::new(Primitive::Path {
-                                points: [at(ca), at(cb)].into_iter().collect(),
-                                closed: false,
-                                smooth: false,
-                            })
-                            .wrapped(errorbar.clone())
-                            .within(i);
-                            // An end the plot's edge cuts off is no end of
-                            // the error: the default stylesheet gives it no
-                            // bar (`errorbar > path.cut-tail`, `.cut-head`).
-                            let cut: Vec<&str> = [(ca != a, "cut-tail"), (cb != b, "cut-head")]
-                                .into_iter()
-                                .filter_map(|(cut, class)| cut.then_some(class))
-                                .collect();
-                            if !cut.is_empty() {
-                                item = item.class(cut.join(" "));
-                            }
-                            bars.push(item);
-                        }
-                    }
-                    // The point, a path of one point that its symbol marks.
-                    marks.push(
-                        GraphicItem::new(Primitive::Path {
-                            points: [at(p)].into_iter().collect(),
-                            closed: false,
-                            smooth: false,
-                        })
-                        .wrapped(point.clone())
-                        .within(i),
-                    );
-                }
-                // The points first, so that they are the first elements
-                // of the series and `point:nth(n)` is its n-th point;
-                // then the error bars and the line, in the series' colour.
-                for item in marks.into_iter().chain(bars) {
-                    out.push(item);
-                }
-                for piece in pieces.into_iter().filter(|p| p.len() > 1) {
-                    out.push(
-                        GraphicItem::new(Primitive::Path {
-                            points: piece.into_iter().map(at).collect(),
-                            closed: false,
-                            smooth: false,
-                        })
-                        .within(i),
-                    );
-                }
-                continue;
-            }
+            Points::Data(points) => draw_data(*i, points, frame, out),
             Points::Function(_) => {
-                let refined = sampled
-                    .iter()
-                    .find(|(j, _)| *j == i)
-                    .map(|(_, s)| s.samples.as_slice())
-                    .unwrap_or_default();
-                pieces(refined, (x0, x1), (y0, y1))
+                for f in functions.iter().filter(|f| f.series == *i) {
+                    for piece in pieces(&f.refined.samples, frame.xs, frame.ys) {
+                        out.push(GraphicItem::new(frame.line(piece)).within(*i));
+                    }
+                }
             }
-        };
-        for piece in pieces.into_iter().filter(|p| !p.is_empty()) {
-            out.push(
-                GraphicItem::new(Primitive::Path {
-                    points: piece.into_iter().map(at).collect(),
-                    closed: false,
-                    smooth: false,
-                })
-                .within(i),
-            );
         }
     }
-    for item in fit_items {
+}
+
+/// Draws the bars of the series at `i`: rectangles inside their series, cut
+/// off at the plot's edges, so that `fill` and `hatch` on the series style
+/// them.
+fn draw_bars<'a>(i: usize, bars: impl Iterator<Item = &'a Bar>, frame: &Frame, out: &mut Graphic) {
+    let ((x0, x1), (y0, y1)) = (frame.xs, frame.ys);
+    for b in bars {
+        let xs = (b.x.0.max(x0), b.x.1.min(x1));
+        let ys = (b.y.0.max(y0), b.y.1.min(y1));
+        if xs.0 >= xs.1 || ys.0 > ys.1 {
+            continue;
+        }
+        out.push(GraphicItem::new(frame.rect((xs.0, ys.0), (xs.1, ys.1))).within(i));
+    }
+}
+
+/// Draws the measured points of the series at `i`, their error bars and the
+/// line through them, the points and error bars each in its element. Points
+/// outside the plot are left out, and the line breaks there rather than
+/// joining the points around them.
+fn draw_data(i: usize, points: &[Datum], frame: &Frame, out: &mut Graphic) {
+    let point = Name::new(POINT).expect("an identifier");
+    let shown = || points.iter().filter(|d| frame.holds(&d.p));
+    // The points first, so that they are the first elements of the series
+    // and `point:nth(n)` is its n-th point; then the error bars and the
+    // line, in the series' colour. They are drawn on top, so that no line
+    // of the plot crosses a symbol with a fill of its own.
+    for d in shown() {
+        // A path of one point that its symbol marks.
+        out.push(
+            GraphicItem::new(frame.line([d.p]))
+                .wrapped(point.clone())
+                .within(i)
+                .on_top(),
+        );
+    }
+    for d in shown() {
+        draw_error_bars(i, d, frame, out);
+    }
+    for piece in points
+        .split(|d| !frame.holds(&d.p))
+        .filter(|piece| piece.len() > 1)
+    {
+        out.push(GraphicItem::new(frame.line(piece.iter().map(|d| d.p))).within(i));
+    }
+}
+
+/// Draws the error bars of a point of the series at `i`, cut off at the
+/// plot's edges, along y and then along x.
+fn draw_error_bars(i: usize, d: &Datum, frame: &Frame, out: &mut Graphic) {
+    let p = d.p;
+    let ends = [
+        d.ey.map(|e| ((p.0, p.1 - e), (p.0, p.1 + e))),
+        d.ex.map(|e| ((p.0 - e, p.1), (p.0 + e, p.1))),
+    ];
+    for (a, b) in ends.into_iter().flatten() {
+        let Some((ca, cb)) = clip(a, b, frame.xs, frame.ys) else {
+            continue;
+        };
+        let mut item = GraphicItem::new(frame.line([ca, cb]))
+            .wrapped(Name::new(ERRORBAR).expect("an identifier"))
+            .within(i);
+        // An end the plot's edge cuts off is no end of the error: the
+        // default stylesheet gives it no bar (`errorbar > path.cut-tail`,
+        // `.cut-head`).
+        let cut: Vec<&str> = [(ca != a, "cut-tail"), (cb != b, "cut-head")]
+            .into_iter()
+            .filter_map(|(cut, class)| cut.then_some(class))
+            .collect();
+        if !cut.is_empty() {
+            item = item.class(cut.join(" "));
+        }
         out.push(item);
     }
+}
 
-    // The legend (SPEC §13.3): an entry for each series and fit that has a
-    // `name`, in the order they are written, each a sample that takes its
-    // style (its line and symbol, or a bar's swatch) labelled with the
-    // name, left out with it where a variant does not show it. The core
-    // sets it in a corner of the plot (`legend-position`, §9.3); its
-    // samples' geometry is the core's, not these points'.
-    // Only what the plot draws: a series or fit it leaves out with a
-    // warning (no data, too few points, no series of its class) has none.
-    // A fit's curve stands inside its series where only some variants show
-    // the series, so the fits are counted as `fit_curves` drew them.
+/// Draws the legend (SPEC §13.3): an entry for each series and fit that has
+/// a `name`, in the order they are written, each a sample that takes its
+/// style (its line and symbol, or a bar's swatch) labelled with the name,
+/// left out with it where a variant does not show it. The core sets it in a
+/// corner of the plot (`legend-position`, §9.3); its samples' geometry is
+/// the core's, not these points'.
+///
+/// Only what the plot draws has an entry: a series or fit it leaves out with
+/// a warning (no data, too few points, no series of its class) has none. A
+/// fit's curve stands inside its series where only some variants show the
+/// series, so the fits are counted as [`fit_curves`] drew them, in
+/// `fits_drawn`.
+fn draw_legend(plot: &Instance, fits_drawn: Vec<usize>, frame: &Frame, out: &mut Graphic) {
+    let ((x0, x1), (y0, y1)) = (frame.xs, frame.ys);
     let mut drawn: Vec<usize> = out.items.iter().filter_map(|item| item.within).collect();
     drawn.extend(fits_drawn);
     let mut entries = EcoVec::new();
@@ -795,15 +974,10 @@ fn draw_at(plot: &Instance, cx: &mut dyn GraphicCx, squared: bool) -> Option<Gra
         }
         let swatch = element == SERIES
             && matches!(child.field("kind"), Some(Value::Str(k)) if k == "bar" || k == "histogram");
-        let primitive = match swatch {
-            true => Primitive::Shape {
-                geometry: Geometry::Rect(at((x0, y0)), at((x1, y1))),
-            },
-            false => Primitive::Path {
-                points: [at((x0, y0)), at((x1, y0))].into_iter().collect(),
-                closed: false,
-                smooth: false,
-            },
+        let primitive = if swatch {
+            frame.rect((x0, y0), (x1, y1))
+        } else {
+            frame.line([(x0, y0), (x1, y0)])
         };
         entries.push(
             GraphicItem::new(primitive)
@@ -818,7 +992,6 @@ fn draw_at(plot: &Instance, cx: &mut dyn GraphicCx, squared: bool) -> Option<Gra
                 .wrapped(Name::new(LEGEND).expect("an identifier")),
         );
     }
-    Some(out)
 }
 
 /// Whether an instance has the class `class`: its `class` field holds its
@@ -842,15 +1015,13 @@ fn has_class(instance: &Instance, class: &str) -> bool {
 /// hides its fit. With
 /// `show-equation`, its equation stands beside it as a formula in the axes'
 /// quantities, its coefficients to `digits` significant figures.
-#[allow(clippy::too_many_arguments)]
 fn fit_curves(
     plot: &Instance,
     series: &[(usize, &Instance)],
     found: &[(usize, Points)],
     cx: &mut dyn GraphicCx,
     (x, y): (&AxisSpec, &AxisSpec),
-    (xs, ys): ((f64, f64), (f64, f64)),
-    at: &dyn Fn(GraphicPoint) -> GraphicPoint,
+    frame: &Frame,
     out: &mut Graphic,
 ) -> (Vec<GraphicItem>, Vec<usize>) {
     let wrapper = Name::new(FIT).expect("an identifier");
@@ -986,25 +1157,21 @@ fn fit_curves(
         // may cross the plot from below to above.
         let pieces = match model {
             fits::Model::Linear | fits::Model::Proportional => match (samples[0], samples[1]) {
-                (Some(p), Some(q)) => clip(p, q, xs, ys)
+                (Some(p), Some(q)) => clip(p, q, frame.xs, frame.ys)
                     .map(|(p, q)| vec![vec![p, q]])
                     .unwrap_or_default(),
                 _ => Vec::new(),
             },
-            _ => pieces(&samples, xs, ys),
+            _ => pieces(&samples, frame.xs, frame.ys),
         };
         let mut pieces = pieces.into_iter().peekable();
         if pieces.peek().is_none() {
             out.problem(Some(fi), "this fit's curve lies outside the plot");
         }
         while let Some(piece) = pieces.next() {
-            let mut item = GraphicItem::new(Primitive::Path {
-                points: piece.into_iter().map(at).collect(),
-                closed: false,
-                smooth: false,
-            })
-            .wrapped(wrapper.clone())
-            .within(inside);
+            let mut item = GraphicItem::new(frame.line(piece))
+                .wrapped(wrapper.clone())
+                .within(inside);
             // The fit's own classes on its curve.
             let classes: Vec<EcoString> = match f.field("class") {
                 Some(Value::Array(names)) => names

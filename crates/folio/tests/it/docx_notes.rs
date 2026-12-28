@@ -3,15 +3,16 @@
 //! text boxes in the margin beside their anchors' lines, each the other
 //! as `docx-note` asks.
 
-use std::io::{Cursor, Read};
-
 use folio::{Name, Target, World};
+
+use super::support::{self, compile_docx as compile, match_pdf_corpus as corpus, part};
 
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.notes]\ntargets = [\"docx\"]\n";
     let mut world = World::new(manifest).unwrap();
+    world.set_office_mode(folio::OfficeMode::MatchPdf);
     world
         .set_source(
             "styles/main.fsty",
@@ -30,37 +31,6 @@ fn world(styles: &str, text: &str) -> World {
         )
         .unwrap();
     world
-}
-
-/// The compiled file's parts, by name, and the build's diagnostics.
-fn compile(world: &World) -> (Vec<(String, String)>, Vec<String>) {
-    let variant = Name::new("notes").unwrap();
-    let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
-    let messages = compiled
-        .diagnostics
-        .iter()
-        .map(|d| d.message.to_string())
-        .collect();
-    let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let parts = (0..archive.len())
-        .map(|i| {
-            let mut file = archive.by_index(i).unwrap();
-            let name = file.name().unwrap().into_owned();
-            let mut data = Vec::new();
-            file.read_to_end(&mut data).unwrap();
-            (name, String::from_utf8_lossy(&data).into_owned())
-        })
-        .collect();
-    (parts, messages)
-}
-
-fn part<'a>(parts: &'a [(String, String)], name: &str) -> &'a str {
-    &parts
-        .iter()
-        .find(|(n, _)| n == name)
-        .unwrap_or_else(|| panic!("no part {name}"))
-        .1
 }
 
 fn has(parts: &[(String, String)], name: &str) -> bool {
@@ -436,19 +406,6 @@ fn a_sequence_word_writes_otherwise_is_reported() {
     );
 }
 
-/// A corpus project's world, read as `folio build` reads it.
-fn corpus(name: &str) -> World {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/corpus")
-        .join(name);
-    let mut loader = folio::loader::Loader::new(&dir).unwrap();
-    let mut world = loader.world(World::builder()).unwrap();
-    let mut warnings = Vec::new();
-    loader.load(&mut world, &mut warnings).unwrap();
-    world.load_fonts(&dir, None).unwrap();
-    world
-}
-
 /// The value of attribute `name` in the first tag of `xml`.
 fn attr<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
     let tag = &xml[..xml.find('>')?];
@@ -596,16 +553,7 @@ fn check_notes_stay_in_the_margin(project: &str, variant: &str, column: f64, ble
     let variant = Name::new(variant).unwrap();
     let compiled = folio::compile(&world, Target::Docx, Some(&variant)).unwrap();
     let bytes = compiled.output.expect("a DOCX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut read = |name: &str| {
-        let mut out = String::new();
-        archive
-            .by_name(name)
-            .unwrap()
-            .read_to_string(&mut out)
-            .unwrap();
-        out
-    };
+    let read = |name: &str| support::read_part(&bytes, name);
     let document = read("word/document.xml");
     let mirrored = read("word/settings.xml").contains("<w:mirrorMargins/>");
     let geometry = page_geometry(&document);
@@ -723,6 +671,86 @@ fn holder(document: &str, note: &str) -> (String, String) {
     (body[start..end].to_owned(), anchor)
 }
 
+/// On pages of a master of their own, notes stand as they do where that
+/// master is the document's: by its lines, and in its margin column
+/// (#1946).
+#[test]
+fn margin_notes_on_pages_of_a_wider_master_stand_by_its_lines() {
+    let wide = "page-size: A5 landscape; margin-top: 15mm; margin-bottom: 15mm; \
+                margin-inner: 15mm; margin-outer: 60mm; \
+                margin-column: outer, width 48mm, gap 6mm;";
+    let common = "doc { font-size: 10pt; }\nimage.tall { height: 30pt; }\n\
+                  footnote { docx-note: text-box; }\n";
+    let filler = "A wave carries energy from one place to another without carrying matter. ";
+    let (some, more) = (filler.repeat(16), filler.repeat(14));
+    // The picture is on the first line of the wide body, not of the narrow
+    // one; the long paragraph goes on over two pages, and no other starts
+    // on the last.
+    let text = format!(
+        "A picture stands on the first line, which is long enough to hold it: \
+         #image(\"wave.svg\", class: \"tall\", alt: \"A wave\"), level with it.\
+         #sidenote[Level with the picture.]\n\n\
+         #marginfigure[#image(\"wave.svg\", width: 100%, alt: \"A wave\")][As wide as the \
+         column.]{some}Here#sidenote[On a later page.] {more}{more}It ends \
+         here#sidenote[Beside the last line.].\n\nAnother \
+         paragraph.#footnote[In the margin of Word.]\n"
+    );
+    let boxes = |styles: &str, text: &str| {
+        let (parts, messages) = compile(&world(&format!("{common}{styles}"), text));
+        assert!(messages.is_empty(), "{messages:?}");
+        let document = part(&parts, "word/document.xml");
+        let pictures: Vec<String> = document
+            .match_indices("<pic:spPr>")
+            .map(|(at, _)| {
+                let size = &document[at..];
+                attr(&size[size.find("<a:ext ").unwrap()..], "cx")
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        let boxes: Vec<_> = note_boxes(document)
+            .into_iter()
+            .map(|b| (b.horizontal, b.vertical, b.width, b.height))
+            .collect();
+        (boxes, pictures)
+    };
+    let own = boxes(&format!("page {{ {wide} }}\n"), &text);
+    let named = boxes(
+        &format!(
+            "page {{ page-size: A5; margin-inner: 15mm; }}\npage.wide {{ {wide} }}\n\
+             section.wide {{ break-before: page(wide); space-before: 0pt; }}\n"
+        ),
+        &format!("Before it.\n\n#section(class: \"wide\")[{text}]\n\nAfter it.\n"),
+    );
+    assert_eq!(own.0.len(), 5, "{own:?}");
+    assert!(own.0.iter().any(|b| b.1.0 == "line"), "{own:?}");
+    assert_eq!(named, own);
+}
+
+/// The picture of a figure that moves on from a full margin column to a page
+/// of another master is as wide as the column it lands in (#1946).
+#[test]
+fn a_picture_moved_to_a_page_of_another_master_fits_the_column_there() {
+    let note = format!("#sidenote[{}]", "A long note in the margin. ".repeat(14));
+    let text = format!(
+        "#section(class: \"wide\")[Text.{note}{note} The end.\
+         #marginfigure[#image(\"wave.svg\", width: 100%, alt: \"A wave\")]]\n\n\
+         After it, on a narrow page.\n"
+    );
+    let (parts, _) = compile(&world(
+        "page { page-size: A5; margin-inner: 15mm; margin-outer: 45mm; \
+         margin-column: outer, width 34mm, gap 5mm; }\n\
+         page.wide { page-size: A5 landscape; margin-outer: 60mm; \
+         margin-column: outer, width 48mm, gap 6mm; }\n\
+         section.wide { break-before: page(wide); }\n",
+        &text,
+    ));
+    let document = part(&parts, "word/document.xml");
+    let size = &document[document.find("<pic:spPr>").unwrap()..];
+    let picture = attr(&size[size.find("<a:ext ").unwrap()..], "cx").unwrap();
+    assert_eq!(picture, (34 * 36_000).to_string());
+}
+
 /// Small pages whose margin column holds one of the long notes.
 const SMALL: &str = "page { page-size: 105mm 148mm; margin-top: 10mm; margin-bottom: 10mm; \
                      margin-inner: 10mm; margin-outer: 40mm; margin-column: outer, width 32mm, \
@@ -812,9 +840,10 @@ fn a_note_moved_from_a_paragraph_that_runs_on_stands_on_the_next_page() {
         anchor.contains(r#"<wp:positionV relativeFrom="paragraph">"#),
         "{anchor}"
     );
-    // Below the top of that paragraph, never above it.
+    // Below the top of that paragraph, never above it, but for what Word
+    // sets a box's first line lower than Folio by, under half a line.
     for b in note_boxes(document) {
-        assert!(b.vertical.1 >= 0, "{b:?}");
+        assert!(b.vertical.1 > -6 * 12_700, "{b:?}");
     }
 }
 
@@ -903,4 +932,139 @@ fn a_note_the_project_declares_is_a_text_box_in_the_margin() {
     assert!(anchor < document.find("More text.").unwrap());
     let boxed = &document[document.find("<w:txbxContent>").unwrap()..];
     assert!(boxed.contains(">In the margin.</w:t>"), "{boxed}");
+}
+
+/// The paragraph properties of the line above the footnotes.
+fn separator(parts: &[(String, String)]) -> &str {
+    let xml = part(parts, "word/footnotes.xml");
+    let start = xml.find(r#"w:type="separator""#).unwrap();
+    let xml = &xml[start..];
+    &xml[xml.find("<w:pPr>").unwrap()..xml.find("</w:pPr>").unwrap()]
+}
+
+/// The value of attribute `name` of a paragraph property.
+fn property<'a>(properties: &'a str, name: &str) -> &'a str {
+    let tags = properties.match_indices('<').map(|(at, _)| at);
+    tags.map(|at| &properties[at..])
+        .find_map(|tag| attr(tag, name))
+        .unwrap()
+}
+
+/// The room a paragraph of one exact line takes, in twentieths of a point.
+fn room(properties: &str) -> i64 {
+    ["w:before", "w:after", "w:line"]
+        .iter()
+        .map(|name| property(properties, name).parse::<i64>().unwrap())
+        .sum()
+}
+
+#[test]
+fn the_line_above_footnotes_stands_where_the_pdf_has_it() {
+    let text = "A period.#footnote[Galileo noticed it.]\n";
+    // Text at the right makes a `Normal` at the right (#1925).
+    let end = "page { page-size: 200mm 200mm; margin-inner: 25mm; margin-outer: 25mm; \
+               margin-column: none; }\n\
+               paragraph { align: end; }\n";
+    let (parts, _) = compile(&world(end, text));
+    let line = separator(&parts);
+    assert!(line.contains(r#"<w:jc w:val="left"/>"#), "{line}");
+    // A third of the 150 mm between the margins.
+    let inset: i64 = property(line, "w:right").parse().unwrap();
+    assert!((inset - 5669).abs() <= 2, "{line}");
+    // 9pt less what Word sets above the note's first line and Folio does
+    // not: the leading, less how far the raised marker reaches above the
+    // text.
+    let height = room(line);
+    assert!((80..180).contains(&height), "{line}");
+    // 6pt below the text, in the note's own space: lowered.
+    let xml = part(&parts, "word/footnotes.xml");
+    assert!(xml.contains(r#"<w:position w:val="-"#), "{xml}");
+    // More leading leaves less room.
+    let loose = format!("{end}footnote paragraph {{ leading: 0.8em; }}\n");
+    let (parts, _) = compile(&world(&loose, text));
+    assert!(room(separator(&parts)) < height);
+
+    // At the side the language of the first note starts at.
+    let arabic = format!("{end}doc {{ lang: \"ar\"; }}\n");
+    let (parts, _) = compile(&world(&arabic, text));
+    let line = separator(&parts);
+    assert!(line.contains(r#"<w:jc w:val="right"/>"#), "{line}");
+    assert_eq!(property(line, "w:left").parse(), Ok(inset), "{line}");
+}
+
+#[test]
+fn the_line_above_footnotes_is_words_own_length_where_widths_differ() {
+    let styles = "page.wide { page-size: 297mm 210mm; }\n\
+                  heading { break-before: page(wide); }\n";
+    let text = "A period.#footnote[Galileo noticed it.]\n\n= Wide\n\nText.\n";
+    let (parts, messages) = compile(&world(styles, text));
+    let line = separator(&parts);
+    assert_eq!(property(line, "w:right"), "0", "{line} {messages:?}");
+}
+
+#[test]
+fn the_line_above_footnotes_reads_lines_only_the_document_says() {
+    // Notes set as the body is take their lines from the document's
+    // defaults, no style saying how high they are.
+    let styles = "doc, paragraph, footnote paragraph { leading: 5pt; }\n\
+                  footnote { baseline-shift: 0pt; }\n\
+                  footnote > paragraph { font-size: 11pt; }\n";
+    let text = "A period.#footnote[Galileo noticed it.]\n";
+    let (parts, _) = compile(&world(styles, text));
+    let xml = part(&parts, "word/styles.xml");
+    let at = xml.find(r#"w:styleId="FootnoteText""#).unwrap();
+    let style = &xml[at..at + xml[at..].find("</w:style>").unwrap()];
+    assert!(!style.contains("w:line="), "{style}");
+    // 9pt less the leading of 5pt.
+    let line = separator(&parts);
+    assert_eq!(room(line), 80, "{line}");
+}
+
+/// A display formula in a footnote has the size of the note's text in Word
+/// too, not that of its mark (D-1994-1).
+#[test]
+fn a_display_in_a_footnote_has_the_size_of_its_text() {
+    let world = world(
+        "doc { font-size: 10pt; }\n",
+        "Text.#footnote[Note $a$.\n\n$ b = c $]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The display is in a variant of the style of the notes' text, whose size
+    // the formulas take, with only lines of its own (D-1993-1).
+    let xml = part(&parts, "word/footnotes.xml");
+    for style in ["FootnoteText", "FootnoteText2"] {
+        let named = format!("<w:pStyle w:val=\"{style}\"/>");
+        assert_eq!(xml.matches(&named).count(), 1, "{xml}");
+    }
+    let runs: Vec<&str> = xml
+        .split("<m:r>")
+        .skip(1)
+        .map(|run| &run[..run.find("</m:r>").unwrap()])
+        .collect();
+    assert_eq!(runs.len(), 4, "{xml}");
+    assert!(runs.iter().all(|run| !run.contains("<w:sz ")), "{xml}");
+    let styles = part(&parts, "word/styles.xml");
+    let style = &styles[styles.find("w:styleId=\"FootnoteText\"").unwrap()..];
+    let style = &style[..style.find("</w:style>").unwrap()];
+    assert!(style.contains("<w:sz w:val=\"16\"/>"), "{style}");
+}
+
+/// Past 3999, where Word's roman numerals go on (`mmmm`), Folio writes
+/// digits, and so does the Word file (#2163).
+#[test]
+fn a_roman_footnote_number_past_3999_is_digits() {
+    let world = world(
+        "footnote { numbering: \"i\"; }\n",
+        "#for i in range(4001) [A.#footnote[B.] ]\n",
+    );
+    let (parts, _) = compile(&world);
+    let document = part(&parts, "word/document.xml");
+    let custom = |id: u32, mark: &str| {
+        document.contains(&format!(
+            r#"<w:footnoteReference w:customMarkFollows="1" w:id="{id}"/><w:t xml:space="preserve">{mark}</w:t>"#
+        ))
+    };
+    assert_eq!(document.matches("w:customMarkFollows").count(), 2);
+    assert!(custom(4000, "4000") && custom(4001, "4001"));
 }

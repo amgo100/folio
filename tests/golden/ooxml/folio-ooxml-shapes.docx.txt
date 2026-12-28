@@ -503,7 +503,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="200" w:lineRule="exact"/>
+                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
                                 <w:jc w:val="center"/>
                               </w:pPr>
                               <w:r>

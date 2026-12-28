@@ -16,7 +16,7 @@ fn host(text: &str) -> Host {
         folio_node::spelling::load_dictionary(name, &aff, &dic).expect("a dictionary");
     }
     let mut host = Host::new(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.7\"\n\
          lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n",
         None,
     )
@@ -75,10 +75,11 @@ fn misspellings_squiggles_and_corrections() {
     let ops =
         folio_node::spelling::correction(found[0].bytes.start, found[0].bytes.end, "received")
             .expect("operations");
-    assert_eq!(ops[0]["op"], "editSource");
+    assert_eq!(ops.as_array().map(Vec::len), Some(1));
+    assert_eq!(ops[0]["op"], "replaceText");
     assert_eq!(ops[0]["range"]["start"], found[0].bytes.start);
-    assert_eq!(ops[1]["op"], "insertText");
-    assert_eq!(ops[1]["text"], "received");
+    assert_eq!(ops[0]["range"]["end"], found[0].bytes.end);
+    assert_eq!(ops[0]["text"], "received");
     assert!(folio_node::spelling::correction(5, 2, "x").is_err());
     // Through the host, only while the file still has the word there.
     let m = &found[0];

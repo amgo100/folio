@@ -17,12 +17,12 @@ ignore = [
     # Folio does not use and which needs rustybuzz too. usvg 0.48 and later
     # shape with harfrust and read fonts with skrifa instead; drop this
     # when a krilla-svg release depends on one of them and leaves
-    # `simple-text` off: #294. (ttf-parser, RUSTSEC-2026-0192, comes in
-    # the same way, but Folio builds its own patched copy of it from
-    # third_party/ (#531), which cargo-deny does not match against the
-    # advisory database; third_party/README.md asks for such advisories to
-    # be checked by hand.)
+    # `simple-text` off: #294. ttf-parser comes in the same way; Folio
+    # builds its own patched copy of it from third_party/ (#531), which only
+    # scripts/third-party-advisories.sh matches against the database (#1827),
+    # so the workspaces' checks warn that this entry matched nothing.
     { id = "RUSTSEC-2026-0206", reason = "rustybuzz, shapes SVG text in krilla-svg's usvg 0.47 (#294)" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser, reads fonts for usvg 0.47, a patched copy in third_party/ (#294)" },
     # D-61-1 = A: hayagriva, which sets citations and bibliographies (SPEC
     # §4.5), needs these whatever its features. Folio reads BibTeX and
     # CSL-JSON, never hayagriva's YAML, and uses only its bundled style

@@ -4,8 +4,9 @@
 use folio::World;
 use folio::complete::{self, ItemKind};
 
-const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en-GB\"\n";
+use super::support::manifest;
+
+const MANIFEST: &str = manifest!("[components]\nexam = {}\n\n", "lang = \"en-GB\"\n");
 
 fn labels(world: &World, text: &str) -> Vec<String> {
     complete::complete(world, "main.fol", text.len())
@@ -83,6 +84,11 @@ fn stylesheet_places_are_read_past_comments_and_blocks() {
     // A comment before an `@variant` block: selectors there.
     let found = offered("$ink: #000;\n// Exam only\n@variant exam {\n  fig");
     assert!(found.contains(&"figure".to_owned()), "{found:?}");
+    // The compound a `:not(..)` leaves out, and the child in one.
+    let found = offered("paragraph:not(fig");
+    assert_eq!(found, ["figure"]);
+    let found = offered("paragraph:not(.a):not(:has(fig");
+    assert_eq!(found, ["figure"]);
     // A comment with a colon in a rule's block: properties still.
     let found = offered("figure {\n  // Note: spacing\n  space-be");
     assert_eq!(found, ["space-before"]);
@@ -98,6 +104,15 @@ fn stylesheet_places_are_read_past_comments_and_blocks() {
     // A render template is code: nothing.
     let found = offered("render figure {\n  box(fi");
     assert!(found.is_empty(), "{found:?}");
+    // A slide layout: what places its areas, and its values.
+    let layout = "slide-layout \"Pair\" {\n  body: area(5%, 5%, 40%, 90%);\n  ";
+    assert_eq!(offered(&format!("{layout}al")), ["align-areas"]);
+    assert_eq!(
+        offered(&format!("{layout}align-areas: ")),
+        ["auto", "start", "center", "end"]
+    );
+    let found = offered(&format!("{layout}body {{\n  align-con"));
+    assert_eq!(found, ["align-content"]);
     // A selector that only starts like `render` is a rule.
     let found = offered("renderer {\n  space-be");
     assert_eq!(found, ["space-before"]);
@@ -114,5 +129,91 @@ fn a_hash_in_a_link_completes_nothing() {
             found.as_ref().is_none_or(|c| c.items.is_empty()),
             "{text}: {found:?}"
         );
+    }
+}
+
+const SWITCHES: &str = "[switches]\naudience = [\"student\", \"teacher\"]\n\
+                        answers = [\"none\", \"appendix\"]\n\n[variants.handout]\ntargets = [\"pdf\"]\n\n\
+                        [variants.key]\ntargets = [\"pdf\"]\naudience = \"teacher\"\n";
+
+/// Variants, switches and their values, wherever a condition names them
+/// (SPEC §6.1): content, scripts, stylesheets and scoped rules.
+#[test]
+fn conditions_complete() {
+    let mut world = World::new(&format!("{MANIFEST}\n{SWITCHES}")).unwrap();
+    let mut found = |path: &str, text: &str, after: &str| {
+        world
+            .set_source(path, &format!("{text}{after}"))
+            .unwrap_or_else(|e| panic!("{e}"));
+        complete::complete(&world, path, text.len())
+            .map(|c| c.items.into_iter().map(|i| i.insert.to_string()).collect())
+            .unwrap_or_default()
+    };
+    let mut content = |text: &str, after: &str| -> Vec<String> { found("main.fol", text, after) };
+    assert_eq!(content("#in-variant(aud", ")[a]"), ["audience: "]);
+    assert_eq!(
+        content("#in-variant(audience: \"", "\")[a]"),
+        ["student", "teacher"]
+    );
+    assert_eq!(
+        content("#except-variant(audience: (\"student\", \"t", "\"))[a]"),
+        ["teacher"]
+    );
+    assert_eq!(content("#in-variant(\"", "\")[a]"), ["handout", "key"]);
+    assert_eq!(content("#in-variant(\"key\", \"h", "\")[a]"), ["handout"]);
+    assert_eq!(
+        content("#if switch.", " == \"none\" [a]"),
+        ["switch.audience", "switch.answers"]
+    );
+    assert_eq!(content("#switch.an", ""), ["switch.answers"]);
+    assert_eq!(
+        content("#if switch.answers == \"", "\" [a]"),
+        ["none", "appendix"]
+    );
+    assert_eq!(content("#if variant == \"k", "\" [a]"), ["key"]);
+    // Not after the string, in text, nor in another string.
+    assert!(content("#in-variant(\"key\"", ")[a]").is_empty());
+    assert!(content("#if variant == \"key\"", " [a]").is_empty());
+    assert!(content("The @variant ", "").is_empty());
+    assert!(
+        content("See @variant-table. #figure(caption: [a], ", ")[b]")
+            .contains(&"placement: ".to_owned())
+    );
+    assert!(content("Flip the switch.", "").is_empty());
+    assert!(content("#let a = \"", "\"").is_empty());
+    assert_eq!(
+        content("#rule @variant[aud", "=teacher] heading { color: red; }"),
+        ["audience="]
+    );
+
+    assert_eq!(
+        content("#rule @variant[audience=\"", "\"] heading { color: red; }"),
+        ["student", "teacher"]
+    );
+
+    let mut sheet = |text: &str| -> Vec<String> { found("s.fsty", text, "") };
+    assert_eq!(sheet("@variant "), ["handout", "key"]);
+    assert_eq!(sheet("@variant["), ["audience=", "answers="]);
+    assert_eq!(sheet("@variant[audience="), ["student", "teacher"]);
+    assert_eq!(sheet("@variant key, [answers=ap"), ["appendix"]);
+    assert!(sheet("heading[level=").is_empty());
+    assert!(sheet("// rules for @variant\nfig").contains(&"figure".to_owned()));
+    assert!(sheet("@variant[audience=teacher] { fig").contains(&"figure".to_owned()));
+}
+
+/// The parts that hold a marker and a trailer (D-2050-1, D-2054-1).
+#[test]
+fn the_parts_of_markers_and_trailers_complete_in_stylesheets() {
+    let mut world = World::new(MANIFEST).unwrap();
+    for (text, expected) in [
+        ("enum-item > mark", "marker"),
+        ("heading > trail", "trailer"),
+        ("heading { trailer-position: be", "below"),
+    ] {
+        world.set_source("main.fsty", text).unwrap();
+        let found: Vec<String> = complete::complete(&world, "main.fsty", text.len())
+            .map(|c| c.items.into_iter().map(|i| i.label.to_string()).collect())
+            .unwrap_or_default();
+        assert!(found.contains(&expected.to_owned()), "{text:?}: {found:?}");
     }
 }

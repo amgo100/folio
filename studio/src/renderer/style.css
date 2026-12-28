@@ -93,7 +93,7 @@ svg.fill { fill: currentColor; stroke: none; }
 .tb.outlined { border-color: var(--studio-border-strong); }
 .tb.primary { background: var(--studio-accent); color: #fff; font-weight: 500; padding: 0 14px; }
 .tb.primary:hover { background: var(--studio-accent-strong); }
-.tb.icon { width: 32px; padding: 0; justify-content: center; color: var(--studio-text-2); }
+.tb.icon { width: 32px; flex: none; padding: 0; justify-content: center; color: var(--studio-text-2); }
 .tb.small { height: 24px; font-size: 12px; padding: 0 6px; }
 
 /* The title bar. */
@@ -118,14 +118,17 @@ svg.fill { fill: currentColor; stroke: none; }
   color: var(--studio-muted); cursor: pointer; }
 .search:hover { background: var(--studio-hover); }
 /* A narrower window keeps every control of the title bar, some by their icon alone (names stay for screen readers). */
-@media (max-width: 1365px) {
+@media (max-width: 1459px) {
   .search { flex: none; width: auto; min-width: 0; }
   .search .search-text, .search kbd { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .brand { max-width: 180px; }
 }
-@media (max-width: 1199px) {
+@media (max-width: 1319px) {
   .titlebar .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .titlebar { gap: 6px; }
+}
+@media (max-width: 1099px) {
+  .brand { min-width: 64px; }
 }
 .search-text { flex: 1; text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -189,7 +192,9 @@ body.comparing #compare-editor { display: block; }
 .semantic { position: absolute; top: 12px; left: 16px; width: max-content; z-index: 3; max-width: calc(100% - 32px);
   display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: var(--studio-surface);
   border: 1px solid var(--studio-border-strong); border-radius: 10px; box-shadow: 0 4px 14px rgb(20 30 50 / 0.1); }
-.drawing-tools { display: inline-flex; gap: 4px; margin-left: 8px; padding-left: 8px; border-left: 1px solid var(--studio-border); }
+/* The drawing tools take a row of their own where the window is narrow. */
+.semantic:has(> .drawing-tools) { flex-wrap: wrap; }
+.drawing-tools { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; padding-left: 8px; border-left: 1px solid var(--studio-border); }
 .drawing-tools button[aria-pressed="true"] { background: var(--studio-accent-soft); font-weight: 600; }
 .page-nav { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 3; display: flex;
   align-items: center; gap: 4px; padding: 3px; background: var(--studio-surface); border: 1px solid var(--studio-border-strong);
@@ -277,10 +282,12 @@ body.no-project .frame { visibility: hidden; }
 .insert-image menu { display: flex; justify-content: flex-end; gap: 0.5em; padding: 0; margin: 0; }
 
 /* Project settings (#160). */
-.settings { width: min(44rem, 92vw); max-height: 85vh; }
+.settings { width: min(52rem, 92vw); max-height: 85vh; }
 .settings h2 { margin-top: 0; font-size: 1.1em; }
-.settings fieldset { margin: 0 0 0.8em; }
-.settings table { border-collapse: collapse; }
+.settings fieldset { margin: 0 0 0.8em; min-width: 0; }
+.settings-table { overflow-x: auto; }
+.settings table { border-collapse: collapse; width: 100%; }
+.settings td input[type=text] { box-sizing: border-box; width: 100%; min-width: 8em; }
 .settings th, .settings td { padding: 2px 6px; text-align: center; }
 .settings th[scope=row] { text-align: start; }
 .settings-field { display: block; margin: 3px 0; }
@@ -355,6 +362,12 @@ dialog menu button[value=ok].danger { background: var(--studio-error); border-co
   border-radius: 4px; padding: 0 4px; }
 .files-item:hover { background: var(--studio-hover); }
 .files-item:focus-visible { box-shadow: inset 0 0 0 2px var(--studio-accent); }
+/* About Folio Studio (#2029). */
+.about { width: min(28rem, 92vw); }
+.about h2 { margin-top: 0; font-size: 1.1em; }
+.about pre { user-select: text; white-space: pre-wrap; }
+.about menu { display: flex; justify-content: flex-end; gap: 0.4em; padding: 0; margin: 0; }
+
 /* The compiler pin notice (#158). */
 .pin { padding: 0 6px; border: 1px solid #bf8700; border-radius: 3px; color: #7d4e00; font-size: 12px; }
 .pin[hidden] { display: none; }

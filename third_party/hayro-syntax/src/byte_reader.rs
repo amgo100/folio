@@ -11,6 +11,9 @@ pub struct Reader<'a> {
     pub offset: usize,
     // Folio: how many arrays and dictionaries the reader is inside.
     depth: u32,
+    // Folio: with `offset`, the bytes the reader has read in all (see
+    // `Reader::scanned`).
+    moved: i64,
 }
 
 impl<'a> Reader<'a> {
@@ -21,6 +24,7 @@ impl<'a> Reader<'a> {
             data,
             offset: 0,
             depth: 0,
+            moved: 0,
         }
     }
 
@@ -31,7 +35,34 @@ impl<'a> Reader<'a> {
             data,
             offset,
             depth: 0,
+            moved: 0_i64.wrapping_sub(offset as i64),
         }
+    }
+
+    /// How many bytes the reader has read in all: again those it was moved
+    /// back over and read again, and not those it was moved over (Folio).
+    pub(crate) fn scanned(&self) -> u64 {
+        u64::try_from((self.offset as i64).wrapping_add(self.moved)).unwrap_or(0)
+    }
+
+    /// Records that `bytes` it is past were not read (Folio).
+    pub(crate) fn pass(&mut self, bytes: usize) {
+        self.moved -= bytes as i64;
+    }
+
+    /// Records that `bytes` were read by something else (Folio).
+    pub(crate) fn search(&mut self, bytes: usize) {
+        self.moved += bytes as i64;
+    }
+
+    /// Goes on from where `other`, a clone of this reader, got to; `moves`
+    /// says whether to its place as well as its count (Folio).
+    pub(crate) fn join(&mut self, other: &Self, moves: bool) {
+        let scanned = (other.offset as i64).wrapping_add(other.moved);
+        if moves {
+            self.offset = other.offset;
+        }
+        self.moved = scanned.wrapping_sub(self.offset as i64);
     }
 
     /// Runs `f` one array or dictionary deeper, or returns `None` when that
@@ -56,12 +87,17 @@ impl<'a> Reader<'a> {
     /// Moves the reader offset to the end of the data.
     #[inline]
     pub fn jump_to_end(&mut self) {
-        self.offset = self.data.len();
+        self.jump(self.data.len());
     }
 
     /// Moves the reader to the specified offset.
     #[inline]
     pub fn jump(&mut self, offset: usize) {
+        // Folio: wrapping, as a file can name any offset.
+        self.moved = self
+            .moved
+            .wrapping_add(self.offset as i64)
+            .wrapping_sub(offset as i64);
         self.offset = offset;
     }
 

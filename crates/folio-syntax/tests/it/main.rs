@@ -3,6 +3,7 @@
 //! (#1029). Run one module with
 //! `cargo test -p folio-syntax --test it <module>::`.
 
+mod broken_reparse;
 mod chains;
 mod fmt;
 mod lines;

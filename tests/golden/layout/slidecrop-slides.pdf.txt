@@ -1,13 +1,13 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 960.00 × 540.00, 3 page(s)
 page 1 960.00 × 540.00, 2 line(s)
-  box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 72.93..282.48
-    box (0.00, 36.00) 864.00 × 252.51 main.fol:1:2 baselines 36.93..246.48
-      box (0.00, 0.00) 864.00 × 252.51 main.fol:3:2 baselines 36.93..246.48
-        box (0.00, 0.00) 864.00 × 252.51 main.fol:4:3 baselines 36.93..246.48
-          box (0.00, 0.00) 864.00 × 52.83 main.fol:4:3 baselines 36.93..36.93 keep penalty 10000
-            text (0.00, 36.93) SourceSerif4-Bold 30.00 w 348.03 24 glyph(s) "Photographs cut to shape"
-          box (0.00, 67.83) 864.00 × 184.68 main.fol:6:4 baselines 178.65..178.65
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 31.08..240.63
+    box (0.00, 0.00) 864.00 × 246.66 main.fol:1:2 baselines 31.08..240.63
+      box (0.00, 0.00) 864.00 × 246.66 main.fol:3:2 baselines 31.08..240.63
+        box (0.00, 0.00) 864.00 × 246.66 main.fol:4:3 baselines 31.08..240.63
+          box (0.00, 0.00) 864.00 × 46.98 main.fol:4:3 baselines 31.08..31.08 keep penalty 10000
+            text (0.00, 31.08) SourceSerif4-Bold 30.00 w 348.03 24 glyph(s) "Photographs cut to shape"
+          box (0.00, 61.98) 864.00 × 184.68 main.fol:6:4 baselines 178.65..178.65
             box (0.00, 5.85) 172.80 × 172.80 main.fol:6:4
               image (0.00, 0.00) 172.80 × 172.80 JPEG 1f4d42dec29fdebf main.fol:6:4
             text (172.80, 178.65) SourceSerif4-Regular 18.00 w 4.19 1 glyph(s) " "

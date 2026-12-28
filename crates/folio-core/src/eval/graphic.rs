@@ -324,6 +324,39 @@ fn fields_of(name: &QualifiedName, args: Args) -> EvalResult<Dict> {
     Ok(fields)
 }
 
+/// How many times its size a point of an image may be from its edge.
+const MAX_SHARE: f64 = 10.0;
+
+/// Checks the `center` and `baseline` of an `image` or `icon` (SPEC §7.1,
+/// D-965-3): shares of its width from the left and of its height from the
+/// top, up to [`MAX_SHARE`] of them outside it.
+pub(super) fn check_image_points(fields: &Dict, span: Span) -> EvalResult<()> {
+    let share = |v: &Value| matches!(v, Value::Ratio(r) if r.get().abs() <= MAX_SHARE);
+    match fields.get("center") {
+        None | Some(Value::None) => {}
+        Some(Value::Array(xy)) if xy.as_slice().len() == 2 && xy.as_slice().iter().all(share) => {}
+        Some(_) => {
+            return Err(EvalError::new(
+                span,
+                "an image's `center` is two shares of it, from its left and from its top, \
+                 within ±1,000%",
+            )
+            .with_hint("write it as `center: (35%, 50%)`")
+            .into());
+        }
+    }
+    match fields.get("baseline") {
+        None | Some(Value::None) => Ok(()),
+        Some(v) if share(v) => Ok(()),
+        Some(_) => Err(EvalError::new(
+            span,
+            "an image's `baseline` is a share of its height, from its top, within ±1,000%",
+        )
+        .with_hint("write it as `baseline: 80%`")
+        .into()),
+    }
+}
+
 /// Checks the points of a primitive's fields: each a pair of numbers,
 /// and as many as its geometry needs.
 /// `unbounded` lifts the bound on coordinates for primitives a generator
@@ -343,17 +376,24 @@ pub(super) fn check(
             bail!(span, "{message}");
         }
     }
+    // A drawing's own centre (SPEC §7.1).
+    if let Some(center) = fields.get("center").filter(|c| **c != Value::None)
+        && let Err(message) = point(center.clone())
+    {
+        bail!(span, "`center`: {message}");
+    }
     // Coordinates within the range lengths have (SPEC §5.1), so that a
     // drawing's geometry stays finite on the page.
     let numbers = points
         .iter()
         .chain(fields.get("at"))
+        .chain(fields.get("center"))
         .flat_map(|p| match p {
             Value::Array(xy) => xy.as_slice().to_vec(),
             _ => Vec::new(),
         })
         .chain(
-            ["radius", "step"]
+            ["radius", "step", "baseline"]
                 .iter()
                 .filter_map(|k| fields.get(k).cloned()),
         )

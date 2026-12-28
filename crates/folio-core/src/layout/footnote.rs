@@ -37,7 +37,9 @@
 //! at the container's leaf, and `run::break_page` lays the container out
 //! again in less room where they do not fit (§3.3); a container that asks
 //! for its notes in its regions (`LayoutCx::notes_in_regions`) has another
-//! set of notes placed against each region's height.
+//! set of notes placed against each region's height, and the rest of a note
+//! goes on in the region after it, with the place where that one starts
+//! (D-2017-1).
 
 use folio_syntax::Span;
 use std::sync::Arc;
@@ -46,16 +48,16 @@ use ecow::EcoVec;
 
 use folio_component::{Abs, Color, FragmentItem, Paint, Path, Point, Shape, SourceRef, Stroke};
 
-use super::flow::{Boundary, Flow, Leaf, Note, Walk};
+use super::flow::{Band, Boundary, Float, Flow, Item, Leaf, Note, Walk};
 use super::master::BaselineGrid;
 use super::page::{PageRequest, Run, State};
 
 /// The space between the body's content and the first note: the separator
 /// rule stands in it.
-pub(super) const SKIP: Abs = Abs::pt(9.0);
+pub const SKIP: Abs = Abs::pt(9.0);
 
 /// How far above the top of the first note the separator rule's middle is.
-const RULE_ABOVE: Abs = Abs::pt(3.0);
+pub const RULE_ABOVE: Abs = Abs::pt(3.0);
 
 /// How thick the separator rule is.
 const RULE: Abs = Abs::pt(0.5);
@@ -114,7 +116,8 @@ pub(super) struct NoteRun<'a> {
     /// band's leaf in the flow, the cells and leaves that lead to the line,
     /// the line, and the anchor's place in it. The notes of a band are in
     /// this order, which is the order of their numbers, whichever part of
-    /// the band reads them (SPEC §7.4).
+    /// the band reads them (SPEC §7.4). Those of a paragraph with floats
+    /// beside it, and of those floats, are in the order of its text.
     key: Option<BandKey>,
     /// Whether it is anchored in a float placed on the page (D-80-4): it is
     /// drawn in the body, and where it cannot start it waits for the next
@@ -176,9 +179,11 @@ impl<'a> NoteSet<'a> {
             if piece.repeat {
                 return;
             }
+            // At the width the page sets it at.
+            let band = band.variant(band.index_of(&piece.band));
             for cell_line in &piece.lines {
                 // Through the bands of grids nested in the cells.
-                let mut band: &'a super::flow::Band = band;
+                let mut band: &'a Band = band;
                 let mut found = None;
                 for (n, &(cell, item)) in cell_line.path.iter().enumerate() {
                     let Some(leaf) = band.cells.get(cell).and_then(|c| c.flow.items.get(item))
@@ -283,8 +288,32 @@ impl<'a> NoteSet<'a> {
                 && (at < range.end || at == range.start)
                 && !(body.is_main() && anchor.note.margin.is_some())
             {
-                self.push(&anchor.note, State::START, Some(k));
+                // Among the notes of the floats beside it, in the order of
+                // the text (D-1778-1).
+                if body.flow.items[leaf.item].wraps.is_empty() {
+                    self.push(&anchor.note, State::START, Some(k));
+                } else {
+                    self.insert(&anchor.note, k, (leaf.item, Vec::new(), 0, at));
+                }
             }
+        }
+    }
+
+    /// Adds the notes of a `wrap` float placed beside the paragraph that is
+    /// leaf `item` of the flow and starts at leaf `k` of the body's run,
+    /// whose anchor is at `at` in its text: before the notes of the lines
+    /// after the anchor, which are read later (D-1778-1).
+    pub(super) fn beside(
+        &mut self,
+        notes: &'a EcoVec<Arc<Note>>,
+        k: usize,
+        item: usize,
+        at: usize,
+    ) {
+        let from = self.runs.len();
+        self.float(notes, k);
+        for run in &mut self.runs[from..] {
+            run.key = Some((item, Vec::new(), 0, at));
         }
     }
 
@@ -363,7 +392,7 @@ impl<'a> NoteSet<'a> {
     /// A note of the page from `from`, anchored in leaf `anchor` of the
     /// body's run, with its leaves read and their heights.
     fn run(&self, note: &'a Arc<Note>, from: State, anchor: Option<usize>) -> NoteRun<'a> {
-        let mut run = Run::new(self.page, &note.flow, from.clone(), false);
+        let mut run = Run::of_note(self.page, note, from.clone());
         run.note_grid = self.grid();
         let mut n = 0;
         while run.get(n).is_some() {
@@ -666,6 +695,46 @@ fn all_notes<'a>(leaf: &'a Leaf, out: &mut Vec<&'a Arc<Note>>) {
     }
 }
 
+/// The notes anchored in leaf `item` of `flow`, in its grid at every width
+/// and in the floats beside it and before it, or for the flow's length in the
+/// floats after its last leaf, in a fixed order: how a place in a container's
+/// child flow names a note.
+pub(super) fn item_notes(flow: &Flow, item: usize) -> Vec<&Arc<Note>> {
+    fn floats<'a>(floats: impl Iterator<Item = &'a Arc<Float>>, out: &mut Vec<&'a Arc<Note>>) {
+        out.extend(floats.flat_map(|float| float.notes.iter()));
+    }
+    fn band<'a>(of: &'a Band, out: &mut Vec<&'a Arc<Note>>) {
+        for inner in of.cells.iter().flat_map(|cell| &cell.flow.items) {
+            add(inner, out);
+        }
+        for other in &of.others {
+            band(other, out);
+        }
+    }
+    fn add<'a>(item: &'a Item, out: &mut Vec<&'a Arc<Note>>) {
+        match &item.leaf {
+            Leaf::Paragraph(info) => out.extend(info.notes.iter().map(|a| &a.note)),
+            Leaf::Box(object) => out.extend(object.notes.iter()),
+            Leaf::Band(of) => band(of, out),
+            Leaf::Container(container) => {
+                for inner in &container.flow.items {
+                    add(inner, out);
+                }
+                floats(container.flow.floats.iter(), out);
+            }
+            Leaf::Empty => {}
+        }
+        floats(item.floats.iter(), out);
+        floats(item.wraps.iter().map(|wrap| &wrap.float), out);
+    }
+    let mut out = Vec::new();
+    match flow.items.get(item) {
+        Some(item) => add(item, &mut out),
+        None => floats(flow.floats.iter(), &mut out),
+    }
+    out
+}
+
 /// The space between the end of one note and the start of the next on a
 /// page, besides the padding and borders that each note's height counts:
 /// the spaces of their blocks, collapsed, and the leading around them.
@@ -682,6 +751,11 @@ pub(super) fn is_separator(item: &FragmentItem, width: Abs) -> bool {
     *item == separator(Abs::zero(), width, false).1
 }
 
+/// How long the separator rule is above the notes of a body `width` wide.
+pub fn rule_length(width: Abs) -> Abs {
+    width / 3.0
+}
+
 /// The separator rule above the notes whose top is at `top`, for a body
 /// `width` wide: a third of it, from its start, which is its right edge
 /// when the notes' language runs right to left (`rtl`).
@@ -689,10 +763,10 @@ pub(super) fn separator(top: Abs, width: Abs, rtl: bool) -> (Point, FragmentItem
     let y = top + SKIP - RULE_ABOVE;
     let mut path = Path::new();
     path.move_to(Point::new(Abs::zero(), Abs::zero()));
-    path.line_to(Point::new(width / 3.0, Abs::zero()));
+    path.line_to(Point::new(rule_length(width), Abs::zero()));
     let stroke = Stroke::solid(Paint::Solid(Color::BLACK), RULE);
     let x = if rtl {
-        width - width / 3.0
+        width - rule_length(width)
     } else {
         Abs::zero()
     };

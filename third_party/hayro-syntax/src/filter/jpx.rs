@@ -31,8 +31,7 @@ pub(crate) fn too_large(data: &[u8], params: &ImageDecodeParams) -> bool {
 
 // Folio: see `too_large`.
 fn image_too_large(image: &hayro_jpeg2000::Image<'_>) -> bool {
-    let channels =
-        u64::from(image.color_space().num_channels()) + u64::from(image.has_alpha());
+    let channels = u64::from(image.color_space().num_channels()) + u64::from(image.has_alpha());
     u64::from(image.width())
         .saturating_mul(u64::from(image.height()))
         .saturating_mul(channels.max(4))

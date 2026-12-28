@@ -13,7 +13,7 @@ const skip = missing() ?? false;
 if (skip) console.log(`# skipped: ${skip}`);
 
 let studio;
-before(async () => { if (!skip) studio = await launch("lesson"); });
+before(async () => { if (!skip) studio = await launch("lesson", { autosave: false }); });
 after(async () => { await studio?.close(); });
 
 const CONTROL = '#uncover("2-")[The horizontal component';

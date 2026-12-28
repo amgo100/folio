@@ -3,7 +3,9 @@
 //! one page unless `rule-breakable: true` or they fit on none.
 
 use folio::layout::{PageCache, Regions};
-use folio::{Abs, Diagnostic, Fragment, FragmentItem, Page, Pages, Point, Target, Text, World};
+use folio::{Abs, Fragment, FragmentItem, Page, Pages, Point, Target, World};
+
+use super::support::{self, diagnostics, pages, text};
 
 /// A5 with 15mm margins: a body of 118mm by 180mm.
 // Figures stay where they are written, as blocks of the flow (SPEC §7.5).
@@ -23,31 +25,9 @@ fn world(style: &str, text: &str) -> World {
     world
 }
 
-fn pages(world: &World) -> Pages {
-    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-fn text(world: &World) -> Text {
-    folio::text(world, Target::Pdf, None).unwrap().unwrap()
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
-}
-
 /// A paragraph of `n` words.
 fn prose(n: usize) -> String {
-    let words = ["force", "energy", "momentum", "field", "charge", "wave"];
-    let mut out = String::from("Text");
-    for i in 0..n {
-        out.push(' ');
-        out.push_str(words[i % words.len()]);
-    }
-    out.push('.');
-    out
+    support::prose("Text", n)
 }
 
 /// Where the shapes of a fragment and its descendants are on the page,
@@ -375,13 +355,14 @@ fn a_full_page_box_with_padding_and_a_border_fits_the_body() {
         ),
     ];
     // The heights of the answer spaces' content boxes, by case: the body
-    // less the box's padding and border, and less the outer box's.
+    // less the box's padding and border, and less the outer box's and the
+    // 11pt above and below the box that it holds.
     let body = Abs::mm(180.0);
     let heights = [
         None,
         Some(body - Abs::pt(14.0)),
         None,
-        Some(body - Abs::pt(28.0)),
+        Some(body - Abs::pt(28.0 + 22.0)),
     ];
     for ((style, text), height) in cases.into_iter().zip(heights) {
         let world = world(style, &format!("Before.\n\n{text}\nAfter.\n"));
@@ -487,6 +468,15 @@ fn an_answer_stands_on_the_papers_ruled_lines() {
         assert!(*line < rule.y && rule.y - *line < Abs::pt(6.0), "{lines:?}");
         assert!(close(rule.y - *line, rules[0].0.y - answer[0]), "{lines:?}");
     }
+}
+
+/// A key's lines are scaled as its paper's are (D-1336-1).
+#[test]
+fn an_answer_stands_on_the_papers_scaled_lines() {
+    let text = "Question.\n\n#figure(class: \"answer\")[Text.]\n\nAfter.\n";
+    let (paper, key) = paper_and_key("figure.answer { space-scale: 50%; }\n", text);
+    assert_same_rules(&paper, &key);
+    assert_eq!(page_shapes(&key.pages[0]).len(), 2);
 }
 
 #[test]
@@ -1299,6 +1289,31 @@ fn a_column_set_in_an_answer_stands_on_its_lines() {
             rules.iter().any(|r| close(*r - *line, gap)),
             "{line:?} {rules:?} {lines:?}"
         );
+    }
+}
+
+#[test]
+fn a_short_column_set_keeps_its_columns_with_an_answer() {
+    // The lines of an answer over a space are counted in the set's columns,
+    // so `column-min-lines` leaves the set in them, in an answer or around
+    // one (SPEC §13.2, D-1344-1).
+    let inside = format!(
+        "Question.\n\n#figure(class: \"answer\")[#section(class: \"two\")[{}]]\n\nAfter.\n",
+        prose(40)
+    );
+    let around = format!(
+        "#section(class: \"two\")[Question.\n\n#figure(class: \"answer\")[{}]\n\nAfter.]\n",
+        prose(18)
+    );
+    let style = |rules: &str| {
+        format!(
+            ".two {{ columns: 2; column-gap: 6mm; {rules} }}\n\
+             figure.answer {{ rule-lines: 10; rule-spacing: 8mm; }}\n"
+        )
+    };
+    for text in [inside, around] {
+        let of = |rules: &str| pages(&world(&format!("{ANSWER}{}{KEY}", style(rules)), &text));
+        assert_eq!(of("").hashes, of("column-min-lines: 40;").hashes);
     }
 }
 

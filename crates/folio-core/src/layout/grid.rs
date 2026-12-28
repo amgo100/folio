@@ -183,13 +183,18 @@ pub fn size_tracks(
         }
     }
     let used: f64 = sizes.iter().map(|s| s.to_pt()).sum();
-    let over = used - width.to_pt();
-    let overflow = if over > 0.1 {
+    (sizes, overflow(Abs::pt(used), width))
+}
+
+/// How far `columns` wide columns pass a grid's `width`, or zero within
+/// 0.1pt of it.
+pub(super) fn overflow(columns: Abs, width: Abs) -> Abs {
+    let over = columns.to_pt() - width.to_pt();
+    if over > 0.1 {
         Abs::pt(over)
     } else {
         Abs::zero()
-    };
-    (sizes, overflow)
+    }
 }
 
 /// A grid laid out in a width: where its cells stand and how wide its
@@ -200,6 +205,16 @@ pub struct GridLayout {
     pub location: Location,
     /// The grid's element.
     pub span: Span,
+    /// The width of the grid's content box, which its tracks were sized in
+    /// and may leave part of.
+    pub width: Abs,
+    /// How much further right the grid's content box starts than the flow
+    /// of the body puts it: in a region narrower than its body, such as a
+    /// column of a column set, where the blocks around the grid are placed
+    /// again (D-1955-1); zero elsewhere.
+    pub dx: Abs,
+    /// Whether it is set in such a region.
+    pub narrowed: bool,
     /// The width of each column.
     pub columns: EcoVec<Abs>,
     /// Where each column starts, from the left of the grid's content box.
@@ -475,7 +490,7 @@ impl Measurer<'_> {
             x += *c;
         }
         let header_rows = match grid.table {
-            Some(TableRole::Grid { header_rows }) => header_rows,
+            Some(TableRole::Grid { header_rows, .. }) => header_rows,
             _ => 0,
         };
         let row_tracks = value("row-tracks")
@@ -487,6 +502,9 @@ impl Measurer<'_> {
         let mut layout = GridLayout {
             location: grid.location,
             span: grid.span,
+            width,
+            dx: Abs::zero(),
+            narrowed: false,
             columns: columns.into_iter().collect(),
             offsets,
             places: places.into_iter().collect(),

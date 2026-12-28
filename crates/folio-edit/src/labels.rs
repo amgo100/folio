@@ -119,7 +119,7 @@ impl Transaction<'_> {
                 ));
             }
         }
-        self.edit_checked(edits)
+        self.edit_checked(edits).map(|_| ())
     }
 }
 
