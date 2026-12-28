@@ -520,7 +520,7 @@ fn out_of_range(
                 "a line height must be positive, whatever the size of the font".into()
             })
         }
-        "widows" | "orphans" => match computed {
+        "widows" | "orphans" | "break-min-lines" => match computed {
             Value::Int(n) if *n < 0 => Some(eco_format!(
                 "`{name}` counts lines and must not be negative"
             )),

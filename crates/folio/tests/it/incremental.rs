@@ -424,6 +424,7 @@ fn a_style_edit_lays_the_flow_out_as_a_fresh_cache_does() {
         "figure.wrap { placement: wrap; }\n",
         "figure.wrap { placement: wrap; }\ndoc { wrap-clear: none; }\n",
         "doc { widows: 3; orphans: 3; }\n",
+        "section { break-min-lines: 4; }\n",
         "heading { keep-with-next: false; space-before: 20pt; }\n",
     ] {
         world

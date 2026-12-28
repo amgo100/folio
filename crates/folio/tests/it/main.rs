@@ -20,6 +20,7 @@ mod baseline_grid;
 mod border_color;
 mod box_insets;
 mod break_cost;
+mod break_min_lines;
 mod bundled;
 mod caret;
 mod caret_bodies;

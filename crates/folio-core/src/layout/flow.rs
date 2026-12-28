@@ -28,7 +28,9 @@
 //! **Costs.** A break between the lines of a paragraph that leaves fewer
 //! than `orphans` lines on the page or fewer than `widows` on the next
 //! costs [`WIDOW`]; a break directly after a block with `keep-with-next`,
-//! or inside one with `keep-together`, costs [`KEEP`]; inside a block with
+//! or inside one with `keep-together`, costs [`KEEP`]; one that leaves
+//! fewer lines of a block than its `break-min-lines` on either side costs
+//! [`WIDOW`] for each side; inside a block with
 //! `breakable: false`, [`UNBREAKABLE`]; inside one with `keep-on-spread`,
 //! [`KEEP`] where the page is the last of its spread; inside one with
 //! `break-cost`, that number, up to [`MOST_SOFT`] in all; before the line that
@@ -54,6 +56,7 @@ mod boundary;
 mod boxes;
 mod breaks;
 mod builder;
+mod fewest;
 mod fill;
 mod floats;
 mod heights;

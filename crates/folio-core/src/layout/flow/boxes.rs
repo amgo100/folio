@@ -58,9 +58,9 @@ pub(super) fn emptied(areas: &SlideAreas, block: &TextBlock) -> bool {
 
 /// Whether a block of `style` draws no box and keeps nothing together: what
 /// it holds would be set the same without it. A `break-cost` does not count,
-/// as a cost is no reason to place the block's content elsewhere: a container
-/// still looks through the block, and a slide's areas still take its blocks
-/// one by one (SPEC §7.1).
+/// nor does `break-min-lines`, as what a break costs is no reason to place the
+/// block's content elsewhere: a container still looks through the block, and a
+/// slide's areas still take its blocks one by one (SPEC §7.1).
 pub(crate) fn draws_no_box(style: &ComputedStyle, props: &Properties, span: Span) -> bool {
     let boxed = BlockBox::of(style, props, span, Abs::zero(), Abs::zero());
     let sides = |s: &Sides<Abs>| {
@@ -255,6 +255,7 @@ pub(super) fn plain_box(span: Span, x: Abs, width: Abs) -> BlockBox {
         keep_together: false,
         keep_on_spread: false,
         break_cost: Scalar::new(0.0),
+        break_min_lines: 0,
         breakable: true,
         break_before: BreakBefore::Auto,
         min_height: Abs::zero(),

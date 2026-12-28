@@ -9,6 +9,7 @@ use folio_component::{Abs, Location};
 use super::WIDOW;
 use super::band::Band;
 use super::boundary::{Boundary, Constraint, Part, Walk};
+use super::fewest::Fewest;
 use super::floats::{Float, FloatPlace, Wrapped};
 use super::notes::Beside;
 use super::objects::BlockObject;
@@ -110,6 +111,9 @@ pub(in crate::layout) struct Item {
     /// another number of blank leaves for it, and a page that starts in
     /// that flow finds its place by it ([`Flow::leaf_in`](super::Flow::leaf_in), #854).
     pub blank: Option<usize>,
+    /// How much of such a leaf's height is the padding and borders of blocks
+    /// of the content that start with it, which are none of its lines.
+    pub blank_top: Abs,
     /// Where it lies over the lines of the innermost block around it whose
     /// content does (`display: overlay`, SPEC §6.3).
     pub over: Option<Over>,
@@ -117,6 +121,9 @@ pub(in crate::layout) struct Item {
     /// template follows it (SPEC §5.3, D-1939-1): the band's last line
     /// keeps with that line.
     pub closed: bool,
+    /// For a paragraph or a band, the blocks it is in whose
+    /// `break-min-lines` a break inside it may go against (SPEC §7.1).
+    pub fewest: EcoVec<Fewest>,
 }
 
 /// Whether the two are equal: at once where they share their elements, as
@@ -138,11 +145,14 @@ impl Item {
             beside,
             clears,
             blank,
+            blank_top,
             over,
             closed,
+            fewest,
         } = self;
         *clears == other.clears
             && *blank == other.blank
+            && *blank_top == other.blank_top
             && *over == other.over
             && *closed == other.closed
             && *leaf == other.leaf
@@ -152,6 +162,7 @@ impl Item {
             && shared(floats, &other.floats)
             && shared(wraps, &other.wraps)
             && shared(beside, &other.beside)
+            && shared(fewest, &other.fewest)
     }
 
     /// Has the `wrap` floats anchored before it stand beside it (SPEC
@@ -250,6 +261,9 @@ impl Item {
         out.soft += self.inside.soft;
         out.constraints
             .extend(self.inside.constraints.iter().copied());
+        for fewest in &self.fewest {
+            fewest.between(lines, line, &mut out);
+        }
         out
     }
 }
