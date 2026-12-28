@@ -20,7 +20,7 @@ use super::selector::{
     Asked, AttrTest, Compound, Needs, NodeName, NodeView, Position, Pseudo, Selector, Specificity,
     Subject,
 };
-use super::slide_footer::{self, Piece, SlideFooter};
+use super::slide_footer::SlideFooter;
 use super::template::{Compile, TEMPLATE_PARTS, Template};
 use super::value::{Declared, TokenDef, Tokens, Values, ValuesCx, check_property, coerce, compute};
 use crate::component::{ComponentHost, ComponentText, Kind, Reason, Undeclared};
@@ -2862,29 +2862,35 @@ impl<'a> Compiler<'a> {
         let mut groups = content.map(|c| c.groups()).into_iter().flatten();
         let first = groups.next().unwrap_or_default();
         // `content: none` alone is no footer.
-        let (text, number) = match first.as_slice() {
-            [ast::Expr::None(_)] => (None, None),
+        let content = match first.as_slice() {
+            [ast::Expr::None(_)] => None,
             _ => {
                 for expr in groups.flatten() {
                     self.not_in_footer(expr.span());
                 }
-                slide_footer::split(self.footer_pieces(values, &first))
+                let items = self.footer_content(values, &first);
+                (!items.is_empty()).then_some(Declared::List(items))
             }
         };
         SlideFooter {
             declarations,
-            text,
-            number,
+            content,
         }
     }
 
-    /// The pieces of a slide master's footer that `content` holds.
-    fn footer_pieces(&self, values: &Values<'_>, content: &[ast::Expr<'_>]) -> Vec<Piece> {
-        let mut out = Vec::new();
+    /// What a slide master's footer shows of its `content`, the slide's
+    /// number as `page-number()`.
+    fn footer_content(&self, values: &Values<'_>, content: &[ast::Expr<'_>]) -> EcoVec<Declared> {
+        let mut out = EcoVec::new();
+        let number = Declared::Call(
+            Name::new("page-number").expect("an identifier"),
+            EcoVec::new(),
+        );
+        let is_text = |item: &Declared| matches!(item, Declared::Value(eval::Value::Str(_)));
         for &expr in content {
             let call = match expr {
-                ast::Expr::Str(text) => {
-                    out.push(Piece::Text(text.get()));
+                ast::Expr::Str(_) => {
+                    out.extend(values.single(expr));
                     continue;
                 }
                 ast::Expr::FuncCall(call) => match call.callee() {
@@ -2894,9 +2900,9 @@ impl<'a> Compiler<'a> {
                 _ => EcoString::new(),
             };
             match call.as_str() {
-                "slide-number" | "page-number" if out.contains(&Piece::Number) => {
+                "slide-number" | "page-number" if out.contains(&number) => {
                     // The words that went with it go with it.
-                    while matches!(out.last(), Some(Piece::Text(_))) {
+                    while out.last().is_some_and(is_text) {
                         out.pop();
                     }
                     self.warn_not_yet(
@@ -2905,11 +2911,10 @@ impl<'a> Compiler<'a> {
                          second one, and the text between the two, are left out of it",
                     );
                 }
-                "slide-number" | "page-number" => out.push(Piece::Number),
-                "page-count" | "section-number" | "section-count" => {
-                    out.extend(values.single(expr).map(Piece::Count));
+                "slide-number" | "page-number" => out.push(number.clone()),
+                "page-count" | "section-number" | "section-count" | "field" => {
+                    out.extend(values.single(expr));
                 }
-                "field" => out.extend(values.single(expr).map(Piece::Field)),
                 _ => self.not_in_footer(expr.span()),
             }
         }

@@ -179,9 +179,63 @@ fn text_ends_above_the_footer() {
             })
             .fold(0.0, f64::max)
     }
-    let pages = folio::deck_pages(&world(&style, &text), Target::Pdf, None);
-    let foot = lowest(&pages.unwrap().unwrap().pages[0].fragment, 0.0);
-    assert!(foot > 250.0 && foot < 277.5, "{foot}");
+    let foot = |style: &str| {
+        let pages = folio::deck_pages(&world(style, &text), Target::Pdf, None);
+        lowest(&pages.unwrap().unwrap().pages[0].fragment, 0.0)
+    };
+    let shown = foot(&style);
+    assert!(shown > 250.0 && shown < 277.5, "{shown}");
+    // One that prints nothing takes no room.
+    let none = style.replace("slide-number();", "slide-number(); content: none;");
+    let bare = style.replace(
+        "footer { content: field(doc.title) \" \u{b7} \" slide-number(); }",
+        "",
+    );
+    assert!(bare != style && none != style);
+    assert_eq!(foot(&none), foot(&bare));
+}
+
+/// A text too long for its room breaks into lines clear of the number, on
+/// the slide.
+#[test]
+fn a_long_footer_stays_clear_of_the_number() {
+    let text = TEXT.replace("[Waves]", &format!("[{}]", "Waves and sound ".repeat(8)));
+    let world = world(
+        &holding("field(doc.title) \" - Slide \" slide-number()"),
+        &text,
+    );
+    let pages = folio::deck_pages(&world, Target::Pdf, None)
+        .unwrap()
+        .unwrap();
+    let parts: Vec<[f64; 4]> = (pages.pages[1].furniture.iter())
+        .map(|part| {
+            let (at, size) = (part.at, part.fragment.size);
+            [at.x, at.x + size.width, at.y, at.y + size.height].map(|v| v.to_pt())
+        })
+        .collect();
+    let [text, number] = parts.as_slice() else {
+        panic!("{parts:?}");
+    };
+    assert!(
+        text[1] < number[0] && text[0] > 400.0 - number[0],
+        "{parts:?}"
+    );
+    assert!((text[0] + text[1] - 400.0).abs() < 20.0, "{parts:?}");
+    assert!(text[3] - text[2] > 24.0 && text[3] <= 300.0, "{parts:?}");
+}
+
+/// A field the slide lacks leaves no separator behind, as in PowerPoint.
+#[test]
+fn a_missing_field_leaves_no_separator() {
+    for content in [
+        "field(doc.title) \" \u{b7} \" field(slide.unit) \" \u{b7} \" slide-number()",
+        "field(slide.unit) \" \u{b7} \" slide-number() \" \u{b7} \" field(doc.title)",
+    ] {
+        let world = world(&holding(content), TEXT);
+        let shown = pages(&world, Target::Pdf);
+        assert_eq!(texts(&shown, 1), ["Waves", "2"], "{content}");
+        assert_eq!(placeholders(&world), ["Waves", "2"], "{content}");
+    }
 }
 
 /// The slide's fields and the deck's sections in a footer are each slide's,

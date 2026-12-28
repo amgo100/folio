@@ -1,10 +1,11 @@
 //! The `footer` of a slide master on the pages of its slides (SPEC §11.3,
 //! D-2227-2): `footer { content: field(doc.title) " · " slide-number(); }`,
-//! compiled into what stands at the centre and at the end of its line, as
-//! PowerPoint's footer and slide-number placeholders do.
+//! and what it prints on a slide divided into what stands at the centre and
+//! at the end of its line, as in PowerPoint's footer and slide-number
+//! placeholders.
 
 use ecow::{EcoString, EcoVec};
-use folio_component::{Abs, Name, Point, Rect, Size};
+use folio_component::{Abs, Point, Rect, Size};
 
 use super::Decl;
 use super::value::Declared;
@@ -16,10 +17,8 @@ use crate::eval::Value;
 pub(crate) struct SlideFooter {
     /// Its text and paragraph properties.
     pub(crate) declarations: EcoVec<Decl>,
-    /// Its text, centred: its `content` without the slide's number.
-    pub(crate) text: Option<Declared>,
-    /// The slide's number with the words beside it, at the end.
-    pub(crate) number: Option<Declared>,
+    /// What it prints: `None` for nothing (`content: none`).
+    pub(crate) content: Option<Declared>,
 }
 
 /// The font size of a footer that sets none, in points, as the PowerPoint
@@ -40,18 +39,16 @@ pub(crate) fn footer_box(size: Size) -> Rect {
     )
 }
 
-/// A piece of a footer's `content`.
+/// A piece of what a footer prints on a slide.
 #[derive(Debug, Clone, Eq, PartialEq)]
-pub(super) enum Piece {
-    /// Text the stylesheet writes.
+pub(crate) enum Piece {
+    /// Text the stylesheet writes, or a count, which goes with the words
+    /// beside it.
     Text(EcoString),
-    /// A count that goes with the words beside it: `page-count()`,
-    /// `section-number()`, `section-count()`.
-    Count(Declared),
     /// A field of the document or of the slide.
-    Field(Declared),
+    Field(EcoString),
     /// The slide's number.
-    Number,
+    Number(EcoString),
 }
 
 /// The characters that set the slide's number off from the other text
@@ -106,17 +103,18 @@ fn trim_start(pieces: &mut Vec<Piece>) {
     }
 }
 
-/// The text of a footer and its number with the words beside it, back to the
+/// The text of a footer that prints `pieces`, a field the slide lacks not
+/// among them, and its number with the words beside it, back to the
 /// nearest separator or field on each side, as the PowerPoint writer divides
 /// them between its two placeholders (`folio_ooxml`'s `FooterSplit`; the
 /// test `slide_footer::pdf_and_powerpoint_divide_a_footer_alike` compares
 /// the two).
-pub(super) fn split(mut pieces: Vec<Piece>) -> (Option<Declared>, Option<Declared>) {
-    let Some(at) = pieces.iter().position(|p| *p == Piece::Number) else {
-        return (content(pieces), None);
+pub(crate) fn split(mut pieces: Vec<Piece>) -> (EcoString, EcoString) {
+    let Some(at) = (pieces.iter()).position(|p| matches!(p, Piece::Number(_))) else {
+        return (joined(&pieces), EcoString::new());
     };
     let mut after = pieces.split_off(at + 1);
-    pieces.pop();
+    let own = pieces.pop();
     let mut before = pieces;
     let mut found = None;
     // The words before the number, from the last to the first.
@@ -132,8 +130,7 @@ pub(super) fn split(mut pieces: Vec<Piece>) -> (Option<Declared>, Option<Declare
                 }
                 None => number.push(Piece::Text(text)),
             },
-            Piece::Count(_) => number.push(piece),
-            Piece::Field(_) | Piece::Number => {
+            Piece::Field(_) | Piece::Number(_) => {
                 before.push(piece);
                 break;
             }
@@ -141,7 +138,7 @@ pub(super) fn split(mut pieces: Vec<Piece>) -> (Option<Declared>, Option<Declare
     }
     number.reverse();
     trim_start(&mut number);
-    number.push(Piece::Number);
+    number.extend(own);
     let mut words = Vec::new();
     while !after.is_empty() {
         match after.remove(0) {
@@ -154,8 +151,7 @@ pub(super) fn split(mut pieces: Vec<Piece>) -> (Option<Declared>, Option<Declare
                 }
                 None => words.push(Piece::Text(text)),
             },
-            piece @ Piece::Count(_) => words.push(piece),
-            piece @ (Piece::Field(_) | Piece::Number) => {
+            piece @ (Piece::Field(_) | Piece::Number(_)) => {
                 after.insert(0, piece);
                 break;
             }
@@ -172,26 +168,15 @@ pub(super) fn split(mut pieces: Vec<Piece>) -> (Option<Declared>, Option<Declare
         }));
     }
     before.extend(after);
-    (content(before), content(number))
+    (joined(&before), joined(&number))
 }
 
-/// The `content` that prints `pieces`; `None` for none.
-fn content(pieces: Vec<Piece>) -> Option<Declared> {
-    let mut items: EcoVec<Declared> = (pieces.into_iter())
-        .filter(|piece| !matches!(piece, Piece::Text(text) if text.is_empty()))
-        .map(|piece| match piece {
-            Piece::Text(text) => Declared::Value(Value::Str(text)),
-            Piece::Count(value) | Piece::Field(value) => value,
-            Piece::Number => Declared::Call(
-                Name::new("page-number").expect("an identifier"),
-                EcoVec::new(),
-            ),
-        })
-        .collect();
-    match items.len() {
-        0 | 1 => items.pop(),
-        _ => Some(Declared::List(items)),
-    }
+/// The text of `pieces`.
+fn joined(pieces: &[Piece]) -> EcoString {
+    let text = |piece: &'_ Piece| match piece {
+        Piece::Text(text) | Piece::Field(text) | Piece::Number(text) => text.clone(),
+    };
+    pieces.iter().map(text).collect()
 }
 
 /// The font size of a footer that sets none.

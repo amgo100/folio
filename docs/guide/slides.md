@@ -200,14 +200,15 @@ presentation and in PowerPoint:
 
 ```fsty
 slide-master "Lesson" {
+  …
   footer {
     content: field(doc.title) " · " slide-number();
-    font-size: 11pt;
   }
 }
 ```
 
-The text stands in the middle and the slide's number at the right. The footer
+The text stands in the middle, on more lines where it is long, and the
+slide's number at the right. The footer
 prints text, `field(doc.title)` and other fields of the document or the slide,
 `slide-number()`, `page-count()`, `section-number()` and `section-count()`.
 Its size, colour and other text properties apply in the PDF and in a live

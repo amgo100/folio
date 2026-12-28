@@ -974,11 +974,18 @@ impl<'a> Walker<'a> {
         )]);
         decls.extend(footer.declarations.iter().cloned());
         let style = self.compute(Some(&text), &EcoVec::new(), &decls);
-        parts.footer = [None, footer.text.as_ref(), footer.number.as_ref()]
+        // Both print all of the `content`, which each page divides between
+        // them (`Furnisher::slide_footer`).
+        let none = Declared::Value(Value::None);
+        let shown = footer.content.as_ref().unwrap_or(&none);
+        parts.footer = [(&none, "start"), (shown, "center"), (shown, "end")]
             .into_iter()
-            .map(|content| {
-                let content = content.cloned().unwrap_or(Declared::Value(Value::None));
-                let decls = EcoVec::from([decl(builtin_id!("content"), content)]);
+            .map(|(content, align)| {
+                let align = Declared::Keyword(Name::new(align).expect("an identifier"));
+                let decls = EcoVec::from([
+                    decl(builtin_id!("content"), content.clone()),
+                    decl(builtin_id!("align"), align),
+                ]);
                 self.compute(Some(&style), &EcoVec::new(), &decls)
             })
             .collect();
@@ -4375,8 +4382,9 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
     );
     // Above the footer, where the master shows one (D-2227-2).
     let footed = |m: Option<usize>| {
-        let has = |i: usize| sheet.masters[i].placeholder("footer").is_some();
-        m.is_some_and(has) || deck.is_some_and(has)
+        let own = m.and_then(|i| sheet.masters[i].prints_footer());
+        let of_deck = || deck.and_then(|i| sheet.masters[i].prints_footer());
+        own.or_else(of_deck).unwrap_or(false)
     };
     let masters: Vec<Option<usize>> = if sheet.masters.is_empty() {
         vec![None]

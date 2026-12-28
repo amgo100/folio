@@ -134,6 +134,18 @@ impl SlideMaster {
         }
     }
 
+    /// Whether its `footer` prints something, which `content: none` does
+    /// not: `None` where it has no footer.
+    pub(crate) fn prints_footer(&self) -> Option<bool> {
+        use folio_syntax::ast::{Expr, PlaceholderRule};
+        let footer = self.placeholder("footer")?;
+        let rule = footer.rule.cast::<PlaceholderRule<'_>>()?;
+        let content = (rule.declarations())
+            .rfind(|d| d.namespace().is_none() && d.property().get() == "content");
+        let first = content.and_then(|content| content.groups().into_iter().next());
+        Some(first.is_some_and(|first| !matches!(first.as_slice(), [Expr::None(_)])))
+    }
+
     /// Its placeholder of a name, if it has one.
     pub fn placeholder(&self, name: &str) -> Option<&Placeholder> {
         self.placeholders
