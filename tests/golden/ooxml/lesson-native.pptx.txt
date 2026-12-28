@@ -44429,12 +44429,7 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr>
-              <a:xfrm>
-                <a:off x="518160" y="1582268"/>
-                <a:ext cx="11155680" cy="4772812"/>
-              </a:xfrm>
-            </p:spPr>
+            <p:spPr/>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -44542,12 +44537,7 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr>
-              <a:xfrm>
-                <a:off x="518160" y="1582268"/>
-                <a:ext cx="11155680" cy="4772812"/>
-              </a:xfrm>
-            </p:spPr>
+            <p:spPr/>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -44623,7 +44613,7 @@
             </p:nvGrpSpPr>
             <p:grpSpPr>
               <a:xfrm>
-                <a:off x="609600" y="3030474"/>
+                <a:off x="609600" y="2484374"/>
                 <a:ext cx="2609339" cy="1835961"/>
                 <a:chOff x="0" y="0"/>
                 <a:chExt cx="2609339" cy="1835961"/>
@@ -46300,7 +46290,7 @@
             </p:nvGrpSpPr>
             <p:grpSpPr>
               <a:xfrm>
-                <a:off x="609600" y="3030474"/>
+                <a:off x="609600" y="2484374"/>
                 <a:ext cx="2609339" cy="1835961"/>
                 <a:chOff x="0" y="0"/>
                 <a:chExt cx="2609339" cy="1835961"/>
@@ -48100,12 +48090,7 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr>
-              <a:xfrm>
-                <a:off x="518160" y="1582268"/>
-                <a:ext cx="11155680" cy="4772812"/>
-              </a:xfrm>
-            </p:spPr>
+            <p:spPr/>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -48213,12 +48198,7 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr>
-              <a:xfrm>
-                <a:off x="518160" y="1582268"/>
-                <a:ext cx="11155680" cy="4772812"/>
-              </a:xfrm>
-            </p:spPr>
+            <p:spPr/>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -48294,7 +48274,7 @@
             </p:nvGrpSpPr>
             <p:grpSpPr>
               <a:xfrm>
-                <a:off x="609600" y="3030474"/>
+                <a:off x="609600" y="2484374"/>
                 <a:ext cx="2609339" cy="1835961"/>
                 <a:chOff x="0" y="0"/>
                 <a:chExt cx="2609339" cy="1835961"/>
@@ -49971,7 +49951,7 @@
             </p:nvGrpSpPr>
             <p:grpSpPr>
               <a:xfrm>
-                <a:off x="609600" y="3030474"/>
+                <a:off x="609600" y="2484374"/>
                 <a:ext cx="2609339" cy="1835961"/>
                 <a:chOff x="0" y="0"/>
                 <a:chExt cx="2609339" cy="1835961"/>
@@ -51759,12 +51739,7 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr>
-              <a:xfrm>
-                <a:off x="518160" y="1582268"/>
-                <a:ext cx="11155680" cy="4772812"/>
-              </a:xfrm>
-            </p:spPr>
+            <p:spPr/>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -51872,12 +51847,7 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr>
-              <a:xfrm>
-                <a:off x="518160" y="1582268"/>
-                <a:ext cx="11155680" cy="4772812"/>
-              </a:xfrm>
-            </p:spPr>
+            <p:spPr/>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -51953,7 +51923,7 @@
             </p:nvGrpSpPr>
             <p:grpSpPr>
               <a:xfrm>
-                <a:off x="609600" y="3030474"/>
+                <a:off x="609600" y="2484374"/>
                 <a:ext cx="2609339" cy="1835961"/>
                 <a:chOff x="0" y="0"/>
                 <a:chExt cx="2609339" cy="1835961"/>
@@ -53630,7 +53600,7 @@
             </p:nvGrpSpPr>
             <p:grpSpPr>
               <a:xfrm>
-                <a:off x="609600" y="3030474"/>
+                <a:off x="609600" y="2484374"/>
                 <a:ext cx="2609339" cy="1835961"/>
                 <a:chOff x="0" y="0"/>
                 <a:chExt cx="2609339" cy="1835961"/>

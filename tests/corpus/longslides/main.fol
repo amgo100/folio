@@ -39,7 +39,7 @@
 
   So the gaps between the pictures of the ball grow evenly, each longer than the one before by the same length.
 
-  That length gives the acceleration.
+  That length gives the acceleration, once it is divided by the square of the time between two pictures.
 
   #slider("time", label: [Time], min: 0, max: 60, step: 1, value: 30, unit: "ms")
 

@@ -446,6 +446,58 @@ fn a_grid_shows_the_defaults_and_samples_as_small_multiples() {
     }
 }
 
+/// How far below the line before it `Plain` stands, on each page of a
+/// deck of one slide that holds `made` between two lines, and how far the
+/// line after it is below that.
+fn gaps(made: &str) -> Vec<(f64, f64)> {
+    let w = world(
+        "",
+        &format!("#slide[\n  Before\n\n  {made}\n\n  After\n]\n"),
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let pages = folio::deck_pages(&w, Target::Pdf, None).unwrap().unwrap();
+    (0..pages.pages.len())
+        .map(|page| {
+            let at = |word| super::support::baseline_on(&pages, page, word);
+            (at("Plain") - at("Before"), at("After") - at("Plain"))
+        })
+        .collect()
+}
+
+/// A line that a region with samples, or an animation, shows stands where a
+/// region without samples puts it, with no empty line above it (#2027).
+#[test]
+fn a_line_of_a_region_stands_under_the_text_before_it() {
+    let plain = gaps("#live(() => [Plain])");
+    assert_eq!(plain.len(), 1);
+    assert_eq!(
+        gaps("#live(samples: ((:),), () => [Plain])"),
+        [plain[0], plain[0]]
+    );
+    assert_eq!(gaps("#animate(from: 0s, to: 1s, t => [Plain])"), plain);
+}
+
+/// Each rendering is laid out by its own content: one of two paragraphs at
+/// a sample beside one line at the defaults, and the other way round.
+#[test]
+fn the_renderings_of_a_region_differ_in_shape() {
+    for (first, second) in [("Plain", "Plain\n\nLast"), ("Plain\n\nLast", "Plain")] {
+        let w = world(
+            "",
+            &format!(
+                "#slide[\n  #toggle(\"t\", label: [T])\n\n  \
+                 #live(samples: ((t: true),), (t) => [#if t [{second}] else [{first}]])\n]\n"
+            ),
+        );
+        assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+        let pages = folio::deck_pages(&w, Target::Pdf, None).unwrap().unwrap();
+        let line = |page, word| super::support::baseline_on(&pages, page, word);
+        assert_eq!(line(0, "Plain"), line(1, "Plain"));
+        let last = usize::from(second.contains("Last"));
+        assert!(line(last, "Last") > line(last, "Plain") + 1.0);
+    }
+}
+
 #[test]
 fn every_multiple_names_every_input_the_samples_set() {
     let w = world(
