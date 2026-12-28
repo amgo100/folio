@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use folio_component::Abs;
 use folio_ooxml::deck::{
-    Bullet, DeckRun, DeckSlide, Frame, Layout, Master, PlaceholderKind, TextBody, TextStyle,
+    BULLET, Bullet, DeckRun, DeckSlide, Frame, Layout, Master, PlaceholderKind, TextBody, TextStyle,
 };
 
 use super::lines::{EXACT_DROP, SINGLE, percent_share};
@@ -331,6 +331,56 @@ pub(super) fn title_lines(
             }),
         }
     }
+}
+
+/// The bullets of most list items of each level in the body `texts` of a
+/// master's slides, where they are not [`BULLET`], taken off the items that
+/// have them: the others say theirs. `on_template` the levels' bullets are
+/// the template's, and no item says another.
+pub(super) fn common_bullets(
+    mut texts: Vec<&mut TextBody>,
+    on_template: bool,
+) -> Vec<Option<String>> {
+    let mut counts: BTreeMap<(usize, Option<String>), usize> = BTreeMap::new();
+    let items = |text: &&mut TextBody| -> Vec<(usize, Option<String>)> {
+        let own = text.paragraphs.iter();
+        let own = own
+            .filter(|p| p.bullet == Bullet::Inherit && !(p.runs.is_empty() && p.math.is_empty()));
+        own.map(|p| (usize::from(p.level), p.marker.sign.clone()))
+            .collect()
+    };
+    for item in texts.iter().flat_map(items) {
+        *counts.entry(item).or_default() += 1;
+    }
+    let mut most: BTreeMap<usize, (usize, Option<String>)> = BTreeMap::new();
+    if !on_template {
+        for ((level, sign), count) in counts {
+            let own = most.entry(level).or_default();
+            // Of two as common, the first in order.
+            if count > own.0 {
+                *own = (count, sign);
+            }
+        }
+    }
+    let levels = most.keys().max().map_or(0, |level| level + 1);
+    let mut out: Vec<Option<String>> = vec![None; levels];
+    for (level, (_, sign)) in most {
+        out[level] = sign;
+    }
+    for paragraph in texts.iter_mut().flat_map(|text| &mut text.paragraphs) {
+        if paragraph.bullet != Bullet::Inherit {
+            continue;
+        }
+        let of_master = out.get(usize::from(paragraph.level)).cloned().flatten();
+        let own = paragraph.marker.sign.take();
+        if own != of_master && !on_template {
+            paragraph.marker.sign = own.or_else(|| Some(BULLET.to_owned()));
+        }
+    }
+    if out.iter().all(Option::is_none) {
+        out.clear();
+    }
+    out
 }
 
 /// The space above most paragraphs of the body text on the slides of the

@@ -445,7 +445,7 @@
           <a:spcPts val="1000"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
-        <a:buChar char="•"/>
+        <a:buChar char="–"/>
         <a:defRPr b="0" i="0" sz="2000">
           <a:solidFill>
             <a:srgbClr val="000000"/>

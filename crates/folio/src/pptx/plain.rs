@@ -64,6 +64,7 @@ use layouts::Layouts;
 
 mod arrange;
 mod layouts;
+mod tables;
 
 /// The smallest scale `slide-overflow: auto` shrinks text to before it splits
 /// the slide: smaller text is hard to read, and a person would start another.
@@ -147,6 +148,7 @@ type Key = (Location, usize);
 #[derive(Clone)]
 enum Object {
     Shape(Shape, Align),
+    Table(Box<tables::Sized>),
     Callout(Callout),
     /// Shapes that keep their places by each other, each with its element,
     /// and the box around them.
@@ -218,6 +220,8 @@ struct Measures {
     line_sets: HashMap<Location, LineSet>,
     /// The leading of its lines, in EMU.
     leadings: HashMap<Location, i64>,
+    /// How wide the text in the cells of tables is.
+    words: tables::Words,
 }
 
 /// The slide being written.
@@ -460,15 +464,18 @@ fn measure<'a>(
     let mut wanted: HashSet<Location> = HashSet::new();
     let mut natives: HashSet<Location> = HashSet::new();
     let mut texts: HashSet<Location> = HashSet::new();
+    let mut cells: HashSet<Location> = HashSet::new();
     // The steps that change a drawing, with what they place.
     let mut changing: Vec<(usize, u32, HashSet<Location>)> = Vec::new();
     for (source, _) in sources {
         cx.slide.step = None;
         cx.slide.changed = changed(cx, of, *source);
-        let (own, drawn, measured) = placed_by(cx, of, *source);
+        let placed = placed_by(cx, of, *source);
+        let own = placed.boxes;
         wanted.extend(own.iter().copied());
-        natives.extend(drawn);
-        texts.extend(measured);
+        natives.extend(placed.drawn);
+        texts.extend(placed.texts);
+        cells.extend(placed.cells);
         let last = source.slide.last_step();
         if last < 2 {
             continue;
@@ -519,6 +526,12 @@ fn measure<'a>(
     {
         out.line_sets = line_sets_of(cx, (lines, text), of.scale, of.template.is_some());
     }
+    if !cells.is_empty()
+        && let Some(lines) = folio_core::layout::lines(db, pass).as_ref()
+        && let Some(text) = folio_core::text::text(db, pass).as_ref()
+    {
+        out.words = tables::words(cx, &cells, (lines, text));
+    }
     for at in natives {
         if let Some(drawing) = folio_core::layout::placed_drawing(db, pass, at) {
             out.drawings.insert((at, 0), drawing.clone());
@@ -553,56 +566,62 @@ fn measure<'a>(
     out
 }
 
-/// The elements whose boxes a slide's step needs, the drawings among them
-/// that are written as shapes, and those that place the text of grids'
-/// cells.
-fn placed_by<'a>(
-    cx: &mut Cx<'a>,
-    of: &Of<'a, '_>,
-    source: Source<'_>,
-) -> (HashSet<Location>, HashSet<Location>, HashSet<Location>) {
-    #[derive(Default)]
-    struct Wanted {
-        boxes: HashSet<Location>,
-        drawn: HashSet<Location>,
-        texts: HashSet<Location>,
-    }
-    impl Wanted {
-        fn add(&mut self, items: &[Item]) {
-            for item in items {
-                match item {
-                    Item::Text(..) | Item::Callout(_) => {}
-                    Item::Free(free, _) => self.free(free),
-                    Item::Grid(grid, held) => {
-                        self.boxes.insert(*grid);
-                        for free in held {
-                            self.free(free);
-                            self.texts.extend(free.measured());
-                        }
+/// What a step of a slide needs of Folio's layout.
+#[derive(Default)]
+struct Wanted {
+    /// The elements whose boxes it needs.
+    boxes: HashSet<Location>,
+    /// The drawings among them that are written as shapes.
+    drawn: HashSet<Location>,
+    /// Those that place the text of the cells of grids written as shapes.
+    texts: HashSet<Location>,
+    /// The blocks of the text in the cells of tables.
+    cells: HashSet<Location>,
+}
+
+impl Wanted {
+    fn add(&mut self, items: &[Item]) {
+        for item in items {
+            match item {
+                Item::Text(..) | Item::Callout(_) => {}
+                Item::Free(free, _) => self.free(free),
+                Item::Grid(grid, held) => {
+                    self.boxes.insert(*grid);
+                    for free in held {
+                        self.free(free);
+                        self.texts.extend(free.measured());
                     }
-                    Item::Row(columns) => {
-                        for (cells, items) in columns {
-                            self.boxes.extend(cells.iter().copied());
-                            self.add(items);
-                        }
+                }
+                Item::Row(columns) => {
+                    for (cells, items) in columns {
+                        self.boxes.extend(cells.iter().copied());
+                        self.add(items);
                     }
                 }
             }
         }
+    }
 
-        fn free(&mut self, free: &Free) {
-            self.boxes.extend(free.placed_at());
-            if matches!(free.kind, FreeKind::Native(_)) {
-                self.drawn.insert(free.location);
-            }
+    fn free(&mut self, free: &Free) {
+        self.boxes.extend(free.placed_at());
+        if let FreeKind::Table(_, cells) = &free.kind {
+            let owners = cells.places.iter().flat_map(|place| &place.owners);
+            self.cells.extend(owners.copied());
+        }
+        if matches!(free.kind, FreeKind::Native(_)) {
+            self.drawn.insert(free.location);
         }
     }
+}
+
+/// What a slide's step needs of layout.
+fn placed_by<'a>(cx: &mut Cx<'a>, of: &Of<'a, '_>, source: Source<'_>) -> Wanted {
     let mut wanted = Wanted::default();
     let raw = walk(cx, of, source);
     for region in raw.regions.iter().map(|r| &r.items).chain([&raw.foot]) {
         wanted.add(region);
     }
-    (wanted.boxes, wanted.drawn, wanted.texts)
+    wanted
 }
 
 impl<'a, 'b> Of<'a, 'b> {
@@ -1035,10 +1054,22 @@ impl<'a> Maker<'_, 'a, '_> {
                 }
                 Item::Free(free, align) => {
                     let at = free.location;
+                    let owners = match &free.kind {
+                        FreeKind::Table(_, cells) => tables::owners(cells),
+                        _ => Vec::new(),
+                    };
                     for shape in self.sized(cx, free, step) {
                         let key = out.key(at);
                         nodes.push(Node::Object(key));
-                        out.objects.insert(key, Object::Shape(shape, align));
+                        let object = match shape {
+                            Shape::Table { .. } => {
+                                let mut table = tables::Sized::new(cx, shape, align, at);
+                                table.measure(cx, &owners, &self.measures.words);
+                                Object::Table(Box::new(table))
+                            }
+                            shape => Object::Shape(shape, align),
+                        };
+                        out.objects.insert(key, object);
                     }
                 }
                 Item::Grid(at, held) => {
@@ -1421,7 +1452,7 @@ impl<'a> Maker<'_, 'a, '_> {
                 .filter_map(|(key, n)| {
                     let slot = first(key)?;
                     let object = full.objects.get(key)?;
-                    let table = matches!(object, Object::Shape(Shape::Table { .. }, _));
+                    let table = matches!(object, Object::Table(_));
                     Some((arrange::object_frame(object, slot), *n, table))
                 })
                 .collect()
@@ -1605,7 +1636,9 @@ impl<'a> Maker<'_, 'a, '_> {
                         }
                         continue;
                     }
-                    slide.shapes.push(arrange::shape(object, frame, slot.level));
+                    slide
+                        .shapes
+                        .push(arrange::shape(object, sized, frame, slot.level));
                     placed.shapes.push(Some(key.0));
                 }
             }
@@ -2164,6 +2197,11 @@ impl<'a> Cx<'a> {
         {
             let fills = self.lone_boxes(block);
             let (mut table, cells) = self.table(block, *header_rows, fonts);
+            for cell in table.rows.iter_mut().flat_map(|(_, cells)| cells) {
+                if let TableCell::Cell { body, .. } = cell {
+                    under_items(body);
+                }
+            }
             if table.header {
                 self.plain_header(&mut table);
             }
@@ -2492,6 +2530,7 @@ impl<'a> Cx<'a> {
             if let Some(first) = text.paragraphs.first_mut() {
                 first.own_space = None;
             }
+            under_items(&mut text);
             let callout = Callout {
                 at: block.location,
                 name: callout_name(block),
@@ -2508,6 +2547,35 @@ impl<'a> Cx<'a> {
             .extend(others.into_iter().map(|item| (at, item)));
         true
     }
+}
+
+/// Sets the later paragraphs of list items in a text box or a table's cell
+/// under the text of their items, which no master's level does there.
+fn under_items(body: &mut TextBody) {
+    // Where the text of the last item of each level starts.
+    let mut starts: HashMap<u8, i64> = HashMap::new();
+    for paragraph in &mut body.paragraphs {
+        let level = paragraph.level.min(8);
+        match (paragraph.bullet, paragraph.hang) {
+            (Bullet::None, Some((start, _))) => {
+                starts.insert(level, start);
+            }
+            (Bullet::None, None) if paragraph.level_hang.is_some() => {
+                let start = starts.get(&level).copied();
+                paragraph.hang = Some((start.unwrap_or_else(|| list_indent(level)), 0));
+            }
+            (Bullet::None, None) => {}
+            _ => {
+                starts.insert(level, list_indent(level));
+            }
+        }
+    }
+}
+
+/// How far in the text of a list's `level` starts in a text box or a table's
+/// cell.
+fn list_indent(level: u8) -> i64 {
+    i64::from(level) * 457_200 + 342_900
 }
 
 /// A line spacing to 5%, as PowerPoint's own styles have it, where it is not

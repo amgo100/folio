@@ -134,6 +134,9 @@ pub struct Master {
     pub line_percent: Option<u32>,
     /// The distance between the lines of its titles, likewise.
     pub title_line_percent: Option<u32>,
+    /// The bullets of its body text's levels, from the first, where they are
+    /// not [`BULLET`] ([`MarkerLook::sign`]).
+    pub bullets: Vec<Option<String>>,
     /// Which placeholders its copies of the layouts have higher than the
     /// layouts say.
     pub raises: Vec<Raise>,
@@ -224,6 +227,7 @@ impl Default for Master {
             raises: Vec::new(),
             line_percent: None,
             title_line_percent: None,
+            bullets: Vec::new(),
         }
     }
 }
@@ -332,7 +336,14 @@ pub struct MarkerLook {
     pub size: Option<u32>,
     /// Its font (`a:buFont`).
     pub font: Option<FontRef>,
+    /// The character of a list item's bullet (`a:buChar`), where it is not
+    /// its level's on the master ([`Master::bullets`]), or in a text box
+    /// not [`BULLET`].
+    pub sign: Option<String>,
 }
+
+/// The bullet of a list whose items say no other.
+pub const BULLET: &str = "\u{2022}";
 
 impl MarkerLook {
     /// Writes its colour, unless a `hidden` one stands in its place, and
@@ -2129,7 +2140,8 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
             w.start("a:pPr", &attrs);
             hide(w);
             paragraph.marker.write(w, paragraph.hidden, Some("Arial"));
-            w.empty("a:buChar", &[("char", "\u{2022}")]);
+            let sign = paragraph.marker.sign.as_deref().unwrap_or(BULLET);
+            w.empty("a:buChar", &[("char", sign)]);
             write_tabs(w, paragraph);
             w.end("a:pPr");
         }
@@ -2137,6 +2149,9 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
             w.start("a:pPr", &attrs);
             hide(w);
             paragraph.marker.write(w, paragraph.hidden, None);
+            if let Some(sign) = &paragraph.marker.sign {
+                w.empty("a:buChar", &[("char", sign)]);
+            }
             write_tabs(w, paragraph);
             w.end("a:pPr");
         }
@@ -2226,12 +2241,12 @@ const LEVELS: u8 = 9;
 /// the master's text styles: every level, as PowerPoint writes them, so
 /// that a paragraph at any level takes its size and colour from the
 /// master rather than PowerPoint's defaults. `lists` is the first level
-/// that has bullets, where any has.
+/// that has bullets, where any has, and `signs` the levels' own ones.
 fn write_levels(
     w: &mut XmlWriter,
     style: &TextStyle,
     (lines, space): (Option<u32>, Option<u32>),
-    lists: Option<u8>,
+    (lists, signs): (Option<u8>, &[Option<String>]),
     align: Option<Align>,
 ) {
     let align = align.unwrap_or(Align::Start).attr();
@@ -2260,7 +2275,9 @@ fn write_levels(
         }
         if bullets {
             w.empty("a:buFont", &[("typeface", "Arial")]);
-            w.empty("a:buChar", &[("char", "\u{2022}")]);
+            let own = signs.get(usize::from(level - 1));
+            let sign = own.and_then(|own| own.as_deref()).unwrap_or(BULLET);
+            w.empty("a:buChar", &[("char", sign)]);
         } else {
             w.empty("a:buNone", &[]);
         }
@@ -2852,7 +2869,7 @@ impl Deck {
             &mut w,
             &base_style(&master.title, FontRef::Major),
             (master.title_line_percent, None),
-            None,
+            (None, &[]),
             master.title_align,
         );
         w.end("p:titleStyle");
@@ -2861,7 +2878,7 @@ impl Deck {
             &mut w,
             &base_style(&master.body, FontRef::Minor),
             (master.line_percent, master.space_before),
-            Some(if self.editable { 2 } else { 1 }),
+            (Some(if self.editable { 2 } else { 1 }), &master.bullets),
             None,
         );
         w.end("p:bodyStyle");
@@ -2870,7 +2887,7 @@ impl Deck {
             size: Some(1800),
             ..base_style(&TextStyle::default(), FontRef::Minor)
         };
-        write_levels(&mut w, &other, (None, None), None, None);
+        write_levels(&mut w, &other, (None, None), (None, &[]), None);
         w.end("p:otherStyle");
         w.end("p:txStyles");
         w.end("p:sldMaster");
@@ -2996,7 +3013,7 @@ impl Deck {
             size: Some(1200),
             ..base_style(&TextStyle::default(), FontRef::Minor)
         };
-        write_levels(&mut w, &notes, (None, None), None, None);
+        write_levels(&mut w, &notes, (None, None), (None, &[]), None);
         w.end("p:notesStyle");
         w.end("p:notesMaster");
         w.finish()
@@ -3878,7 +3895,7 @@ impl Deck {
                     w,
                     &base_style(&cx.master.body, FontRef::Minor),
                     (None, None),
-                    Some(1),
+                    (Some(1), &[]),
                     None,
                 );
                 w.end("a:lstStyle");

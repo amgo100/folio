@@ -6,7 +6,7 @@ use ecow::EcoString;
 use folio_component::{Abs, ExportBlock, Location, Mapping, Value};
 use folio_core::text::{CollectedParagraph, SpaceKind, TableRole, TextBlock, TextFlow};
 use folio_ooxml::deck::{
-    Bullet, DeckRun, MarkerLook, Paragraph, Table, TableCell, TextBody, TextStyle,
+    BULLET, Bullet, DeckRun, MarkerLook, Paragraph, Table, TableCell, TextBody, TextStyle,
 };
 use folio_ooxml::theme::Rgb;
 use folio_syntax::Span;
@@ -700,7 +700,7 @@ impl<'a> Cx<'a> {
     fn starts_item(&mut self, block: &TextBlock, depth: u8) {
         let bullet = match block.element.name.as_str() {
             "enum-item" => self.number(block),
-            "list-item" => Bullet::Inherit,
+            "list-item" => self.bullet(block),
             _ => Bullet::None,
         };
         // The marker leaves the text where PowerPoint sets one itself.
@@ -741,7 +741,8 @@ impl<'a> Cx<'a> {
         let before = free.len();
         let mut runs = self.runs(paragraph, base, fonts, strip.as_deref(), free);
         let first = runs.first().map(|run| run.style.over(base));
-        let look = self.item_look(paragraph, strip.as_deref(), first.as_ref(), fonts);
+        let mut look = self.item_look(paragraph, strip.as_deref(), first.as_ref(), fonts);
+        look.sign = sign_of(bullet, strip.as_deref());
         self.opens(block, paragraph, &free[before..]);
         let math = std::mem::take(&mut self.walk.inline_math);
         // The margin notes anchored in it, each a shape of its
@@ -883,6 +884,8 @@ impl<'a> Cx<'a> {
         let size = match self.on_template {
             // Its master's levels are its own.
             true => run_style(self.props, &block.style).size,
+            // The text of a box on an easy-to-edit slide says its size.
+            false if self.is_plain() => size.or(Some(1_800)),
             false => size,
         };
         size.map(|size| folio_ooxml::deck::level_hang(level, size))
@@ -1106,14 +1109,12 @@ impl<'a> Cx<'a> {
                         self.piece(owner.span, owner.location, &run.text);
                     }
                     self.piece(Span::detached(), Location::DETACHED, "");
-                    let (bullet, level) = match self.walk.pending.take() {
-                        Some((bullet, level, _)) => (bullet, level),
-                        None => (Bullet::None, depth.saturating_sub(1)),
-                    };
+                    let (bullet, level, marker) = self.waiting(depth);
                     let paragraph = Paragraph {
                         runs,
                         level,
                         bullet,
+                        marker,
                         ..Paragraph::new(Vec::new())
                     };
                     self.push(body, paragraph, owner.location);
@@ -1233,15 +1234,13 @@ impl<'a> Cx<'a> {
                                 let paragraph = &self.collected.paragraphs[*index];
                                 let runs = self.runs(paragraph, base, fonts, None, free);
                                 let math = std::mem::take(&mut self.walk.inline_math);
-                                let (bullet, level) = match self.walk.pending.take() {
-                                    Some((bullet, level, _)) => (bullet, level),
-                                    None => (Bullet::None, depth.saturating_sub(1)),
-                                };
+                                let (bullet, level, marker) = self.waiting(depth);
                                 if !runs.is_empty() || !math.is_empty() || bullet != Bullet::None {
                                     let paragraph = Paragraph {
                                         runs,
                                         level,
                                         bullet,
+                                        marker,
                                         math,
                                         ..Paragraph::new(Vec::new())
                                     };
@@ -1404,7 +1403,31 @@ impl<'a> Cx<'a> {
         self.gathered.owners.take().unwrap_or_default()
     }
 
-    /// The number of an enum item: its marker's number, where it is one.
+    /// The marker of the list item that waits for its first paragraph, and
+    /// the level of the paragraph.
+    fn waiting(&mut self, depth: u8) -> (Bullet, u8, MarkerLook) {
+        match self.walk.pending.take() {
+            Some((bullet, level, marker)) => {
+                let look = MarkerLook {
+                    sign: sign_of(bullet, marker.as_deref()),
+                    ..MarkerLook::default()
+                };
+                (bullet, level, look)
+            }
+            None => (Bullet::None, depth.saturating_sub(1), MarkerLook::default()),
+        }
+    }
+
+    /// The bullet of a list item: PowerPoint's, which is one character; none
+    /// where the item has no marker, or one of more, which stays in the text.
+    fn bullet(&self, block: &TextBlock) -> Bullet {
+        let marker = self.doc.resolution.marker(block.location);
+        match marker.map(|m| m.text.trim().chars().count()) {
+            Some(1) => Bullet::Inherit,
+            _ => Bullet::None,
+        }
+    }
+
     /// The bullet of an enum item: PowerPoint's arabic numbers where the
     /// item's marker is one (`3.`), else none, and the marker stays in the
     /// text (`(a)`, `iv.`, `1.2.`), as Folio numbers it.
@@ -1426,6 +1449,13 @@ impl<'a> Cx<'a> {
             })
             .unwrap_or(Bullet::None)
     }
+}
+
+/// The character of a list item's bullet, whose marker is `text`, where it is
+/// not PowerPoint's usual one.
+fn sign_of(bullet: Bullet, text: Option<&str>) -> Option<String> {
+    let text = text.filter(|_| bullet == Bullet::Inherit)?.trim();
+    (!text.is_empty() && text != BULLET).then(|| text.to_owned())
 }
 
 /// Whether a block is a list item, whose text has a marker.
