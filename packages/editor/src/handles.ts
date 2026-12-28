@@ -621,9 +621,9 @@ export function gripRect(r: Rect): Rect {
 }
 
 /**
- * The overlay without the grips that would stand on text or on their own
- * element: that of an inline formula stands on the word before it, and as the
- * formula has a box for each piece a line may break at, the grip of `b` in
+ * The overlay without the grips of formulas that would stand on text or on
+ * their own element: that of an inline one stands on the word before it, and as it
+ * has a box for each piece a line may break at, the grip of `b` in
  * `a + b` stands on its plus. Each would take the presses made there.
  */
 function gripsBeside(overlay: Overlay, page: number, map: CaretMap): Overlay {
@@ -635,7 +635,7 @@ function gripsBeside(overlay: Overlay, page: number, map: CaretMap): Overlay {
   return { marks: overlay.marks.filter((m) => {
     if (m.kind !== "handle" || m.handle !== "drag") return true;
     const grip = gripRect(m.rect);
-    return !own.some((r) => covers(grip, m, r)) && !lines.some((l) => overlap(grip, l));
+    return !own.some((r) => covers(grip, m, r)) && !(m.element === "math" && lines.some((l) => overlap(grip, l)));
   }) };
 }
 

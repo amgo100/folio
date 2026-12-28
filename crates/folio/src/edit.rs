@@ -29,7 +29,7 @@
 //! unmodified buffer reloads and a modified one is a conflict that keeps
 //! its text, in the buffer and in the world.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display};
 use std::ops::Range;
 use std::time::Duration;
@@ -170,6 +170,9 @@ impl From<WorldError> for EditorError {
 #[derive(Debug, Default, Clone)]
 pub struct Editor {
     buffers: BTreeMap<EcoString, Buffer>,
+    /// The buffers whose file the store is known to have held: only such a
+    /// file that is not there was removed, and another is new.
+    stored: BTreeSet<EcoString>,
 }
 
 impl Editor {
@@ -197,6 +200,7 @@ impl Editor {
 
     /// Closes a buffer, with its history. Returns whether one was open.
     pub fn close(&mut self, path: &str) -> bool {
+        self.stored.remove(path);
         self.buffers.remove(path).is_some()
     }
 
@@ -373,6 +377,7 @@ impl Editor {
             return Err(EditorError::Diverged(path.into()));
         }
         buffer.saved();
+        self.stored.insert(path.into());
         Ok(())
     }
 
@@ -386,9 +391,10 @@ impl Editor {
     /// A buffer is written only where the store still holds the text the
     /// buffer last read or wrote there, or the one it is to write, so an
     /// autosave never replaces a change made outside, even one the store has
-    /// not told of yet, nor writes a file again that was removed. Such a
+    /// not told of yet, nor writes a file again that was removed: such a
     /// buffer fails with [`EditorError::Conflict`] and waits for a
-    /// [`Self::save`] the user asks for or a reload.
+    /// [`Self::save`] the user asks for or a reload. A source that the store
+    /// is not known to have held is new, and is written.
     pub fn autosave(
         &mut self,
         store: &mut dyn SourceStore,
@@ -414,7 +420,7 @@ impl Editor {
 
     /// Whether the store's file at `path` is as the buffer there knows it: an
     /// [`EditorError::Conflict`] where it was changed or removed.
-    fn unchanged_in(&self, store: &mut dyn SourceStore, path: &str) -> Result<(), EditorError> {
+    fn unchanged_in(&mut self, store: &mut dyn SourceStore, path: &str) -> Result<(), EditorError> {
         let buffer = self
             .buffer(path)
             .ok_or_else(|| EditorError::NotOpen(path.into()))?;
@@ -422,9 +428,13 @@ impl Editor {
             .read(path)
             .map_err(|e| EditorError::Store(e.to_string().into()))?;
         let same = match bytes {
-            None => buffer.on_disk().is_none(),
-            Some(bytes) => source_text(bytes)
-                .is_some_and(|text| buffer.on_disk() == Some(&text) || text == buffer.text()),
+            None => !self.stored.contains(path),
+            Some(bytes) => {
+                let same = source_text(bytes)
+                    .is_some_and(|text| buffer.on_disk() == Some(&text) || text == buffer.text());
+                self.stored.insert(path.into());
+                same
+            }
         };
         if same {
             Ok(())
@@ -519,8 +529,9 @@ impl Editor {
         let mut buffers = Vec::new();
         for (path, buffer, change) in decided {
             if let StoreChange::Removed = change {
-                self.buffers.remove(&path);
+                self.close(&path);
             } else {
+                self.stored.insert(path.clone());
                 self.buffers.insert(path.clone(), buffer);
             }
             buffers.push((path.to_string(), change));

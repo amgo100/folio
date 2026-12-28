@@ -119,6 +119,7 @@ export class ViewModes {
     // Slides: the navigator's slide sorter and the step cards under the slide.
     document.body.classList.toggle("view-slides", view === "slides");
     if (view === "slides") this.host.frame.select("navigator", "slides");
+    else this.host.frame.release("navigator");
     // Only a build the variant declares is laid out.
     const targets = panels.builds.targets(panels.build.variant);
     const target = view === "slides" && targets.includes("live") ? "live"

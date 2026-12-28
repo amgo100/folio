@@ -1092,6 +1092,7 @@ fn text_on_an_empty_line_is_a_paragraph() {
         ("One\n\n\n", 5, "b", "One\n\nb\n"),
         ("One\n\n\n\nTwo\n", 5, "b", "One\n\nb\n\nTwo\n"),
         ("One\n\n  \n\nTwo\n", 7, "- b", "One\n\n  \\- b\n\nTwo\n"),
+        ("One\n\n\n\nTwo\n", 5, " \tb", "One\n\nb\n\nTwo\n"),
         ("= One\n\n\n", 7, "b", "= One\n\nb\n"),
         ("- a\n\n\n\n- b\n", 5, "=", "- a\n\n\\=\n\n- b\n"),
         (

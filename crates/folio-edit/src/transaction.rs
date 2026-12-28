@@ -139,6 +139,8 @@ impl<'a> Transaction<'a> {
     /// markup: where [`split_block`](Self::split_block) at a paragraph's end
     /// leaves the caret. Whether it is one there, with all else as it was.
     fn insert_paragraph(&mut self, at: usize, escaped: &str) -> Result<bool, EditError> {
+        // Blanks at the start of a line show nothing, and would join the break.
+        let escaped = escaped.trim_start_matches([' ', '\t']);
         if escaped.trim().is_empty() {
             return Ok(false);
         }

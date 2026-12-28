@@ -801,6 +801,12 @@ assert.equal(session.text(source), original);
       }
       assert.equal(session.text(source), expected);
       assert.equal(session.focus.offset, expected.indexOf("ab c") + 4);
+      // Pasted there, text may begin with a space too.
+      const pasted = expected.replace("ab c", "ab c\n\nd e");
+      await session.splitBlock();
+      assert.ok(await session.paste(" d e"));
+      assert.equal(session.text(source), pasted);
+      assert.equal(session.focus.offset, pasted.indexOf("d e") + 3);
     }
   }
   // Empty lines in what is pasted make one break between two blocks, and

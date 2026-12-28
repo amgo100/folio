@@ -598,4 +598,27 @@ fn autosave_leaves_a_file_changed_outside() {
     let removed = editor.autosave(&mut store, &mut world, idle);
     assert!(removed.saved.is_empty() && conflict(&removed.failed));
     assert!(!store.files().contains_key("a.fol"));
+    // Nor is one whose removal the store tells of before any autosave.
+    editor
+        .transact(&mut world, "main.fol", "Typing", None, |tx| {
+            tx.insert_text(0, "A ")
+        })
+        .unwrap();
+    store.remove("main.fol").unwrap();
+    editor
+        .store_changed(&mut store, &mut world, &["main.fol"])
+        .unwrap();
+    let removed = editor.autosave(&mut store, &mut world, idle);
+    assert!(removed.saved.is_empty() && !store.files().contains_key("main.fol"));
+    // A source the host has made is new to the store, and is written.
+    world.set_source("new.fol", "New.\n").unwrap();
+    editor.open(&world, "new.fol").unwrap();
+    editor
+        .transact(&mut world, "new.fol", "Typing", None, |tx| {
+            tx.insert_text(0, "A ")
+        })
+        .unwrap();
+    let new = editor.autosave(&mut store, &mut world, idle);
+    assert_eq!(new.saved, ["new.fol"]);
+    assert_eq!(store.files()["new.fol"], b"A New.\n");
 }
