@@ -244,6 +244,23 @@ fn a_tall_picture_fits_its_area_with_its_caption() {
     assert_eq!(images(&pages(&world), 0)[0][2], 40.0);
 }
 
+/// The labels of a drawing keep their size as it gets smaller, so it takes
+/// more than one try to find its width.
+#[test]
+fn a_drawing_with_labels_fits_its_area() {
+    let text = "#slide[\n  = Title\n\n  #figure[#draw(width: 100%, alt: \"A\")[\n\
+                #path((0, 0), (4, 0), (4, 8), (0, 8), (0, 0))\n\
+                #arrow((0, 0), (4, 0), label: $a/b$)\n\
+                #arrow((4, 8), (0, 8), label: $c/d$)\n]][Seen]\n]\n";
+    let world = pictured(
+        "draw { width: 100%; }\n",
+        &text.replace("width: 100%, ", ""),
+    );
+    let (_, seen) = at(&pages(&world), 0, "Seen");
+    assert_eq!(overflows(&world), 0);
+    assert!(seen > 250.0 && seen < 270.0, "{seen}");
+}
+
 /// Where a caption leaves a picture less than a quarter of the area, it keeps
 /// its size, and the area is reported.
 #[test]

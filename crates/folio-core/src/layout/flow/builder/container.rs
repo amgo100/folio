@@ -316,6 +316,7 @@ impl Builder<'_> {
     ) -> Option<Rc<HashMap<Location, Abs>>> {
         // What lies beside a picture may move as it gets smaller.
         const TRIES: usize = 8;
+        // The room, in points, that is left below pictures made smaller.
         const SLACK: f64 = 0.01;
         let boxed = |area: usize| Arc::new(area_box(block.span, &areas.areas[area]));
         let own = boxed(at);
@@ -353,6 +354,8 @@ impl Builder<'_> {
         }
         let mut flow = flow;
         let mut part = 1.0;
+        // The try before this one, and how much too tall it was.
+        let mut before: Option<(f64, f64)> = None;
         for _ in 0..TRIES {
             // An area starts and ends as a page does (D-1977-1).
             let start = |how| flow.boundary(0).walk(how, |_, _| {});
@@ -364,15 +367,27 @@ impl Builder<'_> {
                 let made = widths.iter().map(|(at, width)| (*at, *width * part));
                 Rc::new(made.collect::<HashMap<_, _>>())
             };
-            if over.to_pt() <= SLACK {
+            // One that fits but for rounding fits, as for the page.
+            if over.to_pt() <= 1e-6 {
                 return (part < 1.0).then(|| made(part));
             }
-            let height = pictures_height(&flow);
+            let height = pictures_height(&flow, &widths);
             let left = height - over;
             if left < rect.size.height / 4.0 {
                 return None;
             }
-            part *= left.to_pt() / height.to_pt();
+            // The labels of a drawing keep their size, so its height is no
+            // multiple of its width: two tries tell how they go together.
+            let (tried, over) = (part, over.to_pt());
+            let slope = match before {
+                Some((p, o)) if o > over && p > part => (o - over) / (p - part),
+                _ => height.to_pt() / part,
+            };
+            part -= (over + SLACK) / slope;
+            if part <= 0.0 {
+                return None;
+            }
+            before = Some((tried, over));
             flow = self.area_flow(&own, areas, &held[at], Some(made(part)));
         }
         None
@@ -655,14 +670,15 @@ impl Builder<'_> {
     }
 }
 
-/// How tall the pictures of `flow` that can be made smaller are, one below
-/// the other: the tallest of each line, and of the cells of a row.
-fn pictures_height(flow: &Flow) -> Abs {
+/// How tall the pictures of `flow` whose element instances are in `widths`
+/// are, one below the other: the tallest of each line, and of the cells of a
+/// row. One made smaller no longer follows its line.
+fn pictures_height(flow: &Flow, widths: &HashMap<Location, Abs>) -> Abs {
     let of_leaf = |leaf: &Leaf| match leaf {
         Leaf::Paragraph(p) => {
             let of_line = |line: &Line| {
                 (p.objects.iter())
-                    .filter(|o| o.follows_line() && line.range.contains(&o.at))
+                    .filter(|o| widths.contains_key(&o.location) && line.range.contains(&o.at))
                     .filter_map(|o| o.metrics)
                     .map(|m| m.ascent + m.descent)
                     .fold(Abs::zero(), Abs::max)
@@ -670,7 +686,7 @@ fn pictures_height(flow: &Flow) -> Abs {
             (p.layout.lines.iter()).fold(Abs::zero(), |sum, line| sum + of_line(line))
         }
         Leaf::Band(band) => (band.cells.iter())
-            .map(|cell| pictures_height(&cell.flow))
+            .map(|cell| pictures_height(&cell.flow, widths))
             .fold(Abs::zero(), Abs::max),
         Leaf::Empty | Leaf::Box(_) | Leaf::Container(_) => Abs::zero(),
     };
