@@ -38,7 +38,7 @@ pub(in crate::docx) fn finish(
     let mut drafts = std::mem::take(&mut cx.drafts);
     let floats = std::mem::take(&mut cx.render.floats);
     let uses = std::mem::take(&mut state(cx).uses);
-    let containers = std::mem::take(&mut state(cx).containers);
+    let mut containers = std::mem::take(&mut state(cx).containers);
     let plain = cx.styles.make_plain(uses, &mut drafts, &mut cx.defaults);
     // A total whose field would find another paragraph's number keeps its
     // number as text.
@@ -87,6 +87,34 @@ pub(in crate::docx) fn finish(
         }
     };
     let whole = std::mem::take(&mut state(cx).whole);
+    // A note's drafts come after the paragraph that anchors it, which is
+    // what is kept.
+    let notes: Vec<Range<usize>> = (cx.notes.boxed(|_| false).into_iter())
+        .chain(cx.notes.footnoted())
+        .collect();
+    let kept: HashSet<usize> = (std::mem::take(&mut state(cx).kept).into_iter())
+        .map(|mut end| {
+            while let Some(note) = notes.iter().find(|n| n.start < end && end <= n.end) {
+                end = note.start;
+            }
+            end
+        })
+        .collect();
+    for (at, mark) in marks.iter().enumerate() {
+        if let Some(k) = *mark
+            && kept.contains(&super::content_of(cx, at, k).end.max(at + 1))
+            && let Container {
+                kind: Kind::Table(grid),
+                of,
+                ..
+            } = &mut containers[k]
+        {
+            grid.kept = match super::is_short(cx, *of) {
+                true => Kept::All,
+                false => Kept::End,
+            };
+        }
+    }
     let mut made = Vec::with_capacity(drafts.len());
     for (index, draft) in drafts.into_iter().enumerate() {
         let wrapped =
@@ -136,7 +164,7 @@ pub(in crate::docx) fn finish(
         styles: &plain.made.styles,
         body: floats.body.unwrap_or(marks.len()),
         sections: cx.sections.starts().collect(),
-        closing: std::mem::take(&mut state(cx).closing),
+        kept,
         mirrored: notes::mirrored(cx),
         locations: cx
             .provenance
@@ -269,8 +297,8 @@ struct Assembly<'s> {
     body: usize,
     /// The drafts that sections start at.
     sections: HashSet<usize>,
-    /// The drafts that stand with what is above them.
-    closing: HashSet<usize>,
+    /// The drafts right after what is kept with what follows it.
+    kept: HashSet<usize>,
     mirrored: bool,
     /// The instance each provenance id names.
     locations: Vec<Location>,
@@ -294,11 +322,14 @@ impl Assembly<'_> {
             let marked = (self.contents[at].take())
                 .and_then(|(k, content)| Some((k, content, self.containers[k].take()?)));
             let Some((k, content, container)) = marked else {
-                let blocks = std::mem::take(&mut self.made[at]);
-                self.part(&mut out, &blocks);
-                if top.is_none() && self.closing.contains(&at) {
-                    self.keep_end(&mut out);
+                let mut blocks = std::mem::take(&mut self.made[at]);
+                if top.is_none()
+                    && self.kept.contains(&(at + 1))
+                    && let Some(Block::Paragraph(last)) = blocks.last_mut()
+                {
+                    keep(last, true, self.styles);
                 }
+                self.part(&mut out, &blocks);
                 self.block_of[at] = top.unwrap_or(out.len());
                 let first = out.len();
                 out.extend(blocks);
@@ -318,14 +349,17 @@ impl Assembly<'_> {
                         out.push(host(&mut waiting));
                     }
                     let id = std::mem::take(&mut self.ids[k]);
-                    let kept = grid.kept;
+                    let kept = match top {
+                        None => grid.kept,
+                        Some(_) => Kept::Nothing,
+                    };
                     // Tables alike with nothing between them are one, such as
                     // the points of a mark scheme.
                     let apart = at == self.body || self.sections.contains(&at);
                     let joins = !apart
                         && matches!(out.last(), Some(Block::Table(above)) if grid.continues(above, &id));
                     if !joins && matches!(out.last(), Some(Block::Table(_))) {
-                        out.push(Block::Paragraph(spacer()));
+                        out.push(Block::Paragraph(self.below(&out)));
                     }
                     let here = top.unwrap_or(out.len() - usize::from(joins));
                     let mut table = grid.table(id, |cell| self.blocks(cell, Some(here)));
@@ -339,7 +373,9 @@ impl Assembly<'_> {
                         Kept::All => 0,
                     };
                     for row in &mut table.rows[from..] {
-                        keep_row(row, self.styles);
+                        if kept == Kept::All || row.cant_split {
+                            keep_row(row, self.styles);
+                        }
                     }
                     match out.last_mut() {
                         Some(Block::Table(above)) if joins => above.rows.append(&mut table.rows),
@@ -355,6 +391,9 @@ impl Assembly<'_> {
                         *slot = here;
                     }
                     if let Some(Block::Paragraph(paragraph)) = host.first_mut() {
+                        if top.is_none() && self.kept.contains(&next) {
+                            keep(paragraph, true, self.styles);
+                        }
                         paragraph.content.append(&mut waiting);
                         paragraph.content.push(Inline::Anchored(Box::new(Anchored {
                             look: Some(Box::new(look)),
@@ -416,6 +455,16 @@ impl Assembly<'_> {
         out
     }
 
+    /// The empty line below the table that `out` ends with, kept with what
+    /// follows it where the table is.
+    fn below(&self, out: &[Block]) -> Paragraph {
+        let kept = matches!(out.last(), Some(Block::Table(table))
+            if table.rows.last().is_some_and(|row| is_kept(row, self.styles)));
+        let mut spacer = spacer();
+        spacer.format.keep_next = kept.then_some(true);
+        spacer
+    }
+
     /// Sets a table apart from what follows it: Word gives a table no space
     /// of its own, so an empty paragraph does where the text below has
     /// none above it.
@@ -428,46 +477,10 @@ impl Assembly<'_> {
         };
         let above = in_effect(next, self.styles, |f| f.space_before).unwrap_or(0);
         if above < 60 && in_effect(next, self.styles, |f| f.page_break_before) != Some(true) {
-            let kept = matches!(out.last(), Some(Block::Table(table))
-                if table.rows.last().is_some_and(|row| is_kept(row, self.styles)));
-            let mut spacer = spacer();
-            spacer.format.keep_next = kept.then_some(true);
-            out.push(Block::Paragraph(spacer));
-        }
-    }
-
-    /// Keeps the end of what is written with what comes next: its last
-    /// lines, or the last row of a table and the line below it.
-    fn keep_end(&self, out: &mut [Block]) {
-        let mut lines = 0;
-        for block in out.iter_mut().rev() {
-            match block {
-                Block::Paragraph(paragraph) => {
-                    let line = paragraph.content.is_empty();
-                    if lines > 0 && !line {
-                        return;
-                    }
-                    keep(paragraph, true, self.styles);
-                    lines += 1;
-                    // Text brings its last two lines by itself.
-                    if !line || lines == KEPT_LINES {
-                        return;
-                    }
-                }
-                Block::Table(table) => {
-                    if let Some(row) = table.rows.last_mut() {
-                        keep_row(row, self.styles);
-                    }
-                    return;
-                }
-            }
+            out.push(Block::Paragraph(self.below(out)));
         }
     }
 }
-
-/// How many empty lines, as of answer space, stand with a total below them,
-/// so that no page starts with fewer.
-const KEPT_LINES: usize = 2;
 
 /// Keeps a paragraph with the next or not, by its style where that says so.
 fn keep(paragraph: &mut Paragraph, kept: bool, styles: &[ParagraphStyle]) {

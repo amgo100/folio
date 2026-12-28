@@ -184,6 +184,11 @@ warning that offers to move its pin.
   elements can be slides the same way, with `slide: true` in their
   `#element` declaration. `step: next` makes any element appear on a
   step of its own from a stylesheet.
+- **Page ends in Word exams**: in an easy-to-edit Word file, a part stays on
+  the page of its answer lines, a question's total on the page of the lines
+  above it, and a table or a figure's caption on the page of the part that
+  follows. These are Word's own *Keep with next* settings, so you can change
+  them in Word.
 - **Layout grids are not tables in Office files**: in an easy-to-edit
   PowerPoint file a grid of `#cell`s becomes text, boxes and pictures side by
   side, and coloured cells are shapes that hold their text. In Word it is a

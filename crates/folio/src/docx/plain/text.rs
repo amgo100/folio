@@ -65,7 +65,7 @@ pub(super) fn is_part(block: &TextBlock, name: &str) -> bool {
 }
 
 /// The first or last paragraph a block holds.
-pub(super) fn edge(block: &TextBlock, last: bool) -> Option<usize> {
+fn edge(block: &TextBlock, last: bool) -> Option<usize> {
     let of = |flow: &TextFlow| match flow {
         TextFlow::Paragraph(index) => Some(*index),
         TextFlow::Block(block) => edge(block, last),
@@ -74,16 +74,6 @@ pub(super) fn edge(block: &TextBlock, last: bool) -> Option<usize> {
         true => block.children.iter().rev().find_map(of),
         false => block.children.iter().find_map(of),
     }
-}
-
-/// Whether one of `enclosing`, blocks inside each other, that ends with the
-/// paragraph `last` is kept with what follows it (`keep-with-next`).
-pub(super) fn keeps(cx: &Cx<'_>, enclosing: &[&TextBlock], last: Option<usize>) -> bool {
-    last.is_some()
-        && (enclosing.iter()).any(|b| {
-            styles::paragraph_format(cx.props, &b.style).keep_next == Some(true)
-                && edge(b, true) == last
-        })
 }
 
 /// What a paragraph's style is named after.
@@ -390,10 +380,7 @@ fn used(
     });
     let in_cell = state(cx).cell.is_some();
     let loose = styles::loose_term(&cx.enclosing, in_cell);
-    // What is kept with what follows it is so by its last paragraph.
-    let base = state(cx).base.min(cx.enclosing.len());
-    let ends = index.is_some() && keeps(cx, &cx.enclosing[base..], index);
-    let keep = (own.keep_next == Some(true) || ends) && !loose
+    let keep = own.keep_next == Some(true) && !loose
         || title
         || number.is_some() && around.as_ref().is_some_and(|(b, _)| component(b))
         || named_text && !total
@@ -660,7 +647,8 @@ fn write(
         && let Some(question) = name.strip_suffix(" Total")
     {
         total(cx, question, &mut items);
-        state(cx).closing.insert(at);
+        // It stands with what is above it.
+        super::keep_end(cx);
     }
     cx.drafts.push(Draft {
         style,

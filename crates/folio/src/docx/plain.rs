@@ -79,9 +79,9 @@ pub(super) struct State<'a> {
     /// The totals that name their question's number by a field: the total's
     /// draft, the question's and the field's instruction.
     totals: Vec<(usize, usize, String)>,
-    /// The drafts that close a numbered element, such as a question's total,
-    /// which stand with what is above them.
-    closing: HashSet<usize>,
+    /// The drafts of the body right after what is kept with what follows it
+    /// ([`keep_end`]).
+    kept: HashSet<usize>,
     /// Whether the empty lines of a space that layout measures are kept on
     /// one page ([`whole_space`]), by its draft.
     whole: HashMap<usize, bool>,
@@ -102,6 +102,8 @@ struct Frame {
 struct Container {
     kind: Kind,
     provenance: ProvenanceId,
+    /// Its element.
+    of: Location,
     /// Its element's name.
     name: String,
 }
@@ -166,6 +168,14 @@ fn in_body(cx: &Cx<'_>) -> bool {
     cx.cell.1 == 0 && cx.render.floats.open == 0 && !cx.note_style && !cx.notes.boxing()
 }
 
+/// Keeps what the body ends with now with what follows it.
+fn keep_end(cx: &mut Cx<'_>) {
+    if in_body(cx) {
+        let end = cx.drafts.len();
+        state(cx).kept.insert(end);
+    }
+}
+
 /// Writes a block and what it holds.
 pub(super) fn block<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     // An edit stops the writer between blocks (SPEC §2.3).
@@ -202,6 +212,10 @@ pub(super) fn block<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         {
             framing.title.get_or_insert(end);
         }
+    }
+    let kept = styles::paragraph_format(cx.props, &block.style).keep_next == Some(true);
+    if kept && !styles::loose_term(&cx.enclosing, false) {
+        keep_end(cx);
     }
     cx.place = place;
     // The body's walk ends with its root, before any furniture's.
@@ -314,10 +328,24 @@ const MOST_WHOLE: f64 = 0.4;
 /// page, by each line but the last being kept with the next. Word draws the
 /// rule between two lines at the top of a page that starts between them, so
 /// a part's first line would stand at the foot of a page without its rule
-/// (#2027). A space too long for that keeps its first and last lines.
+/// (#2027). A space too long for that, or one that may break, keeps its
+/// first two lines and its last two; `None` where no line is kept.
 fn whole_space(cx: &Cx<'_>, block: &TextBlock) -> Option<bool> {
     // Word would keep a cell's whole row with the next.
-    in_body(cx).then(|| page_share(cx, block.location).is_none_or(|share| share <= MOST_WHOLE))
+    if !in_body(cx) {
+        return None;
+    }
+    let space = cx.spaces.get(&(block.location, block.part.clone()));
+    let rules = block_box(cx.props, block).rules;
+    let breaks = space.is_some_and(|space| space.kind != SpaceKind::Sized)
+        || rules.is_some_and(|rules| rules.breakable)
+        || cx.space_breakable(block);
+    Some(!breaks && is_short(cx, block.location))
+}
+
+/// Whether a block takes little enough of a page to be kept on one.
+fn is_short(cx: &Cx<'_>, location: Location) -> bool {
+    page_share(cx, location).is_none_or(|share| share <= MOST_WHOLE)
 }
 
 /// Whether the line `n` of `count` empty ones is kept with the next.
@@ -689,6 +717,7 @@ fn open(cx: &mut Cx<'_>, block: &TextBlock, kind: Kind, space: (Abs, Abs)) -> (u
     state(cx).containers.push(Container {
         kind,
         provenance,
+        of: block.location,
         name: block.element.name.to_string(),
     });
     // Word breaks no page before a table: the paragraph above it does.

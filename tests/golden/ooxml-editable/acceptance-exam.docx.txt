@@ -793,6 +793,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Caption"/>
+        <w:keepNext/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
@@ -1423,6 +1424,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Caption"/>
+        <w:keepNext/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
@@ -4074,7 +4076,6 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:keepNext/>
       <w:spacing w:after="200" w:before="0"/>
       <w:ind w:left="454"/>
       <w:jc w:val="center"/>

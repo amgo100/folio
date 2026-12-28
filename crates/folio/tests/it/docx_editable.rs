@@ -382,7 +382,12 @@ fn keeps(document: &str, styles: &str) -> Vec<(String, bool)> {
 
 /// Whether each paragraph of the style `id` is kept with the next.
 fn kept(text: &str, id: &str) -> Vec<bool> {
-    let (document, styles) = compile("", text);
+    kept_in("", text, id)
+}
+
+/// The same with a stylesheet.
+fn kept_in(styles: &str, text: &str, id: &str) -> Vec<bool> {
+    let (document, styles) = compile(styles, text);
     (keeps(&document, &styles).into_iter())
         .filter_map(|(style, kept)| (style == id).then_some(kept))
         .collect()
@@ -418,6 +423,10 @@ fn answer_space_stays_on_one_page() {
     let long = part(30);
     let ends: Vec<usize> = (0..30).filter(|n| long[*n]).collect();
     assert_eq!(ends, [0, 28]);
+    let text = "#question[\nStem.\n\n#part(marks: 2)[\nFind.\n\n#answer(lines: 5)[A.]\n]\n]\n";
+    let breaks = kept_in("answer { rule-breakable: true; }\n", text, "AnswerLine");
+    // The last line stands with the total.
+    assert_eq!(breaks, [true, false, false, true, true]);
 }
 
 /// A table in a question's text, and the caption of a figure there, are kept
@@ -449,4 +458,42 @@ fn what_a_question_holds_stays_with_its_first_part() {
     assert_eq!(caption(part), [true]);
     // Without a part it is the text's end.
     assert_eq!(kept(figure, "Caption"), [false]);
+}
+
+/// What ends in something else than a paragraph of text is kept by that: a
+/// formula, tables below each other, a box and a term without a description.
+#[test]
+fn the_end_of_what_is_kept_is_what_word_keeps() {
+    let part = "#part(marks: 2)[\nFind.\n]\n";
+    let question = |text: &str| format!("#question[\nStem.\n\n{text}\n{part}]\n");
+    let formula = question("- An item:\n\n  $ F = m a $\n");
+    assert_eq!(kept(&formula, "Equation"), [true]);
+    let grid = "#grid(column-tracks: (auto, auto))[\n| Force | 5 N |\n]\n\n";
+    let (document, styles) = compile("", &question(&grid.repeat(2)));
+    let all = keeps(&document, &styles);
+    let end = all.iter().position(|(id, _)| id == "Part").unwrap();
+    assert!(all[..end].iter().all(|(_, kept)| *kept), "{all:?}");
+    let boxed = "#figure[\n- One.\n- Two.\n]\n";
+    let border = "figure { border: 1pt solid #112233; padding: 5pt; }\n";
+    assert_eq!(kept_in(border, &question(boxed), "ListBullet"), [true; 2]);
+    let (document, styles) = compile("", &question("/ Force: a push\n/ Mass:\n"));
+    let all = keeps(&document, &styles);
+    let end = all.iter().position(|(id, _)| id == "Part").unwrap();
+    assert!(all[end - 1].1, "{all:?}");
+}
+
+/// A box that Word may break is not kept with a total below it, which would
+/// move all of it to the next page.
+#[test]
+fn a_long_box_above_a_total_still_breaks() {
+    let styles = "figure { border: 1pt solid #112233; padding: 5pt; }\n";
+    let bullets = |n: usize| {
+        let text = format!(
+            "#question(marks: 2)[\nStem.\n\n#figure[\n{}]\n]\n",
+            "- One.\n".repeat(n)
+        );
+        kept_in(styles, &text, "ListBullet")
+    };
+    assert!(!bullets(35).contains(&true));
+    assert_eq!(bullets(2), [true; 2]);
 }
