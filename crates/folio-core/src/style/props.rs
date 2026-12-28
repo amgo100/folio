@@ -914,6 +914,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // qualified name is not a keyword, so the Resolve stage checks the
     // names (SPEC §4.5).
     prop("counter-reset", Any, Value::None, Layout);
+    // The counters to count within the element, as `counter-reset` names
+    // them: they restart at it, and its number comes before theirs.
+    prop("counters-within", Any, Value::None, Layout);
     // `auto`: the element's number, or a figure's word and number; `none`;
     // or a string set in its place, such as "•".
     prop(

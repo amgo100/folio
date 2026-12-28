@@ -31,7 +31,9 @@ warning that offers to move its pin.
   and speaker notes to timers, live graphs and a handout.
 - **Write content that says what things are**: headings, paragraphs,
   lists, emphasis, footnotes, figures with captions, tables, and
-  references to labelled questions, figures, tables and equations. Content
+  references to labelled questions, figures, tables and equations. Figures
+  and equations can be numbered by chapter (*Figure 2.1*), with
+  `heading[level=1] { counters-within: figure, equation; }`. Content
   files are `.fol`; how things look lives in `.fsty` stylesheets.
 - **Write mathematics** natively or in LaTeX notation (`$:tex …$`), inline
   or displayed, with numbered and aligned equations, set with an OpenType

@@ -26,8 +26,8 @@ pub struct Pattern {
     suffix: EcoString,
 }
 
-/// A counting symbol.
-#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+/// A counting symbol, or the text that stands in place of one.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
 enum Symbol {
     Arabic,
     LowerLatin,
@@ -35,6 +35,9 @@ enum Symbol {
     LowerRoman,
     UpperRoman,
     Symbols,
+    /// Text shown whatever the value: the number of a chapter
+    /// ([`Pattern::within`]).
+    Text(EcoString),
 }
 
 impl Symbol {
@@ -52,11 +55,15 @@ impl Symbol {
 
     /// Formats a value. Zero, which a heading level that was skipped has,
     /// is `0` in every system.
-    fn format(self, n: u64) -> EcoString {
+    fn format(&self, n: u64) -> EcoString {
+        if let Self::Text(text) = self {
+            return text.clone();
+        }
         if n == 0 {
             return "0".into();
         }
         match self {
+            Self::Text(text) => text.clone(),
             Self::Arabic => eco_format!("{n}"),
             Self::LowerLatin => latin(n, b'a'),
             Self::UpperLatin => latin(n, b'A'),
@@ -111,6 +118,34 @@ impl Pattern {
         !self.pieces.is_empty()
     }
 
+    /// The pattern for the values of a counter that `counters-within` counts
+    /// in a chapter (SPEC §4.5): the first `levels` values are the chapter's,
+    /// whose number shows as `chapter`, and the last is the counter's own,
+    /// which the last symbol formats. The text before the last symbol
+    /// separates them, or `.` where the pattern has one symbol: in chapter
+    /// B, `"(1)"` formats its third as `(B.3)` and `"1-a"` as `B-c`.
+    pub fn within(&self, levels: usize, chapter: &str) -> Self {
+        let (Some((before, _)), Some((_, own))) = (self.pieces.first(), self.pieces.last()) else {
+            return self.clone();
+        };
+        let mut pieces = vec![(before.clone(), Symbol::Text(chapter.into()))];
+        // The chapter's number stands for all its values.
+        pieces.extend((1..levels).map(|_| (EcoString::new(), Symbol::Text(EcoString::new()))));
+        pieces.push((self.separator(), own.clone()));
+        Self {
+            pieces,
+            suffix: self.suffix.clone(),
+        }
+    }
+
+    /// What separates a value past the symbols from the one before.
+    fn separator(&self) -> EcoString {
+        match &self.pieces[..] {
+            [_, .., (before, _)] if !before.is_empty() => before.clone(),
+            _ => ".".into(),
+        }
+    }
+
     /// Formats a counter's values, as an element shows its number:
     /// `"(a)"` formats 2 as `(b)`.
     pub fn format(&self, values: &[u64]) -> EcoString {
@@ -125,20 +160,15 @@ impl Pattern {
     }
 
     fn apply(&self, values: &[u64], trimmed: bool) -> EcoString {
-        let Some((last_prefix, last)) = self.pieces.last() else {
+        let Some((_, last)) = self.pieces.last() else {
             return self.suffix.clone();
         };
-        let dot = EcoString::from(".");
-        let separator = if self.pieces.len() > 1 && !last_prefix.is_empty() {
-            last_prefix
-        } else {
-            &dot
-        };
+        let separator = self.separator();
         let mut out = EcoString::new();
         for (i, &n) in values.iter().enumerate() {
             let (prefix, symbol) = match self.pieces.get(i) {
-                Some((prefix, symbol)) => (prefix, *symbol),
-                None => (separator, *last),
+                Some((prefix, symbol)) => (prefix, symbol),
+                None => (&separator, last),
             };
             if i > 0 || !trimmed {
                 out.push_str(prefix);
@@ -247,6 +277,23 @@ mod tests {
         assert_eq!(trimmed("(1)", &[4]), "4");
         assert_eq!(trimmed("1.1", &[1, 2]), "1.2");
         assert_eq!(trimmed("(1)", &[2, 1]), "2.1");
+    }
+
+    #[test]
+    fn numbers_within_a_chapter() {
+        let within = |pattern: &str, levels, chapter, values: &[u64]| {
+            let pattern = Pattern::parse(pattern).within(levels, chapter);
+            (
+                pattern.format(values).to_string(),
+                pattern.format_trimmed(values).to_string(),
+            )
+        };
+        let both = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(within("1", 1, "2", &[2, 3]), both("2.3", "2.3"));
+        assert_eq!(within("(1)", 1, "B", &[2, 3]), both("(B.3)", "B.3"));
+        assert_eq!(within("1-a.", 1, "IV", &[4, 3]), both("IV-c.", "IV-c"));
+        assert_eq!(within("1.1", 2, "2.3", &[2, 3, 1]), both("2.3.1", "2.3.1"));
+        assert_eq!(within("§", 1, "2", &[2, 3]), both("§", "§"));
     }
 
     #[test]
