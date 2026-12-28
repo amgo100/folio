@@ -757,9 +757,9 @@ test("a click on the plus of a formula whose handles are shown is a click, not a
   });
   const at = await pointOf("a + b");
   await window.mouse.move(at.x, at.y);
-  await window.waitForFunction(() => window.folioStudio.editor.handles.marks(0).some((m) => m.handle === "drag" && m.element === "math"));
+  await window.waitForFunction(() => window.folioStudio.editor.handles.marks(0).some((m) => m.handle === "block" && m.element === "math"));
   // A formula has a box for each piece a line may break at, whose grip
-  // would stand on the piece before.
+  // would stand on the piece before, or on the text before the formula.
   await window.mouse.click(at.x, at.y);
   await window.waitForFunction(() => window.folioStudio.session.focus?.offset > 2, null, { timeout: 5_000 });
 });
