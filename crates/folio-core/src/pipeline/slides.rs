@@ -112,6 +112,9 @@ pub struct SlideMaster {
     pub declarations: EcoVec<Decl>,
     /// Its placeholders: `title { .. }`, `body { .. }`, `footer { .. }`.
     pub placeholders: EcoVec<Placeholder>,
+    /// Its `footer` as its slides' pages print it (D-2227-2), in PDF and
+    /// live builds; the PowerPoint writer reads the placeholder's rule.
+    pub(crate) footer: Option<crate::style::SlideFooter>,
 }
 
 impl SlideMaster {
@@ -129,6 +132,18 @@ impl SlideMaster {
             }
             crate::style::DeclValue::Template(_) | crate::style::DeclValue::Drawn(..) => None,
         }
+    }
+
+    /// Whether its `footer` prints something, which `content: none` does
+    /// not: `None` where it has no footer.
+    pub(crate) fn prints_footer(&self) -> Option<bool> {
+        use folio_syntax::ast::{Expr, PlaceholderRule};
+        let footer = self.placeholder("footer")?;
+        let rule = footer.rule.cast::<PlaceholderRule<'_>>()?;
+        let content = (rule.declarations())
+            .rfind(|d| d.namespace().is_none() && d.property().get() == "content");
+        let first = content.and_then(|content| content.groups().into_iter().next());
+        Some(first.is_some_and(|first| !matches!(first.as_slice(), [Expr::None(_)])))
     }
 
     /// Its placeholder of a name, if it has one.

@@ -1,11 +1,11 @@
 //! Fonts in DOCX and PPTX builds (SPEC §2.5, D-113-1, #113): by default
 //! the file names its fonts and the export report lists them as needed;
 //! with `[output] embed-fonts = true` it embeds the faces its text is set
-//! in, TrueType ones, whole, obfuscated in DOCX (D-1885-1) and in
-//! PowerPoint's form in PPTX (D-2006-1), the same bytes every time; a face
-//! whose licence forbids embedding is refused with an error that names it and what to do, and
-//! a face with CFF outlines, which Word and PowerPoint ignore, is not
-//! embedded, with a warning (D-1069-1, #1069).
+//! in, whole, obfuscated in DOCX (D-1885-1) and in PowerPoint's form in
+//! PPTX (D-2006-1), the same bytes every time; the outlines of a CFF face,
+//! which Word and PowerPoint ignore, are converted to TrueType (D-1077-1,
+//! #1077); a face whose licence forbids embedding is refused with an error
+//! that names it and what to do.
 
 use std::io::{Cursor, Read};
 
@@ -130,67 +130,59 @@ fn deobfuscate(mut data: Vec<u8>, key: &str) -> Vec<u8> {
     data
 }
 
-/// The warnings of a build about the CFF faces it does not embed: those
-/// of Source Sans 3, the four faces the corpus's text is set in.
-fn assert_cff_warnings(messages: &[String]) {
-    let mut cff: Vec<&String> = messages
-        .iter()
-        .filter(|m| m.starts_with("embed-fonts-cff: "))
-        .collect();
-    cff.sort();
-    let mut names: Vec<String> = [
-        "SourceSans3-Bold",
-        "SourceSans3-BoldIt",
-        "SourceSans3-It",
-        "SourceSans3-Regular",
-    ]
-    .iter()
-    .map(|p| {
-        format!(
-            "embed-fonts-cff: `{p}` (Source Sans 3) is not embedded: its outlines are CFF, and \
-             Word and PowerPoint embed only TrueType outlines"
-        )
-    })
-    .collect();
-    names.sort();
-    assert_eq!(cff, names.iter().collect::<Vec<_>>(), "{messages:?}");
-    assert_eq!(messages.len(), 4, "{messages:?}");
-}
-
-/// #1069: Word and PowerPoint ignore embedded CFF faces, so a file embeds
-/// none, warns once per face and lists the family as one recipients need.
+/// #1077: Word and PowerPoint ignore embedded CFF faces, so those of
+/// Source Sans 3, the four the corpus's text is set in, are embedded with
+/// TrueType outlines, without a warning.
 #[test]
-fn cff_faces_are_not_embedded() {
+fn cff_faces_are_embedded_with_truetype_outlines() {
     let world = corpus(true);
     for target in [Target::Docx, Target::Pptx] {
         let (bytes, messages) = compile(&world, target);
-        assert_cff_warnings(&messages);
+        assert!(messages.is_empty(), "{target:?} {messages:?}");
         let faces = embedded_faces(&bytes, target);
-        assert!(!faces.is_empty(), "{target:?}");
-        for face in &faces {
-            assert_eq!(face.info().family, "STIX Two Text", "{target:?}");
+        let sans: Vec<&Font> = faces
+            .iter()
+            .filter(|face| face.info().family == "Source Sans 3")
+            .collect();
+        assert_eq!(sans.len(), 4, "{target:?}");
+        for face in sans {
+            assert_eq!(face.data()[..4], [0, 1, 0, 0], "{target:?}");
+            assert!(face.has_char('R') && face.has_char('Z'), "{target:?}");
         }
+        assert!(faces.len() > 4, "{target:?}");
         let fonts = reported(&world, target);
-        assert!(
-            fonts.contains(&("Source Sans 3".to_owned(), false)),
-            "{target:?} {fonts:?}"
-        );
-        assert!(
-            fonts.contains(&("STIX Two Text".to_owned(), true)),
-            "{target:?} {fonts:?}"
-        );
+        for family in ["Source Sans 3", "STIX Two Text"] {
+            assert!(
+                fonts.contains(&(family.to_owned(), true)),
+                "{target:?} {fonts:?}"
+            );
+        }
     }
-    let (docx, _) = compile(&world, Target::Docx);
-    let table = text(&docx, "word/fontTable.xml");
-    assert!(!table.contains("Source Sans 3"), "{table}");
-    let (pptx, _) = compile(&world, Target::Pptx);
-    let presentation = text(&pptx, "ppt/presentation.xml");
-    let list = &presentation[presentation.find("<p:embeddedFontLst>").unwrap()..];
-    assert!(!list.contains("Source Sans 3"), "{list}");
-    // The diagnostics point at the first text set in each face.
-    let compiled = folio::compile(&world, Target::Docx, Some(&variant(Target::Docx))).unwrap();
-    for diagnostic in &compiled.diagnostics {
-        assert!(!diagnostic.span.is_detached(), "{diagnostic:?}");
+}
+
+/// #1077: a document that names no font embeds the default one, New
+/// Computer Modern, whose files call it by another name.
+#[test]
+fn the_default_font_is_embedded() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\n\n[output]\nembed-fonts = true\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("main.fol", "#slide[Plain, *bold* and _italic_ text.]\n")
+        .unwrap();
+    for target in [Target::Docx, Target::Pptx] {
+        let compiled = folio::compile(&world, target, None).unwrap();
+        assert!(!compiled.has_errors(), "{target:?}");
+        let unembedded = |d: &folio::Diagnostic| d.code.as_deref() == Some("embed-fonts");
+        assert!(!compiled.diagnostics.iter().any(unembedded), "{target:?}");
+        let faces = embedded_faces(&compiled.output.unwrap(), target);
+        let styles: Vec<(&str, u16)> = faces
+            .iter()
+            .map(|f| (f.info().family.as_str(), f.info().variant.weight))
+            .collect();
+        let regular = ("New Computer Modern", 400);
+        let bold = ("New Computer Modern", 700);
+        assert_eq!(styles, [regular, bold, regular], "{target:?}");
     }
 }
 
@@ -198,17 +190,18 @@ fn cff_faces_are_not_embedded() {
 fn docx_embeds_the_faces_its_text_uses() {
     let world = corpus(true);
     let (docx, messages) = compile(&world, Target::Docx);
-    assert_cff_warnings(&messages);
+    assert!(messages.is_empty(), "{messages:?}");
     let table = text(&docx, "word/fontTable.xml");
     let settings = text(&docx, "word/settings.xml");
     assert!(
         settings.contains("<w:embedTrueTypeFonts/>") && !settings.contains("saveSubsetFonts"),
         "{settings}"
     );
-    // STIX Two Text's bold, which the headings use, whole; Source Sans 3, a CFF family, is not embedded.
+    // STIX Two Text's bold, which the headings use, whole, after the four
+    // faces of Source Sans 3.
     let stix = &table[table.find("STIX").unwrap()..];
     assert!(
-        stix.contains("<w:embedBold r:id=\"rId1\" w:fontKey=\"{"),
+        stix.contains("<w:embedBold r:id=\"rId5\" w:fontKey=\"{"),
         "{stix}"
     );
     assert!(!stix.contains("subsetted"), "{stix}");
@@ -217,8 +210,8 @@ fn docx_embeds_the_faces_its_text_uses() {
     let key = &stix[stix.find("w:fontKey=\"").unwrap() + 11..];
     let key = &key[..key.find('"').unwrap()];
     let rels = text(&docx, "word/_rels/fontTable.xml.rels");
-    assert!(rels.contains("Target=\"fonts/font1.odttf\""), "{rels}");
-    let obfuscated = entry(&docx, "word/fonts/font1.odttf").unwrap();
+    assert!(rels.contains("Target=\"fonts/font5.odttf\""), "{rels}");
+    let obfuscated = entry(&docx, "word/fonts/font5.odttf").unwrap();
     let bold = face(deobfuscate(obfuscated, key));
     assert_eq!(bold.info().family, "STIX Two Text");
     assert_eq!(bold.info().variant.weight, 700);
@@ -231,7 +224,7 @@ fn docx_embeds_the_faces_its_text_uses() {
     assert_eq!(compile(&world, Target::Docx).0, docx);
     let fonts = reported(&world, Target::Docx);
     assert!(
-        fonts.contains(&("Source Sans 3".to_owned(), false)),
+        fonts.contains(&("Source Sans 3".to_owned(), true)),
         "{fonts:?}"
     );
     assert!(
@@ -244,7 +237,7 @@ fn docx_embeds_the_faces_its_text_uses() {
 fn pptx_embeds_the_faces_its_text_uses() {
     let world = corpus(true);
     let (pptx, messages) = compile(&world, Target::Pptx);
-    assert_cff_warnings(&messages);
+    assert!(messages.is_empty(), "{messages:?}");
     let presentation = text(&pptx, "ppt/presentation.xml");
     assert!(
         presentation.contains("embedTrueTypeFonts=\"1\"")

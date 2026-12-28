@@ -151,6 +151,10 @@ pub struct MasterStyle {
     pub body_area: Option<(folio_component::Abs, folio_component::Abs)>,
     /// The items and pieces of its header and footer (D-1331-1).
     pub parts: FurnitureParts,
+    /// The slide master whose slides' pages it styles, by its index, where
+    /// its footer is a slide master's (SPEC §11.3, D-2227-2), which stands
+    /// at one place on every slide and not in the page's bottom margin.
+    pub(crate) slide_footer: Option<usize>,
 }
 
 /// The styles of the items of a master's header and footer, set at the
@@ -895,6 +899,7 @@ fn style_walk(
                     background: None,
                     body_area: None,
                     parts,
+                    slide_footer: None,
                 });
             }
         }
@@ -929,6 +934,66 @@ fn style_walk(
 }
 
 impl<'a> Walker<'a> {
+    /// The style of the footer of slide master `master` on its slides' pages
+    /// (SPEC §11.3, D-2227-2), in the furniture's parent `root`: its own, or
+    /// that of the deck's master, `deck`, where it has none, in the text
+    /// style of its own `body`. Its items, the text at the centre and the
+    /// slide's number at the end, take the place of the footer's in
+    /// `parts`. `None` where neither master has a footer, or it is empty and
+    /// the pages' own is not replaced.
+    fn slide_footer(
+        &mut self,
+        master: Option<usize>,
+        deck: Option<usize>,
+        root: &ComputedStyle,
+        parts: &mut FurnitureParts,
+    ) -> Option<ComputedStyle> {
+        let sheet = &self.cascade.slides;
+        let own = &sheet.masters[master?];
+        let footer = match &own.footer {
+            Some(footer) => footer,
+            None => sheet.masters[deck?].footer.as_ref()?,
+        };
+        // The deck's master styles the document (D-1314-1), and so `root`.
+        let body = match master == deck {
+            true => None,
+            false => own.placeholder("body").map(|body| &body.declarations),
+        };
+        let text = match body {
+            Some(body) => self.compute(Some(root), &EcoVec::new(), body),
+            None => root.clone(),
+        };
+        let decl = |prop, value: Declared| Decl {
+            prop,
+            value: DeclValue::Value(value),
+            span: Span::detached(),
+        };
+        let mut decls = EcoVec::from([decl(
+            builtin_id!("font-size"),
+            super::slide_footer::footer_size(),
+        )]);
+        decls.extend(footer.declarations.iter().cloned());
+        let style = self.compute(Some(&text), &EcoVec::new(), &decls);
+        // Both print all of the `content`, which each page divides between
+        // them (`Furnisher::slide_footer`).
+        let none = Declared::Value(Value::None);
+        let shown = footer.content.as_ref().unwrap_or(&none);
+        parts.footer = [(&none, "start"), (shown, "center"), (shown, "end")]
+            .into_iter()
+            .map(|(content, align)| {
+                let align = Declared::Keyword(Name::new(align).expect("an identifier"));
+                let decls = EcoVec::from([
+                    decl(builtin_id!("content"), content.clone()),
+                    decl(builtin_id!("align"), align),
+                ]);
+                self.compute(Some(&style), &EcoVec::new(), &decls)
+            })
+            .collect();
+        parts.pieces.retain(|piece| !piece.footer);
+        parts.drawings.retain(|drawing| !drawing.footer);
+        Some(style)
+    }
+
     /// The styles of the header, the footer, the backdrop and the furniture's
     /// items and pieces of master `name`'s pages, first or not, on the left
     /// or the right, whose page takes `page`, in the furniture's parent
@@ -4283,7 +4348,8 @@ fn written(call: ast::FuncCall<'_>) -> EcoVec<Written> {
 /// edge, or the margins the slide master's declarations set. The slide
 /// master's page properties apply, over the rules of the default master's
 /// pages, and its `background` fills its pages; headers and footers are
-/// the default master's.
+/// the default master's, but where the slide master, or the deck's, has a
+/// `footer` ([`Walker::slide_footer`]).
 ///
 /// [`SlideLayout::content`]: crate::pipeline::slides::SlideLayout::content
 /// [`SlideSheet::masters`]: crate::pipeline::slides::SlideSheet::masters
@@ -4314,6 +4380,12 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
             size.height * (1.0 - 2.0 * DEFAULT_INSET),
         ),
     );
+    // Above the footer, where the master shows one (D-2227-2).
+    let footed = |m: Option<usize>| {
+        let own = m.and_then(|i| sheet.masters[i].prints_footer());
+        let of_deck = || deck.and_then(|i| sheet.masters[i].prints_footer());
+        own.or_else(of_deck).unwrap_or(false)
+    };
     let masters: Vec<Option<usize>> = if sheet.masters.is_empty() {
         vec![None]
     } else {
@@ -4353,6 +4425,10 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
                 Declared::List(EcoVec::from([length(size.width), length(size.height)])),
             ));
             decls.extend(margins(inset));
+            if footed(m) {
+                let foot = size.height * super::slide_footer::FOOTER_INSET;
+                decls.push(decl("margin-bottom", length(foot)));
+            }
             decls.extend(
                 master
                     .into_iter()
@@ -4392,17 +4468,20 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
                             left,
                             false,
                         );
+                        let mut parts = default.parts.clone();
+                        let own = walker.slide_footer(m, deck, &styled.root.style, &mut parts);
                         out.push(MasterStyle {
                             name: Some(name.clone()),
                             first,
                             left,
                             page,
                             header: default.header.clone(),
-                            footer: default.footer.clone(),
+                            slide_footer: own.is_some().then_some(m).flatten(),
+                            footer: own.unwrap_or_else(|| default.footer.clone()),
                             backdrop,
                             background,
                             body_area,
-                            parts: default.parts.clone(),
+                            parts,
                         });
                     }
                 }
@@ -4456,9 +4535,9 @@ pub(crate) fn scoped_masters(
             None => styled.root.style.clone(),
         };
         walker.backdrop_deck = (request.section, request.sections.clone());
-        // A slide's pages take the default master's header and footer
-        // ([`slide_masters`]).
-        let (header, footer, backdrop, parts) = walker.master_furniture(
+        // A slide's pages take the default master's header and footer, or
+        // its slide master's footer ([`slide_masters`]).
+        let (header, mut footer, backdrop, mut parts) = walker.master_furniture(
             None,
             master.first,
             master.left,
@@ -4467,6 +4546,12 @@ pub(crate) fn scoped_masters(
             false,
             None,
         );
+        if master.slide_footer.is_some() {
+            let deck = (cascade.slides).deck_master(styled.value(&styled.root, "slide-master"));
+            if let Some(own) = walker.slide_footer(master.slide_footer, deck, &root, &mut parts) {
+                footer = own;
+            }
+        }
         out.push(MasterStyle {
             name: Some(request.name.clone()),
             header,
