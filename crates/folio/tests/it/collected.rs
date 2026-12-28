@@ -1254,7 +1254,10 @@ fn a_hidden_entry_keeps_the_room_of_its_values() {
 #[test]
 fn full_numbers_show_a_chapters_number_once() {
     let world = world_with(
-        &format!("{STYLE}question {{ counters-within: part; }}\n"),
+        &format!(
+            "{STYLE}question {{ counters-within: part; }}\npart {{ numbering: \"1-a\"; }}\n\
+         part part {{ numbering: \"(i)\"; }}\n"
+        ),
         PAPER,
     );
     let found = paragraphs(&world, Target::Pdf, "teacher");
@@ -1265,7 +1268,7 @@ fn full_numbers_show_a_chapters_number_once() {
         .collect();
     assert_eq!(
         numbers,
-        ["Question~1", "Question~2(a)", "Question~2(b)(i)"],
+        ["Question~1", "Question~2.a", "Question~2.b(i)"],
         "{found:?}"
     );
 }

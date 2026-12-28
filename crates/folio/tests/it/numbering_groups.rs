@@ -379,6 +379,38 @@ fn a_shared_counter_within_chapters_shows_the_groups_chapter() {
     assert_eq!(shown("markscheme"), ["A", "A.1", "B", "B.1", "B.2"]);
 }
 
+/// Where the group shares the figures but not the chapters, a variant that
+/// hides a chapter says that its figures do not show their headings' numbers.
+#[test]
+fn a_chapter_that_is_not_shared_warns_where_its_number_differs() {
+    let mut world = World::new(&manifest("\"figure\"", "")).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            "heading { numbering: \"1\"; counters-within: figure; }\n\
+             figure { numbering: \"1\"; }\n\
+             @variant exam { .scheme-only { display: none; } }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#heading(level: 1, class: \"scheme-only\")[One]\n\n= Two\n\n#figure[A.]\n",
+        )
+        .unwrap();
+    let warned = |variant: &str| {
+        diagnostics(&world, variant)
+            .iter()
+            .filter(|(_, m)| {
+                m == "the chapter of this number is 2 in its numbering group, but has another \
+                      number in this variant"
+            })
+            .count()
+    };
+    assert_eq!(warned("exam"), 1);
+    assert_eq!(warned("markscheme"), 0);
+}
+
 /// #448: instances that each variant of a group shows alone at the same
 /// place are numbered in the order they are written, not by variant.
 #[test]

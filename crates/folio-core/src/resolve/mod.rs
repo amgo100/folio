@@ -1701,6 +1701,7 @@ impl Walk<'_> {
             return;
         };
         let counters = self.counters.clone();
+        let chaptered = self.chaptered.clone();
         let lists = self.lists.clone();
         let seen = self.seen.clone();
         let (labels, footnotes, refs, queries, references) = (
@@ -1784,6 +1785,7 @@ impl Walk<'_> {
             p.measured = true;
         }
         self.counters = counters;
+        self.chaptered = chaptered;
         self.lists = lists;
         self.seen = seen;
     }
@@ -2111,7 +2113,9 @@ impl Walk<'_> {
                 before.any(|l| l.location == chapter.location)
             });
             let own = if let Some(chapter) = before {
-                link.pattern.format(&number.values[chapter.levels..])
+                link.pattern
+                    .alone()
+                    .format(&number.values[chapter.levels..])
             } else {
                 let pattern = number.within(Some(&link.pattern));
                 let pattern = pattern.as_ref().unwrap_or(&link.pattern);
@@ -2616,7 +2620,8 @@ impl Walk<'_> {
                 line: Some(line),
             };
             let values = self.shared_values(&name, target, values);
-            self.push_number(target, name.clone(), values, pattern.as_ref(), true);
+            let at = (target, element.span);
+            self.push_number(at, name.clone(), values, pattern.as_ref(), true);
             if self.seen.insert(label.clone()) {
                 self.label(label, target, element, node);
             }
@@ -2631,16 +2636,16 @@ impl Walk<'_> {
         values: EcoVec<u64>,
         pattern: Option<&Pattern>,
     ) {
-        let target = Target::element(element.location);
+        let at = (Target::element(element.location), element.span);
         // Only a labelled element can be referred to.
-        self.push_number(target, counter, values, pattern, element.label.is_some());
+        self.push_number(at, counter, values, pattern, element.label.is_some());
     }
 
     /// Records a number, formatted by the pattern of its element and, where
     /// `labelled`, kept with it for the references to it.
     fn push_number(
         &mut self,
-        target: Target,
+        (target, span): (Target, Span),
         counter: EcoString,
         values: EcoVec<u64>,
         pattern: Option<&Pattern>,
@@ -2657,12 +2662,35 @@ impl Walk<'_> {
                 levels,
                 text: shown(chapter.pattern.as_ref(), &values[..levels]),
             });
-        // A shared counter's chapter is the numbering group's, which shows
-        // its number as this variant does where the variant shows it.
-        let chapter = match self.shared_number(&counter, target) {
-            Some(CommonNumber { chapter, .. }) => match (own, chapter) {
-                (Some(own), Some(shared)) if own.location == shared.location => Some(own),
-                (_, shared) => shared.clone(),
+        // A shared counter's chapter is the numbering group's, whose values
+        // show by this variant's pattern where the variant shows it.
+        let shared = self
+            .shared_number(&counter, target)
+            .map(|number| number.chapter.clone());
+        let chapter = match shared {
+            Some(chapter) => match (own, chapter) {
+                (Some(own), Some(shared)) if own.location == shared.location => {
+                    let here = self.counters.get(&counter).map(|c| &c.prefix[..]);
+                    if here != Some(&values[..own.levels]) {
+                        self.report_once(
+                            eco_format!("chapter-not-shared:{counter}"),
+                            Diagnostic::warning(
+                                span,
+                                eco_format!(
+                                    "the chapter of this number is {} in its numbering group, but \
+                                     has another number in this variant",
+                                    own.text
+                                ),
+                            )
+                            .with_hint(eco_format!(
+                                "share the counter of the chapters too, such as `heading`, beside \
+                                 `{counter}` in `shared-counters`"
+                            )),
+                        );
+                    }
+                    Some(own)
+                }
+                (_, shared) => shared,
             },
             None => own,
         };
@@ -2790,7 +2818,7 @@ impl Walk<'_> {
                     let skipped = std::iter::repeat_n(0, levels - values.len());
                     let values = values.iter().copied().chain(skipped).collect();
                     let counter = counter.clone();
-                    self.start_within(counter, values, self.counted_in(element));
+                    self.start_within(counter, values, self.counted_in(element), &mut Vec::new());
                 }
             }
         }
@@ -2826,7 +2854,12 @@ impl Walk<'_> {
                         levels: values.len(),
                         pattern: pattern.clone(),
                     });
-                    self.start_within(name, values.clone(), self.counted_in(element));
+                    self.start_within(
+                        name,
+                        values.clone(),
+                        self.counted_in(element),
+                        &mut Vec::new(),
+                    );
                 }
                 Some((message, hint)) => self.report_once(
                     eco_format!("counters-within:{own}:{name}"),
@@ -2921,17 +2954,32 @@ impl Walk<'_> {
     /// Restarts a counter within a chapter with the number `values`, and
     /// with it the counters counted within its own elements, of which the
     /// chapter has none yet.
-    fn start_within(&mut self, name: EcoString, values: EcoVec<u64>, chapter: CountedIn) {
+    /// `started` holds the counters restarted with it already, in case
+    /// declarations count two within each other.
+    fn start_within(
+        &mut self,
+        name: EcoString,
+        values: EcoVec<u64>,
+        chapter: CountedIn,
+        started: &mut Vec<EcoString>,
+    ) {
+        started.push(name.clone());
         let text = shown(chapter.pattern.as_ref(), &values);
-        let inner: Vec<(EcoString, Pattern)> = self
+        let within = |pattern| within_chapter(pattern, values.len(), &text);
+        let chaptered = |counter: &EcoString| self.chaptered.iter().any(|c| c.counter == *counter);
+        let mut inner: Vec<(EcoString, Pattern)> = self
             .chaptered
             .iter()
             .filter(|c| c.within == name)
-            .map(|c| {
-                let pattern = within_chapter(c.pattern.as_ref(), values.len(), &text);
-                (c.counter.clone(), pattern)
-            })
+            .map(|c| (c.counter.clone(), within(c.pattern.as_ref())))
             .collect();
+        inner.extend(
+            self.within
+                .iter()
+                .filter(|d| counter_of(&d.within.element) == name && !chaptered(&d.counter))
+                .map(|d| (d.counter.clone(), within(None))),
+        );
+        inner.retain(|(counter, _)| !started.contains(counter));
         for (name, pattern) in inner {
             let mut values = values.clone();
             values.push(0);
@@ -2939,7 +2987,7 @@ impl Walk<'_> {
                 location: chapter.location,
                 pattern: Some(pattern),
             };
-            self.start_within(name, values, chapter);
+            self.start_within(name, values, chapter, started);
         }
         let counter = self.counters.entry(name).or_default();
         *counter = Counter {

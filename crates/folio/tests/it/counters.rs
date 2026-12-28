@@ -406,6 +406,22 @@ fn figures_count_within_questions_within_sections() {
     );
 }
 
+/// The chapters in what a variant hides, whose space is measured, do not
+/// count what the variant shows (SPEC §6.3).
+#[test]
+fn hidden_chapters_leave_shown_figures_alone() {
+    let style = format!(
+        "{CHAPTERS}heading[level=2] {{ counters-within: figure; }}\nquote {{ display: space; }}\n"
+    );
+    let text = format!(
+        "= One\n\n#quote[\n== Part\n\n{}]\n\n= Two\n\n{}",
+        figure("a"),
+        figure("b")
+    );
+    let numbers = shown(&world(&style, &text));
+    assert_eq!(numbers.last().map(String::as_str), Some("1"), "{numbers:?}");
+}
+
 #[test]
 fn counters_within_warns_about_what_it_cannot_count() {
     let of = |style: &str| {
@@ -458,11 +474,14 @@ fn a_declared_counter_keeps_the_number_of_a_chapter_within_a_chapter() {
     world
         .set_source(
             "main.fol",
-            "#task[One.]\n\n#hint[Try.]\n\n= One\n\n= Two\n\n#task[One.]\n\n#task[Two.]\n\n#hint[Try.]\n",
+            "#task[One.]\n\n#hint[Try.]\n\n= One\n\n#hint[Try.]\n\n= Two\n\n#task[One.]\n\n#task[Two.]\n\n#hint[Try.]\n",
         )
         .unwrap();
     assert!(messages(&world).is_empty(), "{:?}", messages(&world));
-    assert_eq!(shown(&world), ["1", "1.a", "A", "B", "B.1", "B.2", "B.2.a"]);
+    assert_eq!(
+        shown(&world),
+        ["1", "1.a", "A", "A.0.a", "B", "B.1", "B.2", "B.2.a"]
+    );
 }
 
 /// Another stand-in of that name, a bundled component's, with tasks and

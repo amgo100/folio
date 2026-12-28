@@ -138,6 +138,18 @@ impl Pattern {
         }
     }
 
+    /// The pattern for the counter's own value alone, without the chapter's
+    /// that [`Pattern::within`] sets before it: `"(1-a)"` gives *(b)*.
+    pub fn alone(&self) -> Self {
+        let (Some((before, _)), Some((_, own))) = (self.pieces.first(), self.pieces.last()) else {
+            return self.clone();
+        };
+        Self {
+            pieces: vec![(before.clone(), own.clone())],
+            suffix: self.suffix.clone(),
+        }
+    }
+
     /// What separates a value past the symbols from the one before.
     fn separator(&self) -> EcoString {
         match &self.pieces[..] {
@@ -293,6 +305,7 @@ mod tests {
         assert_eq!(within("(1)", 1, "B", &[2, 3]), both("(B.3)", "B.3"));
         assert_eq!(within("1-a.", 1, "IV", &[4, 3]), both("IV-c.", "IV-c"));
         assert_eq!(within("1.1", 2, "2.3", &[2, 3, 1]), both("2.3.1", "2.3.1"));
+        assert_eq!(Pattern::parse("(1-a)").alone().format(&[2]), "(b)");
         assert_eq!(within("§", 1, "2", &[2, 3]), both("§", "§"));
     }
 
