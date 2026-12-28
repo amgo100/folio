@@ -141,12 +141,13 @@ impl Host {
     /// The move of the note `element` (by its index among the pages'
     /// elements) dropped at (`x`, `y`) points of page `page`: its call
     /// moved to the body text nearest the point, as `{ path, ops }` with
-    /// an `editSource` that takes out its call (and a label after
-    /// it) and one that writes it at the end of the body line nearest
-    /// the point. `None` where no body text is there; throws where
-    /// the element is not a sidenote or margin figure written in a file,
-    /// the anchor is in another file or inside the note, or the pages are
-    /// of an earlier revision.
+    /// `editSource` operations, the last place of the file first, that take
+    /// out its call (and a label after it), write it at the end of the body
+    /// line nearest the point, and keep the markup beside both places what
+    /// it was (`*bold*#sidenote[..]word` leaves `#strong[bold]word`). `None`
+    /// where no body text is there; throws where the element is not a
+    /// sidenote or margin figure written in a file, the anchor is in another
+    /// file or inside the note, or the pages are of an earlier revision.
     pub fn move_note(
         &self,
         pages: &EditPages,
@@ -175,15 +176,19 @@ impl Host {
             Err(NoteError::NoAnchor | NoteError::InsideItself) => return Ok(None),
             Err(other) => return Err(HostError(other.to_string())),
         };
-        // The call and its label move as one piece: taken out with the
-        // spaces they would leave, then written at the anchor.
-        let (remove, at) = (found.remove, found.at);
+        // From the last back, so that each names bytes of the pages' text.
+        let ops: Vec<Value> = found
+            .edits
+            .iter()
+            .rev()
+            .map(|edit| {
+                let range = json!({ "start": edit.range.start, "end": edit.range.end });
+                json!({ "op": "editSource", "range": range, "text": edit.text })
+            })
+            .collect();
         Ok(Some(Drop {
             path: found.path.into(),
-            ops: json!([
-                { "op": "editSource", "range": { "start": remove.start, "end": remove.end }, "text": "" },
-                { "op": "editSource", "range": { "start": at, "end": at }, "text": found.text },
-            ]),
+            ops: ops.into(),
         }))
     }
 

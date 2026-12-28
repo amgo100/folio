@@ -95,7 +95,7 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
         hover_provider: Some(lsp::HoverProviderCapability::Simple(true)),
         completion_provider: Some(lsp::CompletionOptions {
             trigger_characters: Some(
-                ["#", "@", ".", "$", "{", "(", "[", "=", "\""]
+                ["#", "@", ".", "$", "{", "(", "[", "=", "\"", ":"]
                     .map(String::from)
                     .to_vec(),
             ),
@@ -903,7 +903,8 @@ impl Server<'_> {
 
     /// Answers `textDocument/completion` (SPEC §12.3): after `#` element
     /// names, inside an element's call its fields, after `@` labels; in a
-    /// stylesheet element and part names where a selector stands, property
+    /// stylesheet element and part names where a selector stands and
+    /// pseudo-classes after its `:`, property
     /// names in a rule's block and, after a property's `:`, its keywords and
     /// the project's tokens ([`folio::complete`]). An empty list elsewhere.
     fn completion(&self, request: Request) -> Response {

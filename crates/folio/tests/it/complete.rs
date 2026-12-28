@@ -217,3 +217,64 @@ fn the_parts_of_markers_and_trailers_complete_in_stylesheets() {
         assert!(found.contains(&expected.to_owned()), "{text:?}: {found:?}");
     }
 }
+
+/// After a `:` in a selector, the pseudo-classes that may stand there.
+#[test]
+fn pseudo_classes_complete_in_selectors() {
+    let mut world = World::new(manifest!(
+        "[components]\nexam = {}\ninputs = {}\n\n",
+        "styles = [\"s.fsty\"]\n"
+    ))
+    .unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    let mut offered = |text: &str| -> Option<Vec<String>> {
+        world.set_source("s.fsty", text).unwrap();
+        let found = complete::complete(&world, "s.fsty", text.len())?;
+        Some(found.items.iter().map(|i| i.insert.to_string()).collect())
+    };
+    let all = [
+        "first", "last", "nth(", "nth-col(", "nth-row(", "header", "has(", "not(", "step(",
+    ];
+    for text in [
+        "paragraph:",
+        ":",
+        "figure > caption:",
+        "question.hard[marks=\"2\"]:",
+        "#{fig:ball}:",
+        "$ink: #000;\nparagraph { color: $ink; }\n@variant exam {\n  heading:not(.a):",
+    ] {
+        assert_eq!(
+            offered(text).as_deref(),
+            Some(&all.map(String::from)[..]),
+            "{text:?}"
+        );
+    }
+    let some = |labels: &[&str]| Some(labels.iter().map(|&l| l.to_owned()).collect());
+    assert_eq!(offered("cell:nth-"), some(&["nth-col(", "nth-row("]));
+    assert_eq!(offered("page:"), some(&["first", "left", "right", "not("]));
+    assert_eq!(offered("page.landscape:l"), some(&["left"]));
+    assert_eq!(offered("page:not(:"), some(&["first", "left", "right"]));
+    // What may not stand in a `:not(..)` or a `:has(..)`.
+    assert_eq!(
+        offered("paragraph:not(:n"),
+        some(&["nth(", "nth-col(", "nth-row("])
+    );
+    assert_eq!(offered("paragraph:has(figure:"), some(&["not("]));
+    // The states of a component's element come first.
+    let states = offered("slider:").unwrap();
+    assert!(
+        states.contains(&"dragging".to_owned()) && states[0] != "first",
+        "{states:?}"
+    );
+    assert_eq!(offered("inputs.slider:drag"), some(&["dragging"]));
+    // A selector that names no element takes none.
+    assert_eq!(offered(":drag"), some(&[]));
+    assert_eq!(offered("paragraph:has(slider:drag"), some(&["dragging"]));
+    assert_eq!(offered("slider:not(:drag"), some(&[]));
+    assert_eq!(offered("paragraph:drag"), some(&[]));
+    // Not a selector's.
+    assert_eq!(offered("$ink:"), None);
+    assert_eq!(offered("@import \"a:"), None);
+    assert_eq!(offered("// Note:"), None);
+    assert_eq!(offered("/* Note:"), None);
+}

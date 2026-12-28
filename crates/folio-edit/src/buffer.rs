@@ -467,6 +467,12 @@ impl Buffer {
         self.saved != Some(self.revision)
     }
 
+    /// The text last read from or written to the buffer's file, or `None`
+    /// for a file not on disk yet: what an autosave may write over.
+    pub fn on_disk(&self) -> Option<&str> {
+        self.disk.as_deref()
+    }
+
     /// Records that the host wrote the buffer's current text to its file.
     pub fn saved(&mut self) {
         self.saved = Some(self.revision);
