@@ -325,6 +325,82 @@ test("an undo past a new formula's insertion closes it, and typing goes on in th
   await has("the text goes where the formula was", "A very plain paragraph");
 });
 
+test("a formula left with nothing in it is taken off the page (#2027)", { skip }, async () => {
+  const { window, caretBefore } = studio;
+  const drained = () => window.evaluate(async () => {
+    await window.folioStudio.math.drained();
+    await window.folioStudio.session.settled();
+  });
+  const leave = {
+    Escape: () => window.keyboard.press("Escape"),
+    click: async () => {
+      const at = await pointOf("words");
+      await window.mouse.click(at.x, at.y);
+    },
+  };
+  // Nothing typed; typed and undone; typed and deleted again.
+  const undone = async () => {
+    await window.keyboard.type("x");
+    await has("the formula is typed in", "$x$");
+    await undo();
+    await drained();
+  };
+  const deleted = async () => {
+    await window.keyboard.type("x");
+    await has("the formula is typed in", "$x$");
+    await window.keyboard.press("Backspace");
+    await drained();
+  };
+  for (const [what, typed] of [["new", async () => {}], ["undone", undone], ["deleted", deleted]]) {
+    for (const [by, go] of Object.entries(leave)) {
+      await caretBefore("plain paragraph");
+      await window.evaluate(() => window.folioStudio.command("formula"));
+      await window.waitForFunction(() => window.folioStudio.math.open);
+      await typed();
+      assert.equal(await open(), true, `${what}, left by ${by}`);
+      await go();
+      await window.waitForFunction(() => !window.folioStudio.math.open);
+      await drained();
+      assert.equal(await text(), TEXT, `${what}, left by ${by}`);
+      if (by === "Escape") {
+        // Pressed at once, the text goes where the formula was.
+        await window.keyboard.type("im");
+        await has("the typing goes on", "A implain paragraph");
+        await undo();
+        await drained();
+        assert.equal(await text(), TEXT);
+      }
+    }
+  }
+  // Another formula put on the page in its place, and one edited after it.
+  await caretBefore("plain paragraph");
+  for (let i = 0; i < 2; i++) {
+    await window.evaluate(() => window.folioStudio.command("formula"));
+    await window.waitForFunction(() => window.folioStudio.math.open);
+    await drained();
+  }
+  assert.equal((await text()).split("$$").length, 2, "one empty formula");
+  await window.keyboard.press("Escape");
+  await drained();
+  assert.equal(await text(), TEXT);
+  // At a line's start, what follows stays the text it was.
+  await window.evaluate(async () => {
+    const { session } = window.folioStudio;
+    const at = session.text("main.fol").indexOf("A plain");
+    await session.edit("main.fol", "Edit", [{ op: "editSource", range: { start: at, end: at + 1 }, text: "$x$ = a" }]);
+    await session.settled();
+  });
+  const at = await pointOf("$x$");
+  await window.mouse.dblclick(at.x, at.y);
+  await window.waitForFunction(() => window.folioStudio.math.open);
+  await window.keyboard.press("End");
+  await window.keyboard.press("Backspace");
+  await drained();
+  assert.ok((await text()).includes("$$ = a"));
+  await window.keyboard.press("Escape");
+  await has("no heading is made", "\n \\= a plain paragraph");
+});
+
 test("text typed after an undo on the page that changed a formula goes where the caret is seen", { skip }, async () => {
   const { window } = studio;
   await openFormula();

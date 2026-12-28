@@ -182,6 +182,43 @@ test("cut, copy and paste work on the page from the keyboard", { skip }, async (
   }
   await until("undo takes both steps back", shows(start));
 
+  // Pasted at once, a cut brings back what it took, not what the clipboard
+  // held before.
+  await app.evaluate(({ clipboard }) => clipboard.writeText("old"));
+  await caretBefore(MARK);
+  for (let i = 0; i < 4; i++) await window.keyboard.press("Shift+ArrowRight");
+  await settle();
+  await window.evaluate(() => {
+    const editor = document.getElementById("editor");
+    const old = new DataTransfer();
+    old.setData("text/plain", "old");
+    for (const [type, clipboardData] of [["cut", new DataTransfer()], ["paste", old]]) {
+      editor.dispatchEvent(new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true }));
+    }
+  });
+  await settle();
+  await clipboard("Answ");
+  assert.equal((await state()).text, start);
+  for (let i = 0; i < 2; i++) {
+    await window.keyboard.press("ControlOrMeta+KeyZ");
+    await settle();
+  }
+  await until("undo takes both steps back", shows(start));
+
+  // A cut that is refused, across paragraphs, leaves the clipboard as it was.
+  const kept = "kept";
+  await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), kept);
+  await window.evaluate(async () => {
+    const { session } = window.folioStudio;
+    await session.selectAll();
+    await session.settled();
+  });
+  await window.keyboard.press("ControlOrMeta+KeyX");
+  await until("the refusal is said", (s) => /^Nothing was cut/u.test(s.status));
+  await settle();
+  assert.equal((await state()).text, start);
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), kept);
+
   // Copied before the pages show what was typed.
   await caretBefore(MARK);
   await window.keyboard.type("word");

@@ -9,7 +9,7 @@ use folio_component::{
 };
 use folio_syntax::fmt::Edits;
 use folio_syntax::{
-    LinkedNode, NodeId, Side, Source, SyntaxKind, SyntaxNode, is_in_word, parse_code,
+    LinkedNode, NodeId, Side, Source, SyntaxKind, SyntaxNode, ast, is_in_word, parse_code,
 };
 
 use crate::EditError;
@@ -17,7 +17,7 @@ use crate::buffer::Buffer;
 use crate::mend::{emphasis, emphasis_call, mend};
 use crate::patch::{Patch, check_range};
 use crate::schema::Schemas;
-use crate::selection::{Shown, emptied};
+use crate::selection::{Shown, body, keep_text};
 
 /// The operations of one step of a buffer's history ([`Buffer::transact`]).
 ///
@@ -76,10 +76,16 @@ impl<'a> Transaction<'a> {
     ///
     /// Right beside strong or emphasised text a letter would stop the
     /// delimiter being one (`*strong*x`): such text goes inside it, at the
-    /// side of the offset (`*strongx*`), so that it is not lost.
+    /// side of the offset (`*strongx*`), so that it is not lost. Right after a
+    /// reference, a bare link or a variable, which would go on into it, that
+    /// is put in brackets (`#[@fig]s`), and a character that the text would
+    /// make syntax is escaped (D-2229-1).
+    ///
+    /// Between the delimiters of raw text it goes in as it is.
     ///
     /// Fails with [`EditError::NotInMarkup`] where the offset is not in the
-    /// text of markup (inside code, a string, raw text or math).
+    /// text of markup (inside code, a string or math), and where a backtick
+    /// would end raw text.
     pub fn insert_text(&mut self, at: usize, text: &str) -> Result<(), EditError> {
         check_range(self.text(), &(at..at))?;
         if text.contains(['\n', '\r']) {
@@ -87,6 +93,9 @@ impl<'a> Transaction<'a> {
         }
         if text.is_empty() {
             return Ok(());
+        }
+        if raw_around(self.buffer.source.root(), at).is_some() {
+            return self.insert_raw(at, text);
         }
         let before = signature(self.text(), self.buffer.source.root(), 0..0);
         let inside = inside_emphasis(self.buffer.source.root(), at);
@@ -104,31 +113,153 @@ impl<'a> Transaction<'a> {
                 self.revert();
             }
         }
-        // Beside a `*` or `_` that is a character of a word (`a*b`), or after
-        // an `@` or `<` that is one, other text would make it syntax: it is
-        // escaped in the same patch.
-        if let Some(character) = literal(self.buffer.source.root(), at) {
-            let mut escape = Edits::new();
-            escape.insert(character, "\\");
-            self.edit(escape)?;
-            let before = signature(self.text(), self.buffer.source.root(), 0..0);
-            self.revert();
-            let place = at + usize::from(character < at);
-            for level in [Escape::Backslash, Escape::Syntax, Escape::Punctuation] {
-                let escaped = level.escape(text);
-                let mut edits = Edits::new();
-                edits.insert(at, escaped.as_str());
-                edits.insert(character, "\\");
-                self.edit(edits)?;
-                let gap = place..place + escaped.len();
-                let root = self.buffer.source.root();
-                if signature(self.text(), root, gap.clone()) == before && typed_text(root, gap) {
-                    return Ok(());
-                }
-                self.revert();
+        // The text would change what stands beside it: go on a reference's
+        // name, make a `*` or an `@` that is a character syntax, or a hyphen
+        // at the line's start an item's marker. What keeps that as it was is
+        // written in the same patch.
+        for level in [Escape::Backslash, Escape::Syntax, Escape::Punctuation] {
+            let escaped = level.escape(text);
+            if self.insert_beside(at, &escaped)? {
+                return Ok(());
             }
         }
         Err(EditError::NotInMarkup(at))
+    }
+
+    /// Inserts text as it is into raw text, which has no escapes: a backtick
+    /// that would end it is refused.
+    fn insert_raw(&mut self, at: usize, text: &str) -> Result<(), EditError> {
+        let root = self.buffer.source.root();
+        let before = signature(self.text(), root, 0..0);
+        // An empty line of a block may lack the indentation that is not shown
+        // of the others, which would all move without it.
+        let line = self.text()[..at].rfind('\n').map_or(0, |i| i + 1);
+        let end = self.text()[at..]
+            .find('\n')
+            .map_or(self.text().len(), |i| at + i);
+        let pad = match raw_around(root, at) {
+            Some(raw) if raw.offset() < line && self.text()[line..end].trim().is_empty() => {
+                let indent = dedent(&raw);
+                EcoString::from(indent.get(at - line..).unwrap_or_default())
+            }
+            _ => EcoString::new(),
+        };
+        let mut edits = Edits::new();
+        edits.insert(at, eco_format!("{pad}{text}"));
+        self.edit(edits)?;
+        let gap = at + pad.len()..at + pad.len() + text.len();
+        let root = self.buffer.source.root();
+        if signature(self.text(), root, gap.clone()) == before && typed_raw(root, gap) {
+            return Ok(());
+        }
+        self.revert();
+        Err(EditError::NotInMarkup(at))
+    }
+
+    /// Splits raw text at a byte offset between its delimiters: a block goes
+    /// on in a new line, indented as the block is; text in a line becomes
+    /// two pieces, each in a block of its own, or stays whole where the
+    /// offset is at its end or start.
+    fn split_raw(
+        &mut self,
+        at: usize,
+        block: bool,
+        range: &Range<usize>,
+        body: Option<Range<usize>>,
+    ) -> Result<(), EditError> {
+        if block {
+            let indent = raw_around(self.buffer.source.root(), at)
+                .map_or_else(EcoString::new, |raw| dedent(&raw));
+            let mut edits = Edits::new();
+            edits.insert(at, eco_format!("\n{indent}"));
+            return self.edit_checked(edits).map(|_| ());
+        }
+        let Some(body) = body else {
+            return Err(EditError::NotInMarkup(at));
+        };
+        if at >= body.end {
+            return self.split_block(range.end);
+        }
+        if at <= body.start {
+            return self.split_block(range.start);
+        }
+        // Three backticks and more may be followed by a language's tag.
+        if body.start - range.start > 1 {
+            return Err(EditError::NotInMarkup(at));
+        }
+        let mut edits = Edits::new();
+        edits.insert(at, "` `");
+        self.edit(edits)?;
+        self.split_block(at + 1).inspect_err(|_| self.revert())
+    }
+
+    /// Inserts text, escaped already, with what keeps the markup beside it as
+    /// it was ([`mend`], [`keep_text`]), then with the character before or
+    /// after it escaped as well, which may make a sign with it (`-1`, `--`).
+    /// Whether it went in with the structure kept.
+    fn insert_beside(&mut self, at: usize, escaped: &EcoString) -> Result<bool, EditError> {
+        let root = self.buffer.source.root();
+        let mut edits = Edits::new();
+        edits.insert(at, escaped.clone());
+        keep_text(self.text(), root, &mut edits, &markup_around(root, at), at);
+        let mended = mend(self.text(), root, &edits);
+        let mut candidates = vec![mended.clone()];
+        let linked = LinkedNode::new(root);
+        for place in [at.checked_sub(1), Some(at)].into_iter().flatten() {
+            let plain = linked.leaf_at(place, Side::After).is_some_and(|leaf| {
+                leaf.kind() == SyntaxKind::Text && leaf.parent_kind() == Some(SyntaxKind::Markup)
+            });
+            let sign = self.text().as_bytes().get(place);
+            if plain
+                && sign.is_some_and(u8::is_ascii_punctuation)
+                && !mended
+                    .iter()
+                    .any(|e| e.range == (place..place) && e.text == "\\")
+            {
+                let mut edits = mended.clone();
+                edits.insert(place, "\\");
+                candidates.push(edits);
+            }
+        }
+        for edits in candidates {
+            // The insertion alone was tried already.
+            if edits.len() > 1 && self.insert_among(at, escaped, &edits)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Makes `edits`, which insert `escaped` at `at` among others, and takes
+    /// them back where the text changes the structure that the others leave;
+    /// whether they stay.
+    fn insert_among(
+        &mut self,
+        at: usize,
+        escaped: &EcoString,
+        edits: &Edits,
+    ) -> Result<bool, EditError> {
+        let mut others = Edits::new();
+        let mut typed = false;
+        for edit in edits {
+            if !typed && edit.range == (at..at) && edit.text == *escaped {
+                typed = true;
+            } else {
+                others.replace(edit.range.clone(), edit.text.clone());
+            }
+        }
+        self.edit(others)?;
+        let before = signature(self.text(), self.buffer.source.root(), 0..0);
+        self.revert();
+        let place = written(edits, at, escaped);
+        self.edit(edits.clone())?;
+        let gap = place..place + escaped.len();
+        let root = self.buffer.source.root();
+        if signature(self.text(), root, gap.clone()) == before && typed_text(root, gap) {
+            return Ok(true);
+        }
+        self.revert();
+        Ok(false)
     }
 
     /// Replaces a range of text with plain text, as typing over it, deleting
@@ -151,8 +282,9 @@ impl<'a> Transaction<'a> {
             return Err(EditError::LineBreakInText);
         }
         // Bold, italic or linked text whose last letter goes leaves no empty
-        // markup behind.
-        if text.is_empty() && emptied(self.text(), self.buffer.source.root(), &range) {
+        // markup behind, and what is left stays the text it was: the hyphen
+        // of `b - c` is no item's marker without the `b`.
+        if text.is_empty() && !self.text()[range.clone()].trim().is_empty() {
             let shown = Shown {
                 ranges: None,
                 objects: false,
@@ -176,6 +308,18 @@ impl<'a> Transaction<'a> {
         if !text.is_empty() {
             // In one patch where only text changes.
             let before = signature(self.text(), self.buffer.source.root(), range.clone());
+            if raw_around(self.buffer.source.root(), range.start).is_some() {
+                let mut edits = Edits::new();
+                edits.replace(range.clone(), text);
+                self.edit(edits)?;
+                let gap = range.start..range.start + text.len();
+                let root = self.buffer.source.root();
+                if signature(self.text(), root, gap.clone()) == before && typed_raw(root, gap) {
+                    return Ok(());
+                }
+                self.revert();
+                return Err(EditError::NotInMarkup(range.start));
+            }
             for level in [Escape::Backslash, Escape::Syntax, Escape::Punctuation] {
                 let escaped = level.escape(text);
                 let mut edits = Edits::new();
@@ -190,8 +334,13 @@ impl<'a> Transaction<'a> {
             }
         }
         let start = range.start;
+        let root = self.buffer.source.root();
         let mut edits = Edits::new();
         edits.delete(range);
+        if text.is_empty() {
+            let block = markup_around(root, start);
+            keep_text(self.text(), root, &mut edits, &block, start);
+        }
         let made = self.edit_checked(edits)?;
         if text.is_empty() {
             return Ok(());
@@ -206,11 +355,20 @@ impl<'a> Transaction<'a> {
     ///
     /// Fails with [`EditError::InPipeRow`] in a cell of a table's pipe
     /// row, which is one line of the source, unless the offset is in
-    /// brackets inside it (`| #cell[..] |`).
+    /// brackets inside it (`| #cell[..] |`). A block of raw text gets a new
+    /// line, and raw text in a line is split in two.
     pub fn split_block(&mut self, at: usize) -> Result<(), EditError> {
         check_range(self.text(), &(at..at))?;
         if in_pipe_row(&self.buffer.source, at) {
             return Err(EditError::InPipeRow(at));
+        }
+        if let Some(raw) = raw_around(self.buffer.source.root(), at) {
+            let block = raw
+                .get()
+                .cast::<ast::Raw<'_>>()
+                .is_some_and(ast::Raw::block);
+            let (range, body) = (raw.range(), body(&raw));
+            return self.split_raw(at, block, &range, body);
         }
         let text = self.text();
         let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
@@ -1221,22 +1379,60 @@ fn inside_emphasis(root: &SyntaxNode, at: usize) -> Vec<usize> {
     places.into_iter().flatten().collect()
 }
 
-/// The `*` or `_` right before or after `at` that is a character of a word,
-/// or the `@` or `<` right before it that is a character.
-fn literal(root: &SyntaxNode, at: usize) -> Option<usize> {
+/// The raw text of markup that a caret at `at` stands in, between its
+/// delimiters.
+fn raw_around(root: &SyntaxNode, at: usize) -> Option<LinkedNode<'_>> {
     let root = LinkedNode::new(root);
-    let found = [at.checked_sub(1), Some(at)];
-    found.into_iter().flatten().find(|&place| {
-        root.leaf_at(place, Side::After).is_some_and(|leaf| {
-            leaf.kind() == SyntaxKind::Text
-                && leaf.parent_kind() == Some(SyntaxKind::Markup)
-                && match leaf.get().leaf_text().as_bytes().get(place - leaf.offset()) {
-                    Some(b'*' | b'_') => true,
-                    Some(b'@' | b'<') => place < at,
-                    _ => false,
-                }
-        })
+    [Side::Before, Side::After].into_iter().find_map(|side| {
+        let leaf = root.leaf_at(at, side)?;
+        let raw = leaf.parent()?;
+        let inside = leaf.kind() != SyntaxKind::RawDelim
+            && raw.kind() == SyntaxKind::Raw
+            && raw.parent_kind() == Some(SyntaxKind::Markup);
+        inside.then(|| raw.clone())
     })
+}
+
+/// The indentation that a block of raw text leaves out of each of its lines.
+fn dedent(raw: &LinkedNode<'_>) -> EcoString {
+    raw.children()
+        .filter(|n| {
+            n.kind() == SyntaxKind::RawTrimmed && n.next_sibling_kind() == Some(SyntaxKind::Text)
+        })
+        .filter_map(|n| {
+            let text = n.get().leaf_text();
+            text.rfind('\n').map(|i| EcoString::from(&text[i + 1..]))
+        })
+        .max_by_key(EcoString::len)
+        .unwrap_or_default()
+}
+
+/// Whether the bytes of `range` are text inside raw text.
+pub(crate) fn typed_raw(root: &SyntaxNode, range: Range<usize>) -> bool {
+    LinkedNode::new(root)
+        .leaf_at(range.start, Side::After)
+        .is_some_and(|leaf| {
+            leaf.kind() == SyntaxKind::Text
+                && leaf.parent_kind() == Some(SyntaxKind::Raw)
+                && range.end <= leaf.range().end
+        })
+}
+
+/// The range of the innermost markup that a caret at `at` stands in.
+fn markup_around(root: &SyntaxNode, at: usize) -> Range<usize> {
+    let mut found = 0..root.len();
+    let mut node = LinkedNode::new(root);
+    while let Some(child) = node.children().find(|c| {
+        let r = c.range();
+        (r.start < at && at < r.end)
+            || (c.kind() == SyntaxKind::Markup && r.start <= at && at <= r.end)
+    }) {
+        if child.kind() == SyntaxKind::Markup {
+            found = child.range();
+        }
+        node = child;
+    }
+    found
 }
 
 /// Where a place stands after edits that leave the byte before it or delete

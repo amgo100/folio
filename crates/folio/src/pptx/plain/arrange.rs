@@ -7,7 +7,7 @@ use folio_ooxml::shapes::Segment;
 use super::*;
 
 /// The gap between two things on a slide: 0.1in.
-const GAP: i64 = 91_440;
+pub(super) const GAP: i64 = 91_440;
 /// How small a picture is made for the text beside it.
 const LEAST_PICTURE: f64 = 0.4;
 /// How much of the body's height the notes at a slide's foot take at most.
@@ -593,14 +593,15 @@ impl Stacker<'_> {
                     top + bottom + self.lines(&mut body.iter(), inner)
                 }
                 Some(Object::Together(_, around)) => around.height,
-                Some(object @ Object::Shape(shape, _)) => {
+                Some(Object::Table(table)) => {
+                    let shared = table.shared(table.width(width - 2 * INSET_X));
+                    table.heights(&shared).iter().sum()
+                }
+                Some(Object::Shape(shape, _)) => {
                     let width = width - 2 * INSET_X;
                     let own = native::frame_of(shape);
                     let fits = (width as f64 / own.width.max(1) as f64).min(1.0);
-                    match sort(object) {
-                        Sort::Table => own.height,
-                        _ => (own.height as f64 * fits.min(scale)) as i64,
-                    }
+                    (own.height as f64 * fits.min(scale)) as i64
                 }
                 None => 0,
             },
@@ -699,7 +700,7 @@ fn share(nodes: &[&Node], heights: &[i64], room: i64) -> f64 {
 fn beside_text(object: &Object) -> i64 {
     match object {
         Object::Together(..) => 0,
-        Object::Callout(_) | Object::Shape(..) => INSET_X,
+        Object::Callout(_) | Object::Shape(..) | Object::Table(_) => INSET_X,
     }
 }
 
@@ -733,7 +734,7 @@ fn across(columns: &[(f64, Vec<Node>)], frame: Frame) -> Vec<(Frame, &[Node])> {
 fn sort(object: &Object) -> Sort {
     match object {
         Object::Shape(Shape::Picture { .. }, _) => Sort::Picture,
-        Object::Shape(Shape::Table { .. }, _) => Sort::Table,
+        Object::Table(_) => Sort::Table,
         _ => Sort::Other,
     }
 }
@@ -769,12 +770,22 @@ pub(super) fn object_frame(object: &Object, slot: &Slot) -> Frame {
             };
         }
         Object::Shape(shape, align) => (native::frame_of(shape), *align),
+        Object::Table(table) => {
+            // PowerPoint sets a table's height.
+            let width = table.width(at.width);
+            let height = table.heights(&table.shared(width)).iter().sum();
+            let own = Frame {
+                width,
+                height,
+                ..at
+            };
+            (own, table.align)
+        }
     };
     let across = at.width as f64 / own.width.max(1) as f64;
     let down = at.height as f64 / own.height.max(1) as f64;
     let (width, height) = match sort(object) {
-        // PowerPoint sets a table's height.
-        Sort::Table => (own.width.min(at.width), own.height),
+        Sort::Table => (own.width, own.height),
         _ => {
             let most = if slot.fills { f64::INFINITY } else { 1.0 };
             let scale = across.min(down).min(most);
@@ -833,9 +844,10 @@ pub(super) fn together(
     shapes.iter().map(moved).collect()
 }
 
-/// The shape of an object at a frame; a box that is `level` with others
+/// The shape of an object at a frame, whose table's columns are those of the
+/// object `sized`, which has all its steps; a box that is `level` with others
 /// beside it keeps its height.
-pub(super) fn shape(object: &Object, frame: Frame, level: bool) -> Shape {
+pub(super) fn shape(object: &Object, sized: &Object, frame: Frame, level: bool) -> Shape {
     let shape = match object {
         Object::Callout(callout) => {
             let Callout {
@@ -859,6 +871,23 @@ pub(super) fn shape(object: &Object, frame: Frame, level: bool) -> Shape {
                     master_text: false,
                 }),
             };
+        }
+        Object::Table(own) => {
+            let sized = match sized {
+                Object::Table(sized) => sized,
+                _ => own,
+            };
+            let shared = sized.shared(frame.width);
+            let mut shape = own.shape.clone();
+            if let Shape::Table { table, .. } = &mut shape {
+                for (row, height) in table.rows.iter_mut().zip(sized.heights(&shared)) {
+                    row.0 = height;
+                }
+                tables::smaller(table, shared.scale);
+                table.columns = shared.columns;
+            }
+            native::set_frame(&mut shape, frame);
+            return shape;
         }
         Object::Shape(shape, _) => shape,
         // Written by `together`.

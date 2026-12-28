@@ -953,3 +953,133 @@ fn insert_text_refuses_a_space_that_changes_the_structure() {
     // A cell of its own after the row's last pipe.
     refused("#grid[\n  | a |\n]", |tx, _| tx.insert_text(14, "x"));
 }
+
+#[test]
+fn insert_text_after_a_name_stays_out_of_it() {
+    // A letter would go on the name of a reference, a variable or a link
+    // (D-2229-1): it is put in brackets in the same step.
+    for (text, at, typed, made) in [
+        ("see @fig b", 8, "s", "see #[@fig]s b"),
+        ("see @fig", 8, "1 b", "see #[@fig]1 b"),
+        ("a @fig- b", 7, "x", "a #[@fig]-x b"),
+        ("*@fig*", 5, "s", "*#[@fig]s*"),
+        ("- @fig", 6, "s", "- #[@fig]s"),
+        ("a #speed b", 8, "s", "a #[#speed]s b"),
+        ("a #a.b", 6, "s", "a #[#a.b]s"),
+        ("a #speed. b", 9, "s", "a #speed\\.s b"),
+        ("a #5", 4, "1", "a #[#5]1"),
+        ("at https://a.b so", 14, "s", "at #[https://a.b]s so"),
+        // What does not go on the name leaves it as it is.
+        ("see @fig b", 8, ",", "see @fig, b"),
+        ("see @fig b", 8, " s", "see @fig s b"),
+        ("a #speed b", 8, "(", "a #speed\\( b"),
+        ("a $x$ b", 5, "s", "a $x$s b"),
+    ] {
+        check(text, made, |tx, _| tx.insert_text(at, typed));
+    }
+    assert_eq!(typed("see @fig^ b", "s, so"), "see #[@fig]s, so b");
+    assert_eq!(typed("a #speed^", ".x"), "a #speed\\.x");
+}
+
+#[test]
+fn insert_text_keeps_the_characters_beside_it_characters() {
+    // A marker typed before a line's text, a sign made of two characters.
+    for (text, at, typed, made) in [
+        ("-b", 1, " ", "\\- b"),
+        ("=b", 1, " ", "\\= b"),
+        ("1.b", 2, " ", "1\\. b"),
+        (". b", 0, "1", "1\\. b"),
+        ("a - b", 3, "5", "a \\-5 b"),
+        ("a@ b", 2, "x", "a\\@x b"),
+        ("a*b", 1, " ", "a \\*b"),
+    ] {
+        check(text, made, |tx, _| tx.insert_text(at, typed));
+    }
+    assert_eq!(typed("^b", "- "), "\\- b");
+    assert_eq!(typed("a = ^", "-5"), "a = \\-5");
+    // A marker that is one stays.
+    check("- b", "- xb", |tx, _| tx.insert_text(2, "x"));
+}
+
+#[test]
+fn insert_text_into_raw_text() {
+    for (at, made) in [
+        (3, "a `*xcode` b"),
+        (5, "a `co*xde` b"),
+        (7, "a `code*x` b"),
+        (8, "a `code`\\*x b"),
+    ] {
+        check("a `code` b", made, |tx, _| tx.insert_text(at, "*x"));
+    }
+    check("```py\na = 1\n```", "```py\na \\ = 1\n```", |tx, _| {
+        tx.insert_text(7, " \\")
+    });
+    check("a `code` b", "a `cxe` b", |tx, _| {
+        tx.replace_text(4..6, "x")
+    });
+    // A backtick would end it, and there are no escapes; the tag is no text.
+    refused("a `code` b", |tx, _| tx.insert_text(5, "`"));
+    refused("a `code` b", |tx, _| tx.replace_text(4..6, "`"));
+    refused("```py\na\n```", |tx, _| tx.insert_text(4, "x"));
+    // A line break goes on in the block, and makes two of code in a line.
+    // The block's own indentation, which is not shown, goes on in each line.
+    check(
+        "```\n  a = 1\n  b\n  ```",
+        "```\n  a =\n   1\n  b\n  ```",
+        |tx, _| tx.split_block(9),
+    );
+    check("```\n    a\n```", "```\n    a\n\n```", |tx, _| {
+        tx.split_block(9)
+    });
+    check("```\n    a\n```", "```\n\n    a\n```", |tx, _| {
+        tx.split_block(4)
+    });
+    let empty = "- ```\n  a\n\n    b\n  ```";
+    check(empty, "- ```\n  a\n  x\n    b\n  ```", |tx, _| {
+        tx.insert_text(10, "x")
+    });
+    check(empty, "- ```\n  a\n    \n    b\n  ```", |tx, _| {
+        tx.insert_text(10, "  ")
+    });
+    for (at, made) in [
+        (5, "a `co`\n\n`de` b"),
+        (7, "a `code`\n\nb"),
+        (3, "a\n\n`code` b"),
+    ] {
+        check("a `code` b", made, |tx, _| tx.split_block(at));
+    }
+    check("- a `code`", "- a `co`\n- `de`", |tx, _| tx.split_block(7));
+    refused("a ```py co``` b", |tx, _| tx.split_block(9));
+    // In code it is a value.
+    refused("#f(`code`)", |tx, _| tx.insert_text(5, "x"));
+}
+
+#[test]
+fn replace_text_leaves_no_marker_at_the_start_of_a_line() {
+    for (text, range, made) in [
+        ("b - c", 0..1, " \\- c"),
+        ("b - c", 0..2, "\\- c"),
+        ("In = c", 0..3, "\\= c"),
+        ("a1. b", 0..1, "1\\. b"),
+        ("1x. b", 1..2, "1\\. b"),
+        ("-x b", 1..2, "\\- b"),
+        ("x\nb + c", 2..4, "x\n\\+ c"),
+        ("- b - c", 2..4, "- \\- c"),
+        ("#term[b - c]", 6..8, "#term[\\- c]"),
+        // An item before the line does not take it in.
+        ("- a\nb - c", 4..5, "- a\n\\- c"),
+        // What was no marker before is none after.
+        ("= 1. Intro", 9..10, "= 1. Intr"),
+        ("#grid[\n  | - 5 |\n]", 13..14, "#grid[\n  | -  |\n]"),
+        ("$x$ = 5", 0..3, " \\= 5"),
+        // A blank alone leaves the markup it was in.
+        ("#link(\"a\")[ ]", 11..12, "#link(\"a\")[]"),
+        // Hyphens stay two.
+        ("a -x- b", 3..4, "a -\\- b"),
+        // Markers that are ones stay.
+        ("- ab", 2..3, "- b"),
+        ("x a\n\n- b", 0..2, "a\n\n- b"),
+    ] {
+        check(text, made, |tx, _| tx.replace_text(range, ""));
+    }
+}

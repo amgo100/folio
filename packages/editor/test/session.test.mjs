@@ -863,7 +863,7 @@ test("a selection the core keeps is neither typed over nor beside, and that is t
   assert.equal(await session.paste("x"), false);
   assert.equal(await session.deleteBackward(), false);
   assert.equal(await session.deleteForward(), false);
-  assert.equal(await session.copy(true), "bc\nd");
+  assert.equal(await session.copy(true), "", "nothing goes on the clipboard");
   assert.deepEqual(said.splice(0), [REFUSALS.pasteBlocks, REFUSALS.deleteBlocks, REFUSALS.deleteBlocks, REFUSALS.cutBlocks]);
   assert.deepEqual([session.anchor.offset, session.focus.offset], [1, 6]);
   await session.select("main.fol", 1, 2);

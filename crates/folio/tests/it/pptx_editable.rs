@@ -963,3 +963,168 @@ fn a_box_in_a_picture_area_stands_at_its_edges() {
     };
     assert_eq!(of("Boxed."), (left, right), "{slide}");
 }
+
+/// A deck whose slides have their figures beside their text.
+const BESIDE: &str = "slide-layout \"Beside\" {\n  title: area(5%, 5%, 90%, 14%);\n  \
+                      body: area(5%, 22%, 55%, 70%);\n  picture: area(65%, 22%, 30%, 70%);\n}\n\
+                      slide { slide-layout: \"Beside\"; }\nfigure { slide-role: picture; }\n\
+                      doc { font-size: 20pt; }\n";
+const PICTURE: &str = "#figure[#draw(unit: 1cm, alt: \"A line\")[#path((0, 0), (2, 1))]]";
+
+/// The numbers after each `open` in a slide.
+fn numbers(slide: &str, open: &str) -> Vec<i64> {
+    let after = slide.split(open).skip(1);
+    after
+        .map(|s| s.split('"').next().unwrap().parse().unwrap())
+        .collect()
+}
+
+/// A table in a narrower place than in the PDF keeps its words whole, and is
+/// as tall as its text is there (D-2228-1).
+#[test]
+fn a_table_beside_a_picture_breaks_no_word() {
+    let text = format!(
+        "{PICTURE}\n\n#grid(column-tracks: (auto, 1fr), header-rows: 1)[\n\
+         | Quantity | Definition |\n| Acceleration | The rate at which the velocity of a body \
+         changes, which has a direction too |\n]\n\nBelow it."
+    );
+    let slide = slide(BESIDE, &text);
+    let columns = numbers(&slide, "<a:gridCol w=\"");
+    // "Acceleration" is about 105pt wide.
+    assert!(columns[0] > 115 * 12_700, "{columns:?}");
+    assert!(columns[1] > columns[0], "{columns:?}");
+    // 55% of 720pt.
+    assert!(
+        (columns.iter().sum::<i64>() - 396 * 12_700).abs() < 3,
+        "{columns:?}"
+    );
+    let rows = numbers(&slide, "<a:tr h=\"");
+    assert!(rows[1] > 2 * rows[0], "{rows:?}");
+    assert!(!slide.contains("sz=\"1600\""), "{slide}");
+}
+
+/// Where the words of a table need more than its place, its text is smaller.
+#[test]
+fn a_table_too_narrow_for_its_words_has_smaller_text() {
+    let text = format!(
+        "{PICTURE}\n\n#grid(column-tracks: 4, header-rows: 1)[\n\
+         | Quantity | Symbol | Definition | Measurement |\n\
+         | Acceleration | a | Acceleration | Accelerometers |\n]"
+    );
+    let slide = slide(BESIDE, &text);
+    let table = &slide[slide.find("<a:tbl>").unwrap()..slide.find("</a:tbl>").unwrap()];
+    let sizes = numbers(table, " sz=\"");
+    assert!(!sizes.is_empty(), "{table}");
+    assert!(sizes.iter().all(|s| (1600..2000).contains(s)), "{sizes:?}");
+}
+
+/// The properties of the paragraph that holds `text`.
+fn properties<'s>(slide: &'s str, text: &str) -> &'s str {
+    let own = &slide[..slide
+        .find(text)
+        .unwrap_or_else(|| panic!("no {text}: {slide}"))];
+    let own = &own[own.rfind("<a:p>").unwrap()..];
+    &own[..own.find("<a:r>").unwrap()]
+}
+
+/// The later paragraphs of a list item in a box or a table's cell start under
+/// the item's text.
+#[test]
+fn later_paragraphs_of_items_in_boxes_stand_under_their_text() {
+    let styles = "callout { background: #ddeeff; }\n";
+    let list = "- One.\n\n  More of one.\n\n  - Two.\n\n    More of two.\n\nProse.";
+    let card = slide(styles, &format!("#callout[\n{list}\n]"));
+    let cell = slide(
+        styles,
+        &format!("#grid(column-tracks: 2)[\n| a | #cell[\n{list}\n] |\n]"),
+    );
+    for slide in [card, cell] {
+        for (item, more) in [("One.", "More of one."), ("Two.", "More of two.")] {
+            let start = |text| numbers(properties(&slide, text), "marL=\"");
+            assert_eq!(start(item), start(more), "{slide}");
+            assert!(properties(&slide, more).contains("indent=\"0\""), "{slide}");
+        }
+        let prose = properties(&slide, "Prose.");
+        assert!(prose.contains("marL=\"0\""), "{prose}");
+    }
+}
+
+/// A list has the bullets of its stylesheet: on the slide master those of
+/// most items, and in a box each its own.
+#[test]
+fn bullets_are_the_stylesheets() {
+    let styles = "callout { background: #ddeeff; }\nlist-item { marker: \"–\"; }\n\
+                  .tick list-item { marker: \"✓\"; }\n.arrow list-item { marker: \"=>\"; }\n\
+                  .bare list-item { marker: none; }\n";
+    let text = "#slide[\n= Title\n\n- One.\n- Two.\n\n#callout[\n- Three.\n]\n]\n\
+                #slide(class: \"tick\")[\n= Title\n\n- Four.\n]\n\
+                #slide(class: \"arrow\")[\n= Title\n\n- Five.\n]\n\
+                #slide(class: \"bare\")[\n= Title\n\n- Six.\n]\n";
+    let own = slides(styles, text);
+    let master = numbered(
+        &plain_deck(styles),
+        text,
+        "ppt/slideMasters/slideMaster.xml",
+    );
+    let body = master[0].split("<p:bodyStyle>").nth(1).unwrap();
+    let level = body.split("<a:lvl2pPr").nth(1).unwrap();
+    let level = &level[..level.find("</a:lvl2pPr>").unwrap()];
+    assert!(level.contains("<a:buChar char=\"–\"/>"), "{level}");
+    assert!(
+        !properties(&own[0], "One.").contains("buChar"),
+        "{}",
+        own[0]
+    );
+    let three = properties(&own[0], "Three.");
+    assert!(three.contains("<a:buChar char=\"–\"/>"), "{three}");
+    let four = properties(&own[1], "Four.");
+    assert!(four.contains("<a:buChar char=\"✓\"/>"), "{four}");
+    // More than a character stays text, and no marker is no bullet.
+    let five = properties(&own[2], "Five.");
+    assert!(five.contains("<a:buNone/>"), "{five}");
+    assert!(
+        own[2].contains("=>") || own[2].contains("=&gt;"),
+        "{}",
+        own[2]
+    );
+    let six = properties(&own[3], "Six.");
+    assert!(six.contains("<a:buNone/>"), "{six}");
+}
+
+/// The rows of a table in a narrower place are as tall as its words need,
+/// those that a cell spans too, and its bulleted words stay whole.
+#[test]
+fn a_narrow_tables_rows_hold_their_words() {
+    let words = "velocity ".repeat(8);
+    let text = format!(
+        "{PICTURE}\n\n#grid(column-tracks: (1fr, 1fr, 1fr))[\n\
+         | {words} | b | c |\n]"
+    );
+    let row = numbers(&slide(BESIDE, &text), "<a:tr h=\"")[0];
+    // One word on each of eight lines.
+    assert!(row > 8 * 20 * 12_700, "{row}");
+    let text = format!(
+        "{PICTURE}\n\n#grid(column-tracks: (1fr, 1fr))[\n\
+         #cell(rowspan: 2)[{words}{words}]\n| b |\n| c |\n]"
+    );
+    let rows = numbers(&slide(BESIDE, &text), "<a:tr h=\"");
+    assert!(rows.iter().sum::<i64>() > 8 * 20 * 12_700, "{rows:?}");
+    let text = format!(
+        "{PICTURE}\n\n#grid(column-tracks: (1fr, 5fr))[\n\
+         | #cell[- a internationalisation] | b |\n]"
+    );
+    let columns = numbers(&slide(BESIDE, &text), "<a:gridCol w=\"");
+    // The word, its indent and its cell's margins.
+    assert!(columns[0] > (170 + 27 + 8) * 12_700, "{columns:?}");
+}
+
+/// A column as wide as its content keeps its lines whole before others do.
+#[test]
+fn an_automatic_column_keeps_its_lines_first() {
+    let text = format!(
+        "{PICTURE}\n\n#grid(column-tracks: (auto, 1fr, 1fr))[\n\
+         | Body acceleration | metres a sec | metres a sec |\n]"
+    );
+    let columns = numbers(&slide(BESIDE, &text), "<a:gridCol w=\"");
+    assert!(columns[0] > 165 * 12_700, "{columns:?}");
+}

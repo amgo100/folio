@@ -439,7 +439,9 @@ the text, and boxes are single shapes. Plain text is the first level of the
 slide master's body text and bullets the second, so Tab turns a line into a
 bullet. Clicks bring content in, take it away, or change its colour or make
 it bold; anything else a step does starts a slide of its own. Text that does
-not fit shrinks to 80% at most before the slide is split. The rest of this
+not fit shrinks to 80% at most before the slide is split. A table beside a
+picture keeps its words whole, in smaller text where it has to, and lists
+have the bullets of your stylesheet. The rest of this
 section describes files that look like the PDF, which `office = "match-pdf"`
 asks for.
 

@@ -15,7 +15,7 @@
 // LaTeX formula always is, and a screen reader hears the formula and its
 // caret (`math-access.ts`).
 
-import { type EditorSession, mapThrough, pasted } from "@folio/editor";
+import { type EditorSession, byteLength, difference, mapThrough, pasted, sliceBytes } from "@folio/editor";
 import type { FolioEditorElement } from "@folio/editor/element";
 import {
   type CaretMapData, type EditEvent as MathEvent, type MathCaret, type MathCore, type MathEdit, MathEditor,
@@ -57,6 +57,9 @@ interface Press {
 /** What a closed formula's editor meets when it would write. */
 class Closed extends Error {}
 
+/** The undo step of a formula put on the page (`MathEditor.insertFormula`). */
+const INSERTED = "Insert formula";
+
 /** The maths editor of a window's pages. */
 export class MathEditing {
   private math: MathEditor | null = null;
@@ -76,6 +79,8 @@ export class MathEditing {
   private held = 0;
   /** The formula a press outside closed: keys pressed since, waiting for it, are the page's. */
   private left: MathEditor | null = null;
+  /** The formula that Format > Formula put on the page, as long as it is open. */
+  private inserted: MathEditor | null = null;
   /** The last two presses, of which a double click's first is what was aimed at: the page may be laid out anew between them. */
   private presses: Press[] = [];
   /** Keys given back to the page, which this editor lets through. */
@@ -178,6 +183,7 @@ export class MathEditing {
     this.unsubscribe = null;
     this.math = null;
     this.path = null;
+    this.inserted = null;
     if (this.shown !== null) this.overlays.set("math", this.shown, null);
     this.shown = null;
     this.saidCaret = "";
@@ -186,6 +192,63 @@ export class MathEditing {
       this.sourceBar.hide();
       this.editor.focus();
     }
+  }
+
+  /**
+   * What takes the formula off the page once it is closed, where nothing
+   * stands in it: an empty `$$` would stay in the source unseen. Null where
+   * something does, or a label follows, which would go to what stands
+   * before it. Its calls go to the session at once, before a key or a press
+   * that follows; with `placed` the page's caret keeps its place, else it
+   * goes where the formula was.
+   */
+  private emptied(math: MathEditor): ((placed: boolean) => Promise<unknown>) | null {
+    const { path } = this;
+    const formula = math.state.formula;
+    const fresh = this.inserted === math;
+    if (!path || !formula || formula.tex || math.source?.trim() !== "") return null;
+    const seen = math.text;
+    const { start, end } = formula.range;
+    if (/^\s*<[\p{L}_]/u.test(sliceBytes(seen, end, end + 80))) return null;
+    // The page may have been written to since the formula was read.
+    const place = () => {
+      const text = this.session.text(path);
+      if (text === null) return null;
+      if (text === seen) return { start, end };
+      const change = difference(seen, text);
+      const by = byteLength(change.text) - (change.end - change.start);
+      if (change.start >= end) return { start, end };
+      return change.end <= start ? { start: start + by, end: end + by } : null;
+    };
+    return async (placed) => {
+      const calls: Promise<unknown>[] = [];
+      const now = place();
+      if (!placed && now) calls.push(this.session.select(path, now.end, now.end));
+      if (!placed && fresh && this.session.text(path) === seen && this.session.state(path)?.undoLabel === INSERTED) {
+        // Nothing was written in it, or all of that undone: it goes as if it
+        // had never been put there.
+        calls.push(this.session.undo());
+      } else {
+        calls.push(this.session.editFrom("Delete", async () => {
+          const range = place();
+          return range && { path, ops: [{ op: "replaceText", range, text: "" }] };
+        }));
+      }
+      await Promise.all(calls);
+    };
+  }
+
+  /** Closes the formula open for another one, and takes it off the page where it is empty: how `offset` of `path` moves with that. */
+  private async giveWay(path: string, offset: number): Promise<number> {
+    const math = this.math;
+    const clear = math && this.emptied(math);
+    if (!clear) return offset;
+    const before = this.path === path ? this.session.text(path) : null;
+    this.close();
+    await clear(false);
+    const after = before === null ? null : this.session.text(path);
+    if (before === null || after === null) return offset;
+    return mapThrough(offset, [[difference(before, after)]], "before");
   }
 
   /**
@@ -215,6 +278,7 @@ export class MathEditing {
   async insertAtCaret(): Promise<boolean> {
     // After what is typed in the formula being closed, and after it.
     await this.through();
+    if (this.path) await this.giveWay(this.path, 0);
     await this.session.drained();
     const focus = this.session.focus;
     if (!focus) return false;
@@ -235,6 +299,7 @@ export class MathEditing {
     }
     if (!math.state.formula) return false;
     this.adopt(math, focus.path);
+    this.inserted = math;
     this.editor.focus();
     this.opened(math);
     return true;
@@ -333,11 +398,13 @@ export class MathEditing {
     const done = async (early: boolean) => {
       if (this.math !== math) return;
       // The caret put there early stays after what an input method wrote.
-      const stays = early && (this.session.composition !== null || this.placed);
-      const selected = stays ? null : select();
+      const composing = this.session.composition !== null;
+      const stays = early && (composing || this.placed);
+      const clear = composing ? null : this.emptied(math);
+      const selected = stays || clear ? null : select();
       this.close();
       this.status("");
-      await selected;
+      await (clear ? clear(stays || !after) : selected);
     };
     if (this.writing === 0 && !this.sourceBar.busy) {
       void done(false).catch(this.onError);
@@ -444,6 +511,7 @@ export class MathEditing {
    */
   async openElement(path: string, offset: number): Promise<boolean> {
     await this.through();
+    offset = await this.giveWay(path, offset);
     let math: MathEditor | null = null;
     math = new MathEditor(this.mathCore((): boolean => this.math === math), path);
     // Between its dollars, where the core finds it, not before the first.
@@ -630,15 +698,19 @@ export class MathEditing {
           if (caret) await math.moveTo(caret);
           return;
         }
+        const clear = this.emptied(math);
         this.leftNow(math);
+        void clear?.(false).catch(this.onError);
         await click();
       });
       return;
     }
     const offset = this.inside(f, path, at) ? mathHit(this.map(), path, f.range, at.page, at.x, at.y) : null;
     if (offset === null) {
+      const clear = this.emptied(math);
       this.close();
       this.status("");
+      void clear?.(false).catch(this.onError);
       return;
     }
     take();
