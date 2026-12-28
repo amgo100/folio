@@ -256,7 +256,10 @@ fn within(cx: &Cx<'_>, mut at: Location, of: Location) -> bool {
 }
 
 /// The element instance a provenance id names.
-fn location_of(cx: &Cx<'_>, provenance: folio_ooxml::provenance::ProvenanceId) -> Location {
+pub(super) fn location_of(
+    cx: &Cx<'_>,
+    provenance: folio_ooxml::provenance::ProvenanceId,
+) -> Location {
     cx.provenance
         .get(provenance.0 as usize)
         .map_or(Location::DETACHED, |(_, location)| *location)
@@ -590,13 +593,9 @@ fn bookmarks(
                 matches!(item, Item::Inline(Inline::Field(f)) if location_of(cx, f.provenance) == location)
             });
             if let Some(at) = seq {
-                let Item::Inline(Inline::Field(seq)) = &items[at] else {
-                    unreachable!("a field");
-                };
-                placed = Holds::Seq {
-                    result: seq.result.clone(),
-                };
-                range = at..at + 1;
+                let (number, result) = number_fields(items, at);
+                placed = Holds::Seq { result };
+                range = number;
             }
         } else if numbered == Some(location)
             && let Some(marker) = resolution.marker(location).filter(|m| m.part.is_none())
@@ -635,6 +634,24 @@ fn bookmarks(
             );
         }
     }
+}
+
+/// The items of a figure's or an equation's number, whose first field is at
+/// `at`, and what they show together: its `SEQ` field, or its chapter's
+/// number, the text between them and the `SEQ` field.
+fn number_fields(items: &[Item], at: usize) -> (std::ops::Range<usize>, String) {
+    let chapter =
+        matches!(&items[at], Item::Inline(Inline::Field(f)) if super::numbering::is_chapter(f));
+    let range = at..at + if chapter { 3 } else { 1 };
+    let result = items[range.clone()]
+        .iter()
+        .map(|item| match item {
+            Item::Inline(Inline::Field(field)) => field.result.as_str(),
+            Item::Inline(Inline::Run(run)) => run.text.as_str(),
+            _ => "",
+        })
+        .collect();
+    (range, result)
 }
 
 /// Places the bookmarks of a display equation and its lines in the
@@ -723,11 +740,8 @@ pub(super) fn display(cx: &mut Cx<'_>, location: Location, drafts: std::ops::Ran
             let items = &mut cx.drafts[draft].items;
             let (range, kind) = match seq {
                 Some(at) => {
-                    let Item::Inline(Inline::Field(field)) = &items[at] else {
-                        unreachable!("a field");
-                    };
-                    let result = field.result.clone();
-                    (at..at + 1, Holds::Seq { result })
+                    let (number, result) = number_fields(items, at);
+                    (number, Holds::Seq { result })
                 }
                 None => (0..items.len(), Holds::Paragraph),
             };
