@@ -377,6 +377,9 @@ struct Builder<'a> {
     /// The areas of the slide the flow is in, whose blocks leave it for
     /// theirs ([`TextBlock::areas`], SPEC §11.3, D-1640-1).
     areas: Option<Arc<SlideAreas>>,
+    /// The part of their size that the pictures it sets have, where they are
+    /// made smaller to fit the area of their slide (SPEC §11.3, D-2227-1).
+    smaller: Option<f64>,
     /// The part of a margin note that its `align-point: baseline(..)`
     /// names, with the note's element instance, and where to put the leaves
     /// it holds once they are made.
@@ -435,6 +438,7 @@ impl<'a> Builder<'a> {
             resized: false,
             frame: None,
             areas: None,
+            smaller: None,
             part: None,
         }
     }
@@ -446,6 +450,7 @@ impl<'a> Builder<'a> {
         Self {
             body: self.body,
             resized: self.resized,
+            smaller: self.smaller,
             ..Self::new(self.cx, self.width, self.notes.clone())
         }
     }

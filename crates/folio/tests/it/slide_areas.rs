@@ -130,26 +130,176 @@ fn a_slide_that_names_no_area_keeps_its_places_on_the_same_layout() {
     assert_eq!(at(&with, 0, "First"), at(&without, 0, "First"));
 }
 
+/// Slides of 400pt by 300pt on a layout with a picture area at 200–380pt
+/// across and 120–270pt down, beside the text.
+const PICTURE: &str = "doc { font: \"Source Serif 4\"; font-size: 10pt; }\n\
+     slide-master \"M\" { slide-size: 400pt 300pt; }\n\
+     slide-layout \"L\" { title: area(5%, 10%, 90%, 10%); \
+     body: area(5%, 40%, 40%, 50%); picture: area(50%, 40%, 45%, 50%); }\n\
+     heading { slide-role: title; space-before: 0pt; font-size: 10pt; }\n\
+     note { space-before: 0pt; padding: 0pt; }\n\
+     figure { slide-role: picture; }\n";
+
 #[test]
-fn a_layout_of_the_standard_areas_flows_until_a_block_names_one() {
-    let deck = "doc { font: \"Source Serif 4\"; font-size: 10pt; }\n\
-                slide-master \"M\" { slide-size: 400pt 300pt; }\n\
-                slide-layout \"L\" { title: area(5%, 10%, 90%, 10%); \
-                body: area(5%, 40%, 40%, 50%); picture: area(50%, 40%, 45%, 50%); }\n\
-                heading { slide-role: title; space-before: 0pt; font-size: 10pt; }\n\
-                note { space-before: 0pt; padding: 0pt; }\n";
-    let text = "#slide[\n  = Title\n\n  First\n\n  #note(class: \"q\")[Seen]\n]\n";
-    let flows = pages(&world(deck, text));
+fn a_layout_of_a_title_and_a_body_flows_until_a_block_names_one() {
+    let deck = PICTURE.replace(" picture: area(50%, 40%, 45%, 50%);", "");
+    let text = "#slide[\n  = Title\n\n  First\n]\n";
+    let flows = pages(&world(&deck, text));
     let (title, first) = (at(&flows, 0, "Title"), at(&flows, 0, "First"));
     assert!(first.1 < title.1 + 40.0, "{first:?} follows {title:?}");
-    let named = format!("{deck}.q {{ slide-area: picture; }}\n");
+    let named = format!("{deck}paragraph {{ slide-area: body; }}\n");
     let placed = pages(&world(&named, text));
     assert_starts(at(&placed, 0, "First"), (20.0, 120.0));
-    assert_starts(at(&placed, 0, "Seen"), (200.0, 120.0));
-    // A picture by its role stands with it.
-    let role = format!("{deck}.q {{ slide-role: picture; }}\nparagraph {{ slide-area: body; }}\n");
+}
+
+/// A picture stands in the area `picture` of its layout beside the text,
+/// and a slide without one has its text where the others do (D-2227-1).
+#[test]
+fn a_picture_stands_beside_the_text() {
+    let text = "#slide[\n  = Title\n\n  First\n\n  #note(class: \"q\")[Seen]\n]\n";
+    let role = format!("{PICTURE}.q {{ slide-role: picture; }}\n");
     let placed = pages(&world(&role, text));
+    assert_eq!(placed.pages.len(), 1);
+    assert_starts(at(&placed, 0, "First"), (20.0, 120.0));
     assert_starts(at(&placed, 0, "Seen"), (200.0, 120.0));
+    let without = pages(&world(PICTURE, "#slide[\n  = Title\n\n  First\n]\n"));
+    assert_eq!(at(&without, 0, "First"), at(&placed, 0, "First"));
+    // Live places it alike.
+    let live = folio::deck_pages(&world(&role, text), Target::Live, None);
+    let live = live.unwrap().unwrap();
+    assert_eq!(at(&live, 0, "Seen"), at(&placed, 0, "Seen"));
+}
+
+/// The boxes of the images of a page: left, top, width and height.
+fn images(pages: &Pages, page: usize) -> Vec<[f64; 4]> {
+    fn walk(fragment: &Fragment, (x, y): (f64, f64), out: &mut Vec<[f64; 4]>) {
+        for (pos, item) in &fragment.items {
+            let at = (x + pos.x.to_pt(), y + pos.y.to_pt());
+            match item {
+                FragmentItem::Group(group) => walk(group, at, out),
+                FragmentItem::Image(image) => {
+                    let size = image.size;
+                    out.push([at.0, at.1, size.width.to_pt(), size.height.to_pt()]);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&pages.pages[page].fragment, (0.0, 0.0), &mut out);
+    out
+}
+
+/// A world of `text` in [`PICTURE`] and `style`, with an image of 300 × 600pt.
+fn pictured(style: &str, text: &str) -> World {
+    let mut world = world(&format!("{PICTURE}{style}"), text);
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="800"><rect width="400" height="800"/></svg>"##;
+    world.set_file("tall.svg", svg.as_bytes().to_vec()).unwrap();
+    world
+}
+
+/// The messages of a PDF build of `world` about content that does not fit.
+fn overflows(world: &World) -> usize {
+    let found = folio::check(world, Target::Pdf, None).unwrap().diagnostics;
+    let code = Some("page-overflow");
+    found.iter().filter(|d| d.code.as_deref() == code).count()
+}
+
+/// A picture taller than its area is made smaller, in proportion, so that it
+/// and its caption fit, whatever its `width`; several share the area.
+#[test]
+fn a_tall_picture_fits_its_area_with_its_caption() {
+    let figure = "#figure[#image(\"tall.svg\", alt: \"A\")][Seen]";
+    for style in ["", "image { width: 100%; }\n", "image { width: 150pt; }\n"] {
+        for count in [1, 2] {
+            let figures = [figure].repeat(count).join("\n\n  ");
+            let world = pictured(
+                style,
+                &format!("#slide[\n  = Title\n\n  First\n\n  {figures}\n]\n"),
+            );
+            let pages = pages(&world);
+            assert_eq!((pages.pages.len(), overflows(&world)), (1, 0), "{style}");
+            let images = images(&pages, 0);
+            assert_eq!(images.len(), count);
+            for [x, y, width, height] in &images {
+                assert!((height / width - 2.0).abs() < 1e-6, "{images:?}");
+                assert!(*x >= 200.0 && x + width <= 380.0, "{images:?}");
+                assert!(*y >= 119.9 && y + height <= 270.0, "{images:?}");
+            }
+            // It takes all the room its caption leaves.
+            let (_, seen) = at(&pages, 0, "Seen");
+            assert!(seen > images[0][1] + images[0][3] && seen < 270.0);
+            if count == 1 {
+                assert!(seen > 260.0, "{seen} {images:?}");
+            }
+        }
+    }
+    // One that fits keeps its size.
+    let world = pictured(
+        "image { width: 40pt; }\n",
+        &format!("#slide[\n  {figure}\n]\n"),
+    );
+    assert_eq!(images(&pages(&world), 0)[0][2], 40.0);
+}
+
+/// Where a caption leaves a picture less than a quarter of the area, it keeps
+/// its size, and the area is reported.
+#[test]
+fn a_picture_is_not_made_tiny() {
+    let words = "words ".repeat(400);
+    let text = format!("#slide[\n  #figure[#image(\"tall.svg\", alt: \"A\")][{words}]\n]\n");
+    let world = pictured("", &text);
+    assert_eq!(overflows(&world), 1);
+    assert_eq!(images(&pages(&world), 0)[0][2], 180.0);
+}
+
+/// A picture that a step brings in, one written in the text and an image
+/// alone in its paragraph stand in the picture's area too; an image among
+/// words stays there.
+#[test]
+fn pictures_find_their_area_wherever_they_are_written() {
+    let image = "#image(\"tall.svg\", alt: \"A\")";
+    let figure = format!("#figure[{image}][Seen]");
+    let left = |body: &str, page: usize| {
+        let text = format!("#slide[\n  = Title\n\n  {body}\n]\n");
+        let world = pictured("image { slide-role: picture; }\n", &text);
+        let pages = pages(&world);
+        assert_starts(at(&pages, page, "First"), (20.0, 120.0));
+        let found = images(&pages, page);
+        assert_eq!(found.len(), 1, "{body}");
+        found[0][0]
+    };
+    assert!(left(&format!("First\n\n  #uncover(\"2-\")[{figure}]"), 1) >= 200.0);
+    assert!(left(&format!("First\n  {figure}\n  and more"), 0) >= 200.0);
+    assert!(left(&format!("First\n\n  {image}"), 0) >= 200.0);
+    let small = image.replace("alt", "width: 5pt, alt");
+    assert!(left(&format!("First {small} word"), 0) < 100.0);
+}
+
+/// On a layout of a title and a picture alone, they stand in their areas; a
+/// slide with text, which has none, flows, so that nothing lies over it.
+#[test]
+fn text_without_an_area_flows_with_the_picture() {
+    let deck = "slide-layout \"L\" { title: area(5%, 80%, 90%, 10%); \
+                picture: area(50%, 10%, 45%, 50%); }\n\
+                slide { slide-layout: \"L\"; }\n";
+    let slide = |more: &str| {
+        let text = format!(
+            "#slide[\n  = Title\n\n  #figure[#image(\"tall.svg\", alt: \"A\", \
+             width: 20pt)][Seen]\n{more}]\n"
+        );
+        pages(&pictured(deck, &text))
+    };
+    let alone = slide("");
+    assert_starts(at(&alone, 0, "Title"), (20.0, 240.0));
+    assert!(at(&alone, 0, "Seen").1 < 180.0);
+    let text = slide("\n  First\n");
+    let (title, seen) = (at(&text, 0, "Title"), at(&text, 0, "Seen"));
+    let first = at(&text, 0, "First");
+    assert!(
+        title.1 < seen.1 && seen.1 < first.1,
+        "{title:?} {seen:?} {first:?}"
+    );
 }
 
 #[test]

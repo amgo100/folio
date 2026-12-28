@@ -128,8 +128,9 @@ warning that offers to move its pin.
   a document of pages with the slides as blocks in it.
   A `slide-master` gives the slides their size (`slide-size: 16:9`) and
   the text of their titles and bodies its style, and a `slide-layout`
-  places the title and body; `slide-role` marks titles, pictures and
-  speaker notes. The PDF has one page per slide.
+  places the title and body, and a picture beside them where it has a
+  `picture` area, made smaller where it is too tall; `slide-role` marks
+  titles, pictures and speaker notes. The PDF has one page per slide.
 - **Write the slides as a PowerPoint file**: a variant with the `pptx`
   target writes a presentation on a slide master made from your
   `slide-master`, with a layout for each `slide-layout`. Titles, body text

@@ -160,8 +160,12 @@ impl Builder<'_> {
         let follows = !hooked && objects.iter().any(InlineObject::follows_line);
         // The lines query broke the others with these sizes.
         let beyond = self.beyond();
-        let resized =
-            follows && (self.in_cell || reslotted || self.sized > 0 || beyond > Abs::zero());
+        let resized = follows
+            && (self.in_cell
+                || reslotted
+                || self.sized > 0
+                || beyond > Abs::zero()
+                || self.smaller.is_some());
         if follows {
             for object in objects.make_mut() {
                 if object.drawing && object.fit.is_some() {
@@ -173,6 +177,13 @@ impl Builder<'_> {
                 .iter()
                 .map(|o| o.resized(width, style.indent, self.cx.cache))
                 .collect();
+            if let Some(part) = self.smaller {
+                for object in objects.make_mut().iter_mut().filter(|o| o.follows_line()) {
+                    let whole = object.metrics.map_or(Abs::zero(), |m| m.width);
+                    object.hold(whole * part, self.cx.cache);
+                    *object = object.resized(width, style.indent, self.cx.cache);
+                }
+            }
         }
         let layout = if !hooked && !resized && !reslotted {
             layout

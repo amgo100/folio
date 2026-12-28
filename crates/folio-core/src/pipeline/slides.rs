@@ -274,11 +274,11 @@ pub struct Area {
 }
 
 impl Area {
-    /// Whether it is an area of a name every layout may have, whose slides
-    /// set their content in the box around the layout's areas unless they
-    /// ask for an area (D-1640-2).
-    fn is_standard(&self) -> bool {
-        matches!(self.name.as_str(), "title" | "body" | "picture")
+    /// Whether it is one of the two areas whose content flows in the box
+    /// around them where the layout has no other and no block asks for one
+    /// (D-1640-2).
+    fn flows(&self) -> bool {
+        matches!(self.name.as_str(), "title" | "body")
     }
 }
 
@@ -720,7 +720,7 @@ pub(crate) fn split(
     let size = deck.map_or(DEFAULT_SLIDE_SIZE, |i| styled.slides.masters[i].size);
     let slide_masters = resolve_masters(db, styled, deck, size, &mut plan.slides);
     let mut pages = PageMasters::new(db, build, styled, &elements, &plan.sections);
-    let masters = place_slides(db, &mut plan, &slide_masters, size, &mut pages);
+    let masters = place_slides(db, build, &mut plan, &slide_masters, size, &mut pages);
 
     let on = Rewriting {
         styled,
@@ -909,6 +909,7 @@ fn resolve_masters(
 /// around it on one page.
 fn place_slides(
     db: &dyn Db,
+    build: Build<'_>,
     plan: &mut Plan<'_>,
     slide_masters: &[Option<usize>],
     size: Size,
@@ -925,7 +926,15 @@ fn place_slides(
         // A section-header slide holds its title alone, which flows.
         if !headers.contains(&i) {
             let of = layout.map(|l| &sheet.layouts[l]);
-            place_blocks(db, slide, of, size, &plan.asks[i], &mut unknown_areas);
+            place_blocks(
+                db,
+                build,
+                slide,
+                of,
+                size,
+                &plan.asks[i],
+                &mut unknown_areas,
+            );
         }
         let master = slide_masters[i];
         let base = master_name(master, layout, odd);
@@ -980,6 +989,7 @@ fn layout_of(db: &dyn Db, sheet: &SlideSheet, slide: &Slide) -> Option<usize> {
 /// body.
 fn place_blocks(
     db: &dyn Db,
+    build: Build<'_>,
     slide: &mut Slide,
     layout: Option<&SlideLayout>,
     size: Size,
@@ -989,6 +999,7 @@ fn place_blocks(
     // The other areas take the slide's own value, not the body's (#2027).
     slide.areas = slide_areas(
         db,
+        build,
         layout,
         size,
         asks,
@@ -1895,6 +1906,8 @@ struct Plan<'a> {
     /// The slides that are elements components declare slides.
     components: &'a HashSet<Key>,
     holds: &'a HashSet<Key>,
+    /// The floats on slides ([`Find::floats`]).
+    floats: &'a HashSet<Location>,
     slides: Vec<Slide>,
     sections: Vec<DeckSection>,
     deck_notes: Vec<Location>,
@@ -1928,6 +1941,13 @@ struct Ask {
     area: Option<EcoString>,
     /// What it is on the slide.
     role: Option<SlideRole>,
+    /// Whether it is at the top of the slide, not in a step control there.
+    top: bool,
+    /// Whether it is a step control that holds nothing but blocks with
+    /// areas of their own.
+    emptied: bool,
+    /// Whether it holds an image.
+    image: bool,
 }
 
 impl<'a> Plan<'a> {
@@ -1946,6 +1966,7 @@ impl<'a> Plan<'a> {
             starts: &find.starts,
             components: &find.components,
             holds: &find.holds,
+            floats: &find.floats,
             slides: Vec::new(),
             sections: Vec::new(),
             deck_notes: Vec::new(),
@@ -2120,18 +2141,25 @@ impl<'a> Plan<'a> {
     /// Records the blocks of a slide that an area may hold (D-1640-1): the
     /// elements `node` holds, `top` where they are blocks at the top of the
     /// slide, with a section's blocks in its place; and those a step
-    /// control at the top holds that ask for an area of their own.
+    /// control at the top holds that ask for an area of their own or are
+    /// pictures.
     fn ask(&mut self, node: &StyledNode, top: bool, out: &mut Vec<Ask>) {
         for child in &node.children {
             let NodeName::Element(name) = &child.name else {
                 self.nested(child);
                 continue;
             };
-            let role = role(self.styled, child);
+            let mut role = role(self.styled, child);
             if role == Some(SlideRole::Notes) {
                 continue;
             }
             let builtin = name.namespace.is_none();
+            let paragraph = builtin && name.name.as_str() == "paragraph";
+            // A picture alone in its paragraph, as an image is.
+            if paragraph && role.is_none() && self.is_picture(child) {
+                role = Some(SlideRole::Picture);
+            }
+            let control = builtin && matches!(name.name.as_str(), "only" | "uncover" | "alert");
             let area = slide_area(self.styled, child);
             let asked = area.is_some();
             // A section gives its place to its blocks unless it is set as
@@ -2145,21 +2173,87 @@ impl<'a> Plan<'a> {
                 self.ask(child, top, out);
                 continue;
             }
-            if top || asked {
+            // The picture's area takes a picture that a step brings in too
+            // (D-2227-1).
+            if top || asked || role == Some(SlideRole::Picture) {
                 out.push(Ask {
                     location: child.location,
                     span: child.span,
                     area,
-                    role: role.filter(|_| top),
+                    role: role.filter(|&role| top || role == SlideRole::Picture),
+                    top,
+                    emptied: control && self.leaves(child),
+                    image: role == Some(SlideRole::Picture) && holds_image(child),
                 });
             }
-            let control = builtin && matches!(name.name.as_str(), "only" | "uncover" | "alert");
             if control && !asked {
                 self.ask(child, false, out);
+            } else if paragraph && !asked && role.is_none() {
+                self.floating(child, out);
             } else {
                 self.nested(child);
             }
         }
+    }
+
+    /// Whether paragraph `node` holds pictures and nothing else.
+    fn is_picture(&self, node: &StyledNode) -> bool {
+        let picture = |child: &StyledNode| {
+            matches!(child.name, NodeName::Element(_))
+                && !self.floats.contains(&child.location)
+                && role(self.styled, child) == Some(SlideRole::Picture)
+        };
+        if node.children.is_empty() || !node.children.iter().all(picture) {
+            return false;
+        }
+        let element = self.elements.get(&node.location);
+        match element.and_then(|e| e.field(folio_component::BODY)) {
+            Some(crate::eval::Value::Content(body)) => body.nodes().iter().all(|node| {
+                matches!(
+                    node,
+                    crate::eval::Node::Element(_)
+                        | crate::eval::Node::Space(_)
+                        | crate::eval::Node::Parbreak(_)
+                        | crate::eval::Node::Rule(_)
+                )
+            }),
+            _ => false,
+        }
+    }
+
+    /// Records the figures written in the text of paragraph `node` that are
+    /// pictures, which leave it for the picture's area (D-2227-1), and the
+    /// elements in it that ask for an area.
+    fn floating(&mut self, node: &StyledNode, out: &mut Vec<Ask>) {
+        for child in &node.children {
+            if self.floats.contains(&child.location)
+                && matches!(child.name, NodeName::Element(_))
+                && slide_area(self.styled, child).is_none()
+                && role(self.styled, child) == Some(SlideRole::Picture)
+            {
+                out.push(Ask {
+                    location: child.location,
+                    span: child.span,
+                    area: None,
+                    role: Some(SlideRole::Picture),
+                    top: false,
+                    emptied: false,
+                    image: holds_image(child),
+                });
+            }
+        }
+        self.nested(node);
+    }
+
+    /// Whether all that step control `node` holds has an area of its own.
+    fn leaves(&self, node: &StyledNode) -> bool {
+        !node.children.is_empty()
+            && node.children.iter().all(|child| {
+                matches!(child.name, NodeName::Element(_))
+                    && (slide_area(self.styled, child).is_some()
+                        || role(self.styled, child) == Some(SlideRole::Picture)
+                        || self.is_picture(child))
+            })
     }
 
     /// Whether section `node` is set as its blocks would be without it.
@@ -2229,6 +2323,13 @@ impl<'a> Plan<'a> {
     }
 }
 
+/// Whether `node` is an image or holds one.
+fn holds_image(node: &StyledNode) -> bool {
+    matches!(&node.name, NodeName::Element(name)
+        if name.namespace.is_none() && name.name.as_str() == "image")
+        || node.children.iter().any(holds_image)
+}
+
 /// The blocks at the top of a slide `node`: the elements it holds, and in
 /// place of a section, such as one that a heading on the slide opens, its
 /// own, so that a slide written as a heading and its blocks splits between
@@ -2290,17 +2391,22 @@ fn slide_area(styled: &Styled, node: &StyledNode) -> Option<EcoString> {
     }
 }
 
-/// Where the blocks of a slide stand (SPEC §11.3, D-1640-1, D-1640-2):
-/// `None` where its content flows in the box around the layout's areas, as
-/// it does on a layout of the areas `title`, `body` and `picture` alone
+/// Where the blocks of a slide stand (SPEC §11.3, D-1640-1, D-1640-2,
+/// D-2227-1): `None` where its content flows in the box around the layout's
+/// areas, as it does on a layout of the areas `title` and `body` alone
 /// while no block names an area. Otherwise each block stands in the area it
 /// names, the title in `title`, a picture in `picture` and the rest in
-/// `body`; without a `body` area, the title and the rest flow as before.
-/// So do they on a layout whose `align-areas` makes a row (D-2059-1).
+/// `body`. Without a `body` area, the rest flows in the box around the
+/// areas, and the title with it; on a layout of `title` and `picture`
+/// alone, the picture flows with them, which would else lie over them.
+/// In a PowerPoint build, whose writer places images itself, a `picture`
+/// area counts for the slides with a picture of another kind. The blocks stand in areas too on a layout whose `align-areas` makes a
+/// row (D-2059-1).
 /// `align` is the slide's `align-content`. A name the layout has no area
 /// of is warned of, once a layout, in `warned`.
 fn slide_areas(
     db: &dyn Db,
+    build: Build<'_>,
     layout: Option<&SlideLayout>,
     size: Size,
     asks: &[Ask],
@@ -2355,20 +2461,40 @@ fn slide_areas(
     let asked = asks
         .iter()
         .any(|ask| ask.area.as_ref().is_some_and(|name| found(name).is_some()));
-    if !asked && !layout.has_rows() && layout.areas.iter().all(Area::is_standard) {
+    let body = found("body").map(|(_, i)| i);
+    let is_title = |ask: &Ask| ask.role == Some(SlideRole::Title) && title == Some(ask.location);
+    // Whether a block has no area to stand in.
+    let rest = body.is_none()
+        && asks.iter().any(|ask| {
+            let named = ask.area.as_ref().is_some_and(|name| found(name).is_some());
+            ask.top
+                && !ask.emptied
+                && !named
+                && !is_title(ask)
+                && ask.role != Some(SlideRole::Picture)
+        });
+    // The PowerPoint writer puts images in the layout's picture placeholder
+    // itself, with their captions (D-1734-1), and any other picture where
+    // layout sets it.
+    let placed = build.target(db) == folio_component::Target::Pptx
+        && !asks
+            .iter()
+            .any(|ask| ask.role == Some(SlideRole::Picture) && !ask.image);
+    let flows = |area: &Area| area.flows() || area.name.as_str() == "picture" && (rest || placed);
+    if !asked && !layout.has_rows() && layout.areas.iter().all(flows) {
         return None;
     }
-    let body = found("body").map(|(_, i)| i);
     let blocks: Vec<(Location, usize)> = asks
         .iter()
         .filter_map(|ask| {
             let named = ask.area.as_ref().and_then(|name| found(name));
             let of_role = || match ask.role {
-                Some(SlideRole::Title) if title == Some(ask.location) => body.and(found("title")),
+                _ if is_title(ask) && !rest => found("title"),
                 Some(SlideRole::Picture) => found("picture"),
                 _ => None,
             };
-            let area = named.or_else(of_role).map(|(_, i)| i).or(body)?;
+            let own = named.or_else(of_role).map(|(_, i)| i);
+            let area = own.or(body.filter(|_| ask.top))?;
             Some((ask.location, area))
         })
         .collect();

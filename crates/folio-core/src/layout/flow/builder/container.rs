@@ -1,6 +1,7 @@
 //! Layout containers (SPEC §3.3) and the areas of slides (SPEC §11.3), whose
 //! blocks are laid out as flows of their own.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -10,9 +11,9 @@ use folio_component::{Abs, Location, Value};
 use folio_syntax::Span;
 
 use super::super::band::{Band, BandCell, dropped};
-use super::super::boundary::{Part, take_leading, take_trailing};
+use super::super::boundary::{Part, Walk, take_leading, take_trailing};
 use super::super::boxes::{area_box, area_of, draws_no_box, emptied, plain_box};
-use super::super::heights::region_height;
+use super::super::heights::{flow_height, region_height};
 use super::super::leaf::Leaf;
 use super::super::setting::Setting;
 use super::super::shared::Caches;
@@ -23,6 +24,7 @@ use super::{Builder, Event, is_trailer};
 use crate::hash::Fx;
 use crate::layout::container::ContainerLeaf;
 use crate::layout::master::{BlockBox, BreakBefore, GridSnap, length};
+use crate::layout::paragraph::Line;
 use crate::pipeline::slides::SlideAreas;
 use crate::style::{ComputedStyle, Properties};
 use crate::text::{TextBlock, TextFlow};
@@ -153,14 +155,8 @@ impl Builder<'_> {
         let mut marks = Vec::new();
         let mut dropped_breaks = EcoVec::new();
         for (index, (area, blocks)) in areas.areas.iter().zip(&held).enumerate() {
-            let mut builder = self.cell_builder();
-            builder.areas = Some(areas.clone());
-            builder.edged = false;
             let boxed = Arc::new(area_box(block.span, area));
-            builder.stack.push((boxed.clone(), Location::DETACHED));
-            builder
-                .pending
-                .push(Event::Open(boxed.clone(), Location::DETACHED));
+            let mut builder = self.area_builder(&boxed, areas);
             let container = (areas.body() == Some(index))
                 .then(|| self.cx.containers.find(&block.style, self.cx.props))
                 .flatten();
@@ -177,17 +173,13 @@ impl Builder<'_> {
                 builder.areas = None;
                 builder.container_of(opened, boxed.content(), container, trigger);
             } else {
-                for b in blocks {
-                    let child = builder.child_box(&boxed, b);
-                    let child = builder.cx.shared.block(child, builder.cx.now);
-                    builder.block(b, child);
+                if area.name.as_str() == "picture" {
+                    let room = area.rect.size.height;
+                    builder.smaller = self.smaller_pictures(&boxed, areas, blocks, room);
                 }
+                builder.area_blocks(&boxed, blocks);
             }
-            if builder.items.is_empty() {
-                builder.leaf(Leaf::Empty, Origin::Empty);
-            }
-            builder.stack.pop();
-            builder.pending.push(Event::Close(boxed));
+            builder.end_area(boxed);
             let (mut flow, nested, fill) = builder.cell();
             if let Some(fill) = &fill {
                 flow.fill(fill);
@@ -237,6 +229,89 @@ impl Builder<'_> {
         self.marks.extend(marks.into_iter().map(|m| (at, m)));
         let band = self.cx.shared.band(band, self.cx.now);
         self.leaf(Leaf::Band(band), Origin::Empty);
+    }
+
+    /// A builder for the content of an area of a slide, one of `areas`,
+    /// whose box is `boxed`.
+    fn area_builder(&self, boxed: &Arc<BlockBox>, areas: &Arc<SlideAreas>) -> Self {
+        let mut builder = self.cell_builder();
+        builder.areas = Some(areas.clone());
+        builder.edged = false;
+        builder.stack.push((boxed.clone(), Location::DETACHED));
+        builder
+            .pending
+            .push(Event::Open(boxed.clone(), Location::DETACHED));
+        builder
+    }
+
+    /// Sets `blocks` in the area whose box is `boxed`.
+    fn area_blocks(&mut self, boxed: &Arc<BlockBox>, blocks: &[&TextBlock]) {
+        for b in blocks {
+            let child = self.child_box(boxed, b);
+            let child = self.cx.shared.block(child, self.cx.now);
+            self.block(b, child);
+        }
+    }
+
+    /// Ends the area whose box is `boxed`.
+    fn end_area(&mut self, boxed: Arc<BlockBox>) {
+        if self.items.is_empty() {
+            self.leaf(Leaf::Empty, Origin::Empty);
+        }
+        self.stack.pop();
+        self.pending.push(Event::Close(boxed));
+    }
+
+    /// The part of their size that the pictures in `blocks` are made, so
+    /// that the area `picture` of a slide, `room` tall and whose box is
+    /// `boxed`, holds them with their captions (SPEC §11.3, D-2227-1):
+    /// `None` where they fit, and where they would be less than a quarter of
+    /// the area's height, as then other content is what is too tall.
+    fn smaller_pictures(
+        &self,
+        boxed: &Arc<BlockBox>,
+        areas: &Arc<SlideAreas>,
+        blocks: &[&TextBlock],
+        room: Abs,
+    ) -> Option<f64> {
+        // What lies beside a picture may move as it gets smaller.
+        const TRIES: usize = 8;
+        const SLACK: f64 = 0.01;
+        let discarded = RefCell::new(Vec::new());
+        let measured = |smaller: Option<f64>| {
+            let mut builder = Builder {
+                smaller,
+                ..self.area_builder(boxed, areas)
+            };
+            builder.cx.spaces = &discarded;
+            builder.area_blocks(boxed, blocks);
+            builder.end_area(boxed.clone());
+            let (mut flow, _, fill) = builder.cell();
+            if let Some(fill) = &fill {
+                flow.fill(fill);
+            }
+            // An area starts and ends as a page does (D-1977-1).
+            let start = |how| flow.boundary(0).walk(how, |_, _| {});
+            let end = |how| flow.end.walk(how, |_, _| {});
+            let dropped =
+                start(Walk::Start) - start(Walk::Top) + end(Walk::End) - end(Walk::Bottom);
+            (flow_height(&flow) - dropped, pictures_height(&flow))
+        };
+        let (mut height, mut pictures) = measured(None);
+        let mut part = 1.0;
+        for _ in 0..TRIES {
+            let over = height - room;
+            if over.to_pt() <= SLACK {
+                return (part < 1.0).then_some(part);
+            }
+            let left = pictures - over;
+            if left < room / 4.0 {
+                return None;
+            }
+            part *= left.to_pt() / pictures.to_pt();
+            (height, pictures) = measured(Some(part));
+        }
+        ((height - room).to_pt() <= SLACK).then_some(part)
     }
 
     /// Adds to `out` the blocks of `children` that container `index` sees,
@@ -514,4 +589,26 @@ impl Builder<'_> {
             self.pending.push(Event::Parts(trail));
         }
     }
+}
+
+/// How tall the pictures of `flow` that can be made smaller are, one below
+/// the other: the tallest of each line, and of the cells of a row.
+fn pictures_height(flow: &Flow) -> Abs {
+    let of_leaf = |leaf: &Leaf| match leaf {
+        Leaf::Paragraph(p) => {
+            let of_line = |line: &Line| {
+                (p.objects.iter())
+                    .filter(|o| o.follows_line() && line.range.contains(&o.at))
+                    .filter_map(|o| o.metrics)
+                    .map(|m| m.ascent + m.descent)
+                    .fold(Abs::zero(), Abs::max)
+            };
+            (p.layout.lines.iter()).fold(Abs::zero(), |sum, line| sum + of_line(line))
+        }
+        Leaf::Band(band) => (band.cells.iter())
+            .map(|cell| pictures_height(&cell.flow))
+            .fold(Abs::zero(), Abs::max),
+        Leaf::Empty | Leaf::Box(_) | Leaf::Container(_) => Abs::zero(),
+    };
+    (flow.items.iter()).fold(Abs::zero(), |sum, item| sum + of_leaf(&item.leaf))
 }
