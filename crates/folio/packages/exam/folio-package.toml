@@ -104,6 +104,7 @@ function = "question-total"
 # Page furniture a header or footer calls in `content`.
 [furniture.turn-over]
 function = "turn-over"
+page-class = true
 
 [furniture.continuation-note]
 function = "continuation-note"

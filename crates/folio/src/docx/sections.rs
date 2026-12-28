@@ -25,13 +25,14 @@
 //! a first or left-hand page's own size and margins (a section's pages
 //! share them), the `blank` master's `content` and padding to
 //! `page-count-multiple`, and a running mark no style picks out.
-//! Components' page furniture (`turn-over()`) is left out with a warning
-//! until components map it.
+//! A component's page furniture (`turn-over()`) is an `IF` field in an
+//! easy-to-edit document where its text depends on the class of the page
+//! alone ([`by_class`], D-1027-1), and is else left out with a warning.
 
 use std::collections::HashMap;
 
 use ecow::{EcoString, eco_format};
-use folio_component::{Abs, Location, Value};
+use folio_component::{Abs, Location, PageView, Value};
 use folio_core::layout::{Extend, Page, PageMaster, Pages, Region};
 use folio_core::pipeline::resolve_counters;
 use folio_core::resolve::PagePattern;
@@ -40,6 +41,7 @@ use folio_core::style::{
 };
 use folio_core::text::{TextBlock, TextFlow};
 use folio_ooxml::docx::drawing::Anchored;
+use folio_ooxml::docx::fields::{NESTED_END, NESTED_START, nested, quoted};
 use folio_ooxml::docx::tables::LineStyle;
 use folio_ooxml::docx::{
     Block, Border, BuiltinStyle, Columns, Field, FrameSide, HeaderStops, Inline, PageNumberFormat,
@@ -866,6 +868,20 @@ pub(super) fn make(
         });
 
     let numberings = numbers(cx, styled, &plans, mirrored);
+    let mut places = pages_before(&numberings, &plans);
+    // A template's own header or footer takes away the start at 0 (below),
+    // which its number would print.
+    let lends = |header: bool| {
+        template.is_some_and(|template| template.lends(header))
+            && !plans.first().is_some_and(|plan| {
+                prints_part(cx, styled, plan, header, places[0], &numberings.sections[0])
+            })
+    };
+    if lends(true) || lends(false) {
+        places.iter_mut().for_each(|place| {
+            place.take_if(|before| *before != 0);
+        });
+    }
     // Whether the document shows the numbers of pages in its text.
     let refers = resolve_counters(cx.db, cx.build)
         .as_ref()
@@ -959,6 +975,17 @@ pub(super) fn make(
                 true => numberings.first_count.clone(),
                 false => numberings.sections[index].count.clone(),
             },
+            place: places[index].map(|before| WordPage {
+                before,
+                at: if first { 1 } else { page + before },
+                format: numberings.sections[index].word.format,
+                // Word takes a page's side from its number.
+                left: match (first, even_and_odd) {
+                    (true, _) => Some(false),
+                    (false, true) => Some((page + before).is_multiple_of(2)),
+                    (false, false) => None,
+                },
+            }),
         };
         let numbers = [on(1, false), on(1, true), on(2, false)];
         let mut drafts = [None; 6];
@@ -1533,6 +1560,43 @@ pub(super) struct Numbered {
     /// than its section.
     fixed: bool,
     count: Count,
+    /// What Word's fields say of the page's place in the document; `None`
+    /// where they do not give it.
+    place: Option<WordPage>,
+}
+
+/// How Word's `PAGE` gives a page's place in the document.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct WordPage {
+    /// How many pages of the document `PAGE` does not count.
+    before: u32,
+    /// The place, from 1, of the page its fields' results are of: one of
+    /// the document's first two, as sections share a header or footer of
+    /// the same content and Word computes it for each page.
+    at: u32,
+    /// How `PAGE` writes numbers.
+    format: PageNumberFormat,
+    /// The side of the pages the header or footer is on, `None` for both.
+    left: Option<bool>,
+}
+
+/// How many pages before each section's `PAGE` does not count, `None` where
+/// that depends on where Word breaks the pages: from a section that starts
+/// its numbers anew, or on an odd or even page, for which Word may add a
+/// blank page that `NUMPAGES` does not count.
+fn pages_before(numberings: &Numberings, plans: &[Plan]) -> Vec<Option<u32>> {
+    if plans.iter().skip(1).any(|plan| by_side(plan.start)) {
+        return vec![None; plans.len()];
+    }
+    let mut before = Some(0);
+    (numberings.sections.iter().enumerate())
+        .map(|(at, section)| {
+            if let Some(start) = section.word.start {
+                before = (at == 0 && start <= 1).then(|| 1 - start);
+            }
+            before
+        })
+        .collect()
 }
 
 /// Word's page number format for a counting symbol; `None` for `*`.
@@ -1732,6 +1796,16 @@ fn fixed_text(cx: &mut Cx<'_>, property: &str, element: &str) {
 /// pass's, which reports nothing, as the build's measurements are taken.
 fn page_count(cx: &Cx<'_>) -> Option<usize> {
     settled_pages(cx).map(|pages| pages.pages.len())
+}
+
+/// How many of them come up to the last with content, without the blank
+/// ones that pad the document.
+fn content_pages(cx: &Cx<'_>) -> Option<usize> {
+    let pages = &settled_pages(cx)?.pages;
+    let padding = (pages.iter().rev())
+        .take_while(|page| page.master_name.as_deref() == Some("blank") && page.lines.is_empty())
+        .count();
+    Some(pages.len() - padding)
 }
 
 /// The pages of the build's settled layout pass.
@@ -2158,7 +2232,7 @@ fn write_furniture(
                                 }
                             }
                             // A component's function in a piece is left out
-                            // as one beside it is (D-2127-1).
+                            // (D-2127-1), as a piece's runs are text.
                             Value::Call(name, _)
                                 if !folio_component::is_reserved_furniture(name.as_str()) =>
                             {
@@ -2231,11 +2305,195 @@ fn write_furniture(
                     content
                         .extend((pictures.into_iter()).map(|p| Item::Inline(Inline::Picture(p))));
                 }
-                function => omit_function(cx, function, element),
+                function => match by_class(cx, function, args, page.place) {
+                    Some(ByClass::Same(text)) => {
+                        if !text.is_empty() {
+                            text_run(cx, &text, content);
+                        }
+                    }
+                    Some(ByClass::Field(classes)) => {
+                        let classes = classes.map(|text| match lowered {
+                            true => folio_text::case::transform(
+                                &text,
+                                folio_text::Case::Lower,
+                                lang.as_ref(),
+                            ),
+                            false => text.to_string(),
+                        });
+                        if let Some(place) = page.place {
+                            let last = content_pages(cx).is_some_and(|n| n <= place.at as usize);
+                            let (instruction, result) = class_field(&classes, place, last);
+                            content.push(field(&instruction, result));
+                        }
+                    }
+                    None => omit_function(cx, function, element),
+                },
             },
             _ => {}
         }
     }
+}
+
+/// Whether the pages of section `plan` surely print a header or a footer
+/// of the document's own, so that Word takes none from a template.
+fn prints_part(
+    cx: &Cx<'_>,
+    styled: &Styled,
+    plan: &Plan,
+    header: bool,
+    before: Option<u32>,
+    numbers: &SectionNumbers,
+) -> bool {
+    let props = &*styled.properties;
+    let master = styled.master(plan.master.as_deref(), false, false);
+    let (style, items) = match header {
+        true => (&master.header, &master.parts.header),
+        false => (&master.footer, &master.parts.footer),
+    };
+    let place = before.map(|before| WordPage {
+        before,
+        at: 1,
+        format: numbers.word.format,
+        left: Some(false),
+    });
+    let prints = |piece: &Value| match piece {
+        Value::Str(text) => !text.trim().is_empty(),
+        Value::Call(name, args) => match name.as_str() {
+            "page-number" | "page-count" => numbers.pattern.is_some(),
+            name if folio_component::is_reserved_furniture(name) => false,
+            name => match by_class(cx, name, args, place) {
+                Some(ByClass::Same(text)) => !text.trim().is_empty(),
+                Some(ByClass::Field(_)) => true,
+                None => false,
+            },
+        },
+        _ => false,
+    };
+    (std::iter::once(style).chain(items.iter())).any(|style| {
+        match style.value(props, props.builtin("content")) {
+            Some(Value::Array(pieces)) => pieces.iter().any(prints),
+            Some(single) => prints(single),
+            None => false,
+        }
+    })
+}
+
+/// What a component's furniture function prints on each class of page.
+enum ByClass {
+    /// The same on every page.
+    Same(EcoString),
+    /// On a right-hand page, on one that is the last, on a left-hand page
+    /// and on one that is the last.
+    Field([EcoString; 4]),
+}
+
+/// What the furniture function `function` prints on each class of the pages
+/// at `place`, for an easy-to-edit document (D-1027-1): `None` where it
+/// does not say that its text depends on the class alone, where it prints
+/// pieces, and where Word's fields do not give the class.
+fn by_class(
+    cx: &Cx<'_>,
+    function: &str,
+    args: &[Value],
+    place: Option<WordPage>,
+) -> Option<ByClass> {
+    cx.plain.as_ref()?;
+    let project = cx.build.project(cx.db);
+    let namespace = folio_core::component::furniture_namespace(args);
+    let host = folio_core::db::component_host(cx.db, project).as_ref()?;
+    let (component, _) = (host.components())
+        .filter(|c| namespace.is_none_or(|n| &c.manifest.namespace() == n))
+        .find_map(|c| {
+            let declared = &c.declarations.furniture;
+            let decl = declared.iter().find(|f| f.name.as_str() == function)?;
+            Some((c, decl))
+        })
+        .filter(|(_, decl)| decl.page_class)?;
+    let lang = super::language(cx.db, cx.build, cx.sections.styled);
+    let text = |left: bool, last: bool| {
+        let page = PageView::new(1 + usize::from(left), left, Default::default())
+            .with_last(last)
+            .with_lang(lang.as_str());
+        let runs =
+            folio_core::package::component_furniture(cx.db, project, component, function, &page);
+        // As layout sets them, parted by spaces.
+        let mut text = EcoString::new();
+        for (run, piece) in runs.unwrap_or_default() {
+            if piece.is_some() {
+                return None;
+            }
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            text.push_str(&run);
+        }
+        Some(text)
+    };
+    let mut classes = [
+        text(false, false)?,
+        text(false, true)?,
+        text(true, false)?,
+        text(true, true)?,
+    ];
+    // The pages of one side print nothing of the other's.
+    match place.and_then(|place| place.left) {
+        Some(true) => {
+            classes[0] = classes[2].clone();
+            classes[1] = classes[3].clone();
+        }
+        Some(false) => {
+            classes[2] = classes[0].clone();
+            classes[3] = classes[1].clone();
+        }
+        None => {}
+    }
+    if classes.iter().all(|text| *text == classes[0]) {
+        let [text, ..] = classes;
+        return Some(ByClass::Same(text));
+    }
+    place.map(|_| ByClass::Field(classes))
+}
+
+/// The instruction and the cached result of the field that prints the text
+/// of a page's class, of those [`ByClass::Field`] gives, the result that of
+/// the page at `place`, which is the `last` or not: `IF` fields that compare the page's place with
+/// `NUMPAGES`, and with twice its half for its side. Not with `MOD`, whose
+/// arguments are parted by the list separator of the reader's Windows.
+fn class_field(classes: &[String; 4], place: WordPage, last: bool) -> (String, String) {
+    let number = nested(match place.format {
+        PageNumberFormat::Decimal => "PAGE",
+        _ => "PAGE \\* Arabic",
+    });
+    let at = match place.before {
+        0 => number,
+        before => nested(&format!("= {number} + {before}")),
+    };
+    let [right, right_last, left, left_last] = classes;
+    let side = |text: &str, last: &str| match text == last {
+        true => quoted(text),
+        false => nested(&format!(
+            "IF {at} < {} {} {}",
+            nested("NUMPAGES"),
+            quoted(text),
+            quoted(last)
+        )),
+    };
+    let instruction = match (right, right_last) == (left, left_last) {
+        true => side(right, right_last),
+        false => nested(&format!(
+            "IF {at} = {} {} {}",
+            nested(&format!("= 2 * INT({at} / 2)")),
+            side(left, left_last),
+            side(right, right_last),
+        )),
+    };
+    let instruction = instruction
+        .strip_prefix(NESTED_START)
+        .and_then(|i| i.strip_suffix(NESTED_END))
+        .unwrap_or(&instruction);
+    let is_left = place.at.is_multiple_of(2);
+    let result = &classes[2 * usize::from(is_left) + usize::from(last)];
+    (instruction.trim().to_owned(), result.clone())
 }
 
 /// Leaves out a component's furniture function, with an entry in the export
@@ -2246,8 +2504,8 @@ fn omit_function(cx: &mut Cx<'_>, function: &str, element: &str) {
         warn_unsupported(
             cx.db,
             cx.build,
-            "Word leaves out the page furniture of components, such as \
-             `turn-over()`, until components map it",
+            "Word leaves out the page furniture of components that its fields \
+             cannot print, such as `continuation-note()`",
         );
     }
 }

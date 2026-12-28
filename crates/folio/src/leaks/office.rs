@@ -22,6 +22,7 @@ pub(super) fn furniture_words(
     shown: &dyn Fn(folio_ooxml::provenance::ProvenanceId) -> bool,
     found: &mut Found<'_>,
 ) {
+    use folio_ooxml::docx::fields::{NESTED_START, quoted_texts};
     use folio_ooxml::docx::{Block, Inline, RowMerge, drawing::Floated};
     fn blocks(
         of: &[Block],
@@ -49,6 +50,16 @@ pub(super) fn furniture_words(
         }
         found.drawn.push(GAP);
         match inline {
+            // A field that chooses its text by the page (D-1027-1) shows
+            // each on some page.
+            Inline::Field(field)
+                if field.instruction.contains(NESTED_START) && shown(field.provenance) =>
+            {
+                for text in quoted_texts(&field.instruction) {
+                    found.drawn.push_str(&text);
+                    found.drawn.push(GAP);
+                }
+            }
             Inline::Drawing(drawing) => shown_drawing(&drawing.drawing, shown, false, found),
             Inline::Anchored(anchored) => match &anchored.content {
                 Floated::Drawing(drawing) => shown_drawing(&drawing.drawing, shown, false, found),

@@ -108,6 +108,7 @@ use crate::style::{
     content_elements, is_shown, languages, styled_children,
 };
 use crate::variants::collect::{Link, Numbered};
+use crate::variants::common::CommonNumber;
 use crate::variants::select::{Measure, Space, WithheldTitle};
 
 /// The no-break space between a word and its number, and after a marker,
@@ -153,6 +154,21 @@ pub struct Number {
     /// The values formatted by the element's `numbering` pattern, or `None`
     /// where `numbering` is `none`.
     pub number: Option<EcoString>,
+    /// The element it is counted within by `counters-within`.
+    pub chapter: Option<Chapter>,
+}
+
+/// The element that a number is counted within by `counters-within`, such as
+/// the heading of its chapter (SPEC §4.5).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Chapter {
+    /// The element instance.
+    pub location: Location,
+    /// How many of the number's values, from the first, are the element's.
+    pub levels: usize,
+    /// The element's number as a reference shows it, which the number shows
+    /// for those values: `2` in *Figure 2.1*, `B` in *Figure B.1*.
+    pub text: EcoString,
 }
 
 /// Text that the text stage sets before an element's content (SPEC §4.5).
@@ -396,16 +412,23 @@ fn text_pieces(text: EcoString) -> EcoVec<TitlePiece> {
 }
 
 impl Number {
+    /// The pattern the number is formatted with, for its element's own: with
+    /// the number of its chapter in it. `None` where the values show as
+    /// `1.1` would show them.
+    fn within(&self, own: Option<&Pattern>) -> Option<Pattern> {
+        match &self.chapter {
+            None => own.cloned(),
+            Some(chapter) => Some(within_chapter(own, chapter.levels, &chapter.text)),
+        }
+    }
+
     /// The number as a template's `counter()` shows it: formatted, or its
     /// values as `1.1` would show them where its element has no
     /// `numbering`.
     pub fn shown(&self) -> EcoString {
         match &self.number {
             Some(text) => text.clone(),
-            None => {
-                let values: Vec<String> = self.values.iter().map(u64::to_string).collect();
-                values.join(".").into()
-            }
+            None => shown(self.within(None).as_ref(), &self.values),
         }
     }
 }
@@ -924,6 +947,7 @@ fn resolve_with(
     if walk.out.footnotes_per_page {
         shared_per_page(db, build, &mut walk);
     }
+    walk.find_chapters(root, &styled.root);
     walk.element(root, &styled.root);
     // A numbering group that shares footnotes numbers them on its common
     // tree, in document order, in every variant alike (D-80-8).
@@ -973,6 +997,7 @@ pub fn count_common(
     };
     let mut walk = Walk::new(db, build, &selected.styled.properties);
     walk.quiet = true;
+    walk.find_chapters(root, styled);
     walk.element(root, styled);
     walk.out.numbers.into_iter().collect()
 }
@@ -1020,11 +1045,7 @@ fn shared(db: &dyn Db, build: Build<'_>, walk: &mut Walk<'_>) -> Option<Shared> 
     let common = crate::variants::common::common_numbers(db, group_build).as_ref()?;
     Some(Shared {
         counters,
-        values: common
-            .numbers
-            .iter()
-            .map(|(target, counter, values)| (*target, (counter.clone(), values.clone())))
-            .collect(),
+        values: common.numbers.iter().cloned().collect(),
     })
 }
 
@@ -1032,7 +1053,7 @@ fn shared(db: &dyn Db, build: Build<'_>, walk: &mut Walk<'_>) -> Option<Shared> 
 /// the group's common tree gives each counted instance.
 struct Shared {
     counters: HashSet<EcoString>,
-    values: crate::hash::FastMap<Target, (EcoString, EcoVec<u64>)>,
+    values: crate::hash::FastMap<Target, CommonNumber>,
 }
 
 /// Whether `counter-reset` on `page` restarts the footnotes on every page.
@@ -1154,6 +1175,7 @@ fn page_reset_span(db: &dyn Db, build: Build<'_>) -> Span {
 struct Ids {
     numbering: PropId,
     counter_reset: PropId,
+    counters_within: PropId,
     marker: PropId,
     ref_format: PropId,
     lang: PropId,
@@ -1167,6 +1189,7 @@ impl Ids {
         Self {
             numbering: props.builtin("numbering"),
             counter_reset: props.builtin("counter-reset"),
+            counters_within: props.builtin("counters-within"),
             marker: props.builtin("marker"),
             ref_format: props.builtin("ref-format"),
             lang: props.builtin("lang"),
@@ -1193,9 +1216,32 @@ struct Counter {
     prefix: EcoVec<u64>,
     /// Its own values: one, or one per level for headings.
     values: Vec<u64>,
+    /// The element `counters-within` counts it in, whose values the prefix
+    /// is.
+    chapter: Option<CountedIn>,
     /// How many times it was restarted `within` an element, so that a
     /// scope that closes after a restart inside it keeps the restart.
     restarts: u64,
+}
+
+/// The element that `counters-within` counts a counter in.
+#[derive(Debug, Clone)]
+struct CountedIn {
+    location: Location,
+    /// The pattern the element's number is formatted with.
+    pattern: Option<Pattern>,
+}
+
+/// A counter that `counters-within` counts within an element.
+#[derive(Debug, Clone)]
+struct Chaptered {
+    counter: EcoString,
+    /// The counter of the element.
+    within: EcoString,
+    /// The level of a heading it is counted within.
+    levels: usize,
+    /// The element's own `numbering`.
+    pattern: Option<Pattern>,
 }
 
 /// A counter declared `within` an element, and its name.
@@ -1250,7 +1296,14 @@ struct Walk<'a> {
     seen: HashSet<EcoString>,
     /// What the walk knows of each element's schema.
     schemas: HashMap<QualifiedName, Counted>,
-    /// The counter each name in `counter-reset` resolved to, or why not.
+    /// The counters that `counters-within` counts within an element, each
+    /// with the element it does last, in the order it names them.
+    chaptered: Vec<Chaptered>,
+    /// The last element numbered, with the pattern its number was formatted
+    /// with.
+    last_pattern: Option<(Location, Option<Pattern>)>,
+    /// The counter each name in `counter-reset` and `counters-within`
+    /// resolved to, or why not.
     counter_keys: HashMap<EcoString, Result<EcoString, EcoString>>,
     /// What has been reported, so that each is reported once per build.
     reported: HashSet<EcoString>,
@@ -1403,6 +1456,8 @@ impl<'a> Walk<'a> {
             lists: Vec::new(),
             seen: HashSet::new(),
             schemas: HashMap::new(),
+            chaptered: Vec::new(),
+            last_pattern: None,
             counter_keys: HashMap::new(),
             reported: HashSet::new(),
             out: Resolution::default(),
@@ -1437,17 +1492,20 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// The number the common tree gives a target of a shared counter.
+    fn shared_number(&self, counter: &str, target: Target) -> Option<&CommonNumber> {
+        self.shared
+            .as_ref()
+            .filter(|shared| shared.counters.contains(counter))
+            .and_then(|shared| shared.values.get(&target))
+            .filter(|number| number.counter == counter)
+    }
+
     /// The values the common tree gives a target of a shared counter, in
     /// place of `own`, the values the build's own tree gives it.
     fn shared_values(&self, counter: &str, target: Target, own: EcoVec<u64>) -> EcoVec<u64> {
-        match &self.shared {
-            Some(shared) if shared.counters.contains(counter) => shared
-                .values
-                .get(&target)
-                .filter(|(name, _)| name == counter)
-                .map_or(own, |(_, values)| values.clone()),
-            _ => own,
-        }
+        self.shared_number(counter, target)
+            .map_or(own, |number| number.values.clone())
     }
 }
 
@@ -1643,6 +1701,7 @@ impl Walk<'_> {
             return;
         };
         let counters = self.counters.clone();
+        let chaptered = self.chaptered.clone();
         let lists = self.lists.clone();
         let seen = self.seen.clone();
         let (labels, footnotes, refs, queries, references) = (
@@ -1726,6 +1785,7 @@ impl Walk<'_> {
             p.measured = true;
         }
         self.counters = counters;
+        self.chaptered = chaptered;
         self.lists = lists;
         self.seen = seen;
     }
@@ -1743,17 +1803,11 @@ impl Walk<'_> {
             let before = self.counters.get(&decl.counter).cloned();
             // The new level keeps the values of the instance the counter
             // was restarted `within`.
-            let (prefix, restarts) = before
-                .as_ref()
-                .map_or_else(Default::default, |c| (c.prefix.clone(), c.restarts));
-            self.counters.insert(
-                decl.counter.clone(),
-                Counter {
-                    prefix,
-                    values: Vec::new(),
-                    restarts,
-                },
-            );
+            let opened = Counter {
+                values: Vec::new(),
+                ..before.clone().unwrap_or_default()
+            };
+            self.counters.insert(decl.counter.clone(), opened);
             saved.push((decl.counter.clone(), before));
         }
         saved
@@ -1769,9 +1823,8 @@ impl Walk<'_> {
                 .get(&name)
                 .filter(|now| now.restarts != before.as_ref().map_or(0, |c| c.restarts))
                 .map(|now| Counter {
-                    prefix: now.prefix.clone(),
                     values: Vec::new(),
-                    restarts: now.restarts,
+                    ..now.clone()
                 });
             match restarted.or(before) {
                 Some(counter) => self.counters.insert(name, counter),
@@ -1806,14 +1859,9 @@ impl Walk<'_> {
             self.number(element, "enum-item".into(), values, pattern.as_ref());
             numbered = true;
         } else if counted.counter.is_some() {
-            // Margin figures count with the figures (D-81-5); sidenotes,
-            // unmarked unless a stylesheet numbers them, have a counter of
-            // their own (D-81-2).
-            let name: EcoString = if is_builtin(&element.name, "marginfigure") {
-                "figure".into()
-            } else {
-                element.name.to_string().into()
-            };
+            // Sidenotes, unmarked unless a stylesheet numbers them, have a
+            // counter of their own (D-81-2).
+            let name = counter_of(&element.name);
             let values = self.step(&name, element);
             let values = self.shared_values(&name, Target::element(element.location), values);
             let pattern = self.pattern(style);
@@ -1884,6 +1932,7 @@ impl Walk<'_> {
             });
         }
         self.restart_within(element);
+        self.count_within(element, style);
 
         self.query(element, style);
 
@@ -2058,10 +2107,23 @@ impl Walk<'_> {
             let Some(number) = self.out.number(Target::element(link.location)) else {
                 continue;
             };
-            let own = if out.is_empty() && word.is_some() {
-                shown(Some(&link.pattern), &number.values)
+            // With its chapter's number, unless that is one of those before.
+            let before = number.chapter.as_ref().filter(|chapter| {
+                let mut before = links.iter().take_while(|l| l.location != link.location);
+                before.any(|l| l.location == chapter.location)
+            });
+            let own = if let Some(chapter) = before {
+                link.pattern
+                    .alone()
+                    .format(&number.values[chapter.levels..])
             } else {
-                link.pattern.format(&number.values)
+                let pattern = number.within(Some(&link.pattern));
+                let pattern = pattern.as_ref().unwrap_or(&link.pattern);
+                if out.is_empty() && word.is_some() {
+                    shown(Some(pattern), &number.values)
+                } else {
+                    pattern.format(&number.values)
+                }
             };
             let own = own.trim().trim_end_matches('.');
             // `3` and `1` are 3.1, not 31.
@@ -2558,16 +2620,8 @@ impl Walk<'_> {
                 line: Some(line),
             };
             let values = self.shared_values(&name, target, values);
-            let number = pattern.as_ref().map(|p| p.format(&values));
-            if let Some(pattern) = &pattern {
-                self.patterns.insert(element.location, pattern.clone());
-            }
-            self.out.numbers.push(Number {
-                target,
-                counter: name.clone(),
-                values,
-                number,
-            });
+            let at = (target, element.span);
+            self.push_number(at, name.clone(), values, pattern.as_ref(), true);
             if self.seen.insert(label.clone()) {
                 self.label(label, target, element, node);
             }
@@ -2582,29 +2636,89 @@ impl Walk<'_> {
         values: EcoVec<u64>,
         pattern: Option<&Pattern>,
     ) {
-        let number = pattern.map(|p| p.format(&values));
+        let at = (Target::element(element.location), element.span);
         // Only a labelled element can be referred to.
-        if let Some(pattern) = pattern
-            && element.label.is_some()
-        {
-            self.patterns.insert(element.location, pattern.clone());
-        }
-        self.out.numbers.push(Number {
-            target: Target::element(element.location),
+        self.push_number(at, counter, values, pattern, element.label.is_some());
+    }
+
+    /// Records a number, formatted by the pattern of its element and, where
+    /// `labelled`, kept with it for the references to it.
+    fn push_number(
+        &mut self,
+        (target, span): (Target, Span),
+        counter: EcoString,
+        values: EcoVec<u64>,
+        pattern: Option<&Pattern>,
+        labelled: bool,
+    ) {
+        // The values before its own are its chapter's.
+        let own = self
+            .counters
+            .get(&counter)
+            .and_then(|c| c.chapter.as_ref())
+            .zip(values.len().checked_sub(1).filter(|levels| *levels > 0))
+            .map(|(chapter, levels)| Chapter {
+                location: chapter.location,
+                levels,
+                text: shown(chapter.pattern.as_ref(), &values[..levels]),
+            });
+        // A shared counter's chapter is the numbering group's, whose values
+        // show by this variant's pattern where the variant shows it.
+        let shared = self
+            .shared_number(&counter, target)
+            .map(|number| number.chapter.clone());
+        let chapter = match shared {
+            Some(chapter) => match (own, chapter) {
+                (Some(own), Some(shared)) if own.location == shared.location => {
+                    let here = self.counters.get(&counter).map(|c| &c.prefix[..]);
+                    if here != Some(&values[..own.levels]) {
+                        self.report_once(
+                            eco_format!("chapter-not-shared:{counter}"),
+                            Diagnostic::warning(
+                                span,
+                                eco_format!(
+                                    "the chapter of this number is {} in its numbering group, but \
+                                     has another number in this variant",
+                                    own.text
+                                ),
+                            )
+                            .with_hint(eco_format!(
+                                "share the counter of the chapters too, such as `heading`, beside \
+                                 `{counter}` in `shared-counters`"
+                            )),
+                        );
+                    }
+                    Some(own)
+                }
+                (_, shared) => shared,
+            },
+            None => own,
+        };
+        let mut number = Number {
+            target,
             counter,
             values,
-            number,
+            number: None,
+            chapter,
+        };
+        let within = number.within(pattern);
+        // A pattern without a counting symbol is shown as written.
+        number.number = pattern.map(|own| match (&within, own.counts()) {
+            (Some(within), true) => within.format(&number.values),
+            _ => own.format(&number.values),
         });
+        if labelled && let Some(within) = &within {
+            self.patterns.insert(target.location, within.clone());
+        }
+        self.last_pattern = Some((target.location, within));
+        self.out.numbers.push(number);
     }
 
     /// Steps a counter for an element and returns its values.
     fn step(&mut self, name: &EcoString, element: &Element) -> EcoVec<u64> {
         let counter = self.counters.entry(name.clone()).or_default();
         if is_builtin(&element.name, "heading") {
-            let level = match element.field("level") {
-                Some(Value::Int(n)) => usize::try_from(*n).unwrap_or(1).clamp(1, 64),
-                _ => 1,
-            };
+            let level = heading_level(element);
             counter.values.resize(level, 0);
             counter.values[level - 1] += 1;
         } else {
@@ -2623,11 +2737,27 @@ impl Walk<'_> {
 
     /// Restarts the counters an element's `counter-reset` names.
     fn reset(&mut self, element: &Element, style: &ComputedStyle) {
-        let names: Vec<EcoString> = match style.value(self.props, self.ids.counter_reset) {
-            None | Some(StyleValue::None) => return,
+        let property = ("counter-reset", self.ids.counter_reset);
+        for key in self.named_counters(element, style, property) {
+            // A counter restarted `within` an element keeps its values.
+            self.counters.entry(key).or_default().values.clear();
+        }
+    }
+
+    /// The counters that a property of an element names, `counter-reset` or
+    /// `counters-within`, with a warning at a name that is no counter's.
+    fn named_counters(
+        &mut self,
+        element: &Element,
+        style: &ComputedStyle,
+        (property, id): (&str, PropId),
+    ) -> Vec<EcoString> {
+        let names: Vec<EcoString> = match style.value(self.props, id) {
+            None | Some(StyleValue::None) => return Vec::new(),
             Some(StyleValue::Array(items)) => items.iter().filter_map(counter_name).collect(),
             Some(value) => counter_name(value).into_iter().collect(),
         };
+        let mut keys = Vec::new();
         for name in names {
             let key = match self.counter_keys.get(&name).cloned() {
                 Some(key) => key,
@@ -2637,22 +2767,291 @@ impl Walk<'_> {
                     key
                 }
             };
-            let key = match key {
-                Ok(key) => key,
-                Err(message) => {
+            match key {
+                Ok(key) => keys.push(key),
+                Err(reason) => {
+                    let effect = match property {
+                        "counter-reset" => "does not restart it",
+                        _ => "does not count it",
+                    };
                     self.report_once(
-                        eco_format!("counter-reset:{name}"),
-                        Diagnostic::warning(element.span, message).with_hint(
+                        eco_format!("{property}:{name}"),
+                        Diagnostic::warning(
+                            element.span,
+                            eco_format!("{reason}, so `{property}` {effect}"),
+                        )
+                        .with_hint(
                             "counters are named after the elements they number, such as `figure` \
                              or a component's `question`, and display equations are counted by \
                              `equation`",
                         ),
                     );
+                }
+            }
+        }
+        keys
+    }
+
+    /// Counts the counters an element's `counters-within` names within it
+    /// (SPEC §4.5, D-1007-1): they restart, and their numbers start with the
+    /// element's. A heading of a level above the one a counter is counted
+    /// within starts a chapter without such a heading yet, whose number is 0
+    /// as a skipped level's is.
+    fn count_within(&mut self, element: &Element, style: &ComputedStyle) {
+        let own = self
+            .out
+            .numbers
+            .last()
+            .filter(|n| n.target.location == element.location)
+            .map(|n| (n.counter.clone(), n.values.clone()));
+        if is_builtin(&element.name, "heading")
+            && let Some((_, values)) = &own
+        {
+            for i in 0..self.chaptered.len() {
+                let Chaptered {
+                    counter,
+                    within,
+                    levels,
+                    ..
+                } = &self.chaptered[i];
+                if within == "heading" && values.len() < *levels {
+                    let skipped = std::iter::repeat_n(0, levels - values.len());
+                    let values = values.iter().copied().chain(skipped).collect();
+                    let counter = counter.clone();
+                    self.start_within(counter, values, self.counted_in(element), &mut Vec::new());
+                }
+            }
+        }
+        let property = ("counters-within", self.ids.counters_within);
+        let names = self.named_counters(element, style, property);
+        if names.is_empty() {
+            return;
+        }
+        let Some((own, values)) = own else {
+            self.report_once(
+                eco_format!("counters-within-unnumbered:{}", element.name),
+                Diagnostic::warning(
+                    element.span,
+                    eco_format!(
+                        "`{}` has no counter, so `counters-within` counts nothing within it",
+                        element.name
+                    ),
+                )
+                .with_hint(
+                    "set it on an element that is counted, such as a chapter's heading: \
+                     `heading[level=1] { counters-within: figure; }`",
+                ),
+            );
+            return;
+        };
+        let pattern = self.pattern(style);
+        for name in names {
+            match self.cannot_count(&name, &own) {
+                None => {
+                    self.set_chaptered(Chaptered {
+                        counter: name.clone(),
+                        within: own.clone(),
+                        levels: values.len(),
+                        pattern: pattern.clone(),
+                    });
+                    self.start_within(
+                        name,
+                        values.clone(),
+                        self.counted_in(element),
+                        &mut Vec::new(),
+                    );
+                }
+                Some((message, hint)) => self.report_once(
+                    eco_format!("counters-within:{own}:{name}"),
+                    Diagnostic::warning(element.span, message).with_hint(hint),
+                ),
+            }
+        }
+    }
+
+    /// Why `counters-within` on an element counted by `own` cannot count
+    /// `name` within it, and what to do instead; `None` where it can.
+    fn cannot_count(&self, name: &EcoString, own: &EcoString) -> Option<(EcoString, &'static str)> {
+        // Headings count by level, and footnotes by page or in the order
+        // they are printed.
+        if matches!(name.as_str(), "heading" | "footnote") {
+            return Some((
+                eco_format!("`counters-within` does not count `{name}` within an element"),
+                "`counter-reset` restarts it at one",
+            ));
+        }
+        if name == own {
+            return Some((
+                eco_format!("`{name}` cannot be counted within itself"),
+                "name the counters of the elements inside it, such as `figure`",
+            ));
+        }
+        self.is_within(own, name).then(|| {
+            (
+                eco_format!(
+                    "`{own}` is counted within `{name}`, so `{name}` cannot be counted within it"
+                ),
+                "name the counter in one of the two only",
+            )
+        })
+    }
+
+    /// Whether `counter` is counted within an element that `other` counts,
+    /// by `counters-within` or by its declaration, directly or through
+    /// others.
+    fn is_within(&self, counter: &str, other: &str) -> bool {
+        let mut seen: Vec<EcoString> = vec![counter.into()];
+        let mut next = 0;
+        while let Some(counter) = seen.get(next).cloned() {
+            next += 1;
+            let chaptered = self
+                .chaptered
+                .iter()
+                .filter(|c| c.counter == counter)
+                .map(|c| c.within.clone());
+            let declared = self
+                .within
+                .iter()
+                .filter(|d| d.counter == counter)
+                .map(|d| counter_of(&d.within.element));
+            for around in chaptered.chain(declared) {
+                if around == other {
+                    return true;
+                }
+                if !seen.contains(&around) {
+                    seen.push(around);
+                }
+            }
+        }
+        false
+    }
+
+    /// Notes what a counter is counted within from here on.
+    fn set_chaptered(&mut self, chaptered: Chaptered) {
+        match self
+            .chaptered
+            .iter_mut()
+            .find(|c| c.counter == chaptered.counter)
+        {
+            Some(entry) => *entry = chaptered,
+            None => self.chaptered.push(chaptered),
+        }
+    }
+
+    /// The element just numbered, as what a counter is counted within.
+    fn counted_in(&self, element: &Element) -> CountedIn {
+        let pattern = self
+            .last_pattern
+            .as_ref()
+            .filter(|(location, _)| *location == element.location)
+            .and_then(|(_, pattern)| pattern.clone());
+        CountedIn {
+            location: element.location,
+            pattern,
+        }
+    }
+
+    /// Restarts a counter within a chapter with the number `values`, and
+    /// with it the counters counted within its own elements, of which the
+    /// chapter has none yet.
+    /// `started` holds the counters restarted with it already, in case
+    /// declarations count two within each other.
+    fn start_within(
+        &mut self,
+        name: EcoString,
+        values: EcoVec<u64>,
+        chapter: CountedIn,
+        started: &mut Vec<EcoString>,
+    ) {
+        started.push(name.clone());
+        let text = shown(chapter.pattern.as_ref(), &values);
+        let within = |pattern| within_chapter(pattern, values.len(), &text);
+        let chaptered = |counter: &EcoString| self.chaptered.iter().any(|c| c.counter == *counter);
+        let mut inner: Vec<(EcoString, Pattern)> = self
+            .chaptered
+            .iter()
+            .filter(|c| c.within == name)
+            .map(|c| (c.counter.clone(), within(c.pattern.as_ref())))
+            .collect();
+        inner.extend(
+            self.within
+                .iter()
+                .filter(|d| counter_of(&d.within.element) == name && !chaptered(&d.counter))
+                .map(|d| (d.counter.clone(), within(None))),
+        );
+        inner.retain(|(counter, _)| !started.contains(counter));
+        for (name, pattern) in inner {
+            let mut values = values.clone();
+            values.push(0);
+            let chapter = CountedIn {
+                location: chapter.location,
+                pattern: Some(pattern),
+            };
+            self.start_within(name, values, chapter, started);
+        }
+        let counter = self.counters.entry(name).or_default();
+        *counter = Counter {
+            prefix: values,
+            values: Vec::new(),
+            chapter: Some(chapter),
+            restarts: counter.restarts + 1,
+        };
+    }
+
+    /// Finds what the stylesheets count within what before the walk, so that
+    /// the first chapter, like those after it, has a section 0 until its
+    /// first section. A rule in the content alone is found as the walk
+    /// reaches it.
+    fn find_chapters(&mut self, root: &Element, node: &StyledNode) {
+        let property = self.ids.counters_within;
+        let declared = crate::style::cascade(self.db, self.build.base(self.db))
+            .rules
+            .iter()
+            .flat_map(|rule| &rule.declarations)
+            .any(|decl| decl.prop == property);
+        if declared {
+            self.find_chapters_in(root, node);
+        }
+    }
+
+    fn find_chapters_in(&mut self, element: &Element, node: &StyledNode) {
+        let names: Vec<EcoString> = match node.style.value(self.props, self.ids.counters_within) {
+            None | Some(StyleValue::None) => Vec::new(),
+            Some(StyleValue::Array(items)) => items.iter().filter_map(counter_name).collect(),
+            Some(value) => counter_name(value).into_iter().collect(),
+        };
+        if !names.is_empty()
+            && (is_builtin(&element.name, "math") || self.counted(&element.name).counter.is_some())
+        {
+            let own = counter_of(&element.name);
+            for name in names {
+                let Ok(name) = self.counter_key(&name) else {
+                    continue;
+                };
+                let known = self.chaptered.iter().any(|c| c.counter == name);
+                if known || self.cannot_count(&name, &own).is_some() {
                     continue;
                 }
-            };
-            // A counter restarted `within` an element keeps its values.
-            self.counters.entry(key).or_default().values.clear();
+                self.chaptered.push(Chaptered {
+                    counter: name,
+                    within: own.clone(),
+                    levels: heading_level(element),
+                    pattern: self.pattern(&node.style),
+                });
+            }
+        }
+        for (child, child_node) in styled_children(element, node) {
+            match child {
+                Child::Element(child) => self.find_chapters_in(child, child_node),
+                Child::Part(_, content) => {
+                    let mut kids = StyledChildren::new(child_node);
+                    for child in content_elements(content) {
+                        if let Some(child_node) = kids.element(child) {
+                            self.find_chapters_in(child, child_node);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -2662,13 +3061,17 @@ impl Walk<'_> {
         if self.within.is_empty() {
             return;
         }
-        let values = self
+        let own = self
             .out
             .numbers
             .last()
-            .filter(|n| n.target.location == element.location)
-            .map(|n| n.values.clone())
-            .unwrap_or_default();
+            .filter(|n| n.target.location == element.location);
+        let values = own.map(|n| n.values.clone()).unwrap_or_default();
+        // Where `counters-within` counts the element in a chapter, what is
+        // declared within it shows its number whole.
+        let chapter = own
+            .filter(|n| n.chapter.is_some())
+            .map(|_| self.counted_in(element));
         for decl in &self.within {
             if decl.within.element == element.name && fields_match(&decl.within, element) {
                 let restarts = self.counters.get(&decl.counter).map_or(0, |c| c.restarts);
@@ -2677,6 +3080,7 @@ impl Walk<'_> {
                     Counter {
                         prefix: values.clone(),
                         values: Vec::new(),
+                        chapter: chapter.clone(),
                         restarts: restarts + 1,
                     },
                 );
@@ -2684,10 +3088,10 @@ impl Walk<'_> {
         }
     }
 
-    /// The counter a name in `counter-reset` names: a built-in one, or that
+    /// The counter a name in `counter-reset` or `counters-within` names: a built-in one, or that
     /// of an element a component declares with one, named qualified or not.
     /// An unqualified name resolves as element names do, through the
-    /// lockfile's bindings (SPEC §3.6). Fails with the warning's message.
+    /// lockfile's bindings (SPEC §3.6). Fails with the start of the warning's message.
     fn counter_key(&mut self, name: &str) -> Result<EcoString, EcoString> {
         // Margin figures count with the figures (D-81-5).
         if name == "marginfigure" {
@@ -2696,8 +3100,7 @@ impl Walk<'_> {
         if BUILTIN_COUNTERS.contains(&name) {
             return Ok(name.into());
         }
-        let no_counter =
-            || eco_format!("there is no counter `{name}`, so `counter-reset` does not restart it");
+        let no_counter = || eco_format!("there is no counter `{name}`");
         let Some(written) = QualifiedName::new(name) else {
             return Err(no_counter());
         };
@@ -2711,9 +3114,7 @@ impl Walk<'_> {
             ),
             Err(error) => {
                 return Err(match error.reason {
-                    Reason::Ambiguous(_) | Reason::StaleBinding(_) => {
-                        eco_format!("{error}, so `counter-reset` does not restart it")
-                    }
+                    Reason::Ambiguous(_) | Reason::StaleBinding(_) => eco_format!("{error}"),
                     _ => no_counter(),
                 });
             }
@@ -3404,7 +3805,39 @@ fn shown(pattern: Option<&Pattern>, values: &[u64]) -> EcoString {
     }
 }
 
-/// The names of the built-in counters that `counter-reset` can name.
+/// The pattern of what is counted within a chapter whose number, of so many
+/// levels, shows as `text`: its own, or one as `1.1` without one that counts.
+fn within_chapter(own: Option<&Pattern>, levels: usize, text: &str) -> Pattern {
+    match own.filter(|p| p.counts()) {
+        Some(own) => own.within(levels, text),
+        None => Pattern::parse("1.1").within(levels, text),
+    }
+}
+
+/// The counter of a counted element: margin figures count with the figures
+/// (D-81-5), and a formula is counted by `equation`.
+fn counter_of(element: &QualifiedName) -> EcoString {
+    if is_builtin(element, "marginfigure") {
+        "figure".into()
+    } else if is_builtin(element, "math") {
+        "equation".into()
+    } else {
+        element.to_string().into()
+    }
+}
+
+/// The level of a heading; 1 for any other element.
+fn heading_level(element: &Element) -> usize {
+    match element.field("level") {
+        Some(Value::Int(n)) if is_builtin(&element.name, "heading") => {
+            usize::try_from(*n).unwrap_or(1).clamp(1, 64)
+        }
+        _ => 1,
+    }
+}
+
+/// The names of the built-in counters that `counter-reset` and
+/// `counters-within` can name.
 const BUILTIN_COUNTERS: &[&str] = &["heading", "figure", "footnote", "sidenote", "equation"];
 
 /// A word with its first letter in upper case, to start a sentence.
@@ -3416,7 +3849,8 @@ fn capitalise(word: &str) -> EcoString {
     }
 }
 
-/// The name of a counter in a `counter-reset` value.
+/// The name of a counter in a value of `counter-reset` or
+/// `counters-within`.
 fn counter_name(value: &StyleValue) -> Option<EcoString> {
     match value {
         StyleValue::Keyword(name) => Some(name.as_str().into()),

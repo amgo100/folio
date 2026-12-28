@@ -1248,3 +1248,27 @@ fn a_hidden_entry_keeps_the_room_of_its_values() {
     assert!(!unknown("block").is_empty());
     assert_eq!(unknown("hidden"), []);
 }
+
+/// #1007: a part numbered within its question, whose own number shows the
+/// question's, does not show it twice in an entry's full number.
+#[test]
+fn full_numbers_show_a_chapters_number_once() {
+    let world = world_with(
+        &format!(
+            "{STYLE}question {{ counters-within: part; }}\npart {{ numbering: \"1-a\"; }}\n\
+         part part {{ numbering: \"(i)\"; }}\n"
+        ),
+        PAPER,
+    );
+    let found = paragraphs(&world, Target::Pdf, "teacher");
+    let numbers: Vec<&str> = found
+        .iter()
+        .map(String::as_str)
+        .filter(|p| p.starts_with("Question~"))
+        .collect();
+    assert_eq!(
+        numbers,
+        ["Question~1", "Question~2.a", "Question~2.b(i)"],
+        "{found:?}"
+    );
+}

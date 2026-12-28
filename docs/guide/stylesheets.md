@@ -426,6 +426,16 @@ figure { ref-format: number; }
 - `marker` replaces the number shown before an element: `list-item { marker: "–"; }`.
 - The part `marker` styles a number or bullet by itself: `heading > marker { color: #1f5fa8; }` colours the numbers of headings and leaves their text as it is. It takes the text properties (`font`, `font-size`, `font-weight`, `color` …). With `>` the rule reaches the element's own marker only; `question marker` reaches those of the lists inside it too. For a figure write `figure marker`.
 - `counter-reset` restarts counters on an element: `heading[level=1] { counter-reset: figure; }` numbers figures from 1 in each chapter. A component's counter is written as a string: `counter-reset: "exam.question";`.
+- `counters-within` numbers figures and equations by chapter:
+
+  ```
+  heading { numbering: "1"; }
+  heading[level=1] { counters-within: figure, equation; }
+  figure { numbering: "1"; }
+  math { numbering: "(1)"; }
+  ```
+
+  The figures of chapter 2 are *Figure 2.1*, *Figure 2.2* and so on, in captions, references and lists, and its equations *(2.1)*, *(2.2)*. The chapter's number is written as its heading writes it, so in an appendix B they are *Figure B.1*. Before the first chapter, figures have a single number. To count within sections as well, name them too: `heading[level=2] { counters-within: figure; }` gives *Figure 2.3.1*. It works on any numbered element: `exam.question { counters-within: figure; }` numbers figures by question.
 - `ref-format: number` makes a reference such as `@fig:plates` show *2* rather than *Figure 2*.
 
 ## Variant and target scoping

@@ -250,3 +250,264 @@ fn a_shared_footnote_counter_restarted_per_page_is_warned_about() {
     assert_eq!(found[0].related.len(), 1, "{found:?}");
     assert_eq!(warnings(&with("")), []);
 }
+
+/// Every number of a build as its element shows it, in document order.
+fn shown(world: &World) -> Vec<String> {
+    folio::resolve(world, Target::Pdf, None)
+        .unwrap()
+        .unwrap()
+        .numbers
+        .iter()
+        .map(|n| n.number.as_deref().unwrap_or("-").to_string())
+        .collect()
+}
+
+/// A figure with a caption and a label.
+fn figure(label: &str) -> String {
+    format!("#figure(caption: [Shown.])[A drawing.] <{label}>\n\n")
+}
+
+const CHAPTERS: &str = "heading { numbering: \"1.\"; }\nfigure { numbering: \"1\"; }\n\
+                        math { numbering: \"(1)\"; }\n";
+
+/// #1007: `counters-within` restarts the counters it names at each element it
+/// applies to and sets the element's number before theirs, in the number,
+/// the caption and the references.
+#[test]
+fn figures_and_equations_count_within_chapters() {
+    let style = format!("{CHAPTERS}heading[level=1] {{ counters-within: figure, equation; }}\n");
+    let text = format!(
+        "{}= One\n\n{}$ a = b $ <eq>\n\n= Two\n\n== Part\n\n{}{}$ c = d $ <last>\n\nSee @p, @a, @c, @c[Fig.], @eq and @last.\n",
+        figure("p"),
+        figure("a"),
+        figure("b"),
+        figure("c"),
+    );
+    let world = world(&style, &text);
+    assert!(messages(&world).is_empty(), "{:?}", messages(&world));
+    assert_eq!(
+        shown(&world),
+        [
+            "1", "1.", "1.1", "(1.1)", "2.", "2.1.", "2.1", "2.2", "(2.1)"
+        ]
+    );
+    assert_eq!(
+        references(&world),
+        [
+            "Figure~1",
+            "Figure~1.1",
+            "Figure~2.2",
+            "Fig.~2.2",
+            "Equation~1.1",
+            "Equation~2.1"
+        ]
+    );
+    let resolution = folio::resolve(&world, Target::Pdf, None).unwrap().unwrap();
+    let markers: Vec<&str> = resolution
+        .markers
+        .iter()
+        .map(|m| m.text.as_str())
+        .filter(|m| m.starts_with("Figure"))
+        .collect();
+    assert_eq!(markers[3], "Figure\u{a0}2.2: ");
+}
+
+/// The number of the chapter shows as the chapter shows it, whatever the
+/// symbols of the pattern of what is counted within it.
+#[test]
+fn a_chapters_number_shows_as_its_heading_does() {
+    let style = format!(
+        "{CHAPTERS}heading.appendix {{ numbering: \"Appendix A.\"; }}\n\
+         heading[level=1] {{ counters-within: figure, equation; }}\n\
+         math {{ numbering: \"(1-a)\"; }}\n"
+    );
+    let text = format!(
+        "= One\n\n#heading(level: 1, class: \"appendix\")[More]\n\n{}$ a = b $ <eq>\n\nSee @a and @eq.\n",
+        figure("a")
+    );
+    let world = world(&style, &text);
+    assert!(messages(&world).is_empty(), "{:?}", messages(&world));
+    assert_eq!(shown(&world), ["1.", "Appendix B.", "B.1", "(B-a)"]);
+    assert_eq!(references(&world), ["Figure~B.1", "Equation~B-a"]);
+}
+
+/// Without a `numbering` of its own, a number shows in references, with its
+/// chapter's.
+#[test]
+fn an_unnumbered_figure_is_referred_to_within_its_chapter() {
+    let world = world(
+        "heading { numbering: \"A\"; counters-within: figure; }\n",
+        &format!("= One\n\n{}See @a.\n", figure("a")),
+    );
+    assert_eq!(shown(&world), ["A", "-"]);
+    assert_eq!(references(&world), ["Figure~A.1"]);
+}
+
+/// Counted within sections, a figure before the first section of a chapter
+/// is in its section 0, not in the last section of the chapter before.
+#[test]
+fn a_chapter_without_a_section_yet_is_section_0() {
+    let style = format!(
+        "{CHAPTERS}heading.appendix {{ numbering: \"A.\"; }}\n\
+         heading[level=2] {{ counters-within: figure; }}\n"
+    );
+    let figures = |text: String| -> Vec<String> {
+        shown(&world(&style, &text))
+            .into_iter()
+            .filter(|n| !n.ends_with('.'))
+            .collect()
+    };
+    assert_eq!(
+        figures(format!(
+            "= One\n\n== Part\n\n=== Deeper\n\n{}= Two\n\n{}== Part\n\n{}",
+            figure("a"),
+            figure("b"),
+            figure("c")
+        )),
+        ["1.1.1", "2.0.1", "2.1.1"]
+    );
+    // The first chapter counts as those after it do, and an appendix shows
+    // its own number before its first section too.
+    assert_eq!(
+        figures(format!(
+            "{}= One\n\n{}== Part\n\n{}#heading(level: 1, class: \"appendix\")[Two]\n\n{}",
+            figure("a"),
+            figure("b"),
+            figure("c"),
+            figure("d")
+        )),
+        ["1", "1.0.1", "1.1.1", "B.0.1"]
+    );
+}
+
+/// Any counted element can hold others' counters, one inside another, and
+/// `counter-reset` restarts one without leaving its chapter.
+#[test]
+fn figures_count_within_questions_within_sections() {
+    let style = format!(
+        "{STYLE}{CHAPTERS}heading {{ counters-within: question; }}\n\
+         question {{ counters-within: figure; }}\npart {{ counter-reset: figure; }}\n"
+    );
+    let text = format!(
+        "= Section\n\n#question[One.]\n\n#question[\n{}#part[\n{}]\n]\n\n= Section\n\n{}#question[\n{}]\n",
+        figure("a"),
+        figure("b"),
+        figure("c"),
+        figure("d")
+    );
+    let world = world(&style, &text);
+    assert!(messages(&world).is_empty(), "{:?}", messages(&world));
+    assert_eq!(
+        shown(&world),
+        [
+            // A section starts what its questions hold too.
+            "1.", "1.1", "1.2", "1.2.1", "(a)", "1.2.1", "2.", "2.0.1", "2.1", "2.1.1"
+        ]
+    );
+}
+
+/// The chapters in what a variant hides, whose space is measured, do not
+/// count what the variant shows (SPEC §6.3).
+#[test]
+fn hidden_chapters_leave_shown_figures_alone() {
+    let style = format!(
+        "{CHAPTERS}heading[level=2] {{ counters-within: figure; }}\nquote {{ display: space; }}\n"
+    );
+    let text = format!(
+        "= One\n\n#quote[\n== Part\n\n{}]\n\n= Two\n\n{}",
+        figure("a"),
+        figure("b")
+    );
+    let numbers = shown(&world(&style, &text));
+    assert_eq!(numbers.last().map(String::as_str), Some("1"), "{numbers:?}");
+}
+
+#[test]
+fn counters_within_warns_about_what_it_cannot_count() {
+    let of = |style: &str| {
+        messages(&world(
+            &format!("{STYLE}{CHAPTERS}{style}\n"),
+            "= One\n\nText.\n\n#question[\n  #part[One.]\n]\n\n#question[\n  #part[Two.]\n]\n",
+        ))
+    };
+    assert_eq!(
+        of("heading { counters-within: answer; }"),
+        ["there is no counter `answer`, so `counters-within` does not count it"]
+    );
+    assert_eq!(
+        of("paragraph { counters-within: figure; }"),
+        ["`paragraph` has no counter, so `counters-within` counts nothing within it"]
+    );
+    assert_eq!(
+        of("heading { counters-within: footnote; }"),
+        ["`counters-within` does not count `footnote` within an element"]
+    );
+    assert_eq!(
+        of("question { counters-within: question; }"),
+        ["`exam.question` cannot be counted within itself"]
+    );
+    assert_eq!(
+        of("question { counters-within: part; }\npart { counters-within: question; }"),
+        [
+            "`exam.part` is counted within `exam.question`, so `exam.question` cannot be counted within it"
+        ]
+    );
+}
+
+/// A counter that a component declares `within` an element shows the
+/// element's number whole where `counters-within` counts the element.
+#[test]
+fn a_declared_counter_keeps_the_number_of_a_chapter_within_a_chapter() {
+    let mut registry = Registry::new();
+    registry.register(Sheet).unwrap();
+    let mut world = World::builder()
+        .components(registry)
+        .build(MANIFEST, None)
+        .unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            "heading { numbering: \"A\"; counters-within: task; }\n\
+             task { numbering: \"1\"; }\nhint { numbering: \"1.a\"; }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#task[One.]\n\n#hint[Try.]\n\n= One\n\n#hint[Try.]\n\n= Two\n\n#task[One.]\n\n#task[Two.]\n\n#hint[Try.]\n",
+        )
+        .unwrap();
+    assert!(messages(&world).is_empty(), "{:?}", messages(&world));
+    assert_eq!(
+        shown(&world),
+        ["1", "1.a", "A", "A.0.a", "B", "B.1", "B.2", "B.2.a"]
+    );
+}
+
+/// Another stand-in of that name, a bundled component's, with tasks and
+/// hints counted `within` them.
+struct Sheet;
+
+impl Component for Sheet {
+    fn manifest(&self) -> ComponentManifest {
+        ComponentManifest::new(
+            ComponentName::new("exam").unwrap(),
+            semver::Version::new(0, 0, 0),
+            [Target::Pdf],
+        )
+    }
+
+    fn declarations(&self) -> Declarations {
+        let mut task = ElementSchema::new(name("task"), ElementKind::Block);
+        task.body = Body::Content(ContentKind::Blocks);
+        task.counter = Some(CounterDecl::default());
+        let mut hint = task.clone();
+        hint.name = name("hint");
+        let mut counter = CounterDecl::new();
+        counter.within = Some(Within::new(QualifiedName::new("task").unwrap(), []));
+        hint.counter = Some(counter);
+        let mut declarations = Declarations::new();
+        declarations.elements = EcoVec::from([task, hint]);
+        declarations
+    }
+}

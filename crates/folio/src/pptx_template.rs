@@ -192,6 +192,7 @@ pub(crate) fn layouts(read: &Template) -> Vec<Layout> {
                         rank,
                         ph.idx,
                         LayoutPlaceholder {
+                            shape: None,
                             align: None,
                             kind,
                             frame,

@@ -286,12 +286,14 @@ fn anchored(names: &[&str], anchor: Option<folio_ooxml::deck::Anchor>) -> Vec<u8
     };
     let mut placeholders = vec![
         LayoutPlaceholder {
+            shape: None,
             align: None,
             anchor: None,
             kind: PlaceholderKind::Title,
             frame: frame(254_000, 190_500, 3_048_000, 571_500),
         },
         LayoutPlaceholder {
+            shape: None,
             align: None,
             anchor,
             kind: PlaceholderKind::Body,
@@ -299,6 +301,7 @@ fn anchored(names: &[&str], anchor: Option<folio_ooxml::deck::Anchor>) -> Vec<u8
         },
     ];
     placeholders.extend(names.iter().enumerate().map(|(n, name)| LayoutPlaceholder {
+        shape: None,
         align: None,
         anchor,
         kind: PlaceholderKind::Other((*name).to_owned()),

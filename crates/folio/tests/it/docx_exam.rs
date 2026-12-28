@@ -295,7 +295,8 @@ fn the_mark_scheme_table_is_a_word_table() {
 
 #[test]
 fn furniture_word_cannot_print_is_in_the_export_report() {
-    let world = project("acceptance");
+    let mut world = project("acceptance");
+    world.set_office_mode(folio::OfficeMode::Editable);
     let key = BuildKey {
         variant: Some(Name::new("exam").unwrap()),
         version: None,
@@ -310,9 +311,9 @@ fn furniture_word_cannot_print_is_in_the_export_report() {
             _ => None,
         })
         .collect();
-    for function in ["turn-over", "continuation-note"] {
-        assert!(left_out.contains(&function), "{left_out:?}");
-    }
+    assert!(left_out.contains(&"continuation-note"), "{left_out:?}");
+    // Word prints it by a field (D-1027-1).
+    assert!(!left_out.contains(&"turn-over"), "{left_out:?}");
 }
 
 /// Whether a run's content puts a text of only whitespace directly before
