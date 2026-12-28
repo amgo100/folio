@@ -899,7 +899,7 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="4328160" y="3185768"/>
+            <a:off x="4328160" y="3146499"/>
             <a:ext cx="3416200" cy="453930"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
@@ -926,8 +926,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="8046720" y="2221075"/>
-            <a:ext cx="3535680" cy="4134005"/>
+            <a:off x="8046720" y="2181806"/>
+            <a:ext cx="3535680" cy="4173274"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1388,11 +1388,11 @@
             <p:spPr>
               <a:xfrm>
                 <a:off x="609600" y="1463040"/>
-                <a:ext cx="3535680" cy="2681019"/>
+                <a:ext cx="3535680" cy="2641750"/>
               </a:xfrm>
               <a:prstGeom prst="roundRect">
                 <a:avLst>
-                  <a:gd fmla="val 3789" name="adj"/>
+                  <a:gd fmla="val 3845" name="adj"/>
                 </a:avLst>
               </a:prstGeom>
               <a:solidFill>
@@ -1550,11 +1550,11 @@
             <p:spPr>
               <a:xfrm>
                 <a:off x="609600" y="1463040"/>
-                <a:ext cx="3535680" cy="2681019"/>
+                <a:ext cx="3535680" cy="2641750"/>
               </a:xfrm>
               <a:prstGeom prst="roundRect">
                 <a:avLst>
-                  <a:gd fmla="val 3789" name="adj"/>
+                  <a:gd fmla="val 3845" name="adj"/>
                 </a:avLst>
               </a:prstGeom>
               <a:solidFill>
@@ -1661,11 +1661,11 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="4328160" y="1463040"/>
-            <a:ext cx="3535680" cy="1631288"/>
+            <a:ext cx="3535680" cy="1592019"/>
           </a:xfrm>
           <a:prstGeom prst="roundRect">
             <a:avLst>
-              <a:gd fmla="val 6228" name="adj"/>
+              <a:gd fmla="val 6381" name="adj"/>
             </a:avLst>
           </a:prstGeom>
           <a:solidFill>
@@ -1765,7 +1765,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="4328160" y="3185768"/>
+            <a:off x="4328160" y="3146499"/>
             <a:ext cx="3416200" cy="453930"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
@@ -1782,11 +1782,11 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="8046720" y="1463040"/>
-            <a:ext cx="3535680" cy="666595"/>
+            <a:ext cx="3535680" cy="627326"/>
           </a:xfrm>
           <a:prstGeom prst="roundRect">
             <a:avLst>
-              <a:gd fmla="val 15241" name="adj"/>
+              <a:gd fmla="val 16195" name="adj"/>
             </a:avLst>
           </a:prstGeom>
           <a:solidFill>
@@ -1843,14 +1843,14 @@
           </p:nvPr>
         </p:nvGraphicFramePr>
         <p:xfrm>
-          <a:off x="8046720" y="2221075"/>
+          <a:off x="8046720" y="2181806"/>
           <a:ext cx="3416200" cy="1749222"/>
         </p:xfrm>
         <a:graphic>
           <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
             <a:tbl>
-              <a:tblPr bandRow="1" firstRow="1">
-                <a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId>
+              <a:tblPr bandRow="0" firstRow="1">
+                <a:tableStyleId>{9D7B26C5-4107-4FEC-AEDC-1716B250A1EF}</a:tableStyleId>
               </a:tblPr>
               <a:tblGrid>
                 <a:gridCol w="1708100"/>
@@ -1869,14 +1869,14 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr lang="en-GB" sz="1800">
+                        <a:rPr b="0" lang="en-GB" sz="1800">
                           <a:latin typeface="+mn-lt"/>
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
                         <a:t>V</a:t>
                       </a:r>
-                      <a:endParaRPr lang="en-GB" sz="1800">
+                      <a:endParaRPr b="0" lang="en-GB" sz="1800">
                         <a:latin typeface="+mn-lt"/>
                         <a:ea typeface="+mn-ea"/>
                         <a:cs typeface="+mn-cs"/>
@@ -1897,14 +1897,14 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr lang="en-GB" sz="1800">
+                        <a:rPr b="0" lang="en-GB" sz="1800">
                           <a:latin typeface="+mn-lt"/>
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
                         <a:t>A</a:t>
                       </a:r>
-                      <a:endParaRPr lang="en-GB" sz="1800">
+                      <a:endParaRPr b="0" lang="en-GB" sz="1800">
                         <a:latin typeface="+mn-lt"/>
                         <a:ea typeface="+mn-ea"/>
                         <a:cs typeface="+mn-cs"/>
@@ -3734,7 +3734,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="609600" y="1463040"/>
-            <a:ext cx="6492240" cy="641195"/>
+            <a:ext cx="6492240" cy="601926"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -6271,4 +6271,82 @@
 </Relationships>
 == ppt/tableStyles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>
+<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}">
+  <a:tblStyle styleId="{9D7B26C5-4107-4FEC-AEDC-1716B250A1EF}" styleName="Light Style 1">
+    <a:wholeTbl>
+      <a:tcTxStyle>
+        <a:fontRef idx="minor">
+          <a:scrgbClr b="0" g="0" r="0"/>
+        </a:fontRef>
+        <a:schemeClr val="tx1"/>
+      </a:tcTxStyle>
+      <a:tcStyle>
+        <a:tcBdr>
+          <a:left>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </a:left>
+          <a:right>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </a:right>
+          <a:top>
+            <a:ln w="12700">
+              <a:solidFill>
+                <a:schemeClr val="tx1"/>
+              </a:solidFill>
+            </a:ln>
+          </a:top>
+          <a:bottom>
+            <a:ln w="12700">
+              <a:solidFill>
+                <a:schemeClr val="tx1"/>
+              </a:solidFill>
+            </a:ln>
+          </a:bottom>
+          <a:insideH>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </a:insideH>
+          <a:insideV>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </a:insideV>
+        </a:tcBdr>
+        <a:fill>
+          <a:noFill/>
+        </a:fill>
+      </a:tcStyle>
+    </a:wholeTbl>
+    <a:band1H>
+      <a:tcStyle>
+        <a:tcBdr/>
+        <a:fill>
+          <a:solidFill>
+            <a:schemeClr val="tx1">
+              <a:alpha val="20000"/>
+            </a:schemeClr>
+          </a:solidFill>
+        </a:fill>
+      </a:tcStyle>
+    </a:band1H>
+    <a:firstRow>
+      <a:tcTxStyle b="on"/>
+      <a:tcStyle>
+        <a:tcBdr>
+          <a:bottom>
+            <a:ln w="12700">
+              <a:solidFill>
+                <a:schemeClr val="tx1"/>
+              </a:solidFill>
+            </a:ln>
+          </a:bottom>
+        </a:tcBdr>
+      </a:tcStyle>
+    </a:firstRow>
+  </a:tblStyle>
+</a:tblStyleLst>

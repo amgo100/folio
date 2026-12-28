@@ -205,6 +205,13 @@ Once you stop typing for a second, `folio watch` also writes the PDFs to
 The preview serves only your own computer, and only to a browser that
 has the address with its token.
 
+If you edit on another machine, through VS Code Remote or in a
+Codespace, open the preview from the editor with the Folio extension's
+**Folio: Open Preview** command rather than with `folio watch`. The
+editor forwards the preview's port to your computer, and the extension
+tells the preview the address it forwards it to, so the preview accepts
+that address as well. Any other address is still refused.
+
 ## Present a lesson
 
 `folio new slides` makes a lesson's slides, and `folio present` shows them

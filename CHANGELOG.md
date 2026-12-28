@@ -194,6 +194,10 @@ warning that offers to move its pin.
   above it, and a table or a figure's caption on the page of the part that
   follows. These are Word's own *Keep with next* settings, so you can change
   them in Word.
+- **Tables and boxes in PowerPoint look like the PDF's**: in an easy-to-edit
+  file a plain table has thin lines, from a PowerPoint table style you can
+  change under *Table Design*, and a box with a border on one side keeps it as
+  a bar grouped with the box.
 - ***Turn over* in Word exams**: an easy-to-edit Word file prints *Turn over*
   on every odd page but the last, where the stylesheet asks for it. It is a
   field, so it follows the pages as you edit the paper in Word.

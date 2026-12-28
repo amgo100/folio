@@ -314,12 +314,13 @@ impl Cx<'_> {
             if to <= start.skip {
                 continue;
             }
-            if let Some((field, inline)) = &start.field
+            if let Some((field, inlines)) = &start.field
                 && from >= field.start
                 && to <= field.end
             {
                 if from == field.start {
-                    written.items.push(Item::Inline(inline.clone()));
+                    let inlines = inlines.iter().cloned().map(Item::Inline);
+                    written.items.extend(inlines);
                 }
                 continue;
             }

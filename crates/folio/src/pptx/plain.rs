@@ -24,9 +24,9 @@ use folio_core::style::Styled;
 use folio_core::text::{TableRole, TextBlock, TextFlow, collect_text};
 use folio_ooxml::content::PictureShape;
 use folio_ooxml::deck::{
-    Align, AreaPlaceholder, AreaText, Bullet, Color, DeckRun, DeckSlide, Frame, Layout,
-    LayoutPlaceholder, Master, Paragraph, PlaceholderKind, Shape, Shrink, Table, TableCell,
-    TextBody, TextStyle,
+    Align, AreaPlaceholder, AreaText, Bar, Bullet, Color, DeckRun, DeckSlide, Frame, Layout,
+    LayoutPlaceholder, Master, Outline, Paragraph, PlaceholderKind, Shape, Shrink, Table,
+    TableCell, TextBody, TextStyle,
 };
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::report::SplitReason;
@@ -45,7 +45,8 @@ use super::fit::{
 };
 use super::inline_boxes::InlineParts;
 use super::lines::{
-    LineSet, SINGLE, leading_of, line_sets_of, most_percent, percent_for, percent_of, pitch_of,
+    EXACT_DROP, LineSet, SINGLE, leading_of, line_sets_of, most_percent, percent_for, percent_of,
+    pitch_of,
 };
 use super::looks::Look;
 use super::measured::{Measured, space_points};
@@ -93,6 +94,8 @@ pub(super) struct State {
     ink: Option<Color>,
     /// The colour of the text of the slide's master.
     color: Option<Color>,
+    /// The theme's text colour, where the theme is the deck's own.
+    dark: Option<Color>,
     /// The colour behind the outermost box that the text written now is in.
     outside: Option<Rgb>,
     /// Whether what is written now is in the cells of a grid that
@@ -136,6 +139,8 @@ struct Callout {
     name: String,
     look: Look,
     body: TextBody,
+    /// The share of a line of single spacing below its baseline.
+    below: f64,
     /// Whether it is a cell of a layout grid, as tall as its row where
     /// nothing stands below it in the cell.
     level: bool,
@@ -279,8 +284,15 @@ pub(super) fn deck<'a>(mut cx: Cx<'a>, setup: Setup<'a>) -> Made {
 
 /// Makes the deck's slides.
 fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>) -> Built {
+    // A template's own theme is not read here.
+    let dark = of.template.is_none().then(|| {
+        let mut slots = cx.doc.slots.iter();
+        let mapped = slots.find(|(slot, _)| *slot == ColorSlot::Dark1);
+        Color::Rgb(mapped.map_or(Rgb(0, 0, 0), |(_, rgb)| *rgb))
+    });
     cx.plain = Some(Box::new(State {
         scale: of.scale,
+        dark,
         ..State::default()
     }));
     let mut layouts = Layouts::new(declared, of.frames, of.size, of.template.is_some());
@@ -2191,10 +2203,12 @@ impl<'a> Cx<'a> {
         self.grid_shapes(block, *header_rows, None, fonts, &mut held);
         (self.grouping.marks_in, self.grouping.row_cells) = around;
         for free in &mut held {
-            if let FreeKind::Table(table, _) = &mut free.kind
-                && table.header
-            {
-                self.plain_header(table);
+            if let FreeKind::Table(table, _) = &mut free.kind {
+                let block = self.blocks.get(&free.location).copied();
+                table.ruled = block.is_some_and(|block| self.has_plain_lines(block));
+                if table.header {
+                    self.plain_header(table);
+                }
             }
         }
         let state = self.plain_state();
@@ -2225,6 +2239,7 @@ impl<'a> Cx<'a> {
                     under_items(body);
                 }
             }
+            table.ruled = self.has_plain_lines(block);
             if table.header {
                 self.plain_header(&mut table);
             }
@@ -2244,6 +2259,51 @@ impl<'a> Cx<'a> {
             });
         }
         true
+    }
+
+    /// Whether a block holds another with a box, a template's among them.
+    fn holds_box(&self, block: &TextBlock) -> bool {
+        block.children.iter().any(|child| match child {
+            TextFlow::Block(child) => {
+                let look = self.look_of(child, self.slide.under);
+                let [_, right, _, left] = look.borders;
+                let drawn = look.fill.is_some() || right.is_some() || left.is_some();
+                drawn || self.holds_box(child)
+            }
+            TextFlow::Paragraph(_) => false,
+        })
+    }
+
+    /// Whether a table looks as Folio's base stylesheet has it: a thin line
+    /// above and below it and below its header row, and no other line or fill
+    /// (D-2228-4).
+    fn has_plain_lines(&self, block: &TextBlock) -> bool {
+        let own = self.look_of(block, self.slide.under);
+        let line = |width: f64| {
+            Some(Outline {
+                color: Color::Rgb(Rgb(0, 0, 0)),
+                width: emu(folio_component::Abs::pt(width)),
+                dash: None,
+            })
+        };
+        let header = block
+            .style
+            .value(self.props, self.props.builtin("header-rule"));
+        let header = header.and_then(|v| folio_component::Stroke::from_border(v, None));
+        let (cells, ..) = self.grid_cells(block);
+        // The table style's line is below the first row alone.
+        let headed = matches!(
+            block.table,
+            Some(TableRole::Grid {
+                header_rows: 0 | 1,
+                ..
+            })
+        );
+        headed
+            && own.fill.is_none()
+            && own.borders == [line(0.8), None, line(0.8), None]
+            && Look::outline(&header, self.slide.under) == line(0.4)
+            && !(cells.iter()).any(|cell| self.look_of(cell, self.slide.under).draws())
     }
 
     /// The cells of a table that hold a filled box and nothing else, which
@@ -2278,14 +2338,23 @@ impl<'a> Cx<'a> {
 
     /// Leaves the look of a table's header row to PowerPoint's table style,
     /// whose letters go with its fill, but for a colour other than the
-    /// text's around it and bold letters.
+    /// text's around it and bold letters. A style without a fill has black
+    /// letters, so there any other colour stays.
     fn plain_header(&mut self, table: &mut Table) {
         // That of a fill left out is the text's around it too.
         let state = self.plain_state();
-        let usual = [state.color, state.ink];
+        let ruled = table.ruled;
+        let usual = match ruled {
+            true => [state.dark, None],
+            false => [state.color, state.ink],
+        };
         let plain = |style: &mut TextStyle| {
             style.color = style.color.filter(|color| !usual.contains(&Some(*color)));
-            style.bold = style.bold.filter(|bold| *bold);
+            // The style's header is bold.
+            style.bold = match ruled {
+                true => Some(style.bold == Some(true)),
+                false => style.bold.filter(|bold| *bold),
+            };
         };
         let Some((_, cells)) = table.rows.first_mut() else {
             return;
@@ -2303,7 +2372,7 @@ impl<'a> Cx<'a> {
 
     /// Writes a grid that lays out its cells, or a table that holds
     /// pictures: each of its rows as columns side by side. A cell of a
-    /// layout grid with a fill or a border all around is a box of its own
+    /// layout grid with a fill or a border at its sides is a box of its own
     /// (D-2201-1), and one of a single column is the text it holds.
     fn plain_columns(
         &mut self,
@@ -2470,8 +2539,14 @@ impl<'a> Cx<'a> {
         {
             look = self.look_of(part, self.slide.under);
         }
-        let whole = look.borders[0].is_some() && look.borders.iter().all(|b| *b == look.borders[0]);
-        let shows = look.fill.is_some() || whole;
+        // A line above or below text without a fill makes no box of it: it
+        // stays in its placeholder, and the line is left out (D-2228-3).
+        let [_, right, _, left] = look.borders;
+        let sides = right.is_some() || left.is_some();
+        // Nor does one beside text that holds a box, which would be lost.
+        let shows = look.fill.is_some()
+            || look.outline_all_round().is_some()
+            || sides && !self.holds_box(block);
         let boxed = self.plain_state().boxed;
         if !own || !shows || boxed > 0 || self.gathered.owners.is_none() {
             // Its fill is left out: text that was light on it takes it.
@@ -2554,11 +2629,18 @@ impl<'a> Cx<'a> {
                 first.own_space = None;
             }
             under_items(&mut text);
+            let fonts = self.render.exporter.fonts;
+            let font = crate::office_shapes::text_font(self.props, &block.style, fonts);
+            let font = font.filter(|font| font.office_spacing() > 0.0);
+            let below = font.map_or(1.0 - EXACT_DROP, |font| {
+                font.office_descent() / font.office_spacing()
+            });
             let callout = Callout {
                 at: block.location,
                 name: callout_name(block),
                 look,
                 body: text,
+                below,
                 level: block.table.is_some(),
             };
             let item = Item::Callout(Box::new(callout));

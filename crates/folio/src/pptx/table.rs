@@ -256,6 +256,7 @@ impl<'a> Cx<'a> {
             columns: vec![0; columns],
             rows,
             header: header_rows > 0,
+            ruled: false,
         };
         grid::own_weight(&mut table);
         (table, cells)

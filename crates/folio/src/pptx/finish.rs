@@ -439,7 +439,9 @@ fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
                         outline_scheme(&mut line.outline.color);
                     }
                 }
-                Shape::Callout { panel, .. } => {
+                Shape::Callout { panel, bars, .. } => {
+                    bars.iter_mut()
+                        .for_each(|bar| outline_scheme(&mut bar.fill));
                     body(&mut panel.body);
                     scheme(&mut panel.fill);
                     if let Some(outline) = &mut panel.outline {
