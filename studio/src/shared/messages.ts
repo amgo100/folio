@@ -80,6 +80,9 @@ export type MainMessage =
    */
   | { type: "template-files"; id: number; name: string; project: string; components: string[] };
 
+/** Whether a file written reached the disk: why not, or null. */
+export interface Saved { path: string; why: string | null }
+
 /** A file whose unsaved changes a save left unsaved: it changed on disk under them, or could not be written. */
 export interface Unsaved { path: string; reason: "changed" | "failed"; message: string }
 

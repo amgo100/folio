@@ -15,6 +15,33 @@ body.comparing #compare { border: 0; border-left: 8px solid var(--pill-colour, t
 .compare-close { width: 26px; height: 26px; border: 0; border-radius: var(--studio-radius); background: transparent;
   color: var(--studio-muted); cursor: pointer; align-items: center; justify-content: center; }
 .compare-close:hover { background: var(--studio-hover); }
+/* The chip takes room of the title bar, which gives its words up in wider windows than without it, and the chip its long
+   variant names. */
+body.comparing #compare-bar { flex: 0 1 auto; min-width: 0; }
+body.comparing .search { flex-shrink: 100000; }
+.variant-pill { white-space: nowrap; }
+body.comparing .variant-pill { display: inline-block !important; line-height: 26px; }
+.variant-pill::before { display: inline-block; margin-right: 6px; }
+body.comparing .variant-pill, body.comparing #compare { flex: 0 1 auto; min-width: 48px; overflow: hidden; text-overflow: ellipsis; }
+.compare-close { flex: none; }
+@media (max-width: 1759px) {
+  body.comparing .search { flex: none; width: auto; min-width: 0; }
+  body.comparing .search :is(.search-text, kbd) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* The chip names the variant's role too. */
+  body.comparing .variant-role { display: none; }
+}
+@media (max-width: 1539px) {
+  body.comparing .titlebar .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  body.comparing .titlebar { gap: 6px; }
+}
+@media (max-width: 1239px) {
+  body.comparing .compare-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  body.comparing .brand { min-width: 64px; }
+}
+/* The build switcher beside the chip names the variant edited. */
+@media (max-width: 1159px) {
+  body.comparing #compare-this { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+}
 
 /* The panes' heads: each variant in its colour and the page in view. */
 .pane-head { display: none; }
