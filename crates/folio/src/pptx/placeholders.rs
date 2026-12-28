@@ -260,6 +260,7 @@ pub(super) fn layouts(
                 };
                 let frame = frame_of_area(area, size);
                 LayoutPlaceholder {
+                    shape: None,
                     align: None,
                     // A picture fills its placeholder; text stands inside
                     // PowerPoint's insets.

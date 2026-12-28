@@ -4,9 +4,22 @@
 
 use super::*;
 
-/// A placeholder a slide needs of its layout, where, and how its text is
-/// aligned where the master's is not.
-pub(super) type Needed = (PlaceholderKind, Frame, Option<Align>);
+/// A placeholder a slide needs of its layout.
+pub(super) struct Needed {
+    pub kind: PlaceholderKind,
+    pub frame: Frame,
+    /// How its text is aligned, where the master's is not.
+    pub align: Option<Align>,
+    /// The outline of its picture, where that is no rectangle.
+    pub shape: Option<PictureShape>,
+}
+
+impl Needed {
+    /// Whether a layout's placeholder makes text and pictures look so.
+    fn looks(&self, own: &LayoutPlaceholder) -> bool {
+        (own.align, own.shape) == (self.align, self.shape)
+    }
+}
 
 /// A deck's layouts.
 pub(super) struct Layouts {
@@ -36,6 +49,7 @@ impl Layouts {
             let own = |n: usize, kind| {
                 let frame = frames.first().map(|f| f[n]);
                 LayoutPlaceholder {
+                    shape: None,
                     frame: frame.unwrap_or_else(|| default_frame(size, &kind)),
                     // As in PowerPoint's own.
                     anchor: (kind == PlaceholderKind::Title)
@@ -65,7 +79,8 @@ impl Layouts {
     /// comes from. Those that hold the same say how large their first
     /// picture or table is: *Title, Picture and Text (picture 45%)*, of the
     /// slide's height.
-    pub(super) fn finish(mut self) -> (Vec<Layout>, Vec<usize>) {
+    pub(super) fn finish(mut self, slides: &mut [DeckSlide]) -> (Vec<Layout>, Vec<usize>) {
+        self.settle(slides);
         let names: Vec<String> = self.list.iter().map(|l| l.name.clone()).collect();
         let mut taken: HashSet<String> = HashSet::new();
         for (n, layout) in self.list.iter_mut().enumerate() {
@@ -92,9 +107,36 @@ impl Layouts {
         (self.list, self.bases)
     }
 
+    /// Gives a layout that no slide is on the looks of the one copy of it
+    /// that slides are on instead ([`restyled`]), and takes the copy away.
+    fn settle(&mut self, slides: &mut [DeckSlide]) {
+        for base in (0..self.list.len()).rev() {
+            let own = self.bases.get(base) == Some(&base);
+            if !own || self.template || slides.iter().any(|s| s.layout == base) {
+                continue;
+            }
+            let plain = bare(&self.list[base]);
+            let mut copies = (base + 1..self.list.len())
+                .filter(|n| self.bases[*n] == base && bare(&self.list[*n]) == plain);
+            let (Some(copy), None) = (copies.next(), copies.next()) else {
+                continue;
+            };
+            self.list[base].placeholders = self.list.remove(copy).placeholders;
+            self.bases.remove(copy);
+            // Copies stand after every layout that they are of.
+            for slide in slides.iter_mut() {
+                match slide.layout.cmp(&copy) {
+                    std::cmp::Ordering::Less => {}
+                    std::cmp::Ordering::Equal => slide.layout = base,
+                    std::cmp::Ordering::Greater => slide.layout -= 1,
+                }
+            }
+        }
+    }
+
     /// The layout of a slide on the layout `base` and a master that has the
-    /// placeholders `needed`: that one, another of the same frames, or a new
-    /// one.
+    /// placeholders `needed`: that one, another of the same frames and
+    /// looks, or a new one.
     pub(super) fn of(&mut self, (base, master): (usize, usize), needed: &[Needed]) -> usize {
         let Some(own) = self.list.get(base) else {
             return base;
@@ -116,6 +158,20 @@ impl Layouts {
             return base;
         }
         let first = self.bases.get(base).copied().unwrap_or(base);
+        // Its own places with another look keep its name and what else it has.
+        if titles(own) == placeholders
+            && let Some(layout) = restyled(own, needed)
+        {
+            let made = |(n, other): (usize, &Layout)| {
+                self.bases.get(n) == Some(&first) && other.placeholders == layout.placeholders
+            };
+            if let Some(found) = self.list.iter().enumerate().position(made) {
+                return found;
+            }
+            self.bases.push(first);
+            self.list.push(layout);
+            return self.list.len() - 1;
+        }
         let alike = |(n, layout): (usize, &Layout)| {
             self.bases.get(n) == Some(&first)
                 && titles(layout) == placeholders
@@ -132,13 +188,14 @@ impl Layouts {
             name.push_str("Title, ");
         }
         name.push_str(&contents(needed));
-        placeholders.extend(needed.iter().map(|(kind, frame, align)| {
-            let like = own.placeholders.iter().find(|p| p.kind == *kind);
+        placeholders.extend(needed.iter().map(|needed| {
+            let like = own.placeholders.iter().find(|p| p.kind == needed.kind);
             LayoutPlaceholder {
-                kind: kind.clone(),
-                frame: *frame,
+                kind: needed.kind.clone(),
+                frame: needed.frame,
                 anchor: like.and_then(|p| p.anchor),
-                align: *align,
+                align: needed.align,
+                shape: needed.shape,
             }
         }));
         self.bases.push(first);
@@ -159,22 +216,73 @@ impl Layouts {
     }
 }
 
-/// Whether a layout has each of the placeholders, the pictures and tables
-/// in the order slides fill them.
-fn holds(layout: &Layout, needed: &[Needed]) -> bool {
-    let mut seen: Vec<&PlaceholderKind> = Vec::new();
-    needed.iter().all(|(kind, frame, align)| {
-        let nth = seen.iter().filter(|k| **k == kind).count();
-        seen.push(kind);
-        let own = layout.placeholders.iter().filter(|p| p.kind == *kind);
-        own.map(|p| (p.frame, p.align)).nth(nth) == Some((*frame, *align))
+/// A layout's placeholders without the looks slides give them.
+fn bare(layout: &Layout) -> Vec<LayoutPlaceholder> {
+    let own = layout.placeholders.iter().cloned();
+    own.map(|own| LayoutPlaceholder {
+        align: None,
+        shape: None,
+        ..own
     })
+    .collect()
+}
+
+/// The place on a layout of each of the placeholders, the pictures and
+/// tables in the order slides fill them; `None` where it lacks one.
+fn places(layout: &Layout, needed: &[Needed]) -> Option<Vec<usize>> {
+    let mut seen: Vec<&PlaceholderKind> = Vec::new();
+    let place = |needed: &Needed, nth: usize| {
+        let own = layout.placeholders.iter().enumerate();
+        let mut own = own.filter(|(_, p)| p.kind == needed.kind);
+        own.nth(nth).filter(|(_, p)| p.frame == needed.frame)
+    };
+    (needed.iter())
+        .map(|needed| {
+            let nth = seen.iter().filter(|k| **k == &needed.kind).count();
+            seen.push(&needed.kind);
+            place(needed, nth).map(|(at, _)| at)
+        })
+        .collect()
+}
+
+/// Whether a layout has each of the placeholders, looks included.
+fn holds(layout: &Layout, needed: &[Needed]) -> bool {
+    places(layout, needed).is_some_and(|places| {
+        let mut own = places.iter().zip(needed);
+        own.all(|(at, needed)| needed.looks(&layout.placeholders[*at]))
+    })
+}
+
+/// A layout that has the placeholders where they are needed, but not with
+/// their looks, given those: *Title and Content (centred text)*.
+fn restyled(layout: &Layout, needed: &[Needed]) -> Option<Layout> {
+    let mut out = layout.clone();
+    let mut words: Vec<&str> = Vec::new();
+    for (at, needed) in places(layout, needed)?.into_iter().zip(needed) {
+        let own = &mut out.placeholders[at];
+        if needed.looks(own) {
+            continue;
+        }
+        let word = match needed.align {
+            None => "rounded picture",
+            Some(Align::Center) => "centred text",
+            Some(Align::End) => "right-aligned text",
+            Some(Align::Justify) => "justified text",
+            Some(Align::Start) => "left-aligned text",
+        };
+        if !words.contains(&word) {
+            words.push(word);
+        }
+        (own.align, own.shape) = (needed.align, needed.shape);
+    }
+    out.name = format!("{} ({})", layout.name, words.join(", "));
+    Some(out)
 }
 
 /// The contents of a layout, as its name says them: *Picture and Text*.
 fn contents(needed: &[Needed]) -> String {
     let mut words: Vec<(&str, usize)> = Vec::new();
-    for (kind, ..) in needed {
+    for Needed { kind, .. } in needed {
         let word = match kind {
             PlaceholderKind::Title => "Title",
             PlaceholderKind::Body => "Text",

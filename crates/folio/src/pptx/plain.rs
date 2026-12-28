@@ -22,6 +22,7 @@ use folio_core::pipeline::slides::{Slide, SlideLayout, SlideSheet, Slides};
 use folio_core::pipeline::steps::{Effect, StepControl, StepStyles};
 use folio_core::style::Styled;
 use folio_core::text::{TableRole, TextBlock, TextFlow, collect_text};
+use folio_ooxml::content::PictureShape;
 use folio_ooxml::deck::{
     Align, AreaPlaceholder, AreaText, Bullet, Color, DeckRun, DeckSlide, Frame, Layout,
     LayoutPlaceholder, Master, Paragraph, PlaceholderKind, Shape, Shrink, Table, TableCell,
@@ -390,7 +391,7 @@ fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>) -> Built {
             samples: 0,
         });
     }
-    (out.layouts, out.bases) = layouts.finish();
+    (out.layouts, out.bases) = layouts.finish(&mut out.slides);
     out
 }
 
@@ -917,11 +918,22 @@ fn walk<'a>(cx: &mut Cx<'a>, of: &Of<'a, '_>, source: Source<'_>) -> Raw {
                     .map(|area| frame_of_area(area, of.size))
                     .collect(),
             };
-            let pictures: Vec<Location> = (slide.pictures.iter().copied())
-                .filter(|l| !cx.stands_in_one(*l, &slide.pictures))
-                .filter(|l| cx.blocks.get(l).is_some_and(|b| !b.margin))
-                .take(places.len())
-                .collect();
+            let mut pictures: Vec<Location> = Vec::new();
+            for picture in &slide.pictures {
+                // One that no step here shows leaves its place to the next.
+                if cx.stands_in_one(*picture, &slide.pictures)
+                    || cx.shown(*picture) == Shown::Absent
+                {
+                    continue;
+                }
+                let block = match cx.blocks.contains_key(picture) {
+                    true => Some(*picture),
+                    false => cx.paragraph_of(*picture, &slide.blocks),
+                };
+                let block = block.filter(|l| cx.blocks.get(l).is_some_and(|b| !b.margin));
+                pictures.extend(block.filter(|l| !pictures.contains(l)));
+            }
+            pictures.truncate(places.len());
             for (picture, frame) in pictures.iter().zip(places) {
                 let kind = PlaceholderKind::Picture;
                 region(cx, kind, frame, std::slice::from_ref(picture), Vec::new());
@@ -1398,8 +1410,12 @@ impl<'a> Maker<'_, 'a, '_> {
             .slots
             .iter()
             .filter_map(|slot| {
-                let frame = placeholder_frame(slot, full);
-                Some((slot.kind.clone()?, frame, self.aligned(slot, full)))
+                Some(layouts::Needed {
+                    kind: slot.kind.clone()?,
+                    frame: placeholder_frame(slot, full),
+                    align: self.aligned(slot, full),
+                    shape: placeholder_shape(slot, full),
+                })
             })
             .collect();
         let layout = self
@@ -1518,23 +1534,21 @@ impl<'a> Maker<'_, 'a, '_> {
         (slides.collect(), looks, joined.planned)
     }
 
-    /// How a caption is aligned, which its placeholder on a layout of the
-    /// deck's own then says, so that a new slide's stands alike.
+    /// How the text of a slot is aligned, where all of it is alike, which its
+    /// placeholder on a layout of the deck's own then says: a new slide's
+    /// text stands alike, and this one's when the slide is reset. A display
+    /// formula says so itself.
     fn aligned(&self, slot: &Slot, full: &Walked) -> Option<Align> {
         let What::Text { texts, .. } = &slot.what else {
             return None;
         };
-        let named = |name: &str| {
-            name.trim_end_matches(|c: char| c == ' ' || c.is_ascii_digit()) == "Caption"
-        };
-        if self.of.template.is_some()
-            || !matches!(&slot.kind, Some(PlaceholderKind::Other(name)) if named(name.as_str()))
-        {
+        if self.of.template.is_some() || slot.kind.is_none() {
             return None;
         }
-        let mut own = texts.iter().filter_map(|at| full.texts.get(*at));
-        let first = own.next()?.0.align?;
-        own.all(|(p, _)| p.align == Some(first)).then_some(first)
+        let own = texts.iter().filter_map(|at| full.texts.get(*at));
+        let mut own = own.map(|(p, _)| p).filter(|p| !displays(p));
+        let first = own.next()?.align?;
+        own.all(|p| p.align == Some(first)).then_some(first)
     }
 
     /// A step's slide, as the planner takes it.
@@ -1594,7 +1608,9 @@ impl<'a> Maker<'_, 'a, '_> {
                             of_master(paragraph);
                             as_display(paragraph);
                             as_master(paragraph, &self.master().body);
-                            paragraph.align = paragraph.align.filter(|own| Some(*own) != aligned);
+                            // As this step has it, which may not be as all do.
+                            let own = paragraph.align.or(aligned.and(Some(Align::Start)));
+                            paragraph.align = own.filter(|_| own != aligned);
                         }
                     }
                     if slot.kind == Some(PlaceholderKind::Body) && slide.body.is_none() {
@@ -1688,12 +1704,19 @@ fn as_master(paragraph: &mut Paragraph, text: &TextStyle) {
     }
 }
 
+/// Whether a paragraph is a centred line that holds one formula and nothing
+/// else.
+fn displays(paragraph: &Paragraph) -> bool {
+    paragraph.math.len() == 1
+        && paragraph.align == Some(Align::Center)
+        && paragraph.runs.iter().all(|run| run.text.trim().is_empty())
+}
+
 /// Makes a centred line that holds one formula and nothing else a display
 /// formula, as PowerPoint makes it for whoever types one there.
 fn as_display(paragraph: &mut Paragraph) {
-    if let [math] = &mut paragraph.math[..]
-        && paragraph.align == Some(Align::Center)
-        && paragraph.runs.iter().all(|run| run.text.trim().is_empty())
+    if displays(paragraph)
+        && let [math] = &mut paragraph.math[..]
     {
         paragraph.runs.clear();
         math.at = 0;
@@ -2622,6 +2645,20 @@ fn placeholder_frame(slot: &Slot, full: &Walked) -> Frame {
         }
         _ => slot.frame,
     }
+}
+
+/// The outline of the picture in a slot, where its corners are rounded, at
+/// the size of its placeholder: pictures of all sizes that fill a place of
+/// their layout share one.
+fn placeholder_shape(slot: &Slot, full: &Walked) -> Option<PictureShape> {
+    let What::Object(key, Sort::Picture) = &slot.what else {
+        return None;
+    };
+    let Object::Shape(Shape::Picture { picture, .. }, _) = full.objects.get(key)? else {
+        return None;
+    };
+    let frame = placeholder_frame(slot, full);
+    (picture.clip.as_ref()?).shape_at(frame.width, frame.height)
 }
 
 /// What a box is called in PowerPoint's selection pane.
