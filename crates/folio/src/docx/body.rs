@@ -2418,7 +2418,8 @@ impl<'a> Cx<'a> {
     }
 
     /// A display's equation number, after the tab that sets it flush
-    /// right: its value a `SEQ` field (SPEC §11.2) between the text of its
+    /// right: its value a `SEQ` field (SPEC §11.2), after its chapter's number
+    /// where it has one, between the text of its
     /// pattern, or the text Folio resolved where it has no field.
     pub(super) fn equation_number(
         &mut self,
@@ -2429,14 +2430,14 @@ impl<'a> Cx<'a> {
         let run = |text: &str| Item::Inline(Inline::Run(Run::new(text, provenance)));
         match super::numbering::seq_field(self, target, provenance) {
             // Its text is the number Folio resolved, as `text` is.
-            Some((shown, field)) => {
+            Some((shown, fields)) => {
                 let full = shown.full.as_str();
                 let end = shown.prefix + shown.value.len();
                 let mut items = Vec::new();
                 if shown.prefix > 0 {
                     items.push(run(&full[..shown.prefix]));
                 }
-                items.push(Item::Inline(field));
+                items.extend(fields.into_iter().map(Item::Inline));
                 if end < full.len() {
                     items.push(run(&full[end..]));
                 }

@@ -1007,3 +1007,93 @@ fn markers_hang_by_default() {
         assert!(p.contains(&indent), "{p}");
     }
 }
+
+/// The instructions of a document's fields, in order.
+fn instructions(document: &str) -> Vec<&str> {
+    document
+        .split("<w:instrText xml:space=\"preserve\">")
+        .skip(1)
+        .map(|rest| rest[..rest.find('<').unwrap()].trim())
+        .collect()
+}
+
+/// The text of a document's runs, field results among it.
+fn text(document: &str) -> String {
+    document
+        .split("<w:t xml:space=\"preserve\">")
+        .skip(1)
+        .map(|rest| rest[..rest.find("</w:t>").unwrap()].replace('\u{a0}', " "))
+        .collect()
+}
+
+/// #1007, D-1007-2: the number of a figure counted within its chapter is a
+/// `STYLEREF` field of the chapter's heading and a `SEQ` field that starts
+/// again at each, and a reference to it one field to both.
+#[test]
+fn numbers_within_chapters_are_fields_of_the_heading_and_the_sequence() {
+    let world = world(
+        "heading[level=1] { counters-within: figure, equation; }\nmath { numbering: \"(1)\"; }\n",
+        "= Kinematics\n\n$ a = b $ <eq>\n\n#figure(caption: [One.])[A.]\n\n\
+         #figure(class: \"scheme\", caption: [Two.])[B.]\n\n#figure(caption: [Three.])[C.]\n\n\
+         Text.\n\n= Dynamics\n\n#figure(caption: [Four.])[D.] <fig>\n\n\
+         See @fig and @eq.\n",
+    );
+    let exam = compile(&world, "exam");
+    assert_eq!(
+        instructions(&exam.document),
+        [
+            "STYLEREF 1 \\s",
+            "SEQ Equation \\* ARABIC \\s 1",
+            "STYLEREF 1 \\s",
+            "SEQ Figure \\* ARABIC \\s 1",
+            "STYLEREF 1 \\s",
+            "SEQ Figure \\* ARABIC \\r 3 \\s 1",
+            "STYLEREF 1 \\s",
+            "SEQ Figure \\* ARABIC \\s 1",
+            "REF fig \\h \\* MERGEFORMAT",
+            "REF eq \\h \\* MERGEFORMAT",
+        ],
+        "{}",
+        exam.document
+    );
+    let text = text(&exam.document);
+    assert!(text.contains("Figure 1.3: Three."), "{text}");
+    assert!(text.contains("Figure 2.1: Four."), "{text}");
+    assert!(text.contains("See Figure 2.1 and Equation 1.1."), "{text}");
+}
+
+/// Where Word would show another number for the chapter, that part is text:
+/// under a heading in a style based on *Heading 1*, before a chapter's first
+/// section, and within an element that is no heading.
+#[test]
+fn a_chapter_word_cannot_show_stays_text() {
+    let world = world(
+        "heading.appendix { numbering: \"A\"; color: #ff0000; }\n\
+         heading[level=2] { numbering: \"1.1\"; }\n\
+         heading { counters-within: figure; }\n",
+        "= Kinematics\n\n#figure(caption: [One.])[A.]\n\n\
+         #heading(level: 1, class: \"appendix\")[Data]\n\n#figure(caption: [Two.])[B.]\n\n\
+         #figure(caption: [Three.])[C.]\n\n= Energy\n\n== Work\n\n#figure(caption: [Four.])[D.]\n",
+    );
+    let exam = compile(&world, "exam");
+    assert_eq!(
+        instructions(&exam.document),
+        [
+            "STYLEREF 1 \\s",
+            "SEQ Figure \\* ARABIC \\s 1",
+            "SEQ Figure \\* ARABIC \\r 1",
+            "SEQ Figure \\* ARABIC",
+            "STYLEREF 2 \\s",
+            "SEQ Figure \\* ARABIC \\s 2",
+        ],
+        "{}",
+        exam.document
+    );
+    let text = text(&exam.document);
+    for caption in ["1.1: One.", "B.1: Two.", "B.2: Three.", "3.1.1: Four."] {
+        assert!(
+            text.contains(&format!("Figure {caption}")),
+            "{caption}: {text}"
+        );
+    }
+}

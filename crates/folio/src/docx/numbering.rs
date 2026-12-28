@@ -28,12 +28,12 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use folio_component::{Abs, Location, Value};
-use folio_core::resolve::{NBSP, Target};
+use folio_core::resolve::{Chapter, NBSP, Resolution, Target};
 use folio_core::style::Properties;
 use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::{
-    AbstractList, Block, Field, Inline, Instance, Level, NumFormat, NumRef, Numbering,
-    ParagraphFormat, ParagraphStyle, RunFormat, Suffix, paragraphs_mut,
+    AbstractList, Block, BuiltinStyle, Field, Inline, Instance, Level, NumFormat, NumRef,
+    Numbering, ParagraphFormat, ParagraphStyle, Run, RunFormat, Suffix, paragraphs_mut,
 };
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::report::DirectReason;
@@ -49,6 +49,10 @@ const MAX_LEVEL: usize = 8;
 /// What starts a field's provisional instruction, before [`finish`] gives
 /// the field its switches.
 const PROVISIONAL: char = '\u{1}';
+
+/// What follows [`PROVISIONAL`] in the instruction of a chapter's number,
+/// before the index of the `SEQ` field it stands before.
+const CHAPTER: char = 'c';
 
 /// Whether a block is a list item's own block, which nests what it holds
 /// a level deeper: a list's item, or the element of a component that maps
@@ -486,6 +490,27 @@ struct Seq {
     identifier: String,
     format: NumFormat,
     value: u64,
+    /// The chapter whose number stands before it.
+    chapter: Option<SeqChapter>,
+}
+
+/// The chapter whose number stands before a `SEQ` field (D-1007-2).
+#[derive(Debug, Clone)]
+struct SeqChapter {
+    /// The values of its heading where Word can show the heading's number
+    /// as Folio does.
+    heading: Option<Vec<u64>>,
+    /// The element the number is of, for the export report.
+    element: String,
+}
+
+/// Whether a field is the number of a chapter before a `SEQ` field, not yet
+/// given its instruction.
+pub(super) fn is_chapter(field: &Field) -> bool {
+    field
+        .instruction
+        .strip_prefix(PROVISIONAL)
+        .is_some_and(|index| index.starts_with(CHAPTER))
 }
 
 /// What a paragraph's start becomes: the bytes of its marker left out,
@@ -496,7 +521,7 @@ pub(super) struct Start {
     /// draws as the label of a list item.
     pub(super) skip: usize,
     /// The bytes of the number a field shows in their place.
-    pub(super) field: Option<(Range<usize>, Inline)>,
+    pub(super) field: Option<(Range<usize>, Vec<Inline>)>,
     /// Whether the paragraph is a list item's, written even where nothing
     /// is left of its text, as a number in a cell of its own is.
     pub(super) numbered: bool,
@@ -1205,7 +1230,7 @@ fn caption_field(
     let location = block.location;
     let provenance = cx.id(paragraph.span, location);
     match seq_field(cx, Target::element(location), provenance) {
-        Some((shown, mut field)) => {
+        Some((shown, mut fields)) => {
             // The number stands after the word and its no-break space, or
             // starts the marker where there is no word.
             let at = match marker.starts_with(shown.full.as_str()) {
@@ -1220,14 +1245,19 @@ fn caption_field(
                 return Start::default();
             };
             // In the look of the marker, as the text beside it (D-2050-1).
-            if let Inline::Field(field) = &mut field {
-                field.format = marker_run(cx, paragraph, &paragraph.style, block, provenance);
+            let look = marker_run(cx, paragraph, &paragraph.style, block, provenance);
+            for inline in &mut fields {
+                match inline {
+                    Inline::Field(field) => field.format = look.clone(),
+                    Inline::Run(run) => run.format = look.clone(),
+                    _ => {}
+                }
             }
             let from = at + shown.prefix;
             Start {
                 lead: None,
                 skip: 0,
-                field: Some((from..from + shown.value.len(), field)),
+                field: Some((from..from + shown.value.len(), fields)),
                 numbered: false,
                 tabbed: false,
             }
@@ -1240,7 +1270,8 @@ fn caption_field(
 }
 
 /// A number as a field shows it: the whole number its pattern formats,
-/// how many bytes of text stand before the field's value, and the value.
+/// how many bytes of text stand before what fields show, and that: its
+/// value, after its chapter's number where it has one.
 pub(super) struct Shown {
     pub(super) full: String,
     pub(super) prefix: usize,
@@ -1250,18 +1281,20 @@ pub(super) struct Shown {
 /// A `SEQ` field for the number of `target`, of the sequence named after
 /// its counter (`Figure`, `Equation`), with Folio's number as its result,
 /// in the run formatting of its paragraph's style; `None` where its
-/// pattern has no field format or its value is counted within another
-/// element. The field's switches are set once the body is in order
+/// pattern has no field format. A number counted within a chapter by
+/// `counters-within` is its chapter's number as a field, the text between
+/// them and the `SEQ` field. The fields' switches are set once the body is in order
 /// ([`finish`]). For a display equation's number (#109) and a figure's.
 pub(super) fn seq_field(
     cx: &mut Cx<'_>,
     target: Target,
     provenance: ProvenanceId,
-) -> Option<(Shown, Inline)> {
+) -> Option<(Shown, Vec<Inline>)> {
     let resolution = folio_core::pipeline::resolution(cx.db, cx.build)?;
     let number = resolution.number(target)?;
     let full = number.number.clone()?;
-    let [value] = number.values[..] else {
+    let levels = number.chapter.as_ref().map_or(0, |c| c.levels);
+    let [value] = number.values[levels..] else {
         return None;
     };
     let block = own_block(cx, target.location);
@@ -1269,11 +1302,24 @@ pub(super) fn seq_field(
         Some(Value::Str(text)) => Pattern::parse(text),
         _ => return None,
     };
-    let [(ref prefix, format)] = pattern.pieces[..] else {
+    if pattern.foreign {
         return None;
+    }
+    let (prefix, format, chapter) = match (&number.chapter, &pattern.pieces[..]) {
+        (None, [(prefix, format)]) => (prefix, *format, None),
+        (Some(chapter), [(prefix, _), ..]) => {
+            // As `folio_core::resolve::Pattern::within` reads it.
+            let (separator, format) = pattern.piece(pattern.pieces.len())?;
+            (prefix, format, Some((chapter, separator)))
+        }
+        _ => return None,
     };
-    let shown = format.format(value)?;
-    if pattern.format(&[value]).as_deref() != Some(full.as_str()) {
+    let own = format.format(value)?;
+    let shown = match chapter {
+        Some((chapter, separator)) => format!("{}{separator}{own}", chapter.text),
+        None => own.clone(),
+    };
+    if format!("{prefix}{shown}{}", pattern.suffix) != full.as_str() {
         return None;
     }
     let identifier = identifier(&number.counter);
@@ -1281,21 +1327,55 @@ pub(super) fn seq_field(
         identifier,
         format,
         value,
+        chapter: chapter.map(|(chapter, _)| SeqChapter {
+            heading: heading_values(resolution, chapter),
+            element: block.map(|b| b.element.to_string()).unwrap_or_default(),
+        }),
     });
-    let field = Field {
-        instruction: format!("{PROVISIONAL}{}", cx.numbers.seqs.len() - 1),
-        result: shown.clone(),
-        format: RunFormat::default(),
-        provenance,
+    let index = cx.numbers.seqs.len() - 1;
+    let field = |instruction: String, result: &str| {
+        Inline::Field(Field {
+            instruction,
+            result: result.to_owned(),
+            format: RunFormat::default(),
+            provenance,
+        })
     };
+    let mut fields = Vec::new();
+    if let Some((chapter, separator)) = chapter {
+        fields.push(field(
+            format!("{PROVISIONAL}{CHAPTER}{index}"),
+            &chapter.text,
+        ));
+        fields.push(Inline::Run(Run::new(separator, provenance)));
+    }
+    fields.push(field(format!("{PROVISIONAL}{index}"), &own));
     Some((
         Shown {
             full: full.to_string(),
             prefix: prefix.len(),
             value: shown,
         },
-        Inline::Field(field),
+        fields,
     ))
+}
+
+/// The values of the heading that is `chapter` where a `STYLEREF` field with
+/// `\s` shows its number as Folio does: Word leaves out of it the words of
+/// the heading's label and its final full stop. `None` for another element,
+/// and where the heading of the level is missing, whose number is 0.
+fn heading_values(resolution: &Resolution, chapter: &Chapter) -> Option<Vec<u64>> {
+    let heading = resolution.number(Target::element(chapter.location))?;
+    if heading.counter != "heading" || heading.values.len() != chapter.levels {
+        return None;
+    }
+    let label = heading.number.as_deref()?;
+    let label = label.strip_suffix('.').unwrap_or(label);
+    let words = label.strip_suffix(chapter.text.as_str())?;
+    words
+        .chars()
+        .all(|c| c.is_alphabetic() || c.is_whitespace())
+        .then(|| heading.values.to_vec())
 }
 
 /// The name of a counter's sequence: its element's name, capitalised and
@@ -1507,6 +1587,65 @@ impl Count {
     }
 }
 
+/// How far a sequence of `SEQ` fields has come.
+#[derive(Debug, Default)]
+struct SeqCount {
+    last: Option<u64>,
+    /// Whether a field in a text box came since, which Word may count in
+    /// another order.
+    dirty: bool,
+    /// [`Headings::count`] at its last field.
+    seen: [usize; MAX_LEVEL + 1],
+}
+
+impl SeqCount {
+    fn at(&self, level: u8) -> usize {
+        self.seen[usize::from(level) - 1]
+    }
+}
+
+/// The headings so far in the styles *Heading 1* to *Heading 9*
+/// themselves: `STYLEREF` finds no paragraph of a style based on them.
+#[derive(Debug, Default)]
+struct Headings {
+    /// The values of the last of each level; none where Word shows no number
+    /// for it.
+    last: [Option<Vec<u64>>; MAX_LEVEL + 1],
+    /// How many there have been of each level.
+    count: [usize; MAX_LEVEL + 1],
+}
+
+impl Headings {
+    /// Passes a paragraph, the `item` of a list where it is one.
+    fn enter(&mut self, style: &str, boxed: bool, item: Option<&Item>) {
+        let Some(BuiltinStyle::Heading(level)) = BuiltinStyle::from_id(style) else {
+            return;
+        };
+        if boxed {
+            return;
+        }
+        let i = usize::from(level) - 1;
+        self.last[i] = item
+            .filter(|item| !item.unseen && item.element == "heading")
+            .map(|item| item.values.clone());
+        self.count[i] += 1;
+    }
+
+    /// The level of the heading whose number a `STYLEREF` field here shows
+    /// for `chapter`; `None` where it would show another. In a text box
+    /// Word may look for it elsewhere.
+    fn level(&self, chapter: &SeqChapter, boxed: bool) -> Option<u8> {
+        let values = chapter.heading.as_ref().filter(|_| !boxed)?;
+        let level = values.len();
+        let last = self.last.get(level.checked_sub(1)?)?;
+        (last.as_ref() == Some(values)).then_some(level as u8)
+    }
+
+    fn seen(&self, level: u8) -> usize {
+        self.count[usize::from(level) - 1]
+    }
+}
+
 /// Numbers the body: each provisional reference made an instance and
 /// level of its list, each provisional `SEQ` field given its switches,
 /// and each list level linked to the style all its paragraphs and no
@@ -1526,13 +1665,17 @@ pub(super) fn finish(
     let mut own: Vec<(usize, Vec<u64>)> = Vec::new();
     // The numbered paragraphs: their item and style, in order.
     let mut numbered: Vec<(usize, String)> = Vec::new();
-    let mut seq_last: HashMap<String, (Option<u64>, bool)> = HashMap::new();
+    let mut seq_last: HashMap<String, SeqCount> = HashMap::new();
+    // The headings in Word's own styles, which `STYLEREF` and the chapter
+    // switch of `SEQ` find.
+    let mut headings = Headings::default();
     let mut style_uses: HashMap<String, usize> = HashMap::new();
     paragraphs_mut(body, &mut |paragraph, boxed| {
         *style_uses.entry(paragraph.style.clone()).or_default() += 1;
         if let Some(reference) = paragraph.format.numbering {
             let index = reference.instance as usize;
             let item = &state.pending[index];
+            headings.enter(&paragraph.style, boxed, Some(item));
             // A heading whose value no number shows has no list.
             paragraph.format.numbering = counts.get_mut(item.list).map(|count| {
                 let id = count.place(&mut instances, item, boxed, |item| {
@@ -1545,30 +1688,67 @@ pub(super) fn finish(
                     level: item.level,
                 }
             });
+        } else {
+            headings.enter(&paragraph.style, boxed, None);
         }
         for inline in &mut paragraph.content {
             let Inline::Field(field) = inline else {
                 continue;
             };
-            let Some(index) = field
-                .instruction
-                .strip_prefix(PROVISIONAL)
-                .and_then(|i| i.parse::<usize>().ok())
-            else {
+            let Some(index) = field.instruction.strip_prefix(PROVISIONAL) else {
+                continue;
+            };
+            if let Some(index) = index.strip_prefix(CHAPTER) {
+                let Some(chapter) = index
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| state.seqs[i].chapter.as_ref())
+                else {
+                    continue;
+                };
+                match headings.level(chapter, boxed) {
+                    Some(level) => {
+                        field.instruction = folio_ooxml::docx::fields::chapter_number(level);
+                    }
+                    // Word would show another heading's number, or none.
+                    None => {
+                        cx.omitted.push(folio_ooxml::docx::Omitted {
+                            property: "numbering".into(),
+                            element: chapter.element.clone(),
+                            at: Some(field.provenance),
+                        });
+                        let mut run = Run::new(&field.result, field.provenance);
+                        run.format = field.format.clone();
+                        *inline = Inline::Run(run);
+                    }
+                }
+                continue;
+            }
+            let Ok(index) = index.parse::<usize>() else {
                 continue;
             };
             let seq = &state.seqs[index];
-            let (last, dirty) = seq_last.entry(seq.identifier.clone()).or_default();
-            let expected = last.map_or(1, |l| l + 1);
-            let reset = (boxed || *dirty || seq.value != expected).then_some(seq.value);
+            let level = (seq.chapter.as_ref()).and_then(|c| headings.level(c, boxed));
+            let count = seq_last.entry(seq.identifier.clone()).or_default();
+            // With the chapter switch it starts again after each heading of
+            // the level.
+            let restarted = level.is_some_and(|level| headings.seen(level) != count.at(level));
+            let expected = match count.last {
+                Some(last) if !restarted => last + 1,
+                _ => 1,
+            };
+            let reset = (boxed || count.dirty || seq.value != expected).then_some(seq.value);
             if boxed {
-                *dirty = true;
+                count.dirty = true;
             } else {
-                *last = Some(seq.value);
-                *dirty = false;
+                *count = SeqCount {
+                    last: Some(seq.value),
+                    dirty: false,
+                    seen: headings.count,
+                };
             }
             field.instruction =
-                folio_ooxml::docx::fields::seq(&seq.identifier, seq.format, None, reset);
+                folio_ooxml::docx::fields::seq(&seq.identifier, seq.format, level, reset);
         }
     });
 
