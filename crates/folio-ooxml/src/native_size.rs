@@ -95,7 +95,8 @@ fn png(data: &[u8], slide: (i64, i64)) -> Option<Vec<u8>> {
 /// A JPEG file with the density in its JFIF segment, which it gets where it
 /// has none. The segment also says that three components are YCbCr, so a
 /// file without it whose colours are others, such as RGB or CMYK, is left as
-/// it is.
+/// it is but for its Exif data. Where that gives a resolution, it says the
+/// density too, as PowerPoint follows it before the segment.
 fn jpeg(data: &[u8], slide: (i64, i64)) -> Option<Vec<u8>> {
     if !data.starts_with(&[0xFF, 0xD8]) {
         return None;
@@ -103,6 +104,7 @@ fn jpeg(data: &[u8], slide: (i64, i64)) -> Option<Vec<u8>> {
     let mut at = 2;
     let mut jfif = None;
     let mut other_colours = false;
+    let mut exif = None;
     let size = loop {
         if *data.get(at)? != 0xFF {
             return None;
@@ -117,6 +119,9 @@ fn jpeg(data: &[u8], slide: (i64, i64)) -> Option<Vec<u8>> {
         match marker {
             0xE0 if length >= 16 && data.get(at + 4..at + 9)? == b"JFIF\0" => {
                 jfif = jfif.or(Some(at));
+            }
+            0xE1 if data.get(at + 4..at + 10)? == b"Exif\0\0" => {
+                exif = exif.or(Some(at + 10..at.checked_add(2 + length)?));
             }
             // Adobe's, whose last byte is 0 for RGB and CMYK.
             0xEE if length >= 14 && data.get(at + 4..at + 9)? == b"Adobe" => {
@@ -143,9 +148,12 @@ fn jpeg(data: &[u8], slide: (i64, i64)) -> Option<Vec<u8>> {
     // In dots an inch, across and down.
     let says = [1, high, low, high, low];
     let mut out = data.to_vec();
+    let in_exif = exif
+        .and_then(|range| out.get_mut(range))
+        .and_then(|tiff| exif_density(tiff, density));
     match jfif {
         Some(at) => out.get_mut(at + 11..at + 16)?.copy_from_slice(&says),
-        None if other_colours => return None,
+        None if other_colours => return in_exif.map(|()| out),
         None => {
             let mut segment = b"\xFF\xE0\x00\x10JFIF\0\x01\x01".to_vec();
             segment.extend(says);
@@ -155,6 +163,51 @@ fn jpeg(data: &[u8], slide: (i64, i64)) -> Option<Vec<u8>> {
         }
     }
     Some(out)
+}
+
+/// Writes the density in dots an inch over the resolutions of Exif data, a
+/// TIFF file, in its first image directory. `None` where it gives none.
+fn exif_density(tiff: &mut [u8], density: u32) -> Option<()> {
+    let big = match tiff.get(..4)? {
+        b"MM\0*" => true,
+        b"II*\0" => false,
+        _ => return None,
+    };
+    let short = |tiff: &[u8], at: usize| {
+        let value = be16(tiff, at)?;
+        Some(if big { value } else { value.swap_bytes() })
+    };
+    let long = |tiff: &[u8], at: usize| {
+        let value = be32(tiff, at)?;
+        Some(if big { value } else { value.swap_bytes() } as usize)
+    };
+    let written = |value: u32| match big {
+        true => value.to_be_bytes(),
+        false => value.to_le_bytes(),
+    };
+    let directory = long(tiff, 4)?;
+    let mut found = None;
+    for n in 0..usize::from(short(tiff, directory)?) {
+        let entry = directory.checked_add(2 + 12 * n)?;
+        match (short(tiff, entry)?, short(tiff, entry + 2)?) {
+            // Across and down, each a fraction that stands elsewhere.
+            (0x011A | 0x011B, 5) => {
+                let value = long(tiff, entry + 8)?;
+                let place = tiff.get_mut(value..value.checked_add(8)?)?;
+                place[..4].copy_from_slice(&written(density));
+                place[4..].copy_from_slice(&written(1));
+                found = Some(());
+            }
+            // The unit, inches.
+            (0x0128, 3) => {
+                let inches = if big { [0, 2] } else { [2, 0] };
+                tiff.get_mut(entry + 8..entry + 10)?
+                    .copy_from_slice(&inches);
+            }
+            _ => {}
+        }
+    }
+    found
 }
 
 /// An SVG drawing with the size on its root element, whose `viewBox` keeps
@@ -277,6 +330,43 @@ mod tests {
         };
         assert_eq!(jpeg(&file(&adobe(0)), SLIDE), None);
         assert!(jpeg(&file(&adobe(1)), SLIDE).is_some());
+        // Exif data's own resolution, which PowerPoint follows first.
+        for big in [true, false] {
+            let exif = |unit: u16, dots: u32| {
+                let short = |v: u16| {
+                    if big {
+                        v.to_be_bytes()
+                    } else {
+                        v.to_le_bytes()
+                    }
+                };
+                let long = |v: u32| {
+                    if big {
+                        v.to_be_bytes()
+                    } else {
+                        v.to_le_bytes()
+                    }
+                };
+                let mut out = b"\xFF\xE1\x00\x44Exif\0\0".to_vec();
+                out.extend(if big { b"MM" } else { b"II" });
+                out.extend(short(42));
+                out.extend(long(8));
+                out.extend(short(3));
+                for (tag, at) in [(0x011A, 46), (0x011B, 46)] {
+                    out.extend([short(tag), short(5)].concat());
+                    out.extend([long(1), long(at)].concat());
+                }
+                out.extend([short(0x0128), short(3)].concat());
+                out.extend([&long(1)[..], &short(unit), &[0, 0]].concat());
+                out.extend([long(dots), long(1)].concat());
+                out.extend([0, 0, 0, 0, 0, 0]);
+                out
+            };
+            let both = [&wanted[..], &exif(2, 15)].concat();
+            assert_eq!(jpeg(&file(&exif(3, 118)), SLIDE).unwrap(), file(&both));
+            let rgb = |exif: Vec<u8>| file(&[exif, adobe(0)].concat());
+            assert_eq!(jpeg(&rgb(exif(3, 118)), SLIDE).unwrap(), rgb(exif(2, 15)));
+        }
     }
 
     /// The root element says the size, and its `viewBox` keeps the drawing.
