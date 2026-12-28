@@ -296,6 +296,7 @@ pub(super) fn setup<'a>(db: &'a dyn Db, build: Build<'a>) -> Option<(Cx<'a>, Set
         raises: Vec::new(),
         line_percent: None,
         title_line_percent: None,
+        bullets: Vec::new(),
     };
     // The other slide masters the slides are on (SPEC §11.3, #1321), in
     // the order the stylesheets define them, each with the styles the
@@ -366,6 +367,7 @@ pub(super) fn setup<'a>(db: &'a dyn Db, build: Build<'a>) -> Option<(Cx<'a>, Set
                     raises: Vec::new(),
                     line_percent: None,
                     title_line_percent: None,
+                    bullets: Vec::new(),
                 },
             ));
         }
