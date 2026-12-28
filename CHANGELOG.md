@@ -128,8 +128,9 @@ warning that offers to move its pin.
   a document of pages with the slides as blocks in it.
   A `slide-master` gives the slides their size (`slide-size: 16:9`) and
   the text of their titles and bodies its style, and a `slide-layout`
-  places the title and body; `slide-role` marks titles, pictures and
-  speaker notes. The PDF has one page per slide.
+  places the title and body, and a picture beside them where it has a
+  `picture` area, made smaller where it is too tall; `slide-role` marks
+  titles, pictures and speaker notes. The PDF has one page per slide.
 - **Write the slides as a PowerPoint file**: a variant with the `pptx`
   target writes a presentation on a slide master made from your
   `slide-master`, with a layout for each `slide-layout`. Titles, body text
@@ -184,6 +185,11 @@ warning that offers to move its pin.
   elements can be slides the same way, with `slide: true` in their
   `#element` declaration. `step: next` makes any element appear on a
   step of its own from a stylesheet.
+- **Page ends in Word exams**: in an easy-to-edit Word file, a part stays on
+  the page of its answer lines, a question's total on the page of the lines
+  above it, and a table or a figure's caption on the page of the part that
+  follows. These are Word's own *Keep with next* settings, so you can change
+  them in Word.
 - **Layout grids are not tables in Office files**: in an easy-to-edit
   PowerPoint file a grid of `#cell`s becomes text, boxes and pictures side by
   side, and coloured cells are shapes that hold their text. In Word it is a

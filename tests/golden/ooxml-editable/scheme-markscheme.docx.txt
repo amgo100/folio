@@ -796,6 +796,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableText"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:rPr>
@@ -819,6 +820,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableText"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The timer starts before the stone is let go.</w:t>
@@ -832,6 +834,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableText2"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">1</w:t>
@@ -985,6 +988,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableText"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:rPr>
@@ -1002,6 +1006,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableText"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Names some of the stores.</w:t>

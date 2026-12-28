@@ -1222,7 +1222,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="609600" y="2221230"/>
-            <a:ext cx="10972800" cy="1221740"/>
+            <a:ext cx="10972800" cy="1318768"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1248,8 +1248,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="3534410"/>
-            <a:ext cx="11155680" cy="3026410"/>
+            <a:off x="518160" y="3631438"/>
+            <a:ext cx="11155680" cy="2929382"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -8815,7 +8815,7 @@
             </p:nvGraphicFramePr>
             <p:xfrm>
               <a:off x="609600" y="2221230"/>
-              <a:ext cx="10972800" cy="1221740"/>
+              <a:ext cx="10972800" cy="1318768"/>
             </p:xfrm>
             <a:graphic>
               <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
@@ -8824,10 +8824,10 @@
                     <a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId>
                   </a:tblPr>
                   <a:tblGrid>
-                    <a:gridCol w="2504059"/>
-                    <a:gridCol w="8468741"/>
+                    <a:gridCol w="2665311"/>
+                    <a:gridCol w="8307489"/>
                   </a:tblGrid>
-                  <a:tr h="310516">
+                  <a:tr h="329692">
                     <a:tc>
                       <a:txBody>
                         <a:bodyPr/>
@@ -8885,7 +8885,7 @@
                       <a:tcPr marB="34925" marL="69850" marR="69850" marT="34925"/>
                     </a:tc>
                   </a:tr>
-                  <a:tr h="300354">
+                  <a:tr h="329692">
                     <a:tc>
                       <a:txBody>
                         <a:bodyPr/>
@@ -8970,7 +8970,7 @@
                       <a:tcPr marB="34925" marL="69850" marR="69850" marT="34925"/>
                     </a:tc>
                   </a:tr>
-                  <a:tr h="300356">
+                  <a:tr h="329692">
                     <a:tc>
                       <a:txBody>
                         <a:bodyPr/>
@@ -9055,7 +9055,7 @@
                       <a:tcPr marB="34925" marL="69850" marR="69850" marT="34925"/>
                     </a:tc>
                   </a:tr>
-                  <a:tr h="310514">
+                  <a:tr h="329692">
                     <a:tc>
                       <a:txBody>
                         <a:bodyPr/>
@@ -9158,7 +9158,7 @@
             </p:nvGraphicFramePr>
             <p:xfrm>
               <a:off x="609600" y="2221230"/>
-              <a:ext cx="10972800" cy="1221740"/>
+              <a:ext cx="10972800" cy="1318768"/>
             </p:xfrm>
             <a:graphic>
               <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
@@ -9167,10 +9167,10 @@
                     <a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId>
                   </a:tblPr>
                   <a:tblGrid>
-                    <a:gridCol w="2504059"/>
-                    <a:gridCol w="8468741"/>
+                    <a:gridCol w="2665311"/>
+                    <a:gridCol w="8307489"/>
                   </a:tblGrid>
-                  <a:tr h="310516">
+                  <a:tr h="329692">
                     <a:tc>
                       <a:txBody>
                         <a:bodyPr/>
@@ -9228,7 +9228,7 @@
                       <a:tcPr marB="34925" marL="69850" marR="69850" marT="34925"/>
                     </a:tc>
                   </a:tr>
-                  <a:tr h="300354">
+                  <a:tr h="329692">
                     <a:tc>
                       <a:txBody>
                         <a:bodyPr/>
@@ -9306,7 +9306,7 @@
                       <a:tcPr marB="34925" marL="69850" marR="69850" marT="34925"/>
                     </a:tc>
                   </a:tr>
-                  <a:tr h="300356">
+                  <a:tr h="329692">
                     <a:tc>
                       <a:txBody>
                         <a:bodyPr/>
@@ -9384,7 +9384,7 @@
                       <a:tcPr marB="34925" marL="69850" marR="69850" marT="34925"/>
                     </a:tc>
                   </a:tr>
-                  <a:tr h="310514">
+                  <a:tr h="329692">
                     <a:tc>
                       <a:txBody>
                         <a:bodyPr/>

@@ -218,6 +218,12 @@ slide-layout "Picture with Caption" {
 }
 ```
 
+A layout with a `picture` area sets the title, the text and the picture each
+in its own area. A picture too tall for the area is made smaller, so that it
+fits with its caption. Folio warns of anything else that does not fit, such
+as a drawing with a fixed size. On a layout without a `picture` area, a
+picture stands below the text before it.
+
 Content starts at the top of its slide. To centre it between the title and
 the foot of the layout's `body` area on every slide, write
 `align-content: center;` in the `body` of the slide master. A rule on a class
@@ -413,7 +419,9 @@ the text, and boxes are single shapes. Plain text is the first level of the
 slide master's body text and bullets the second, so Tab turns a line into a
 bullet. Clicks bring content in, take it away, or change its colour or make
 it bold; anything else a step does starts a slide of its own. Text that does
-not fit shrinks to 80% at most before the slide is split. The rest of this
+not fit shrinks to 80% at most before the slide is split. A table beside a
+picture keeps its words whole, in smaller text where it has to, and lists
+have the bullets of your stylesheet. The rest of this
 section describes files that look like the PDF, which `office = "match-pdf"`
 asks for.
 
@@ -866,13 +874,6 @@ once everything on the slide has ended.
   as superscripts.
 - **PDF slides do not fit their text.** Text too long for a slide goes on
   to another page of its master, with a `page-overflow` warning.
-- **PDF slides do not always use the layout's areas.** On a layout with no
-  more than `title`, `body` and `picture`, the PDF sets the title, the text
-  and a picture one below the other in the box around those areas, and only
-  PowerPoint puts each in its own. The PDF does so too where the layout has
-  an area of your own naming, where its `align-areas` places areas in a row,
-  or where a block of the slide names an area with `slide-area`
-  ([above](#masters-layouts-and-roles)).
 - **The master's `footer` is not on the PDF slides.** It is in
   PowerPoint, and the PDF warns that it is not shown.
 - **Word is for handouts.** A deck written to Word is its slides' text and

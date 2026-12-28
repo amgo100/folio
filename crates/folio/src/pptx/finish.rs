@@ -11,7 +11,8 @@ use folio_ooxml::theme::{ColorSlot, Rgb};
 use super::cx::Cx;
 use super::footer::{footer, footer_text};
 use super::masters::{
-    body_texts, common_lines, common_space, raises, title_lines, title_looks, top_against_layout,
+    body_texts, common_bullets, common_lines, common_space, raises, title_lines, title_looks,
+    top_against_layout,
 };
 use super::setup::{Setup, lang};
 use super::{Made, Unplayed, backdrops, clock, coverage, furniture, native, written};
@@ -133,6 +134,8 @@ pub(super) fn finish(mut cx: Cx<'_>, setup: Setup<'_>, made: MadeSlides) -> Made
             .enumerate()
         {
             master.space_before = common_space(&mut deck_slides, &layouts, n);
+            let texts = body_texts(&mut deck_slides, &layouts, n);
+            master.bullets = common_bullets(texts, on_template);
             if !on_template {
                 let own = frames.get(n);
                 let size = master.title.size;

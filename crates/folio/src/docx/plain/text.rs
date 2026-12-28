@@ -647,6 +647,8 @@ fn write(
         && let Some(question) = name.strip_suffix(" Total")
     {
         total(cx, question, &mut items);
+        // It stands with what is above it.
+        super::keep_end(cx);
     }
     cx.drafts.push(Draft {
         style,

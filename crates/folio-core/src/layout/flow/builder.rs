@@ -5,6 +5,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec};
@@ -137,6 +138,7 @@ impl Flow {
             spaces: &spaces,
             heights: &heights,
             space_at: &space_at,
+            pages,
         };
         let builder = Builder {
             floats: true,
@@ -254,6 +256,8 @@ struct BuildCx<'a> {
     /// The spaces of the text, by element instance and part, as indices
     /// into [`Text::spaces`].
     space_at: &'a SpaceIndex,
+    /// The page masters of the build: their names and styles.
+    pages: &'a [(Option<EcoString>, ComputedStyle)],
 }
 
 struct Builder<'a> {
@@ -377,6 +381,9 @@ struct Builder<'a> {
     /// The areas of the slide the flow is in, whose blocks leave it for
     /// theirs ([`TextBlock::areas`], SPEC §11.3, D-1640-1).
     areas: Option<Arc<SlideAreas>>,
+    /// The widths of the pictures that are made smaller to fit the area of
+    /// their slide (SPEC §11.3, D-2227-1), by their element instances.
+    smaller: Option<Rc<HashMap<Location, Abs>>>,
     /// The part of a margin note that its `align-point: baseline(..)`
     /// names, with the note's element instance, and where to put the leaves
     /// it holds once they are made.
@@ -435,6 +442,7 @@ impl<'a> Builder<'a> {
             resized: false,
             frame: None,
             areas: None,
+            smaller: None,
             part: None,
         }
     }
@@ -446,6 +454,7 @@ impl<'a> Builder<'a> {
         Self {
             body: self.body,
             resized: self.resized,
+            smaller: self.smaller.clone(),
             ..Self::new(self.cx, self.width, self.notes.clone())
         }
     }

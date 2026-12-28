@@ -104,6 +104,7 @@ impl<'a> Cx<'a> {
             color: marker.color.filter(|_| marker.color != text.color),
             size,
             font: marker.font.filter(|font| text.font.as_ref() != Some(font)),
+            sign: None,
         }
     }
 

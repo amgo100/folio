@@ -25,7 +25,7 @@ fn compile(styles: &str, text: &str) -> (String, String) {
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
-                    [output]\noffice = \"editable\"\n\n[components]\nmulticol = {}\n\n\
+                    [output]\noffice = \"editable\"\n\n[components]\nmulticol = {}\nexam = {}\n\n\
                     [variants.notes]\ntargets = [\"docx\"]\n";
     let mut world = World::new(manifest).unwrap();
     let styles = format!("doc {{ font: \"Source Serif 4\"; font-size: 11pt; }}\n{styles}");
@@ -362,4 +362,168 @@ fn a_layout_grid_of_one_column_is_text() {
     assert_eq!(document.matches("<w:tbl>").count(), 1, "{document}");
     let (document, _) = compile(styles, "#grid[\n| First. |\n| Second. |\n]\n");
     assert_eq!(document.matches("<w:tbl>").count(), 1, "{document}");
+}
+
+/// Every paragraph of a document's text, with whether Word keeps it with
+/// the next.
+fn keeps(document: &str, styles: &str) -> Vec<(String, bool)> {
+    (document.split("<w:p>").skip(1))
+        .map(|p| {
+            let p = &p[..p.find("</w:p>").unwrap_or(p.len())];
+            let id = p.split("w:pStyle w:val=\"").nth(1).unwrap_or("Normal\"");
+            let id = id[..id.find('"').unwrap()].to_owned();
+            let own = p.contains("<w:keepNext/>");
+            let off = p.contains("<w:keepNext w:val=\"0\"/>");
+            let kept = own || !off && style(styles, &id).contains("<w:keepNext/>");
+            (id, kept)
+        })
+        .collect()
+}
+
+/// Whether each paragraph of the style `id` is kept with the next.
+fn kept(text: &str, id: &str) -> Vec<bool> {
+    kept_in("", text, id)
+}
+
+/// The same with a stylesheet.
+fn kept_in(styles: &str, text: &str, id: &str) -> Vec<bool> {
+    let (document, styles) = compile(styles, text);
+    (keeps(&document, &styles).into_iter())
+        .filter_map(|(style, kept)| (style == id).then_some(kept))
+        .collect()
+}
+
+/// A question's total stands with what is above it: the last two of its
+/// answer lines, or its last text.
+#[test]
+fn a_total_stays_with_the_lines_above_it() {
+    let lines = "#question[\nStem.\n\n#part(marks: 2)[\nFind.\n\n#answer(lines: 4)[A.]\n]\n]\n";
+    assert_eq!(kept(lines, "AnswerLine"), [true; 4]);
+    let text = "#question(marks: 2)[\nStem.\n\nMore.\n]\n";
+    assert_eq!(kept(text, "QuestionText"), [true]);
+    assert_eq!(kept(text, "QuestionTotal"), [false]);
+}
+
+/// The answer lines of a part stay on one page, as Word draws the rule
+/// below a line on the next page where that starts after it; a space too
+/// long for that keeps two lines at its start and at its end.
+#[test]
+fn answer_space_stays_on_one_page() {
+    let part = |lines: usize| {
+        let answer = format!("#part(marks: 2)[\nFind.\n\n#answer(lines: {lines})[A.]\n]\n");
+        let kept = kept(
+            &format!("#question[\nStem.\n\n{answer}\n{answer}]\n"),
+            "AnswerLine",
+        );
+        assert_eq!(kept.len(), 2 * lines);
+        kept[..lines].to_vec()
+    };
+    assert_eq!(part(1), [false]);
+    assert_eq!(part(3), [true, true, false]);
+    let long = part(30);
+    let ends: Vec<usize> = (0..30).filter(|n| long[*n]).collect();
+    assert_eq!(ends, [0, 28]);
+    let text = "#question[\nStem.\n\n#part(marks: 2)[\nFind.\n\n#answer(lines: 5)[A.]\n]\n]\n";
+    let breaks = kept_in("answer { rule-breakable: true; }\n", text, "AnswerLine");
+    // The last line stands with the total.
+    assert_eq!(breaks, [true, false, false, true, true]);
+}
+
+/// A table in a question's text, and the caption of a figure there, are kept
+/// with the question's first part (`keep-with-next`): all rows of a short
+/// table, and the last row of a long one.
+#[test]
+fn what_a_question_holds_stays_with_its_first_part() {
+    let part = "#part(marks: 2)[\nFind.\n]\n";
+    let table = |rows: usize| {
+        let rows = "| Force | 5 N |\n".repeat(rows);
+        kept(
+            &format!(
+                "#question[\nStem.\n\n#grid(column-tracks: (auto, auto), header-rows: 1)[\n| Quantity | Value |\n{rows}]\n\n{part}]\n"
+            ),
+            "TableText",
+        )
+    };
+    assert_eq!(table(2), [true; 4]);
+    let long = table(60);
+    assert!(long[118..].iter().all(|kept| *kept));
+    assert!(!long[..118].contains(&true));
+    let figure = "#figure(caption: [A force.])[A drawing.]\n";
+    let caption = |after: &str| {
+        kept(
+            &format!("#question[\nStem.\n\n{figure}\n{after}]\n"),
+            "Caption",
+        )
+    };
+    assert_eq!(caption(part), [true]);
+    // Without a part it is the text's end.
+    assert_eq!(kept(figure, "Caption"), [false]);
+}
+
+/// What ends in something else than a paragraph of text is kept by that: a
+/// formula, tables below each other, a box and a term without a description.
+#[test]
+fn the_end_of_what_is_kept_is_what_word_keeps() {
+    let part = "#part(marks: 2)[\nFind.\n]\n";
+    let question = |text: &str| format!("#question[\nStem.\n\n{text}\n{part}]\n");
+    let formula = question("- An item:\n\n  $ F = m a $\n");
+    assert_eq!(kept(&formula, "Equation"), [true]);
+    let grid = "#grid(column-tracks: (auto, auto))[\n| Force | 5 N |\n]\n\n";
+    let (document, styles) = compile("", &question(&grid.repeat(2)));
+    let all = keeps(&document, &styles);
+    let end = all.iter().position(|(id, _)| id == "Part").unwrap();
+    assert!(all[..end].iter().all(|(_, kept)| *kept), "{all:?}");
+    let boxed = "#figure[\n- One.\n- Two.\n]\n";
+    let border = "figure { border: 1pt solid #112233; padding: 5pt; }\n";
+    assert_eq!(kept_in(border, &question(boxed), "ListBullet"), [true; 2]);
+    let (document, styles) = compile("", &question("/ Force: a push\n/ Mass:\n"));
+    let all = keeps(&document, &styles);
+    let end = all.iter().position(|(id, _)| id == "Part").unwrap();
+    assert!(all[end - 1].1, "{all:?}");
+}
+
+/// A box that Word may break is not kept with a total below it, which would
+/// move all of it to the next page.
+#[test]
+fn a_long_box_above_a_total_still_breaks() {
+    let styles = "figure { border: 1pt solid #112233; padding: 5pt; }\n";
+    let bullets = |n: usize| {
+        let text = format!(
+            "#question(marks: 2)[\nStem.\n\n#figure[\n{}]\n]\n",
+            "- One.\n".repeat(n)
+        );
+        kept_in(styles, &text, "ListBullet")
+    };
+    assert!(!bullets(35).contains(&true));
+    assert_eq!(bullets(2), [true; 2]);
+}
+
+/// Notes and floats, which Word sets beside the text, do not come between
+/// what is kept and what follows it, and a block that writes nothing keeps
+/// nothing.
+#[test]
+fn what_stands_beside_the_text_is_not_its_end() {
+    let grid = |cell: &str| format!("#grid(column-tracks: (auto, auto))[\n| Force | {cell} |\n]\n");
+    let question = |text: &str| format!("#question(marks: 2)[\nStem.\n\n{text}]\n");
+    let noted = question(&grid("5 N#footnote[A note.]"));
+    assert_eq!(kept(&noted, "TableText"), [true; 2]);
+    assert_eq!(
+        kept(&question("More.#footnote[A note.]\n"), "QuestionText"),
+        [true]
+    );
+
+    let wrap = "figure { placement: wrap; width: 4cm; }\n";
+    let text = "#question[\nStem.\n\n#part(marks: 2)[\nFind.\n\n#answer(lines: 3)[A.]\n\n\
+                #figure(caption: [Cap.])[Drawing.]\n]\n]\n";
+    assert_eq!(kept_in(wrap, text, "AnswerLine"), [true; 3]);
+    let holds_grid = text.replace("Drawing.", &format!("\n{}", grid("5 N")));
+    assert_eq!(kept_in(wrap, &holds_grid, "AnswerLine"), [true; 3]);
+
+    let border = "figure { border: 1pt solid #112233; padding: 5pt; }\n";
+    let nested = question(&format!("#figure[\n{}]\n", grid("5 N")));
+    assert_eq!(kept_in(border, &nested, "TableText"), [true; 2]);
+
+    let nothing = "Above.\n\n#grid[]\n\nBelow.\n";
+    let (document, styles) = compile("grid { keep-with-next: true; }\n", nothing);
+    assert!(keeps(&document, &styles).iter().all(|(_, kept)| !kept));
 }

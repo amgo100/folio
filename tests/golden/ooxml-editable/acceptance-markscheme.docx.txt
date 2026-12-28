@@ -686,6 +686,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Answer2"/>
+        <w:keepNext/>
       </w:pPr>
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
@@ -1317,6 +1318,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Answer"/>
+        <w:keepNext/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The distance would be smaller. </w:t>
@@ -1517,6 +1519,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Caption"/>
+        <w:keepNext/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
@@ -1986,6 +1989,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Answer"/>
+        <w:keepNext/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Work done </w:t>
@@ -2701,6 +2705,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Answer"/>
+        <w:keepNext/>
       </w:pPr>
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
@@ -3003,6 +3008,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Caption"/>
+        <w:keepNext/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
@@ -3354,6 +3360,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Answer"/>
+        <w:keepNext/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">In a progressive wave, the phase changes continuously from point to point along the wave, so neighbouring points within a wavelength are out of phase. </w:t>
@@ -3476,6 +3483,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableHeading"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Quantity</w:t>
@@ -3489,6 +3497,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableHeading"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Value</w:t>
@@ -3507,6 +3516,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableText"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Wavelength of the light, </w:t>
@@ -3528,6 +3538,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableText"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">633 nm</w:t>
@@ -3546,6 +3557,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableText"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Slit separation, </w:t>
@@ -3567,6 +3579,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableText"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">(0.25 ± 0.01) mm</w:t>
@@ -3585,6 +3598,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableText"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Distance from the slits to the screen, </w:t>
@@ -3606,6 +3620,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableText"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">2.40 m</w:t>
@@ -3876,6 +3891,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Answer"/>
+        <w:keepNext/>
       </w:pPr>
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:f>
@@ -4626,6 +4642,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Answer"/>
+        <w:keepNext/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The string is thin and moves through a small amplitude, so the drag of the air on it is small compared with the tension. </w:t>

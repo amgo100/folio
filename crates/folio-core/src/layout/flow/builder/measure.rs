@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use folio_component::{Abs, Location, Name, Scalar};
+use folio_component::{Abs, Location, Name, Scalar, Value};
 
 use super::super::Flow;
 use super::super::boxes::child_box;
@@ -12,7 +12,7 @@ use super::{BuildCx, Builder};
 use crate::layout::grid::Measurer;
 use crate::layout::master::BlockBox;
 use crate::layout::{FaceMetrics, input_with};
-use crate::text::{TextBlock, TextFlow};
+use crate::text::{TextBlock, TextFlow, TextParagraph};
 
 /// What the box of measured content leaves out (SPEC §6.3).
 #[derive(Copy, Clone)]
@@ -63,6 +63,21 @@ impl Builder<'_> {
         }
     }
 
+    /// `paragraph` with the images that are made smaller as wide as they are
+    /// then.
+    fn with_smaller<'b>(&self, paragraph: &'b TextParagraph) -> Cow<'b, TextParagraph> {
+        let Some(widths) = &self.smaller else {
+            return Cow::Borrowed(paragraph);
+        };
+        let mut paragraph = paragraph.clone();
+        for object in paragraph.objects.make_mut() {
+            if let (Some(image), Some(&width)) = (&mut object.image, widths.get(&object.location)) {
+                image.width = Value::Length(width);
+            }
+        }
+        Cow::Owned(paragraph)
+    }
+
     /// What `f` measures with a measurer as the lines query's, the drawings
     /// that take a part of their line sized in the lines whose width `line`
     /// gives by paragraph.
@@ -75,7 +90,7 @@ impl Builder<'_> {
         let maths = self.cx.sizes.maths;
         let metrics = RefCell::new(FaceMetrics::new(self.cx.fonts));
         let paragraph = |i: usize| {
-            let paragraph = &text.paragraphs[i];
+            let paragraph = &*self.with_smaller(&text.paragraphs[i]);
             let mut input = input_with(paragraph, self.cx.props, &mut metrics.borrow_mut());
             input.objects = maths.metrics(&paragraph.objects);
             if let Some(line) = line(i) {
@@ -84,6 +99,9 @@ impl Builder<'_> {
                     if object.drawing.is_some()
                         && let Some(fit) = maths.fit(object)
                     {
+                        let smaller = self.smaller.as_ref();
+                        let most = smaller.and_then(|widths| widths.get(&object.location));
+                        let line = most.and_then(|most| fit.line_of(*most)).unwrap_or(line);
                         *size = fit.at(line, Abs::zero(), self.cx.cache).metrics;
                     }
                 }
@@ -99,7 +117,8 @@ impl Builder<'_> {
             paragraph: &paragraph,
             display: &display,
             grids: HashMap::new(),
-            memo: Some((self.cx.cache, &text.paragraphs[..], maths)),
+            // It knows the pictures at their own sizes.
+            memo: (self.smaller.is_none()).then_some((self.cx.cache, &text.paragraphs[..], maths)),
             containers: self.cx.containers,
             measured: HashMap::new(),
             framed: crate::layout::paragraph::Measures::default(),
