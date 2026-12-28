@@ -129,10 +129,13 @@ fn typed_text_takes_the_look_of_the_first_letter_selected() {
         ("‹*Speed*›", "y", "*y*"),
         ("‹Speed›", "y", "y"),
         ("‹Speed›\n\nb", "- y", "\\- y\n\nb"),
-        // Raw text takes no typed text: it goes behind it.
-        ("the `co‹de` w›ord", "x", "the `co`xord"),
+        // Raw text takes all but a backtick, which goes behind it.
+        ("the `co‹de` w›ord", "`*", "the `co`\\`\\*ord"),
+        ("the `co‹de` w›ord", "x", "the `cox`ord"),
         ("the `‹code›` word", "x", "the x word"),
-        ("a ‹`co›de` b", "x", "a x`de` b"),
+        ("a ‹`co›de` b", "*x", "a `*xde` b"),
+        ("a ‹`co›de` b", "`", "a \\``de` b"),
+        ("a `‹co›de` b", "x", "a `xde` b"),
         // Blanks keep no markup.
         ("the *‹bold›* word", " ", "the   word"),
         ("the ‹$x$ is› b", "y", "the y b"),

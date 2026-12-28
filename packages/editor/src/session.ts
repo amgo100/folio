@@ -35,8 +35,13 @@ function blankBefore(text: string, offset: number): number | null {
 /** A place in a source: a file's project path and a byte offset in its text. */
 export interface Position { path: string; offset: number }
 
-/** A copied selection: as plain text, and as markup where it holds more than text. */
-export interface Copied { text: string; markup: CopiedMarkup | null }
+/**
+ * A copied selection: as plain text, and as markup where it holds more than
+ * text. With `whole`, one being cut that holds a formula, a reference or a
+ * call: it is cut only where the clipboard keeps the markup, and is not to
+ * be written there as text alone.
+ */
+export interface Copied { text: string; markup: CopiedMarkup | null; whole?: boolean }
 
 /** Where the caret moves to. */
 export type Motion =
@@ -1460,6 +1465,22 @@ export class EditorSession {
   }
 
   /**
+   * Splits the block at the caret, which goes to the new one: also from the
+   * end of inline raw text, where the core splits behind the closing mark.
+   */
+  private async split(group: number | null): Promise<EditEvent> {
+    const at = this.focus!.offset;
+    const event = await this.transact(LABELS.split, [{ op: "splitBlock", at }], group);
+    const end = endOfEdit(event.changes.at(-1) ?? []);
+    if (this.focus!.offset === at && end !== null && end > at) {
+      this.focus = { path: this.focus!.path, offset: end };
+      this.anchor = { ...this.focus };
+      this.emit({ kind: "selection" });
+    }
+    return event;
+  }
+
+  /**
    * Puts the caret after the text an edit typed, where it is not there yet:
    * the core puts a letter typed right before bold or italic text inside it
    * (`*strong*`). After a letter typed right behind such text the caret
@@ -1632,7 +1653,7 @@ export class EditorSession {
     const write = async () => {
       for (let i = 0; i < parts.length; i++) {
         if (i > 0) {
-          await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus!.offset }], group);
+          await this.split(group);
           written = true;
         }
         const { path, offset } = this.focus!;
@@ -2103,8 +2124,8 @@ export class EditorSession {
         end = offset;
       } else if (!map.shows(path, text, start, end)) {
         // Markup stands between the caret and the character beside it on
-        // its line (the `*` of `*bold*`): that character goes, the markup
-        // stays.
+        // its line (the `*` of `*bold*`, the backtick of code): that
+        // character goes, the markup stays.
         const here = this.stop();
         const line = here === null ? null : map.stops[here]!.line;
         const beside = map.beside(path, offset, line, forward);
@@ -2112,7 +2133,7 @@ export class EditorSession {
         // Only past delimiters of inline markup, not a formula, a call
         // or an image, whose far side the user does not mean.
         const between = forward ? sliceBytes(text, offset, beside.start) : sliceBytes(text, beside.end, offset);
-        if (!/^[*_ \t]*$/u.test(between)) return false;
+        if (!/^[*_` \t]*$/u.test(between)) return false;
         ({ start, end } = beside);
       }
       await this.remove(path, start, end, this.nextGroup());
@@ -2160,12 +2181,13 @@ export class EditorSession {
 
   /**
    * The selection as the pages show it once the calls before are made; with
-   * `cut`, deleted too, as one undo step, unless it holds more than text.
+   * `cut`, deleted too, as one undo step, unless it holds more than text:
+   * then the answer is empty.
    */
   async copy(cut = false): Promise<string> {
     let text = "";
     await this.take(cut, (copied) => {
-      ({ text } = copied);
+      if (!copied.whole) ({ text } = copied);
       return false;
     });
     return text;
@@ -2175,20 +2197,58 @@ export class EditorSession {
    * Gives `write` the selection once the calls before are made, to put it on
    * the clipboard, and with `cut` deletes it then, as one undo step.
    * Formulas, references and calls it holds are cut only where `write`
-   * answers that it kept its markup too; where it fails, nothing is cut.
+   * answers that it kept its markup too; where it fails, nothing is cut. A
+   * selection that the core would keep is not given to a cut's `write`, so
+   * that what the clipboard holds stays.
    */
   take(cut: boolean, write: (copied: Copied) => boolean | Promise<boolean>): Promise<void> {
     return this.run(async () => {
+      if (cut) {
+        await this.endComposition();
+        this.typing = null;
+      }
       await this.fresh();
       const text = this.shownText();
       if (text === "") return;
-      const kept = await write({ text, markup: await this.selectedMarkup() });
+      const markup = await this.selectedMarkup();
+      const why = cut ? await this.keptFromCut(markup !== null) : null;
+      if (why) {
+        this.refuse(why);
+        return;
+      }
+      const whole = cut && markup !== null && await this.keptFromCut(false) !== null;
+      const kept = await write({ text, markup, ...whole && { whole } });
       if (!cut) return;
-      await this.endComposition();
-      this.typing = null;
       const gone = await this.taken(() => this.replaceSelection("", this.nextGroup(), LABELS.cut, "cut", kept));
       if (gone !== true) this.refuse(gone || "cut");
     }).then(() => undefined);
+  }
+
+  /**
+   * Why the core would not cut the selection, `objects` saying whether
+   * formulas, references and calls may go, or null where it would.
+   */
+  private async keptFromCut(objects: boolean): Promise<keyof typeof REFUSALS | null> {
+    const range = this.range();
+    if (!range) return null;
+    const { path, start, end } = range;
+    // While the pages cannot be laid out, they do not tell what they show,
+    // and more may go (`replaceSelection`).
+    if (this.stale && this.deletable(path, start, end)) return null;
+    const shown = this.stale ? {} : { shown: this.map.shownIn(path, start, end) };
+    // Asked by a step whose last operation it always refuses, as in `pipeRowAt`.
+    const ops: Op[] = [
+      { op: "replaceSelection", range: { start, end }, text: "", objects, ...shown },
+      { op: "insertText", at: 0, text: "\n" },
+    ];
+    try {
+      await this.core.transact(path, LABELS.cut, ops, null);
+      return null;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (BLOCKS.test(message)) return "cutBlocks";
+      return HELD.test(message) || refusesText(error) ? "cutHeld" : null;
+    }
   }
 
   /** The selection's markup, or null for plain text, and where the pages do not tell what they show. */
@@ -2209,9 +2269,10 @@ export class EditorSession {
    * Pastes at the caret, or over the selection, as one undo step: `markup`,
    * a selection copied on the pages, or the function that answers it once
    * the calls before are made, so that its formatting is kept; the plain
-   * `text` without it, and where the core cannot put it there.
+   * `text` without it, and where the core cannot put it there, which may be
+   * such a function too.
    */
-  paste(text: string, markup: CopiedMarkup | null | (() => CopiedMarkup | null) = null): Promise<boolean> {
+  paste(text: string | (() => string), markup: CopiedMarkup | null | (() => CopiedMarkup | null) = null): Promise<boolean> {
     this.typing = null;
     return this.told("paste", () => this.taken(async () => {
       const copied = typeof markup === "function" ? markup() : markup;
@@ -2223,7 +2284,7 @@ export class EditorSession {
         this.focus = focus;
         this.anchor = anchor;
       }
-      return await this.typeText(text, LABELS.paste);
+      return await this.typeText(typeof text === "function" ? text() : text, LABELS.paste);
     }));
   }
 
@@ -2391,7 +2452,7 @@ export class EditorSession {
     let written = first !== "";
     for (const [i, line] of rest.entries()) {
       try {
-        event = await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus!.offset }], comp.group);
+        event = await this.split(comp.group);
         written = true;
         const part = i + 1 < rest.length ? this.lineBefore(line, comp.path, this.focus!.offset) : line;
         if (part !== "") event = await this.write(LABELS.type, part, comp.group);

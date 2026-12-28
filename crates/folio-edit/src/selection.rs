@@ -21,7 +21,7 @@ use crate::EditError;
 use crate::mend::{block_marker, emphasis};
 use crate::patch::check_range;
 use crate::schema::Schemas;
-use crate::transaction::{Escape, Transaction, is_block_item, typed_text};
+use crate::transaction::{Escape, Transaction, is_block_item, typed_raw, typed_text};
 
 /// The calls whose body is text of the line, beside `*..*` and `_.._`.
 const INLINE: [&str; 4] = ["strong", "emph", "link", "styled"];
@@ -73,9 +73,11 @@ impl Transaction<'_> {
             shown,
             // Blanks have no look to keep the markup for.
             typed: !text.trim().is_empty(),
+            backtick: text.contains('`'),
             schemas: self.schemas(),
             cuts: Vec::new(),
             after: None,
+            in_raw: false,
             link: false,
         };
         let Some(outer) = outer(&root, source, &range, text.is_empty()) else {
@@ -89,6 +91,7 @@ impl Transaction<'_> {
         let Selection {
             mut cuts,
             after,
+            in_raw,
             link,
             ..
         } = selection;
@@ -116,8 +119,15 @@ impl Transaction<'_> {
         let line = whole_line(source, &cuts);
         let block = outer.range();
 
-        for level in [Escape::Backslash, Escape::Syntax, Escape::Punctuation] {
-            let typed = level.escape(text);
+        // Raw text takes what is typed as it is.
+        let forms = if in_raw {
+            vec![EcoString::from(text)]
+        } else {
+            [Escape::Backslash, Escape::Syntax, Escape::Punctuation]
+                .map(|level| level.escape(text))
+                .to_vec()
+        };
+        for typed in forms {
             let mut edits = Edits::new();
             if let Some(at) = after {
                 edits.insert(at, typed.clone());
@@ -131,7 +141,13 @@ impl Transaction<'_> {
                 edits.replace(cut.clone(), with);
             }
             let place = after.unwrap_or(first);
-            keep_text(self.text(), &mut edits, &block, first);
+            keep_text(
+                self.text(),
+                self.source().root(),
+                &mut edits,
+                &block,
+                first.min(place),
+            );
             // The blanks left at a line's start would put what follows into
             // the list item before it.
             let indent = indent_left(self.text(), &cuts);
@@ -199,7 +215,12 @@ impl Transaction<'_> {
                     });
                 if same
                     && parbreaks(&root, &now) <= breaks
-                    && (text.is_empty() || typed_text(self.source().root(), gap))
+                    && (text.is_empty()
+                        || if in_raw {
+                            typed_raw(self.source().root(), gap)
+                        } else {
+                            typed_text(self.source().root(), gap)
+                        })
                 {
                     return Ok(());
                 }
@@ -211,26 +232,6 @@ impl Transaction<'_> {
         }
         Err(EditError::NotInMarkup(first))
     }
-}
-
-/// Whether deleting `range` takes the whole text of strong, emphasised,
-/// linked, locally formatted or raw text, whose markup goes with it.
-pub(crate) fn emptied(text: &str, root: &SyntaxNode, range: &Range<usize>) -> bool {
-    if text[range.clone()].trim().is_empty() {
-        return false;
-    }
-    let root = LinkedNode::new(root);
-    let mut node = root.leaf_at(range.start, Side::After);
-    while let Some(at) = node {
-        if let Some(body) = body(&at) {
-            return body.start <= range.start
-                && range.end <= body.end
-                && text[body.start..range.start].trim().is_empty()
-                && text[range.end..body.end].trim().is_empty();
-        }
-        node = at.parent().cloned();
-    }
-    false
 }
 
 /// `range` without `blanks`, which lie in it in order.
@@ -388,12 +389,16 @@ struct Selection<'a> {
     shown: Shown<'a>,
     /// Whether letters are typed in its place.
     typed: bool,
+    /// Whether a backtick is among them, which raw text cannot take.
+    backtick: bool,
     schemas: &'a dyn Schemas,
     /// What goes, in order.
     cuts: Vec<Range<usize>>,
     /// Where typed text goes if not in place of the first cut: beside raw
-    /// text, which takes none.
+    /// text that cannot take it.
     after: Option<usize>,
+    /// Whether typed text goes inside raw text, in place of the first cut.
+    in_raw: bool,
     /// Whether the end of an address is among what goes.
     link: bool,
 }
@@ -547,7 +552,9 @@ impl Selection<'_> {
         }
         let first = from == 0 && self.typed;
         if left {
-            if first && raw {
+            if first && raw && !self.backtick {
+                self.in_raw = true;
+            } else if first && raw {
                 // Behind what is left of it, or before it.
                 let head = &self.text[body.start..body.start.max(self.range.start)];
                 self.after = Some(if head.trim().is_empty() {
@@ -713,16 +720,27 @@ fn indent_left(text: &str, cuts: &[Range<usize>]) -> Range<usize> {
 
 /// Escapes what would become the marker of a heading, an item or a table
 /// row once it starts a line or the markup `block`: the hyphen
-/// of `Speed - fast` without its first word.
-fn keep_text(text: &str, edits: &mut Edits, block: &Range<usize>, first: usize) {
+/// of `Speed - fast` without its first word. A marker that is one already
+/// stays. The edits start at `first`.
+pub(crate) fn keep_text(
+    text: &str,
+    root: &SyntaxNode,
+    edits: &mut Edits,
+    block: &Range<usize>,
+    first: usize,
+) {
+    // Of what goes past the block, nothing is known.
+    if edits.iter().any(|e| e.range.end > block.end) {
+        return;
+    }
     // A table's cell ends where its markup does, not with the line.
     let text = &text[..block.end];
     let line = text[..first].rfind('\n').map_or(0, |i| i + 1);
     let line = line.max(block.start);
-    if !text[line..first].trim().is_empty() {
-        return;
-    }
     let end = text[first..].find('\n').map_or(text.len(), |i| first + i);
+    // One that stood there as text before is none in this place: `1.` in a
+    // heading, `-` in a table's cell.
+    let was = block_marker(&text[line..end]).map(|i| line + i);
     // The line as it will be, each character with where it stands now.
     let mut now = String::new();
     let mut places = Vec::new();
@@ -740,7 +758,15 @@ fn keep_text(text: &str, edits: &mut Edits, block: &Range<usize>, first: usize) 
     let end = text[at..].find('\n').map_or(text.len(), |i| at + i);
     now.push_str(&text[at..end]);
     places.extend((at..end).map(Some));
-    if let Some(Some(place)) = block_marker(&now).and_then(|i| places.get(i).copied()) {
+    let marker = block_marker(&now).and_then(|i| places.get(i).copied()?);
+    if let Some(place) = marker
+        && was != marker
+        && LinkedNode::new(root)
+            .leaf_at(place, Side::After)
+            .is_some_and(|leaf| {
+                leaf.kind() == SyntaxKind::Text && leaf.parent_kind() == Some(SyntaxKind::Markup)
+            })
+    {
         edits.insert(place, "\\");
     }
 }
