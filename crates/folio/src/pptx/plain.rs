@@ -918,11 +918,19 @@ fn walk<'a>(cx: &mut Cx<'a>, of: &Of<'a, '_>, source: Source<'_>) -> Raw {
                     .map(|area| frame_of_area(area, of.size))
                     .collect(),
             };
-            let pictures: Vec<Location> = (slide.pictures.iter().copied())
-                .filter(|l| !cx.stands_in_one(*l, &slide.pictures))
-                .filter(|l| cx.blocks.get(l).is_some_and(|b| !b.margin))
-                .take(places.len())
-                .collect();
+            let mut pictures: Vec<Location> = Vec::new();
+            for picture in &slide.pictures {
+                if cx.stands_in_one(*picture, &slide.pictures) {
+                    continue;
+                }
+                let block = match cx.blocks.contains_key(picture) {
+                    true => Some(*picture),
+                    false => cx.paragraph_of(*picture, &slide.pictures),
+                };
+                let block = block.filter(|l| cx.blocks.get(l).is_some_and(|b| !b.margin));
+                pictures.extend(block.filter(|l| !pictures.contains(l)));
+            }
+            pictures.truncate(places.len());
             for (picture, frame) in pictures.iter().zip(places) {
                 let kind = PlaceholderKind::Picture;
                 region(cx, kind, frame, std::slice::from_ref(picture), Vec::new());

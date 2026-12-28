@@ -421,6 +421,20 @@ impl<'a> Cx<'a> {
             .any(|l| figures.contains(l) && self.blocks.contains_key(l))
     }
 
+    /// The paragraph that `image` stands in, where it holds nothing but
+    /// images that are among the slide's `pictures`.
+    pub(super) fn paragraph_of(&self, image: Location, pictures: &[Location]) -> Option<Location> {
+        let at = *self.parents.get(&image)?;
+        let [TextFlow::Paragraph(index)] = &self.blocks.get(&at)?.children[..] else {
+            return None;
+        };
+        let paragraph = &self.collected.paragraphs[*index];
+        let mut objects = paragraph.objects.iter();
+        let alone = !has_words(&paragraph.paragraph.text)
+            && objects.all(|o| o.image.is_some() && pictures.contains(&o.location));
+        alone.then_some(at)
+    }
+
     /// Whether a block stands in a grid's cell.
     pub(super) fn stands_in_cell(&self, block: &TextBlock) -> bool {
         let mut at = self.parents.get(&block.location);

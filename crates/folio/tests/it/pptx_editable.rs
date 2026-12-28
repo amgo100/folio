@@ -477,6 +477,14 @@ fn rounded_pictures_share_their_layout() {
     let layout: Vec<_> = layout.collect();
     assert_eq!(layout.len(), 1);
     assert!(layout[0].contains("name=\"Beside\""), "{}", layout[0]);
+    // And fill its place, though each is in a paragraph of its own.
+    let slides = numbered(&plain_deck(styles), text, "ppt/slides/slide.xml");
+    assert_eq!(slides.len(), 2);
+    for slide in slides {
+        let picture = slide.split("<p:pic>").nth(1).unwrap();
+        assert!(picture.contains("<p:ph idx=\"110\"/>"), "{slide}");
+        assert!(picture.contains("<a:off x=\"5029200\""), "{slide}");
+    }
 }
 
 /// A table's header row looks as PowerPoint's table style has it.
