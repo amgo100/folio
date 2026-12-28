@@ -14,6 +14,10 @@
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml" PartName="/word/numbering.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml" PartName="/word/fontTable.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont" PartName="/word/fonts/font1.odttf"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont" PartName="/word/fonts/font2.odttf"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont" PartName="/word/fonts/font3.odttf"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont" PartName="/word/fonts/font4.odttf"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont" PartName="/word/fonts/font5.odttf"/>
 </Types>
 == _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -512,17 +516,38 @@
 == word/fontTable.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:fonts xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:font w:name="Source Sans 3">
+    <w:charset w:val="00"/>
+    <w:family w:val="auto"/>
+    <w:pitch w:val="variable"/>
+    <w:embedRegular r:id="rId1" w:fontKey="{EC81148F-2D08-4B28-A132-86313A2E90A3}"/>
+    <w:embedBold r:id="rId2" w:fontKey="{83CE346F-B73C-4DC9-9634-E0151365F24A}"/>
+    <w:embedItalic r:id="rId3" w:fontKey="{C2CA9A94-7DA7-4E3F-959F-29BE8A467F44}"/>
+    <w:embedBoldItalic r:id="rId4" w:fontKey="{3D087971-1F28-4497-9AC0-2DAE7C684834}"/>
+  </w:font>
   <w:font w:name="STIX Two Text">
     <w:charset w:val="00"/>
     <w:family w:val="auto"/>
     <w:pitch w:val="variable"/>
-    <w:embedBold r:id="rId1" w:fontKey="{5786674A-9C9F-4C60-AE5B-52FE853CF993}"/>
+    <w:embedBold r:id="rId5" w:fontKey="{5786674A-9C9F-4C60-AE5B-52FE853CF993}"/>
   </w:font>
 </w:fonts>
 == word/_rels/fontTable.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="fonts/font1.odttf" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
+  <Relationship Id="rId2" Target="fonts/font2.odttf" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
+  <Relationship Id="rId3" Target="fonts/font3.odttf" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
+  <Relationship Id="rId4" Target="fonts/font4.odttf" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
+  <Relationship Id="rId5" Target="fonts/font5.odttf" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
 </Relationships>
 == word/fonts/font1.odttf (Deflated, 1980-01-01 00:00:00, Unix 100644)
+446176 bytes, sha256 7143c090ff4460b88db1d4643ddd0ba19b039b60e93cee0a697a21ec7c4fada4
+== word/fonts/font2.odttf (Deflated, 1980-01-01 00:00:00, Unix 100644)
+443960 bytes, sha256 b9a6caccd04a59a3d897bd7f0f4204555a46bd680acbd568dbbb9ae7321042d2
+== word/fonts/font3.odttf (Deflated, 1980-01-01 00:00:00, Unix 100644)
+342712 bytes, sha256 b1867c8b0d8cdb7fa652c47b88ce96a96f230cca7c628f0886b89d50a4ff64c4
+== word/fonts/font4.odttf (Deflated, 1980-01-01 00:00:00, Unix 100644)
+340080 bytes, sha256 7751c84872f66096a7a72830c4dfb9e7bfc819aa47b26700784c39690f503734
+== word/fonts/font5.odttf (Deflated, 1980-01-01 00:00:00, Unix 100644)
 293032 bytes, sha256 776b35dc774a1361e8dbd51cc79c36b10d285d9ce4b4e82c36e1f15e8e7d5553

@@ -195,6 +195,7 @@ mod shuffle;
 mod sized;
 mod slide_areas;
 mod slide_classes;
+mod slide_footer;
 mod slides;
 mod sources_read;
 mod span_map;

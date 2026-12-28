@@ -173,9 +173,11 @@ warning that offers to move its pin.
   page-numbering: "i"; }` numbers its pages i, ii, iii, and the body after
   them starts at page 1. References, contents lists and a PDF viewer's page
   box show the same numbers, and a Word file numbers its pages so itself.
-- **A footer on every slide in PowerPoint**: the slide master's `footer {
-  content: field(doc.title) " · " slide-number(); }` becomes PowerPoint's
-  footer, its slide number one PowerPoint keeps up to date.
+- **A footer on every slide**: the slide master's `footer { content:
+  field(doc.title) " · " slide-number(); }` stands at the foot of each slide
+  in the PDF and in a live presentation, its number at the right. In
+  PowerPoint it becomes PowerPoint's footer, its slide number one PowerPoint
+  keeps up to date.
 - **Go through a mark scheme in a lesson**: build the mark scheme as a
   PowerPoint deck, from the paper's own source, and each question is a
   slide, titled *Question 1 (6 marks)*, with its parts and their marks
@@ -185,6 +187,11 @@ warning that offers to move its pin.
   elements can be slides the same way, with `slide: true` in their
   `#element` declaration. `step: next` makes any element appear on a
   step of its own from a stylesheet.
+- **Page ends in Word exams**: in an easy-to-edit Word file, a part stays on
+  the page of its answer lines, a question's total on the page of the lines
+  above it, and a table or a figure's caption on the page of the part that
+  follows. These are Word's own *Keep with next* settings, so you can change
+  them in Word.
 - **Layout grids are not tables in Office files**: in an easy-to-edit
   PowerPoint file a grid of `#cell`s becomes text, boxes and pictures side by
   side, and coloured cells are shapes that hold their text. In Word it is a

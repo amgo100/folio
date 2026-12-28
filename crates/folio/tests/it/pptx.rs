@@ -1558,8 +1558,9 @@ fn an_overflowing_live_region_fails_the_build() {
 
 #[test]
 fn master_warnings_are_for_pdf_slides_only() {
-    // The master's footer is not shown on PDF slides yet, so a PDF build
-    // warns of it; PowerPoint shows it, so its build does not (#902).
+    // A placeholder other than the title, the body and the footer is not
+    // shown on PDF slides yet, so a PDF build warns of it; PowerPoint's
+    // master has it, so its build does not (#902).
     let manifest = "[components]\nunits = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pdf\", \"pptx\"]\n";
@@ -1567,7 +1568,7 @@ fn master_warnings_are_for_pdf_slides_only() {
     world.set_office_mode(folio::OfficeMode::MatchPdf);
     let master = MASTER.replace(
         "background: #f4f1ea;",
-        "background: #f4f1ea;\n  footer { content: \"Physics\"; }",
+        "background: #f4f1ea;\n  date { content: \"Physics\"; }",
     );
     world.set_source("styles/main.fsty", &master).unwrap();
     world

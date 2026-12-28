@@ -19,7 +19,9 @@ fontdb = { workspace = true }
 memmap2.workspace = true
 sha2.workspace = true
 skrifa.workspace = true
-# Subsets of faces for embedding in DOCX and PPTX (SPEC §2.2, §2.5).
+# CFF curves as TrueType ones, for embedding in DOCX and PPTX (SPEC §2.5):
+# the copy patched to call `libm` (SPEC §2.4, D-300-1).
+kurbo = "0.13.1"
 
 [dev-dependencies]
 tempfile.workspace = true

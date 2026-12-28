@@ -9,6 +9,7 @@ use folio_component::{Abs, Fragment, Location};
 use folio_ooxml::docx::drawing::{
     Anchored, Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
 };
+use folio_ooxml::docx::tables::Row;
 use folio_ooxml::docx::{
     Block, Inline, Mark, Paragraph, ParagraphFormat, ParagraphStyle, TableStyle,
 };
@@ -20,6 +21,7 @@ use super::super::body::{
 use super::super::drawing::{FloatKind, Side};
 use super::super::tables::{Look, table_styles};
 use super::super::{Cx, notes};
+use super::table::Kept;
 use super::{Container, Kind, lines_in, state};
 use crate::office_shapes::emu;
 
@@ -36,7 +38,7 @@ pub(in crate::docx) fn finish(
     let mut drafts = std::mem::take(&mut cx.drafts);
     let floats = std::mem::take(&mut cx.render.floats);
     let uses = std::mem::take(&mut state(cx).uses);
-    let containers = std::mem::take(&mut state(cx).containers);
+    let mut containers = std::mem::take(&mut state(cx).containers);
     let plain = cx.styles.make_plain(uses, &mut drafts, &mut cx.defaults);
     // A total whose field would find another paragraph's number keeps its
     // number as text.
@@ -84,6 +86,46 @@ pub(in crate::docx) fn finish(
             _ => Within::Text,
         }
     };
+    let whole = std::mem::take(&mut state(cx).whole);
+    // The drafts of a note and of a float beside the text come after the
+    // paragraph above them, which is what is kept, but for those in a table.
+    let mut aside: Vec<Range<usize>> = (cx.notes.boxed(|_| false).into_iter())
+        .chain(cx.notes.footnoted())
+        .collect();
+    let mut tables: Vec<Range<usize>> = Vec::new();
+    for (at, mark) in marks.iter().enumerate() {
+        let Some(k) = *mark else { continue };
+        let end = super::content_of(cx, at, k).end.max(at + 1);
+        match containers[k].kind {
+            Kind::Wrapped { .. } => aside.push(at..end),
+            _ => tables.push(at..end),
+        }
+    }
+    let kept: HashSet<usize> = (std::mem::take(&mut state(cx).kept).into_iter())
+        .map(|mut end| {
+            while let Some(aside) = aside.iter().find(|a| a.start < end && end <= a.end)
+                && !(tables.iter()).any(|t| t.end == end && t.start < aside.start)
+            {
+                end = aside.start;
+            }
+            end
+        })
+        .collect();
+    for (at, mark) in marks.iter().enumerate() {
+        if let Some(k) = *mark
+            && kept.contains(&super::content_of(cx, at, k).end.max(at + 1))
+            && let Container {
+                kind: Kind::Table(grid),
+                of,
+                ..
+            } = &mut containers[k]
+        {
+            grid.kept = match super::is_short(cx, *of) {
+                true => Kept::All,
+                false => Kept::End,
+            };
+        }
+    }
     let mut made = Vec::with_capacity(drafts.len());
     for (index, draft) in drafts.into_iter().enumerate() {
         let wrapped =
@@ -91,7 +133,10 @@ pub(in crate::docx) fn finish(
         let blocks = match wrapped {
             // Its place in the body; nothing of its own.
             true => Vec::new(),
-            false => paragraphs(cx, &plain, &boxes, draft, within(index)),
+            false => {
+                let whole = whole.get(&index).copied();
+                paragraphs(cx, &plain, &boxes, draft, within(index), whole)
+            }
         };
         made.push((marks[index], blocks));
     }
@@ -130,6 +175,7 @@ pub(in crate::docx) fn finish(
         styles: &plain.made.styles,
         body: floats.body.unwrap_or(marks.len()),
         sections: cx.sections.starts().collect(),
+        kept,
         mirrored: notes::mirrored(cx),
         locations: cx
             .provenance
@@ -152,13 +198,15 @@ pub(in crate::docx) fn finish(
     )
 }
 
-/// The paragraphs of a draft: one, but for a space.
+/// The paragraphs of a draft: one, but for a space, whose lines are kept on
+/// one page or not (`whole`).
 fn paragraphs(
     cx: &mut Cx<'_>,
     plain: &super::super::styles::plain::Plain,
     boxes: &Boxes<'_>,
     draft: Draft,
     within: Within,
+    whole: Option<bool>,
 ) -> Vec<Block> {
     let taken = plain.paragraph(&draft.style);
     let mut format = draft.format;
@@ -228,9 +276,19 @@ fn paragraphs(
     rest.content.clear();
     rest.format.page_break_before = None;
     (0..count)
-        .map(|n| match n {
-            0 => Block::Paragraph(paragraph.clone()),
-            _ => Block::Paragraph(rest.clone()),
+        .map(|n| {
+            let mut line = match n {
+                0 => paragraph.clone(),
+                _ => rest.clone(),
+            };
+            if whole.is_some() {
+                keep(
+                    &mut line,
+                    super::keeps_line(whole, n, count),
+                    &plain.made.styles,
+                );
+            }
+            Block::Paragraph(line)
         })
         .collect()
 }
@@ -250,6 +308,8 @@ struct Assembly<'s> {
     body: usize,
     /// The drafts that sections start at.
     sections: HashSet<usize>,
+    /// The drafts right after what is kept with what follows it.
+    kept: HashSet<usize>,
     mirrored: bool,
     /// The instance each provenance id names.
     locations: Vec<Location>,
@@ -273,7 +333,13 @@ impl Assembly<'_> {
             let marked = (self.contents[at].take())
                 .and_then(|(k, content)| Some((k, content, self.containers[k].take()?)));
             let Some((k, content, container)) = marked else {
-                let blocks = std::mem::take(&mut self.made[at]);
+                let mut blocks = std::mem::take(&mut self.made[at]);
+                if top.is_none()
+                    && self.kept.contains(&(at + 1))
+                    && let Some(Block::Paragraph(last)) = blocks.last_mut()
+                {
+                    keep(last, true, self.styles);
+                }
                 self.part(&mut out, &blocks);
                 self.block_of[at] = top.unwrap_or(out.len());
                 let first = out.len();
@@ -294,18 +360,33 @@ impl Assembly<'_> {
                         out.push(host(&mut waiting));
                     }
                     let id = std::mem::take(&mut self.ids[k]);
+                    let kept = match top {
+                        None => grid.kept,
+                        Some(_) => Kept::Nothing,
+                    };
                     // Tables alike with nothing between them are one, such as
                     // the points of a mark scheme.
                     let apart = at == self.body || self.sections.contains(&at);
                     let joins = !apart
                         && matches!(out.last(), Some(Block::Table(above)) if grid.continues(above, &id));
                     if !joins && matches!(out.last(), Some(Block::Table(_))) {
-                        out.push(Block::Paragraph(spacer()));
+                        out.push(Block::Paragraph(self.below(&out)));
                     }
                     let here = top.unwrap_or(out.len() - usize::from(joins));
                     let mut table = grid.table(id, |cell| self.blocks(cell, Some(here)));
                     for slot in &mut self.block_of[at..next] {
                         *slot = here;
+                    }
+                    let rows = table.rows.len();
+                    let from = match kept {
+                        Kept::Nothing => rows,
+                        Kept::End => rows.saturating_sub(1),
+                        Kept::All => 0,
+                    };
+                    for row in &mut table.rows[from..] {
+                        if kept == Kept::All || row.cant_split {
+                            keep_row(row, self.styles);
+                        }
                     }
                     match out.last_mut() {
                         Some(Block::Table(above)) if joins => above.rows.append(&mut table.rows),
@@ -321,6 +402,9 @@ impl Assembly<'_> {
                         *slot = here;
                     }
                     if let Some(Block::Paragraph(paragraph)) = host.first_mut() {
+                        if top.is_none() && self.kept.contains(&next) {
+                            keep(paragraph, true, self.styles);
+                        }
                         paragraph.content.append(&mut waiting);
                         paragraph.content.push(Inline::Anchored(Box::new(Anchored {
                             look: Some(Box::new(look)),
@@ -382,6 +466,16 @@ impl Assembly<'_> {
         out
     }
 
+    /// The empty line below the table that `out` ends with, kept with what
+    /// follows it where the table is.
+    fn below(&self, out: &[Block]) -> Paragraph {
+        let kept = matches!(out.last(), Some(Block::Table(table))
+            if table.rows.last().is_some_and(|row| is_kept(row, self.styles)));
+        let mut spacer = spacer();
+        spacer.format.keep_next = kept.then_some(true);
+        spacer
+    }
+
     /// Sets a table apart from what follows it: Word gives a table no space
     /// of its own, so an empty paragraph does where the text below has
     /// none above it.
@@ -394,9 +488,35 @@ impl Assembly<'_> {
         };
         let above = in_effect(next, self.styles, |f| f.space_before).unwrap_or(0);
         if above < 60 && in_effect(next, self.styles, |f| f.page_break_before) != Some(true) {
-            out.push(Block::Paragraph(spacer()));
+            out.push(Block::Paragraph(self.below(out)));
         }
     }
+}
+
+/// Keeps a paragraph with the next or not, by its style where that says so.
+fn keep(paragraph: &mut Paragraph, kept: bool, styles: &[ParagraphStyle]) {
+    paragraph.format.keep_next = None;
+    if in_effect(paragraph, styles, |f| f.keep_next).unwrap_or(false) != kept {
+        paragraph.format.keep_next = Some(kept);
+    }
+}
+
+/// Keeps a table's row with the next, or with what follows the table.
+fn keep_row(row: &mut Row, styles: &[ParagraphStyle]) {
+    for block in row.cells.iter_mut().flat_map(|cell| &mut cell.content) {
+        match block {
+            Block::Paragraph(paragraph) => keep(paragraph, true, styles),
+            Block::Table(table) => table.rows.iter_mut().for_each(|row| keep_row(row, styles)),
+        }
+    }
+}
+
+/// Whether a table's row is kept with what follows it.
+fn is_kept(row: &Row, styles: &[ParagraphStyle]) -> bool {
+    (row.cells.iter().flat_map(|cell| &cell.content)).any(|block| match block {
+        Block::Paragraph(p) => in_effect(p, styles, |f| f.keep_next) == Some(true),
+        Block::Table(table) => table.rows.last().is_some_and(|row| is_kept(row, styles)),
+    })
 }
 
 /// An empty line of the document's text, without space around it.
