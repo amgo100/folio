@@ -322,12 +322,14 @@ fn a_deck_is_written_on_a_templates_master_and_layouts() {
             name: l.name.clone(),
             placeholders: vec![
                 LayoutPlaceholder {
+                    shape: None,
                     align: None,
                     anchor: None,
                     kind: PlaceholderKind::Title,
                     frame: frame(300_000),
                 },
                 LayoutPlaceholder {
+                    shape: None,
                     align: None,
                     anchor: None,
                     kind: PlaceholderKind::Body,

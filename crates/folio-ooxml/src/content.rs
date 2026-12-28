@@ -101,6 +101,39 @@ impl PictureClip {
         }
         radii.map(|r| r as i64)
     }
+
+    /// The outline it gives a frame `width` × `height`, if not a rectangle.
+    pub fn shape_at(&self, width: i64, height: i64) -> Option<PictureShape> {
+        let radii = self.radii_at(width, height);
+        let shorter = width.min(height);
+        if radii == [0; 4] || shorter <= 0 {
+            None
+        } else if radii.iter().all(|r| *r == radii[0]) {
+            // The radius over the shorter side, half of it the most.
+            let share = i128::from(radii[0]) * 100_000 / i128::from(shorter);
+            Some(PictureShape::Even(share.clamp(0, 50_000) as i64))
+        } else {
+            Some(PictureShape::Uneven {
+                size: (width, height),
+                radii,
+            })
+        }
+    }
+}
+
+/// The outline of a picture with rounded corners.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PictureShape {
+    /// Corners of one radius: its share of the shorter side, in 100,000ths.
+    Even(i64),
+    /// Corners that differ, at a size.
+    Uneven {
+        /// The width and the height, in EMU.
+        size: (i64, i64),
+        /// The radii in EMU: top left, top right, bottom right and bottom
+        /// left.
+        radii: [i64; 4],
+    },
 }
 
 /// Writes a picture's `a:srcRect`, where it is cropped, between its
@@ -128,23 +161,28 @@ pub(crate) fn write_picture_geometry(
     height: i64,
     clip: Option<&PictureClip>,
 ) {
-    let radii = clip.map_or([0; 4], |clip| clip.radii_at(width, height));
-    let shorter = width.min(height);
-    if radii == [0; 4] || shorter <= 0 {
-        w.start("a:prstGeom", &[("prst", "rect")]);
-        w.empty("a:avLst", &[]);
-        w.end("a:prstGeom");
-    } else if radii.iter().all(|r| *r == radii[0]) {
-        // The adjustment is the radius over the shorter side, in
-        // 100,000ths, half of it the most.
-        let adj = (i128::from(radii[0]) * 100_000 / i128::from(shorter)).clamp(0, 50_000);
-        w.start("a:prstGeom", &[("prst", "roundRect")]);
-        w.start("a:avLst", &[]);
-        w.empty("a:gd", &[("name", "adj"), ("fmla", &format!("val {adj}"))]);
-        w.end("a:avLst");
-        w.end("a:prstGeom");
-    } else {
-        crate::shapes::write_text_box_geometry(w, width, height, radii, 0);
+    write_picture_shape(w, clip.and_then(|clip| clip.shape_at(width, height)));
+}
+
+/// Writes the outline of a picture, or of its placeholder on a layout.
+pub(crate) fn write_picture_shape(w: &mut XmlWriter, shape: Option<PictureShape>) {
+    match shape {
+        None => {
+            w.start("a:prstGeom", &[("prst", "rect")]);
+            w.empty("a:avLst", &[]);
+            w.end("a:prstGeom");
+        }
+        Some(PictureShape::Even(share)) => {
+            w.start("a:prstGeom", &[("prst", "roundRect")]);
+            w.start("a:avLst", &[]);
+            let share = format!("val {share}");
+            w.empty("a:gd", &[("name", "adj"), ("fmla", &share)]);
+            w.end("a:avLst");
+            w.end("a:prstGeom");
+        }
+        Some(PictureShape::Uneven { size, radii }) => {
+            crate::shapes::write_text_box_geometry(w, size.0, size.1, radii, 0);
+        }
     }
 }
 

@@ -754,12 +754,14 @@ mod tests {
                     name: "Title and Content".into(),
                     placeholders: vec![
                         LayoutPlaceholder {
+                            shape: None,
                             align: None,
                             anchor: None,
                             kind: PlaceholderKind::Title,
                             frame: frame(300_000),
                         },
                         LayoutPlaceholder {
+                            shape: None,
                             align: None,
                             anchor: None,
                             kind: PlaceholderKind::Body,
