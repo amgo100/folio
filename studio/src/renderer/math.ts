@@ -57,6 +57,9 @@ interface Press {
 /** What a closed formula's editor meets when it would write. */
 class Closed extends Error {}
 
+/** The undo step of a formula put on the page (`MathEditor.insertFormula`). */
+const INSERTED = "Insert formula";
+
 /** The maths editor of a window's pages. */
 export class MathEditing {
   private math: MathEditor | null = null;
@@ -76,6 +79,8 @@ export class MathEditing {
   private held = 0;
   /** The formula a press outside closed: keys pressed since, waiting for it, are the page's. */
   private left: MathEditor | null = null;
+  /** The formula that Format > Formula put on the page, as long as it is open. */
+  private inserted: MathEditor | null = null;
   /** The last two presses, of which a double click's first is what was aimed at: the page may be laid out anew between them. */
   private presses: Press[] = [];
   /** Keys given back to the page, which this editor lets through. */
@@ -178,6 +183,7 @@ export class MathEditing {
     this.unsubscribe = null;
     this.math = null;
     this.path = null;
+    this.inserted = null;
     if (this.shown !== null) this.overlays.set("math", this.shown, null);
     this.shown = null;
     this.saidCaret = "";
@@ -186,6 +192,33 @@ export class MathEditing {
       this.sourceBar.hide();
       this.editor.focus();
     }
+  }
+
+  /**
+   * What takes the formula off the page once it is closed, where nothing
+   * stands in it: an empty `$$` would stay in the source unseen. Null where
+   * something does. Its calls go to the session at once, before a key or a
+   * press that follows; with `placed` the page's caret keeps its place,
+   * else it goes where the formula was.
+   */
+  private emptied(math: MathEditor): ((placed: boolean) => Promise<unknown>) | null {
+    const { path } = this;
+    const formula = math.state.formula;
+    const fresh = this.inserted === math;
+    if (!path || !formula || formula.tex || math.source?.trim() !== "") return null;
+    const { start, end } = formula.range;
+    return async (placed) => {
+      const calls: Promise<unknown>[] = [];
+      if (!placed) calls.push(this.session.select(path, end, end));
+      if (!placed && fresh && this.session.state(path)?.undoLabel === INSERTED) {
+        // Nothing was written in it, or all of that undone: it goes as if it
+        // had never been put there.
+        calls.push(this.session.undo());
+      } else {
+        calls.push(this.session.edit(path, "Delete", [{ op: "replaceText", range: { start, end }, text: "" }]));
+      }
+      await Promise.all(calls);
+    };
   }
 
   /**
@@ -235,6 +268,7 @@ export class MathEditing {
     }
     if (!math.state.formula) return false;
     this.adopt(math, focus.path);
+    this.inserted = math;
     this.editor.focus();
     this.opened(math);
     return true;
@@ -333,11 +367,13 @@ export class MathEditing {
     const done = async (early: boolean) => {
       if (this.math !== math) return;
       // The caret put there early stays after what an input method wrote.
-      const stays = early && (this.session.composition !== null || this.placed);
-      const selected = stays ? null : select();
+      const composing = this.session.composition !== null;
+      const stays = early && (composing || this.placed);
+      const clear = composing ? null : this.emptied(math);
+      const selected = stays || clear ? null : select();
       this.close();
       this.status("");
-      await selected;
+      await (clear ? clear(stays || !after) : selected);
     };
     if (this.writing === 0 && !this.sourceBar.busy) {
       void done(false).catch(this.onError);
@@ -630,15 +666,19 @@ export class MathEditing {
           if (caret) await math.moveTo(caret);
           return;
         }
+        const clear = this.emptied(math);
         this.leftNow(math);
+        void clear?.(false).catch(this.onError);
         await click();
       });
       return;
     }
     const offset = this.inside(f, path, at) ? mathHit(this.map(), path, f.range, at.page, at.x, at.y) : null;
     if (offset === null) {
+      const clear = this.emptied(math);
       this.close();
       this.status("");
+      void clear?.(false).catch(this.onError);
       return;
     }
     take();

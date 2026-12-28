@@ -676,6 +676,90 @@ assert.equal(session.text(source), original);
   assert.equal(refused.length, 6);
 }
 
+// Typing right after a reference, a variable, a link and in code, and
+// deleting at a line's start: the caret goes on after what was typed, and
+// one undo takes it back (D-2229-1).
+{
+  const doc = [
+    "#let speed = 5", "", "#figure(caption: [C])[x] <fig>", "",
+    "See @fig here, #speed there, https://a.b too, `code` last.", "", "b - c", "", "In = d", "",
+  ].join("\n");
+  const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\n', null);
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor()), { reflowPause: 0 });
+  session.onError = (e) => failures.push(e);
+  const refused = [];
+  session.onRefused = (message) => refused.push(message);
+  await session.open(source);
+  await session.settled();
+  const put = async (before) => {
+    const at = Buffer.byteLength(doc.slice(0, doc.indexOf(before) + before.length));
+    await session.select(source, at, at);
+    await session.settled();
+  };
+  const restore = async () => {
+    for (let i = 0; i < 9 && session.text(source) !== doc; i++) assert.ok(await session.undo());
+    await session.settled();
+    assert.equal(session.text(source), doc);
+  };
+  for (const settle of [false, true]) {
+    for (const [before, made] of [["@fig", "#[@fig]s on"], ["#speed", "#[#speed]s on"], ["https://a.b", "#[https://a.b]s on"],
+      ["`co", "`cos on"], ["`code", "`codes on"], ["`code`", "`code`s on"]]) {
+      await put(before);
+      for (const c of "s on") {
+        assert.ok(await session.insertText(c), before);
+        if (settle) await session.settled();
+      }
+      assert.equal(session.text(source), doc.replace(before, () => made));
+      await session.settled();
+      assert.ok(await session.deleteBackward());
+      assert.equal(session.text(source), doc.replace(before, () => made.slice(0, -1)));
+      await restore();
+      // Composed, as with a dead key, and called off.
+      await put(before);
+      for (const end of ["compositionCommit", "compositionCancel"]) {
+        await session.compositionStart();
+        await session.compositionUpdate("´");
+        await session.compositionUpdate("ó");
+        await session[end]("ó");
+        if (end === "compositionCommit") {
+          await session.insertText("w");
+          // An address ends before a letter that is not ASCII.
+          const kept = before.startsWith("http") ? `${before}s on` : made;
+          assert.equal(session.text(source), doc.replace(before, () => kept.replace("s on", "ów")));
+        }
+        await restore();
+        await put(before);
+      }
+    }
+  }
+  // Backspace goes past a code mark as past a bold word's star.
+  await put("`code`");
+  assert.ok(await session.deleteBackward());
+  assert.equal(session.text(source), doc.replace("`code`", "`cod`"));
+  await restore();
+  assert.deepEqual(refused, []);
+  await put("`co");
+  assert.equal(await session.insertText("`"), false);
+  assert.deepEqual(refused.splice(0), [REFUSALS.type]);
+  for (const [before, presses, made] of [["b", 1, "z \\- c"], ["In", 2, "z \\= d"]]) {
+    const line = before === "b" ? "b - c" : "In = d";
+    const at = doc.indexOf(line) + before.length;
+    await session.select(source, at, at);
+    for (let i = 0; i < presses; i++) assert.ok(await session.deleteBackward());
+    assert.ok(await session.insertText("z"));
+    assert.equal(session.text(source), doc.replace(line, () => made));
+    await restore();
+  }
+  // A cut the core refuses writes nothing to the clipboard.
+  await session.select(source, doc.indexOf("last"), doc.indexOf("- c"));
+  let written = false;
+  await session.take(true, () => written = true);
+  assert.equal(written, false);
+  assert.deepEqual(refused.splice(0), [REFUSALS.cutBlocks]);
+  assert.equal(session.text(source), doc);
+}
+
 // Selections that reach into, across and over bold, italic and linked text
 // are deleted, cut, typed and pasted over, each in one step (#2098).
 {

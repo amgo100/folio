@@ -383,7 +383,16 @@ impl Mender<'_> {
                 let follows = eco_format!("{between}{next}");
                 matches!(next, '(' | '[') || link_prefix(&follows).0.len() > between.len()
             }
-            SyntaxKind::Ident | SyntaxKind::FieldAccess if embedded => {
+            SyntaxKind::Ident
+            | SyntaxKind::FieldAccess
+            | SyntaxKind::Int
+            | SyntaxKind::Float
+            | SyntaxKind::Numeric
+            | SyntaxKind::Bool
+            | SyntaxKind::None
+            | SyntaxKind::Auto
+                if embedded =>
+            {
                 between.is_empty() && is_id_continue(next)
             }
             _ if embedded => false,

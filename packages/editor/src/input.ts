@@ -356,15 +356,16 @@ export class EditorInput {
     }
     // The plain text goes at once where the pages show the selection. While
     // moves wait, or the pages do not show the text yet, it is read once
-    // they do.
-    const now = !this.session.busy && this.session.laidOut;
+    // they do. A cut's goes only once the core has said that it takes the
+    // selection: one it keeps leaves the clipboard as it was.
+    const now = !cut && !this.session.busy && this.session.laidOut;
     const shown = now ? this.session.shownText() : "";
     if (now && (shown === "" || !e.clipboardData)) return;
     e.preventDefault();
     if (now) e.clipboardData!.setData("text/plain", shown);
     // The core gives the markup a moment later, and the clipboard is written
     // again with it. A cut deletes the selection only once the clipboard has
-    // it; one the core keeps is copied, and the session says it was not cut.
+    // it.
     copying++;
     const stayed = left;
     void this.session.take(cut, async (copied) => {
