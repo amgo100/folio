@@ -90,7 +90,7 @@ pub struct OfficeFont {
     /// Its embedded faces, at most one per slot, in slot order.
     pub faces: Vec<EmbeddedFace>,
     /// Whether a face of it that the text is set in is not among
-    /// [`Self::faces`], such as a CFF face (#1069), so that recipients
+    /// [`Self::faces`], such as one that cannot be read, so that recipients
     /// need the family installed even where other faces are embedded.
     pub incomplete: bool,
 }
@@ -404,8 +404,8 @@ mod tests {
     }
 
     /// #1069: a family is reported as embedded only where every face its
-    /// text uses is; one with a face left out, such as a CFF face, is a
-    /// font recipients need.
+    /// text uses is; one with a face left out is a font
+    /// recipients need.
     #[test]
     fn reports_partly_embedded_families_as_needed() {
         let face = EmbeddedFace {
