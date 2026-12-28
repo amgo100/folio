@@ -447,6 +447,30 @@ fn a_picture_in_a_cell_or_a_box_stays_there() {
     assert!(!placed(&grid));
 }
 
+/// Pictures that take each other's place step by step stand in the one place
+/// of their layout, each on a slide of its own.
+#[test]
+fn pictures_take_turns_in_their_place() {
+    let styles = "slide-layout \"Beside\" {\n  title: area(5%, 5%, 90%, 14%);\n  \
+                  body: area(5%, 22%, 45%, 70%);\n  picture: area(55%, 22%, 40%, 70%);\n}\n\
+                  slide { slide-layout: \"Beside\"; }\nfigure, image { slide-role: picture; }\n";
+    let image = "#image(\"disc.svg\", alt: \"A disc\", width: 1cm)";
+    for own in [image.to_owned(), format!("#figure[{image}][A disc.]")] {
+        let next = own.replace("A disc", "Another");
+        let text = format!(
+            "#slide[\n= One\n\nWords.\n\n#only(\"1\")[\n{own}\n]\n\n#only(\"2\")[\n{next}\n]\n]\n"
+        );
+        let slides = slides(styles, &text);
+        assert_eq!(slides.len(), 2);
+        for slide in slides {
+            let picture = slide.split("<p:pic>").nth(1).unwrap();
+            let x = picture.split("<a:off x=\"").nth(1).unwrap();
+            let x: i64 = x.split('"').next().unwrap().parse().unwrap();
+            assert!(x >= 5_029_200, "{x}: {slide}");
+        }
+    }
+}
+
 /// A slide whose text stands in the places of a declared layout but is
 /// aligned another way has that layout again, with its text aligned so, and
 /// slides alike share it. A formula alone is centred by itself.

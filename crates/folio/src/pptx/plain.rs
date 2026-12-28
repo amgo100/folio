@@ -920,7 +920,10 @@ fn walk<'a>(cx: &mut Cx<'a>, of: &Of<'a, '_>, source: Source<'_>) -> Raw {
             };
             let mut pictures: Vec<Location> = Vec::new();
             for picture in &slide.pictures {
-                if cx.stands_in_one(*picture, &slide.pictures) {
+                // One that no step here shows leaves its place to the next.
+                if cx.stands_in_one(*picture, &slide.pictures)
+                    || cx.shown(*picture) == Shown::Absent
+                {
                     continue;
                 }
                 let block = match cx.blocks.contains_key(picture) {
