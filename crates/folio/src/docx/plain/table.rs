@@ -34,7 +34,20 @@ pub(super) struct Grid {
     joins: bool,
     /// Whether a framing table's one row is kept on one page.
     pub(super) whole: bool,
+    /// What of it is kept with what follows it.
+    pub(super) kept: Kept,
     rows: Vec<GridRow>,
+}
+
+/// What of a table is kept with what follows it, by the paragraphs of its
+/// rows, as Word keeps a row with the next where they are kept so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kept {
+    Nothing,
+    /// Its last row, of a table too long to keep on one page, unless that
+    /// row may break, which Word would then move whole.
+    End,
+    All,
 }
 
 #[derive(Debug)]
@@ -70,6 +83,7 @@ impl Grid {
             indent: 0,
             joins: false,
             whole: false,
+            kept: Kept::Nothing,
             rows: Vec::new(),
         }
     }
@@ -513,6 +527,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         indent: if centered { 0 } else { twips(at) },
         joins: block.part.is_some(),
         whole: false,
+        kept: Kept::Nothing,
         rows: rows_out,
     });
 }
