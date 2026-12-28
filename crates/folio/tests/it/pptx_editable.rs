@@ -21,9 +21,8 @@ fn plain_deck(styles: &str) -> String {
     )
 }
 
-/// The parts of a deck of `text` that have a number before the extension of
-/// `name`, in their order.
-fn numbered(styles: &str, text: &str, name: &str) -> Vec<String> {
+/// The file of a deck of `text`.
+fn file(styles: &str, text: &str) -> zip::ZipArchive<Cursor<Vec<u8>>> {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [output]\noffice = \"editable\"\n\n\
@@ -48,7 +47,13 @@ fn numbered(styles: &str, text: &str, name: &str) -> Vec<String> {
         .collect();
     assert!(errors.is_empty(), "{errors:?}");
     let bytes = compiled.output.expect("a PPTX build writes a file");
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap()
+}
+
+/// The parts of a deck of `text` that have a number before the extension of
+/// `name`, in their order.
+fn numbered(styles: &str, text: &str, name: &str) -> Vec<String> {
+    let mut archive = file(styles, text);
     let mut out = Vec::new();
     let (name, extension) = name.rsplit_once('.').unwrap();
     while let Ok(mut file) = archive.by_name(&format!("{name}{}.{extension}", out.len() + 1)) {
@@ -541,13 +546,15 @@ fn rounded_pictures_share_their_layout() {
 #[test]
 fn a_header_row_is_the_table_styles() {
     let body = "#grid(column-tracks: (1fr, 1fr))[\n| One | Two |\n|---|---|\n| three | four |\n]";
-    let slide = slide("", body);
-    let run = slide.split("<a:r>").find(|r| r.contains("One")).unwrap();
-    assert!(slide.contains("firstRow=\"1\""), "{slide}");
-    assert!(
-        !run.contains("solidFill") && !run.contains(" b=\"0\""),
-        "{run}"
-    );
+    // The header of the style with thin lines is bold, the stylesheet's not.
+    let own = "grid { border-top: 2pt solid #1f5fa8; }\n";
+    for (styles, regular) in [("", true), (own, false)] {
+        let slide = slide(styles, body);
+        let run = slide.split("<a:r>").find(|r| r.contains("One")).unwrap();
+        assert!(slide.contains("firstRow=\"1\""), "{slide}");
+        assert!(!run.contains("solidFill"), "{run}");
+        assert_eq!(run.contains(" b=\"0\""), regular, "{run}");
+    }
 }
 
 /// Layouts that hold the same are told apart by their picture's size.
@@ -1274,4 +1281,129 @@ fn an_automatic_column_keeps_its_lines_first() {
     );
     let columns = numbers(&slide(BESIDE, &text), "<a:gridCol w=\"");
     assert!(columns[0] > 165 * 12_700, "{columns:?}");
+}
+
+/// Borders on some sides of a box are bars of their own, in a group with the
+/// shape that holds its text (D-2228-3).
+#[test]
+fn a_border_on_one_side_is_a_bar_grouped_with_its_box() {
+    let text = "Before.\n\n#callout[In the box.]";
+    let styles = "callout { background: #ddeeff; border-left: 4pt solid #1f5fa8; \
+                  border-radius: 6pt; padding: 8pt; }\n";
+    let own = slide(styles, text);
+    let group = own.split("<p:grpSp>").nth(1).expect("a group");
+    let (held, bar) = group.split_once("</p:sp>").unwrap();
+    assert!(held.contains("In the box."), "{group}");
+    assert!(
+        held.contains("DDEEFF") && held.contains("<a:spAutoFit/>"),
+        "{held}"
+    );
+    assert!(
+        bar.contains("name=\"Callout bar\"") && bar.contains("1F5FA8"),
+        "{bar}"
+    );
+    let width = numbers(bar, "<a:ext cx=\"");
+    assert_eq!(width.first(), Some(&50_800), "{bar}");
+    // Without a fill too; one below the text alone leaves it in place.
+    let bare = slide("callout { border-left: 4pt solid #1f5fa8; }\n", text);
+    assert!(bare.contains("Callout bar"), "{bare}");
+    let below = slide("callout { border-bottom: 1pt solid #1f5fa8; }\n", text);
+    assert!(!below.contains("<p:grpSp>"), "{below}");
+    // Nor does one around a box take that one's place.
+    let nested = "callout { border-left: 4pt solid #1f5fa8; }\n\
+                  callout > callout { border-left: none; background: #ddeeff; }\n";
+    let nested = slide(nested, "#callout[\nOuter.\n\n#callout[Inner.]\n]");
+    assert!(
+        nested.contains("DDEEFF") && !nested.contains("<p:grpSp>"),
+        "{nested}"
+    );
+    let drawn = "callout { border-left: 4pt solid #1f5fa8; }\n\
+                 render inner { body: box(slot()); }\n\
+                 inner box { background: #ddeeff; }\n";
+    let text = "#element inner() { kind: block; body: blocks }\n\n\
+                #slide[\n= Title\n\n#callout[\nOuter.\n\n#inner[Inner.]\n]\n]\n";
+    let drawn = slides(drawn, text).remove(0);
+    assert!(drawn.contains("DDEEFF"), "{drawn}");
+    let round = slide(
+        "callout { border: 1pt solid #1f5fa8; }\n",
+        "#callout[In the box.]",
+    );
+    assert!(!round.contains("<p:grpSp>"), "{round}");
+}
+
+/// A box is as tall as PowerPoint makes it on the first edit, which cuts the
+/// last line of text spaced wider than single below its baseline.
+#[test]
+fn a_box_is_as_tall_as_powerpoint_sets_it() {
+    let styles = "callout { background: #ddeeff; border-left: 4pt solid #1f5fa8; \
+                  padding: 10pt; font-size: 20pt; }\n";
+    let slide = slide(styles, "#callout[In the box.]");
+    let group = slide.split("<p:grpSp>").nth(1).expect("a group");
+    let height = numbers(group, "cy=\"")[0] as f64 / 12_700.0;
+    let percent = numbers(group, "<a:spcPct val=\"")[0] as f64 / 100_000.0;
+    let whole = 20.0 + 20.0 * 1.2 * percent;
+    assert!(percent > 1.2, "{group}");
+    assert!(
+        height < whole - 1.0 && height > whole - 6.0,
+        "{height}, {whole}"
+    );
+}
+
+/// What a step brings with its bar comes in as one.
+#[test]
+fn a_box_with_a_bar_comes_in_whole() {
+    let styles = "callout { background: #ddeeff; border-left: 4pt solid #1f5fa8; }\n";
+    let slide = slide(styles, "Before.\n\n#callout(steps: \"2-\")[In the box.]");
+    let group = slide.split("<p:grpSp>").nth(1).expect("a group");
+    let id = numbers(group, "<p:cNvPr id=\"")[0];
+    let targets = numbers(&slide, "spid=\"");
+    assert!(
+        !targets.is_empty() && targets.iter().all(|t| *t == id),
+        "{slide}"
+    );
+}
+
+/// A table that the stylesheet leaves plain has thin lines as in the PDF, by
+/// PowerPoint's *Light Style 1*; one with a look of its own PowerPoint's style
+/// (D-2228-4).
+#[test]
+fn a_plain_table_has_thin_lines() {
+    use folio_ooxml::deck::{LINES_STYLE, TABLE_STYLE};
+    let grid =
+        "#grid(column-tracks: (1fr, 1fr), header-rows: 1)[\n| One | Two |\n| three | four |\n]";
+    let deck = format!("#slide[\n= Title\n\n{grid}\n]\n");
+    let styles = |own: &str| {
+        let mut part = String::new();
+        let mut archive = file(&plain_deck(own), &deck);
+        let mut styles = archive.by_name("ppt/tableStyles.xml").unwrap();
+        styles.read_to_string(&mut part).unwrap();
+        part
+    };
+    assert!(slide("", grid).contains(LINES_STYLE));
+    let sheet = styles("");
+    assert!(
+        sheet.contains("Light Style 1") && sheet.contains("w=\"12700\""),
+        "{sheet}"
+    );
+    for own in [
+        "grid { border-top: 2pt solid #1f5fa8; }\n",
+        "grid { header-rule: none; }\n",
+        "cell { background: #ddeeff; }\n",
+    ] {
+        let slide = slide(own, grid);
+        assert!(
+            slide.contains(TABLE_STYLE) && !slide.contains(LINES_STYLE),
+            "{own}"
+        );
+        assert!(!styles(own).contains("Light Style 1"), "{own}");
+    }
+    let two = grid.replace("header-rows: 1", "header-rows: 2");
+    assert!(slide("", &two).contains(TABLE_STYLE));
+    // Its header has no fill, so light letters on a dark slide stay light.
+    let dark = "slide-master \"Plain\" { background: #1f2a44; body { color: #ffffff; } }\n\
+                doc { color: #ffffff; }\n";
+    let slide = slide(dark, grid);
+    assert!(slide.contains(LINES_STYLE), "{slide}");
+    assert_eq!(color(&slide, "One"), color(&slide, "three"), "{slide}");
+    assert!(color(&slide, "One").is_some(), "{slide}");
 }

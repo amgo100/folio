@@ -780,6 +780,7 @@ fn describe(
     for (key, shape) in keyed(&slide.shapes, &made.placed.shapes, false) {
         let kind = match shape {
             Shape::Drawing { .. } | Shape::Group { .. } => Kind::Group,
+            Shape::Callout { bars, .. } if !bars.is_empty() => Kind::Group,
             _ => Kind::Shape,
         };
         // A whole shape grows or pulses; a colour or weight an alert

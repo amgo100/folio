@@ -240,6 +240,8 @@ impl Built {
     /// How a shape of a slide is written.
     pub(crate) fn of(shape: &super::Shape) -> Self {
         match shape {
+            // With its bars, a group.
+            super::Shape::Callout { bars, .. } if !bars.is_empty() => Self::Picture,
             super::Shape::Text { .. }
             | super::Shape::Math { .. }
             | super::Shape::Callout { .. } => Self::Text,

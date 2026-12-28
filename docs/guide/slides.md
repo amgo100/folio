@@ -481,6 +481,13 @@ has rows: it is written with `|`, takes its rows from data, or has
 is no table: its cells are text, boxes and pictures side by side, and a cell
 with a background or a border all around is a shape that holds its text.
 
+A table that your stylesheet leaves plain has thin lines there, as in the PDF,
+from PowerPoint's table style *Light Style 1*; under *Table Design* you can choose another.
+One with fills or lines of its own takes PowerPoint's default style. A box with
+a border on one side, such as `border-left: 4pt solid #1f5fa8`, is a group of
+the box and a bar, a shape of its own. The bar does not grow when you add lines
+to the box, so stretch it by hand.
+
 In a file that matches the PDF, a grid whose cells hold only text becomes a
 PowerPoint table, in PowerPoint's table style. A grid that lays a slide out, with a picture, a
 drawing, a display formula, another grid or a box of a template in a cell,

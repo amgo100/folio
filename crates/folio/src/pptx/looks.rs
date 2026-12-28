@@ -353,6 +353,11 @@ impl Look {
         self.fill.is_some() || self.borders.iter().any(Option::is_some)
     }
 
+    /// Its border where it is alike on all four sides.
+    pub(super) fn outline_all_round(&self) -> Option<folio_ooxml::deck::Outline> {
+        self.borders[0].filter(|b| self.borders.iter().all(|own| *own == Some(*b)))
+    }
+
     /// The look without its fill and borders.
     pub(super) fn bare(&self) -> Self {
         Self {
