@@ -1,8 +1,10 @@
 //! Layout containers (SPEC §3.3) and the areas of slides (SPEC §11.3), whose
 //! blocks are laid out as flows of their own.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec};
@@ -10,9 +12,9 @@ use folio_component::{Abs, Location, Value};
 use folio_syntax::Span;
 
 use super::super::band::{Band, BandCell, dropped};
-use super::super::boundary::{Part, take_leading, take_trailing};
+use super::super::boundary::{Part, Walk, take_leading, take_trailing};
 use super::super::boxes::{area_box, area_of, draws_no_box, emptied, plain_box};
-use super::super::heights::region_height;
+use super::super::heights::{flow_height, region_height};
 use super::super::leaf::Leaf;
 use super::super::setting::Setting;
 use super::super::shared::Caches;
@@ -22,7 +24,10 @@ use super::grid::marks_in;
 use super::{Builder, Event, is_trailer};
 use crate::hash::Fx;
 use crate::layout::container::ContainerLeaf;
-use crate::layout::master::{BlockBox, BreakBefore, GridSnap, length};
+use crate::layout::footnote::SKIP;
+use crate::layout::master::{BlockBox, BreakBefore, GridSnap, PageMaster, length};
+use crate::layout::page::notes_height;
+use crate::layout::paragraph::Line;
 use crate::pipeline::slides::SlideAreas;
 use crate::style::{ComputedStyle, Properties};
 use crate::text::{TextBlock, TextFlow};
@@ -153,14 +158,9 @@ impl Builder<'_> {
         let mut marks = Vec::new();
         let mut dropped_breaks = EcoVec::new();
         for (index, (area, blocks)) in areas.areas.iter().zip(&held).enumerate() {
-            let mut builder = self.cell_builder();
-            builder.areas = Some(areas.clone());
-            builder.edged = false;
             let boxed = Arc::new(area_box(block.span, area));
-            builder.stack.push((boxed.clone(), Location::DETACHED));
-            builder
-                .pending
-                .push(Event::Open(boxed.clone(), Location::DETACHED));
+            let heights = RefCell::default();
+            let mut builder = self.area_builder(&boxed, areas);
             let container = (areas.body() == Some(index))
                 .then(|| self.cx.containers.find(&block.style, self.cx.props))
                 .flatten();
@@ -173,21 +173,26 @@ impl Builder<'_> {
                     span: block.span,
                     style: block.style.clone(),
                 };
-                // The container sets the area's blocks, not its flow.
-                builder.areas = None;
+                // The container sets the area's blocks, not its flow; those
+                // in them that have an area of their own leave them.
+                let top = |at: &Location| blocks.iter().any(|b| b.location == *at);
+                let others = areas.blocks.iter().filter(|(at, _)| !top(at));
+                builder.areas = Some(Arc::new(SlideAreas {
+                    areas: areas.areas.clone(),
+                    blocks: others.cloned().collect(),
+                }));
                 builder.container_of(opened, boxed.content(), container, trigger);
             } else {
-                for b in blocks {
-                    let child = builder.child_box(&boxed, b);
-                    let child = builder.cx.shared.block(child, builder.cx.now);
-                    builder.block(b, child);
+                if area.name.as_str() == "picture" {
+                    builder.smaller = self.smaller_pictures(block, areas, &held, index);
                 }
+                // What it measures again, it measures with them.
+                if builder.smaller.is_some() {
+                    builder.cx.heights = &heights;
+                }
+                builder.area_blocks(&boxed, blocks);
             }
-            if builder.items.is_empty() {
-                builder.leaf(Leaf::Empty, Origin::Empty);
-            }
-            builder.stack.pop();
-            builder.pending.push(Event::Close(boxed));
+            builder.end_area(boxed);
             let (mut flow, nested, fill) = builder.cell();
             if let Some(fill) = &fill {
                 flow.fill(fill);
@@ -237,6 +242,155 @@ impl Builder<'_> {
         self.marks.extend(marks.into_iter().map(|m| (at, m)));
         let band = self.cx.shared.band(band, self.cx.now);
         self.leaf(Leaf::Band(band), Origin::Empty);
+    }
+
+    /// A builder for the content of an area of a slide, one of `areas`,
+    /// whose box is `boxed`.
+    fn area_builder(&self, boxed: &Arc<BlockBox>, areas: &Arc<SlideAreas>) -> Self {
+        let mut builder = self.cell_builder();
+        builder.areas = Some(areas.clone());
+        builder.edged = false;
+        builder.stack.push((boxed.clone(), Location::DETACHED));
+        builder
+            .pending
+            .push(Event::Open(boxed.clone(), Location::DETACHED));
+        builder
+    }
+
+    /// Sets `blocks` in the area whose box is `boxed`.
+    fn area_blocks(&mut self, boxed: &Arc<BlockBox>, blocks: &[&TextBlock]) {
+        for b in blocks {
+            let child = self.child_box(boxed, b);
+            let child = self.cx.shared.block(child, self.cx.now);
+            self.block(b, child);
+        }
+    }
+
+    /// Ends the area whose box is `boxed`.
+    fn end_area(&mut self, boxed: Arc<BlockBox>) {
+        if self.items.is_empty() {
+            self.leaf(Leaf::Empty, Origin::Empty);
+        }
+        self.stack.pop();
+        self.pending.push(Event::Close(boxed));
+    }
+
+    /// The flow of `blocks` in the area of a slide whose box is `boxed`, on
+    /// their own, its pictures as wide as `smaller` says.
+    fn area_flow(
+        &self,
+        boxed: &Arc<BlockBox>,
+        areas: &Arc<SlideAreas>,
+        blocks: &[&TextBlock],
+        smaller: Option<Rc<HashMap<Location, Abs>>>,
+    ) -> Flow {
+        let (spaces, heights) = (RefCell::default(), RefCell::default());
+        let mut builder = Builder {
+            smaller,
+            ..self.area_builder(boxed, areas)
+        };
+        builder.cx.spaces = &spaces;
+        builder.cx.heights = &heights;
+        builder.area_blocks(boxed, blocks);
+        builder.end_area(boxed.clone());
+        let (mut flow, _, fill) = builder.cell();
+        if let Some(fill) = &fill {
+            flow.fill(fill);
+        }
+        flow
+    }
+
+    /// The widths that the pictures in the area `at` of the slide `block`
+    /// are made, by one ratio, so that it holds them with their captions
+    /// (SPEC §11.3, D-2227-1), `held` being the blocks of each of its
+    /// `areas`: `None` where they fit; where they would be less than a
+    /// quarter of the area's height, as then other content is what is too
+    /// tall; and where a layout container sets some of the content, whose
+    /// height only the page knows.
+    fn smaller_pictures(
+        &self,
+        block: &TextBlock,
+        areas: &Arc<SlideAreas>,
+        held: &[Vec<&TextBlock>],
+        at: usize,
+    ) -> Option<Rc<HashMap<Location, Abs>>> {
+        // What lies beside a picture may move as it gets smaller.
+        const TRIES: usize = 8;
+        // The room, in points, that is left below pictures made smaller.
+        const SLACK: f64 = 0.01;
+        let boxed = |area: usize| Arc::new(area_box(block.span, &areas.areas[area]));
+        let own = boxed(at);
+        let flow = self.area_flow(&own, areas, &held[at], None);
+        let mut widths = HashMap::new();
+        if !pictures(&flow, &mut widths) || widths.is_empty() {
+            return None;
+        }
+        let rect = areas.areas[at].rect;
+        let master = (self.stack.iter().rev()).find_map(|(b, _)| match &b.break_before {
+            BreakBefore::Named(name) => Some(name),
+            _ => None,
+        });
+        let master = (self.cx.pages.iter())
+            .find(|(name, _)| name.as_ref() == master)
+            .map(|(_, style)| PageMaster::of(style, self.cx.props));
+        let mut room = rect.size.height;
+        // The notes at the slide's foot take their room first.
+        if !self.cx.text.notes.is_empty()
+            && let Some(master) = &master
+        {
+            let of_area = |i: usize| match i == at {
+                true => notes_height(&flow),
+                false => notes_height(&self.area_flow(&boxed(i), areas, &held[i], None)),
+            };
+            let notes = (0..held.len()).map(of_area);
+            let notes = notes.filter(|h| *h > Abs::zero());
+            // Each counts the separator above them.
+            let notes = notes.reduce(|a, b| a + b - SKIP).unwrap_or_default();
+            room = room.min(master.body.size.height - notes - rect.origin.y);
+        }
+        // On a baseline grid each leaf may move down to its next line.
+        if let Some(grid) = master.and_then(|master| master.grid) {
+            room -= grid.step * flow.items.len() as f64;
+        }
+        let mut flow = flow;
+        let mut part = 1.0;
+        // The try before this one, and how much too tall it was.
+        let mut before: Option<(f64, f64)> = None;
+        for _ in 0..TRIES {
+            // An area starts and ends as a page does (D-1977-1).
+            let start = |how| flow.boundary(0).walk(how, |_, _| {});
+            let end = |how| flow.end.walk(how, |_, _| {});
+            let dropped =
+                start(Walk::Start) - start(Walk::Top) + end(Walk::End) - end(Walk::Bottom);
+            let over = flow_height(&flow) - dropped - room;
+            let made = |part: f64| {
+                let made = widths.iter().map(|(at, width)| (*at, *width * part));
+                Rc::new(made.collect::<HashMap<_, _>>())
+            };
+            // One that fits but for rounding fits, as for the page.
+            if over.to_pt() <= 1e-6 {
+                return (part < 1.0).then(|| made(part));
+            }
+            let height = pictures_height(&flow, &widths);
+            let left = height - over;
+            if left < rect.size.height / 4.0 {
+                return None;
+            }
+            // The labels of a drawing keep their size, so its height is no
+            // multiple of its width: two tries tell how they go together.
+            let (tried, over) = (part, over.to_pt());
+            let slope = match before {
+                Some((p, o)) if o > over && p > part => (o - over) / (p - part),
+                _ => height.to_pt() / part,
+            };
+            part -= (over + SLACK) / slope;
+            if part <= 0.0 {
+                return None;
+            }
+            before = Some((tried, over));
+            flow = self.area_flow(&own, areas, &held[at], Some(made(part)));
+        }
+        None
     }
 
     /// Adds to `out` the blocks of `children` that container `index` sees,
@@ -514,4 +668,45 @@ impl Builder<'_> {
             self.pending.push(Event::Parts(trail));
         }
     }
+}
+
+/// How tall the pictures of `flow` whose element instances are in `widths`
+/// are, one below the other: the tallest of each line, and of the cells of a
+/// row. One made smaller no longer follows its line.
+fn pictures_height(flow: &Flow, widths: &HashMap<Location, Abs>) -> Abs {
+    let of_leaf = |leaf: &Leaf| match leaf {
+        Leaf::Paragraph(p) => {
+            let of_line = |line: &Line| {
+                (p.objects.iter())
+                    .filter(|o| widths.contains_key(&o.location) && line.range.contains(&o.at))
+                    .filter_map(|o| o.metrics)
+                    .map(|m| m.ascent + m.descent)
+                    .fold(Abs::zero(), Abs::max)
+            };
+            (p.layout.lines.iter()).fold(Abs::zero(), |sum, line| sum + of_line(line))
+        }
+        Leaf::Band(band) => (band.cells.iter())
+            .map(|cell| pictures_height(&cell.flow, widths))
+            .fold(Abs::zero(), Abs::max),
+        Leaf::Empty | Leaf::Box(_) | Leaf::Container(_) => Abs::zero(),
+    };
+    (flow.items.iter()).fold(Abs::zero(), |sum, item| sum + of_leaf(&item.leaf))
+}
+
+/// Records the widths of the pictures of `flow` that can be made smaller, by
+/// their element instances. Whether no layout container sets any of it.
+fn pictures(flow: &Flow, out: &mut HashMap<Location, Abs>) -> bool {
+    flow.items.iter().all(|item| match &item.leaf {
+        Leaf::Paragraph(p) => {
+            for object in p.objects.iter().filter(|o| o.follows_line()) {
+                if let Some(metrics) = object.metrics {
+                    out.insert(object.location, metrics.width);
+                }
+            }
+            true
+        }
+        Leaf::Band(band) => band.cells.iter().all(|cell| pictures(&cell.flow, out)),
+        Leaf::Container(_) => false,
+        Leaf::Empty | Leaf::Box(_) => true,
+    })
 }

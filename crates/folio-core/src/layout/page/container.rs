@@ -404,7 +404,7 @@ fn line_count(flow: &Flow) -> usize {
 /// width of the body, those in its tables and layout containers among
 /// them, with the separator above them; zero where there are none. A
 /// container in a table's cell holds its own, as part of its height.
-fn notes_height(flow: &Flow) -> Abs {
+pub(in crate::layout) fn notes_height(flow: &Flow) -> Abs {
     fn add(flow: &Flow, in_cell: bool, height: &mut Abs) {
         for item in &flow.items {
             match &item.leaf {

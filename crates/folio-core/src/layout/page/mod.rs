@@ -116,7 +116,7 @@ mod slices;
 mod spread;
 
 pub use self::cache::{PageCache, PageStats};
-pub(super) use self::container::alone_height;
+pub(super) use self::container::{alone_height, notes_height};
 pub use self::number::PageNumber;
 pub(super) use self::run::{PageRequest, Placing, Reach, Run};
 
