@@ -23,9 +23,9 @@ use folio_core::pipeline::steps::{Effect, StepControl, StepStyles};
 use folio_core::style::Styled;
 use folio_core::text::{TableRole, TextBlock, TextFlow, collect_text};
 use folio_ooxml::deck::{
-    Align, AreaPlaceholder, AreaText, Bullet, Color, DeckRun, DeckSlide, Frame, Layout,
-    LayoutPlaceholder, Master, Paragraph, PlaceholderKind, Shape, Shrink, Table, TableCell,
-    TextBody, TextStyle,
+    Align, AreaPlaceholder, AreaText, Bar, Bullet, Color, DeckRun, DeckSlide, Frame, HEADER_LINE,
+    Layout, LayoutPlaceholder, Master, Outline, Paragraph, PlaceholderKind, Shape, Shrink,
+    TABLE_LINE, Table, TableCell, TextBody, TextStyle,
 };
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::report::SplitReason;
@@ -2168,10 +2168,12 @@ impl<'a> Cx<'a> {
         self.grid_shapes(block, *header_rows, None, fonts, &mut held);
         (self.grouping.marks_in, self.grouping.row_cells) = around;
         for free in &mut held {
-            if let FreeKind::Table(table, _) = &mut free.kind
-                && table.header
-            {
-                self.plain_header(table);
+            if let FreeKind::Table(table, _) = &mut free.kind {
+                let block = self.blocks.get(&free.location).copied();
+                table.ruled = block.is_some_and(|block| self.has_plain_lines(block));
+                if table.header {
+                    self.plain_header(table);
+                }
             }
         }
         let state = self.plain_state();
@@ -2202,6 +2204,7 @@ impl<'a> Cx<'a> {
                     under_items(body);
                 }
             }
+            table.ruled = self.has_plain_lines(block);
             if table.header {
                 self.plain_header(&mut table);
             }
@@ -2221,6 +2224,29 @@ impl<'a> Cx<'a> {
             });
         }
         true
+    }
+
+    /// Whether a table looks as Folio's base stylesheet has it: a thin line
+    /// above and below it and below its header row, and no other line or fill
+    /// (D-2228-4).
+    fn has_plain_lines(&self, block: &TextBlock) -> bool {
+        let own = self.look_of(block, self.slide.under);
+        let line = |width| {
+            Some(Outline {
+                color: Color::Rgb(Rgb(0, 0, 0)),
+                width,
+                dash: None,
+            })
+        };
+        let header = block
+            .style
+            .value(self.props, self.props.builtin("header-rule"));
+        let header = header.and_then(|v| folio_component::Stroke::from_border(v, None));
+        let (cells, ..) = self.grid_cells(block);
+        own.fill.is_none()
+            && own.borders == [line(TABLE_LINE), None, line(TABLE_LINE), None]
+            && Look::outline(&header, self.slide.under) == line(HEADER_LINE)
+            && !(cells.iter()).any(|cell| self.look_of(cell, self.slide.under).draws())
     }
 
     /// The cells of a table that hold a filled box and nothing else, which
@@ -2255,11 +2281,15 @@ impl<'a> Cx<'a> {
 
     /// Leaves the look of a table's header row to PowerPoint's table style,
     /// whose letters go with its fill, but for a colour other than the
-    /// text's around it and bold letters.
+    /// text's around it and bold letters. A style without a fill has black
+    /// letters, so there any other colour stays.
     fn plain_header(&mut self, table: &mut Table) {
         // That of a fill left out is the text's around it too.
         let state = self.plain_state();
-        let usual = [state.color, state.ink];
+        let usual = match table.ruled {
+            true => [Some(Color::Rgb(Rgb(0, 0, 0))), None],
+            false => [state.color, state.ink],
+        };
         let plain = |style: &mut TextStyle| {
             style.color = style.color.filter(|color| !usual.contains(&Some(*color)));
             style.bold = style.bold.filter(|bold| *bold);
@@ -2280,7 +2310,7 @@ impl<'a> Cx<'a> {
 
     /// Writes a grid that lays out its cells, or a table that holds
     /// pictures: each of its rows as columns side by side. A cell of a
-    /// layout grid with a fill or a border all around is a box of its own
+    /// layout grid with a fill or a border at its sides is a box of its own
     /// (D-2201-1), and one of a single column is the text it holds.
     fn plain_columns(
         &mut self,
@@ -2447,8 +2477,10 @@ impl<'a> Cx<'a> {
         {
             look = self.look_of(part, self.slide.under);
         }
-        let whole = look.borders[0].is_some() && look.borders.iter().all(|b| *b == look.borders[0]);
-        let shows = look.fill.is_some() || whole;
+        // A line above or below text without a fill makes no box of it: it
+        // stays in its placeholder, and the line is left out (D-2228-3).
+        let [_, right, _, left] = look.borders;
+        let shows = look.fill.is_some() || right.is_some() || left.is_some();
         let boxed = self.plain_state().boxed;
         if !own || !shows || boxed > 0 || self.gathered.owners.is_none() {
             // Its fill is left out: text that was light on it takes it.

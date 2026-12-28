@@ -220,6 +220,7 @@ fn deck() -> Deck {
                 ),
             ],
             header: true,
+            ruled: false,
         },
     });
     let mut second = DeckSlide::new(1);

@@ -855,21 +855,33 @@ pub(super) fn shape(object: &Object, sized: &Object, frame: Frame, level: bool) 
             } = callout;
             let mut body = math_tabs(body.clone(), frame);
             body.grows = !level;
+            let outline = look.outline_all_round();
+            let bars = match outline {
+                Some(_) => Vec::new(),
+                None => bars(look, frame),
+            };
+            let mut radii = look.radii(frame).map(emu_pt);
+            if !bars.is_empty() {
+                // A bar is straight: the corners at its ends are square.
+                let [top, right, bottom, left] = look.borders.map(|b| b.is_some());
+                let ends = [top || left, top || right, bottom || right, bottom || left];
+                for (radius, end) in radii.iter_mut().zip(ends) {
+                    *radius = if end { 0 } else { *radius };
+                }
+            }
             return Shape::Callout {
                 frame,
                 name: name.clone(),
                 panel: Box::new(folio_ooxml::deck::Panel {
                     frame,
                     fill: look.fill,
-                    outline: look.borders[0].filter(|b| {
-                        // One side alone is no outline.
-                        look.borders.iter().all(|own| *own == Some(*b))
-                    }),
-                    radii: look.radii(frame).map(emu_pt),
+                    outline,
+                    radii,
                     insets: look.padding,
                     body,
                     master_text: false,
                 }),
+                bars,
             };
         }
         Object::Table(own) => {
@@ -894,6 +906,37 @@ pub(super) fn shape(object: &Object, sized: &Object, frame: Frame, level: bool) 
         Object::Together(shapes, _) => &shapes[0].1,
     };
     resized(shape, frame)
+}
+
+/// The borders of a box that are not alike all round it, each a bar along its
+/// edge, inside the box as layout draws them (D-2228-3).
+fn bars(look: &Look, frame: Frame) -> Vec<Bar> {
+    let sides = look.borders.iter().enumerate();
+    sides
+        .filter_map(|(side, border)| {
+            let border = border.as_ref()?;
+            let width = border.width.clamp(1, frame.width.max(1));
+            let height = border.width.clamp(1, frame.height.max(1));
+            let at = match side {
+                0 => Frame { height, ..frame },
+                1 => Frame {
+                    x: frame.x + frame.width - width,
+                    width,
+                    ..frame
+                },
+                2 => Frame {
+                    y: frame.y + frame.height - height,
+                    height,
+                    ..frame
+                },
+                _ => Frame { width, ..frame },
+            };
+            Some(Bar {
+                frame: at,
+                fill: border.color,
+            })
+        })
+        .collect()
 }
 
 /// A shape at a frame, with what it holds.

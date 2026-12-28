@@ -682,7 +682,7 @@ pub enum TableCell {
     },
 }
 
-/// A table, in PowerPoint's default table style.
+/// A table, in one of PowerPoint's table styles.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Table {
     /// The width of each column, in EMU.
@@ -691,6 +691,10 @@ pub struct Table {
     pub rows: Vec<(i64, Vec<TableCell>)>,
     /// Whether its first row is a header row, which the table style marks.
     pub header: bool,
+    /// Whether it has the thin lines of Folio's own tables, by a table style
+    /// that the deck carries (SPEC §11.5, D-2228-4), and not PowerPoint's
+    /// default style.
+    pub ruled: bool,
 }
 
 impl Table {
@@ -770,6 +774,9 @@ pub enum Shape {
         name: String,
         /// The shape.
         panel: Box<Panel>,
+        /// The bars along its edges, borders on some of its sides: shapes
+        /// of their own, in a group with it (SPEC §11.5, D-2228-3).
+        bars: Vec<Bar>,
     },
     /// Shapes grouped as one, as an element shown with a template of a
     /// header and a body exports (SPEC §5.3): its panels back to front,
@@ -842,6 +849,15 @@ pub struct Panel {
     /// §11.3): a text box takes nothing from the master's body style, so
     /// its own list styles repeat it.
     pub master_text: bool,
+}
+
+/// A bar along an edge of a box: a filled rectangle without a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Bar {
+    /// Where, on the slide.
+    pub frame: Frame,
+    /// Its colour.
+    pub fill: Color,
 }
 
 /// A grid written as shapes, for the export report (SPEC §11.3, #1639).
@@ -1320,6 +1336,10 @@ impl Default for Deck {
 /// 1", which it gives a table it inserts.
 pub const TABLE_STYLE: &str = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}";
 
+/// The id of the table style with the lines Folio's base stylesheet gives a
+/// table: one above and one below it and a thinner one below its header row.
+pub const LINES_STYLE: &str = "{8E1B6A52-3F0D-4C7A-9B64-0F1D2C5A7E31}";
+
 /// The spTree's own group shape, which every slide, layout and master
 /// starts with.
 const GROUP: &str = concat!(
@@ -1632,6 +1652,46 @@ fn write_panel_paint(w: &mut XmlWriter, panel: &Panel) {
     }
 }
 
+/// Starts a group of shapes, whose child coordinates are the slide's.
+fn start_group(w: &mut XmlWriter, id: u32, name: &str, frame: Frame) {
+    w.start("p:grpSp", &[]);
+    w.start("p:nvGrpSpPr", &[]);
+    w.empty("p:cNvPr", &[("id", &id.to_string()), ("name", name)]);
+    w.empty("p:cNvGrpSpPr", &[]);
+    w.empty("p:nvPr", &[]);
+    w.end("p:nvGrpSpPr");
+    w.start("p:grpSpPr", &[]);
+    w.start("a:xfrm", &[]);
+    let (x, y) = (frame.x.to_string(), frame.y.to_string());
+    let (width, height) = (frame.width.to_string(), frame.height.to_string());
+    w.empty("a:off", &[("x", &x), ("y", &y)]);
+    w.empty("a:ext", &[("cx", &width), ("cy", &height)]);
+    w.empty("a:chOff", &[("x", &x), ("y", &y)]);
+    w.empty("a:chExt", &[("cx", &width), ("cy", &height)]);
+    w.end("a:xfrm");
+    w.end("p:grpSpPr");
+}
+
+/// Writes a bar of the box `name`.
+fn write_bar(w: &mut XmlWriter, id: u32, name: &str, bar: Bar) {
+    w.start("p:sp", &[]);
+    w.start("p:nvSpPr", &[]);
+    let name = format!("{name} bar");
+    w.empty("p:cNvPr", &[("id", &id.to_string()), ("name", &name)]);
+    w.empty("p:cNvSpPr", &[]);
+    w.empty("p:nvPr", &[]);
+    w.end("p:nvSpPr");
+    w.start("p:spPr", &[]);
+    write_xfrm(w, "a:xfrm", bar.frame);
+    write_rect(w);
+    write_fill(w, bar.fill);
+    w.start("a:ln", &[]);
+    w.empty("a:noFill", &[]);
+    w.end("a:ln");
+    w.end("p:spPr");
+    w.end("p:sp");
+}
+
 fn write_rect(w: &mut XmlWriter) {
     w.start("a:prstGeom", &[("prst", "rect")]);
     w.empty("a:avLst", &[]);
@@ -1803,6 +1863,8 @@ fn shape_ids(shape: &Shape) -> usize {
             panels.len() + lines.len() + drawn.sum::<usize>()
         }
         Shape::Drawing { drawing, .. } => crate::shapes::id_count(drawing),
+        // In a group with its bars, whose id is the shape's.
+        Shape::Callout { bars, .. } if !bars.is_empty() => bars.len() + 1,
         _ => 0,
     }
 }
@@ -2568,7 +2630,7 @@ impl Deck {
         let table_styles = pkg.add_part(
             "/ppt/tableStyles.xml",
             content_type::PPTX_TABLE_STYLES,
-            table_styles_xml(),
+            table_styles_xml(self.has_ruled_table()),
         )?;
         pkg.relate(presentation, rel_type::TABLE_STYLES, table_styles);
 
@@ -2591,6 +2653,14 @@ impl Deck {
             provenance: log,
             report,
         })
+    }
+
+    /// Whether a table of the deck has the lines of [`LINES_STYLE`].
+    fn has_ruled_table(&self) -> bool {
+        let shapes = (self.slides.iter()).flat_map(|s| s.behind.iter().chain(&s.shapes));
+        shapes
+            .into_iter()
+            .any(|shape| matches!(shape, Shape::Table { table, .. } if table.ruled))
     }
 
     fn presentation_xml(
@@ -3603,9 +3673,23 @@ impl Deck {
                     self.write_group(w, id, ids, *frame, name, group, cx, fallback);
                 });
             }
-            Shape::Callout { name, panel, .. } => {
+            Shape::Callout {
+                frame,
+                name,
+                panel,
+                bars,
+            } => {
                 self.alternate(w, panel.body.has_math(), &mut |w, fallback| {
-                    self.write_callout(w, id, name, panel, cx, fallback)
+                    let Some((&own, ids)) = ids.split_first().filter(|_| !bars.is_empty()) else {
+                        self.write_callout(w, id, name, panel, cx, fallback);
+                        return;
+                    };
+                    start_group(w, id, name, *frame);
+                    self.write_callout(w, own, &format!("{name} text"), panel, cx, fallback);
+                    for (bar, id) in bars.iter().zip(ids) {
+                        write_bar(w, *id, name, *bar);
+                    }
+                    w.end("p:grpSp");
                 });
             }
             Shape::Drawing { frame, drawing } => {
@@ -3798,22 +3882,7 @@ impl Deck {
             backdrop,
             ruled,
         } = group;
-        w.start("p:grpSp", &[]);
-        w.start("p:nvGrpSpPr", &[]);
-        w.empty("p:cNvPr", &[("id", &id.to_string()), ("name", name)]);
-        w.empty("p:cNvGrpSpPr", &[]);
-        w.empty("p:nvPr", &[]);
-        w.end("p:nvGrpSpPr");
-        w.start("p:grpSpPr", &[]);
-        w.start("a:xfrm", &[]);
-        let (x, y) = (frame.x.to_string(), frame.y.to_string());
-        let (cx_, cy_) = (frame.width.to_string(), frame.height.to_string());
-        w.empty("a:off", &[("x", &x), ("y", &y)]);
-        w.empty("a:ext", &[("cx", &cx_), ("cy", &cy_)]);
-        w.empty("a:chOff", &[("x", &x), ("y", &y)]);
-        w.empty("a:chExt", &[("cx", &cx_), ("cy", &cy_)]);
-        w.end("a:xfrm");
-        w.end("p:grpSpPr");
+        start_group(w, id, name, frame);
         // The backdrop first, behind the panels, in ids of its own.
         let split = |ids: &'_ [u32], drawing: Option<&crate::shapes::Drawing>| {
             let taken = drawing.map_or(0, |d| crate::shapes::id_count(d) + 1);
@@ -4080,7 +4149,12 @@ impl Deck {
         w.start("a:tbl", &[]);
         let header = if table.header { "1" } else { "0" };
         w.start("a:tblPr", &[("firstRow", header), ("bandRow", "1")]);
-        w.text_element("a:tableStyleId", &[], TABLE_STYLE);
+        let style = if table.ruled {
+            LINES_STYLE
+        } else {
+            TABLE_STYLE
+        };
+        w.text_element("a:tableStyleId", &[], style);
         w.end("a:tblPr");
         w.start("a:tblGrid", &[]);
         for width in &table.columns {
@@ -4575,14 +4649,76 @@ fn write_color_map(w: &mut XmlWriter) {
     );
 }
 
-/// The table styles part: none of its own, with PowerPoint's default as
-/// the default.
-fn table_styles_xml() -> Vec<u8> {
+/// The width of the lines above and below a table in [`LINES_STYLE`], in EMU:
+/// 0.8pt.
+pub const TABLE_LINE: i64 = 10_160;
+
+/// The width of the line below its header row: 0.4pt.
+pub const HEADER_LINE: i64 = 5_080;
+
+/// A side of a table style's cells: a line in the text's colour, or none.
+fn write_table_line(w: &mut XmlWriter, side: &str, width: Option<i64>) {
+    let side = format!("a:{side}");
+    w.start(&side, &[]);
+    match width {
+        Some(width) => write_outline(
+            w,
+            Outline {
+                color: Color::Scheme(ColorSlot::Dark1),
+                width,
+                dash: None,
+            },
+        ),
+        None => {
+            w.start("a:ln", &[]);
+            w.empty("a:noFill", &[]);
+            w.end("a:ln");
+        }
+    }
+    w.end(&side);
+}
+
+/// The table styles part, with PowerPoint's default as the default: that of
+/// `ruled` tables where the deck has one, else none of its own.
+fn table_styles_xml(ruled: bool) -> Vec<u8> {
     let mut w = XmlWriter::new();
-    w.empty(
-        "a:tblStyleLst",
-        &[("xmlns:a", ns::DRAWINGML), ("def", TABLE_STYLE)],
-    );
+    let attrs = [("xmlns:a", ns::DRAWINGML), ("def", TABLE_STYLE)];
+    if !ruled {
+        w.empty("a:tblStyleLst", &attrs);
+        return w.finish();
+    }
+    w.start("a:tblStyleLst", &attrs);
+    let names = [("styleId", LINES_STYLE), ("styleName", "Thin Lines")];
+    w.start("a:tblStyle", &names);
+    w.start("a:wholeTbl", &[]);
+    w.start("a:tcTxStyle", &[]);
+    w.start("a:fontRef", &[("idx", "minor")]);
+    w.empty("a:scrgbClr", &[("r", "0"), ("g", "0"), ("b", "0")]);
+    w.end("a:fontRef");
+    write_color(&mut w, Color::Scheme(ColorSlot::Dark1));
+    w.end("a:tcTxStyle");
+    w.start("a:tcStyle", &[]);
+    w.start("a:tcBdr", &[]);
+    let none = ["left", "right", "top", "bottom", "insideH", "insideV"];
+    for side in none {
+        let width = matches!(side, "top" | "bottom").then_some(TABLE_LINE);
+        write_table_line(&mut w, side, width);
+    }
+    w.end("a:tcBdr");
+    w.start("a:fill", &[]);
+    w.empty("a:noFill", &[]);
+    w.end("a:fill");
+    w.end("a:tcStyle");
+    w.end("a:wholeTbl");
+    w.start("a:firstRow", &[]);
+    w.start("a:tcStyle", &[]);
+    w.start("a:tcBdr", &[]);
+    write_table_line(&mut w, "bottom", Some(HEADER_LINE));
+    w.end("a:tcBdr");
+    w.end("a:tcStyle");
+    w.end("a:firstRow");
+    w.end("a:tblStyle");
+    w.end("a:tblStyleLst");
     w.finish()
 }
 
