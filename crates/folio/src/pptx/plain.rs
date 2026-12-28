@@ -2226,6 +2226,19 @@ impl<'a> Cx<'a> {
         true
     }
 
+    /// Whether a block holds another with a box of its own.
+    fn holds_box(&self, block: &TextBlock) -> bool {
+        block.children.iter().any(|child| match child {
+            TextFlow::Block(child) => {
+                let look = self.look_of(child, self.slide.under);
+                let [_, right, _, left] = look.borders;
+                let drawn = look.fill.is_some() || right.is_some() || left.is_some();
+                drawn && child.part.is_none() || self.holds_box(child)
+            }
+            TextFlow::Paragraph(_) => false,
+        })
+    }
+
     /// Whether a table looks as Folio's base stylesheet has it: a thin line
     /// above and below it and below its header row, and no other line or fill
     /// (D-2228-4).
@@ -2243,7 +2256,16 @@ impl<'a> Cx<'a> {
             .value(self.props, self.props.builtin("header-rule"));
         let header = header.and_then(|v| folio_component::Stroke::from_border(v, None));
         let (cells, ..) = self.grid_cells(block);
-        own.fill.is_none()
+        // The table style's line is below the first row alone.
+        let headed = matches!(
+            block.table,
+            Some(TableRole::Grid {
+                header_rows: 0 | 1,
+                ..
+            })
+        );
+        headed
+            && own.fill.is_none()
             && own.borders == [line(TABLE_LINE), None, line(TABLE_LINE), None]
             && Look::outline(&header, self.slide.under) == line(HEADER_LINE)
             && !(cells.iter()).any(|cell| self.look_of(cell, self.slide.under).draws())
@@ -2480,7 +2502,11 @@ impl<'a> Cx<'a> {
         // A line above or below text without a fill makes no box of it: it
         // stays in its placeholder, and the line is left out (D-2228-3).
         let [_, right, _, left] = look.borders;
-        let shows = look.fill.is_some() || right.is_some() || left.is_some();
+        let sides = right.is_some() || left.is_some();
+        // Nor does one beside text that holds a box, which would be lost.
+        let shows = look.fill.is_some()
+            || look.outline_all_round().is_some()
+            || sides && !self.holds_box(block);
         let boxed = self.plain_state().boxed;
         if !own || !shows || boxed > 0 || self.gathered.owners.is_none() {
             // Its fill is left out: text that was light on it takes it.

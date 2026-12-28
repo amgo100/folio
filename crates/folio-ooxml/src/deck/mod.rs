@@ -4656,7 +4656,11 @@ pub const TABLE_LINE: i64 = 10_160;
 /// The width of the line below its header row: 0.4pt.
 pub const HEADER_LINE: i64 = 5_080;
 
-/// A side of a table style's cells: a line in the text's colour, or none.
+/// The colour of its lines and letters, those of the base stylesheet, which
+/// a theme does not change.
+const BLACK: Color = Color::Rgb(Rgb(0, 0, 0));
+
+/// A side of a table style's cells: a line, or none.
 fn write_table_line(w: &mut XmlWriter, side: &str, width: Option<i64>) {
     let side = format!("a:{side}");
     w.start(&side, &[]);
@@ -4664,7 +4668,7 @@ fn write_table_line(w: &mut XmlWriter, side: &str, width: Option<i64>) {
         Some(width) => write_outline(
             w,
             Outline {
-                color: Color::Scheme(ColorSlot::Dark1),
+                color: BLACK,
                 width,
                 dash: None,
             },
@@ -4695,7 +4699,7 @@ fn table_styles_xml(ruled: bool) -> Vec<u8> {
     w.start("a:fontRef", &[("idx", "minor")]);
     w.empty("a:scrgbClr", &[("r", "0"), ("g", "0"), ("b", "0")]);
     w.end("a:fontRef");
-    write_color(&mut w, Color::Scheme(ColorSlot::Dark1));
+    write_color(&mut w, BLACK);
     w.end("a:tcTxStyle");
     w.start("a:tcStyle", &[]);
     w.start("a:tcBdr", &[]);

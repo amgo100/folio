@@ -6278,7 +6278,7 @@
         <a:fontRef idx="minor">
           <a:scrgbClr b="0" g="0" r="0"/>
         </a:fontRef>
-        <a:schemeClr val="tx1"/>
+        <a:srgbClr val="000000"/>
       </a:tcTxStyle>
       <a:tcStyle>
         <a:tcBdr>
@@ -6295,14 +6295,14 @@
           <a:top>
             <a:ln w="10160">
               <a:solidFill>
-                <a:schemeClr val="tx1"/>
+                <a:srgbClr val="000000"/>
               </a:solidFill>
             </a:ln>
           </a:top>
           <a:bottom>
             <a:ln w="10160">
               <a:solidFill>
-                <a:schemeClr val="tx1"/>
+                <a:srgbClr val="000000"/>
               </a:solidFill>
             </a:ln>
           </a:bottom>
@@ -6328,7 +6328,7 @@
           <a:bottom>
             <a:ln w="5080">
               <a:solidFill>
-                <a:schemeClr val="tx1"/>
+                <a:srgbClr val="000000"/>
               </a:solidFill>
             </a:ln>
           </a:bottom>

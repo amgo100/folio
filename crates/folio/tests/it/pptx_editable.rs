@@ -1160,6 +1160,14 @@ fn a_border_on_one_side_is_a_bar_grouped_with_its_box() {
     assert!(bare.contains("Callout bar"), "{bare}");
     let below = slide("callout { border-bottom: 1pt solid #1f5fa8; }\n", text);
     assert!(!below.contains("<p:grpSp>"), "{below}");
+    // Nor does one around a box take that one's place.
+    let nested = "callout { border-left: 4pt solid #1f5fa8; }\n\
+                  callout > callout { border-left: none; background: #ddeeff; }\n";
+    let nested = slide(nested, "#callout[\nOuter.\n\n#callout[Inner.]\n]");
+    assert!(
+        nested.contains("DDEEFF") && !nested.contains("<p:grpSp>"),
+        "{nested}"
+    );
     let round = slide("callout { border: 1pt solid #1f5fa8; }\n", text);
     assert!(!round.contains("<p:grpSp>"), "{round}");
 }
@@ -1212,6 +1220,8 @@ fn a_plain_table_has_thin_lines() {
         );
         assert!(!styles(own).contains("Thin Lines"), "{own}");
     }
+    let two = grid.replace("header-rows: 1", "header-rows: 2");
+    assert!(slide("", &two).contains(TABLE_STYLE));
     // Its header has no fill, so light letters on a dark slide stay light.
     let dark = "slide-master \"Plain\" { background: #1f2a44; body { color: #ffffff; } }\n\
                 doc { color: #ffffff; }\n";
