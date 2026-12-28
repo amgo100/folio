@@ -103,6 +103,22 @@ pub fn furniture(
     }
 }
 
+/// What the furniture function `name` of `component` prints on a page: a
+/// package's is a function of the package (#1562), a native component's
+/// its own call.
+pub fn component_furniture(
+    db: &dyn Db,
+    project: Project,
+    component: &folio_component::Registered,
+    name: &str,
+    page: &PageView,
+) -> Option<FurnitureRuns> {
+    if super::is_package(db, project, component) {
+        return furniture(db, project, &component.manifest.namespace(), name, page);
+    }
+    (component.furniture(name, page)).map(|text| vec![(text, None)])
+}
+
 /// What a furniture function prints (D-1638-1): runs of text, each plain
 /// or a piece of the classes given, separated by spaces.
 pub type FurnitureRuns = Vec<(EcoString, Option<EcoString>)>;

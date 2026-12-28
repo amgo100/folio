@@ -1132,6 +1132,49 @@ fn furniture_of(page: &folio::Page) -> String {
     out.join(" ")
 }
 
+/// The words a page-class function prints through a Word field are shown
+/// text, so hidden content that says the same is no leak (D-1027-1).
+#[test]
+fn a_word_field_s_own_words_are_no_leak() {
+    let words = "please turn over and answer the remaining questions";
+    let found = |page_class: bool, printed: &str| {
+        let package = format!(
+            "{PACKAGE}\n[furniture.page-label]\nfunction = \"page-label\"\npage-class = {page_class}\n"
+        );
+        let lib = format!(
+            "{LIB}\n#let page-label(page) = if page.last {{ none }} else {{ \"{printed}\" }}\n"
+        );
+        let style = format!(
+            "{STYLE}figure.answer {{ display: none; }}\n\
+             page footer {{ content: page-label(); }}\n"
+        );
+        let mut world = world_with(
+            "",
+            &[
+                ("house/folio-package.toml", &package),
+                ("house/lib.fol", &lib),
+                ("styles/main.fsty", &style),
+                (
+                    "main.fol",
+                    &format!("Text.\n\n#figure(class: \"answer\")[{words}.]\n"),
+                ),
+            ],
+        );
+        world.set_office_mode(folio::OfficeMode::Editable);
+        let output = folio::compile(&world, Target::Docx, None).unwrap().output;
+        let mut archive =
+            zip::ZipArchive::new(std::io::Cursor::new(output.unwrap().to_vec())).unwrap();
+        let mut footer = String::new();
+        if let Ok(mut file) = archive.by_name("word/footer1.xml") {
+            std::io::Read::read_to_string(&mut file, &mut footer).unwrap();
+        }
+        let leaks = folio::check_leaks(&world, Target::Docx, None, None).unwrap();
+        (footer.contains(printed), leaks.len())
+    };
+    assert_eq!(found(true, words), (true, 0));
+    assert_eq!(found(false, words), (false, 0));
+}
+
 /// The package with a furniture function, `page-label`, whose function
 /// is `function`, called in the project's footer (#1562).
 fn with_furniture(function: &str) -> World {
