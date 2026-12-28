@@ -715,7 +715,10 @@ fn across(columns: &[(f64, Vec<Node>)], frame: Frame) -> Vec<(Frame, &[Node])> {
     let mut x = frame.x;
     let mut out = Vec::new();
     for (share, nodes) in columns {
-        let share = share / whole.max(f64::MIN_POSITIVE);
+        let share = match even {
+            true => 1.0 / columns.len() as f64,
+            false => share / whole.max(f64::MIN_POSITIVE),
+        };
         // Else to whole tenths of an inch, for slides to share a layout.
         let step = if even { 1 } else { GAP };
         let width = (room as f64 * share / step as f64).round() as i64;
