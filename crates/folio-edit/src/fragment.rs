@@ -119,7 +119,15 @@ impl Transaction<'_> {
         check_range(self.text(), &range)?;
         let start = range.start;
         let refused = EditError::NotInMarkup(start);
-        if !names.is_empty() {
+        // The other names are Folio's, which the file must not give a meaning
+        // of its own.
+        let used: Vec<EcoString> = lines
+            .iter()
+            .filter_map(|line| read(line.as_ref(), self.schemas(), Form::Short, &[]))
+            .flat_map(|read| read.used.into_iter().map(|u| u.name))
+            .filter(|name| !names.iter().any(|n| n.as_ref() == name))
+            .collect();
+        if !names.is_empty() || !used.is_empty() {
             let root = LinkedNode::new(self.source().root());
             let bound = file_names(self.source().root(), start);
             // A name of a block around the place would stand for another value.
@@ -130,6 +138,7 @@ impl Transaction<'_> {
             if !names
                 .iter()
                 .all(|n| has(&bound, n.as_ref()) && !has(&local, n.as_ref()))
+                || used.iter().any(|n| has(&bound, n) || has(&local, n))
             {
                 return Err(refused);
             }
@@ -267,6 +276,14 @@ fn read(line: &str, schemas: &dyn Schemas, form: Form, within: &[&str]) -> Optio
     writer.finish()
 }
 
+/// A name that markup uses.
+#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
+struct Used {
+    name: EcoString,
+    /// Whether it is written in a formula, which knows more names.
+    math: bool,
+}
+
 /// Adds the names that a declaration binds; `import "file.fol": *`, whose
 /// names the text does not tell, adds its source as it is written, which is
 /// no name.
@@ -286,7 +303,9 @@ fn binds(node: &SyntaxNode, out: &mut Vec<EcoString>) {
                 Some(ast::Imports::Wildcard) => {
                     out.push(import.source().to_untyped().full_text());
                 }
-                Some(ast::Imports::Items(items)) => idents(items.to_untyped(), out),
+                Some(ast::Imports::Items(items)) => {
+                    out.extend(items.iter().map(|item| item.bound_name().get().clone()));
+                }
                 None => {}
             }
         }
@@ -350,12 +369,14 @@ fn local_names(node: &LinkedNode<'_>) -> Vec<EcoString> {
 
 /// The names that the markup `used` and that a file without its
 /// declarations `bound` cannot take.
-fn needed(mut used: Vec<EcoString>, bound: &[EcoString], schemas: &dyn Schemas) -> Vec<EcoString> {
+fn needed(mut used: Vec<Used>, bound: &[EcoString], schemas: &dyn Schemas) -> Vec<EcoString> {
     used.sort();
     used.dedup();
-    let (mut names, others): (Vec<_>, Vec<_>) = used.into_iter().partition(|n| bound.contains(n));
+    let (names, others): (Vec<_>, Vec<_>) = used.into_iter().partition(|u| bound.contains(&u.name));
+    let mut names: Vec<_> = names.into_iter().map(|u| u.name).collect();
+    names.dedup();
     // What is neither the file's nor Folio's comes from a wildcard import.
-    if others.iter().any(|n| !schemas.is_builtin(n)) {
+    if others.iter().any(|u| !schemas.is_builtin(&u.name, u.math)) {
         names.extend(bound.iter().filter(|n| is_wildcard(n)).cloned());
     }
     names
@@ -390,7 +411,7 @@ enum Between {
 struct Written {
     lines: Vec<EcoString>,
     trace: Vec<EcoString>,
-    used: Vec<EcoString>,
+    used: Vec<Used>,
     formatted: bool,
 }
 
@@ -412,7 +433,7 @@ struct Writer<'a> {
     /// Each letter and object written, with its look.
     trace: Vec<EcoString>,
     /// The names used.
-    used: Vec<EcoString>,
+    used: Vec<Used>,
     /// Whether anything but text was written.
     formatted: bool,
     broken: bool,
@@ -610,7 +631,8 @@ impl<'a> Writer<'a> {
                     self.mark(&self.text[r]);
                 }
                 SyntaxKind::Linebreak => {
-                    if !self.line.trim().is_empty() {
+                    // One at the edge of emphasis is moved out of it.
+                    if !self.line.trim().is_empty() || !self.look.is_empty() {
                         self.line.push_str("\\ ");
                         self.formatted = true;
                     }
@@ -656,6 +678,15 @@ impl<'a> Writer<'a> {
     /// Writes what a `#` embeds; whether as a call or a name.
     fn embedded(&mut self, node: &LinkedNode<'_>) -> bool {
         let r = node.range();
+        // A value written as it is shown.
+        if node.get().children().len() == 0 && node.kind() != SyntaxKind::Ident {
+            if node.kind() == SyntaxKind::Str {
+                self.string(node);
+            } else if self.shown.is_some() && self.shows(&self.part(&r)) {
+                self.plain(&r);
+            }
+            return false;
+        }
         let kind = (node.kind() == SyntaxKind::FuncCall)
             .then(|| node.children().next())
             .flatten()
@@ -719,12 +750,12 @@ impl<'a> Writer<'a> {
 
     /// Whether a node uses a name that means nothing outside the blocks
     /// around it. Copied text was asked where it was copied.
-    fn local(&self, node: &LinkedNode<'_>, used: &[EcoString]) -> bool {
+    fn local(&self, node: &LinkedNode<'_>, used: &[Used]) -> bool {
         if self.shown.is_none() || used.is_empty() {
             return false;
         }
         let local = local_names(node);
-        used.iter().any(|n| local.contains(n))
+        used.iter().any(|u| local.contains(&u.name))
     }
 
     /// The code of a node in a range, without its comments.
@@ -893,10 +924,22 @@ impl<'a> Writer<'a> {
             if i > 0 {
                 self.flush();
             }
-            let body = trimmed(text).trim_start_matches(' ');
-            if text.starts_with(' ') {
-                self.space();
+            let mut inner = text.as_str();
+            loop {
+                if inner.starts_with(' ') {
+                    self.space();
+                }
+                inner = inner.trim_start_matches(' ');
+                let Some(rest) = inner.strip_prefix("\\ ") else {
+                    break;
+                };
+                inner = rest;
+                if !self.line.trim().is_empty() || !self.look.is_empty() {
+                    self.line.push_str("\\ ");
+                }
             }
+            let body = trimmed(inner);
+            let end = &inner[body.len()..];
             if body.is_empty() {
                 continue;
             }
@@ -910,18 +953,24 @@ impl<'a> Writer<'a> {
                     .line
                     .push_str(&eco_format!("#{name}[{}]{close}", unmarked(body))),
             }
-            if text.ends_with(' ') {
+            if end.starts_with(' ') {
                 self.space();
+            }
+            for _ in end.matches('\\') {
+                self.line.push_str("\\ ");
             }
         }
     }
 
     /// The names a node uses, without those of its content blocks if
     /// `outside`.
-    fn names(&self, node: &LinkedNode<'_>, outside: bool) -> Vec<EcoString> {
-        fn walk(node: &SyntaxNode, outside: bool, out: &mut Vec<EcoString>) {
+    fn names(&self, node: &LinkedNode<'_>, outside: bool) -> Vec<Used> {
+        fn walk(node: &SyntaxNode, outside: bool, out: &mut Vec<Used>) {
             match node.kind() {
-                SyntaxKind::Ident | SyntaxKind::MathIdent => out.push(node.leaf_text().clone()),
+                SyntaxKind::Ident | SyntaxKind::MathIdent => out.push(Used {
+                    name: node.leaf_text().clone(),
+                    math: node.kind() == SyntaxKind::MathIdent,
+                }),
                 SyntaxKind::ContentBlock if outside => {}
                 // A field and an argument's name are none of the file's.
                 SyntaxKind::FieldAccess => {

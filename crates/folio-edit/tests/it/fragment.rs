@@ -70,6 +70,14 @@ fn text_is_copied_with_its_look() {
         ("‹#question(title: \"A -- x\")[*b* c]›", "A \\-\\- x"),
         ("‹#question(title: \"a \\\"b\\\"\")[*b* c]›", "a \"b\""),
         ("a ‹$x/* why */+ 1$›", "$x + 1$"),
+        // Values written as they are shown.
+        ("‹a #\"b *c\" *d*›", "a b \\*c *d*"),
+        ("‹a #3 *b*›", "a 3 *b*"),
+        // A line break at the edge of emphasis.
+        ("‹*bold\\ *next›", "*bold*\\ next"),
+        ("‹a*\\ bold*›", "a\\ *bold*"),
+        ("‹*a \\ b*›", "*a \\ b*"),
+        ("‹*bold\\ *›", "*bold* "),
         // What was no marker before does not become one.
         ("a‹ - *b*›", " \\- *b*"),
         ("a*b‹*c $x$›", "\\*c $x$"),
@@ -182,7 +190,13 @@ fn names_the_file_defines_go_with_the_markup() {
         )),
         EditError::NotInMarkup(_)
     ));
+    // A name of Folio's that the file gives another meaning.
+    let (text, range) = marked("#let alpha = 3\n\na ‹›");
+    refused(&text, |tx, _| {
+        tx.insert_markup(range, &["$alpha$"], &[] as &[&str], ALL)
+    });
     for text in [
+        "#import \"a.fol\": v0 as v\n\na ‹›",
         "a ‹›\n\n#let v0 = 1",
         "#question(marks: 1)[#let v0 = 1\n\n#v0]\n\na ‹›",
         "#let v0 = 1\n\n#question(marks: 1)[#let v0 = 2\n\na ‹›]",

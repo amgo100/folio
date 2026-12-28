@@ -111,7 +111,9 @@ export function pasted(e: ClipboardEvent): { text: string; markup: CopiedMarkup 
   const data = e.clipboardData?.getData(MARKUP_TYPE) ?? "";
   if (data !== "") return { text, markup: markupOf(data) };
   const waits = copying > 0;
-  return { text, markup: () => (last?.text === text && (waits || !last.written) ? last.markup : null) };
+  // Windows may end the clipboard's lines with a carriage return too.
+  const plain = text.replace(/\r\n?/g, "\n");
+  return { text, markup: () => (last?.text === plain && (waits || !last.written) ? last.markup : null) };
 }
 
 /** What a key does, for hosts that bind their own shortcuts first. */
@@ -367,9 +369,12 @@ export class EditorInput {
     const stayed = left;
     void this.session.take(cut, async (copied) => {
       const has = now && copied.text === shown && !copied.markup;
-      const written = has || this.offer(copied);
+      // Since the window lost the focus, the clipboard may hold what another
+      // program copied, which stays.
+      const written = has || (left === stayed && this.offer(copied));
       last = written || left === stayed ? { ...copied, written } : null;
       if (!written && !now) {
+        if (left !== stayed) throw new Error("the window lost the focus before the copy was made");
         const clipboard = globalThis.navigator?.clipboard;
         if (!clipboard) throw new Error("the browser gives no access to the clipboard");
         await clipboard.writeText(copied.text);

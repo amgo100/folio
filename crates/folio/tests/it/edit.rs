@@ -235,7 +235,8 @@ fn a_stylesheet_buffer_restyles_the_build() {
 
 #[test]
 fn copied_markup_needs_a_wildcard_import_only_for_names_folio_lacks() {
-    let main = "#import \"defs.fol\": *\n\n$sin alpha$ #question(marks: 1)[*b*] #calc.pi $speed$\n";
+    let main =
+        "#import \"defs.fol\": *\n\n$sin alpha$ #question(marks: 1)[*b*] #calc.pi $speed$ #alpha\n";
     let world = support::world(
         MANIFEST,
         &[("main.fol", main), ("defs.fol", "#let speed = 3\n")],
@@ -253,5 +254,7 @@ fn copied_markup_needs_a_wildcard_import_only_for_names_folio_lacks() {
     };
     assert!(names("$sin alpha$").is_empty());
     assert!(names("#calc.pi").is_empty());
+    // Script code has no names of maths.
+    assert_eq!(names("#alpha"), ["\"defs.fol\""]);
     assert_eq!(names("$speed$"), ["\"defs.fol\""]);
 }

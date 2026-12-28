@@ -92,10 +92,10 @@ impl Schemas for WorldSchemas<'_> {
     }
 
     /// The project's own elements are known only where they are imported.
-    fn is_builtin(&self, name: &str) -> bool {
+    fn is_builtin(&self, name: &str, math: bool) -> bool {
         let world = self.0;
         folio_core::eval::is_global_name(world.db(), world.project(), name)
-            || folio_core::eval::is_math_name(name)
+            || math && folio_core::eval::is_math_name(name)
     }
 }
 

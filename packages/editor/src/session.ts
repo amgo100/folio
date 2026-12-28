@@ -2214,7 +2214,14 @@ export class EditorSession {
     this.typing = null;
     return this.told("paste", () => this.taken(async () => {
       const copied = typeof markup === "function" ? markup() : markup;
-      if (copied && (await this.putMarkup(copied) || (await this.toDrawn() && await this.putMarkup(copied)))) return true;
+      if (copied) {
+        if (await this.putMarkup(copied)) return true;
+        const { focus, anchor } = this;
+        if (await this.toDrawn() && await this.putMarkup(copied)) return true;
+        // The text goes where the caret was.
+        this.focus = focus;
+        this.anchor = anchor;
+      }
       return await this.typeText(text, LABELS.paste);
     }));
   }
