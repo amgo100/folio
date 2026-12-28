@@ -389,7 +389,7 @@ fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let space =
         boxed.rules.is_some() || (cx.spaces).contains_key(&(block.location, block.part.clone()));
     let (start, end) = cx.place.framed().unwrap_or_default();
-    let width = cx.width - points((start + end).max(0) as u32);
+    let width = cx.width + cx.place.beside() - points((start + end).max(0) as u32);
     let line = rounded::outline(&boxed);
     if rounds
         && body

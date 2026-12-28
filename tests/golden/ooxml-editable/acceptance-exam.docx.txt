@@ -3937,7 +3937,7 @@
         <w:numId w:val="2"/>
       </w:numPr>
       <w:tabs>
-        <w:tab w:pos="9184" w:val="right"/>
+        <w:tab w:pos="9638" w:val="right"/>
       </w:tabs>
     </w:pPr>
   </w:style>
@@ -3976,7 +3976,7 @@
         <w:numId w:val="2"/>
       </w:numPr>
       <w:tabs>
-        <w:tab w:pos="9184" w:val="right"/>
+        <w:tab w:pos="9638" w:val="right"/>
       </w:tabs>
     </w:pPr>
   </w:style>

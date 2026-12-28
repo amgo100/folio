@@ -1174,7 +1174,7 @@
         <w:numId w:val="1"/>
       </w:numPr>
       <w:tabs>
-        <w:tab w:pos="6236" w:val="right"/>
+        <w:tab w:pos="6690" w:val="right"/>
       </w:tabs>
       <w:spacing w:after="100" w:before="100"/>
     </w:pPr>
