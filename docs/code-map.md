@@ -38,7 +38,7 @@ moves or renames what a section describes corrects that section.
 ## `folio-fonts`
 
 - `folio-fonts` holds the bundled font families (`bundled/`, with their licences and sources in `bundled/README.md`), parses font files into faces with names, metrics, coverage and OS/2 embedding permissions, reads the project font directory, discovers system fonts with `fontdb` (unless a host's `FontSettings` turn discovery off, with the font cache directory it chooses or none; #1384)
-- keeps the immutable font cache (the one memory-mapped file store, mapping only the files it wrote itself, read-only and stamped; anything else in the cache is read into memory), looks families up and makes the faces embedded in Office files (`office_face`: whole TrueType faces, CFF faces refused)
+- keeps the immutable font cache (the one memory-mapped file store, mapping only the files it wrote itself, read-only and stamped; anything else in the cache is read into memory), looks families up and makes the faces embedded in Office files (`office_face`: whole faces; `truetype.rs` converts CFF outlines to TrueType, kept with the loaded `Font`)
 
 ## `folio-core`
 

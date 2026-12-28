@@ -60,7 +60,7 @@ Two sessions on Windows 11 with Microsoft 365. The second ran on `claude/116-doc
   - #1066: clearing below wrap floats;
   - #1067: no slide-number placeholder;
   - #1068: formulas in PowerPoint table cells as plain text;
-  - #1069: CFF faces ignored when embedded (since D-1069-1 = C, CFF faces are not embedded, with an `embed-fonts-cff` warning; conversion is #1077).
+  - #1069: CFF faces ignored when embedded (since D-1069-1 = C, CFF faces are not embedded, with an `embed-fonts-cff` warning; since #1077 they are embedded, converted to TrueType).
 - **Newly seen, outside the items:** #1071 (numbered displays inline-size in Word), #1072 (a part's text separated from its answer lines at a page break), #1073 (PowerPoint footnote marks not raised), #1074 (an untitled example collapsing to a strip); hyphenation and lines mixing formulas and text are in #1063.
 - **Not covered by the corpus (#1070):** paper-table's repeated header row, framed answer lines, a running header in DOCX, a template's own contents styles, and a formula in coloured caption text.
 - **Not done:** Ctrl+click, and editing an equation by hand.
@@ -187,10 +187,10 @@ When Word asks "This document contains fields that may refer to other files. Upd
 
 Only on a machine without Source Sans 3 and STIX Two Text (see the start of A).
 
-Source Sans 3 is a CFF family, which Word and PowerPoint do not embed (D-1069-1, #1069): the files name it without embedding it, `folio build` warns `embed-fonts-cff` once for each of its four faces, and `folio build --report export` lists it as a font recipients need. STIX Two Text is TrueType and embedded.
+Source Sans 3 is a CFF family, which the files embed with its outlines converted to TrueType (D-1077-1, #1077). STIX Two Text is TrueType. `folio build` gives no warning, and `folio build --report export` lists both as embedded.
 
-- [ ] Word: headings in STIX Two Text Bold, embedded. (Click into a heading: the font box names the font without substituting.) The body text, in Source Sans 3, falls back to another font, without errors.
-- [ ] PowerPoint: the same in the deck, the slide titles' STIX Two Text Bold embedded.
+- [ ] Word: headings in STIX Two Text Bold, embedded. (Click into a heading: the font box names the font without substituting.) The body text is in Source Sans 3, its bold and italic too.
+- [ ] PowerPoint: the same in the deck.
 - [ ] Neither says the file is damaged. Save a copy (File › Save a copy), close, open the copy: the fonts are still there.
 
 ### Re-checks of #1058 and #1059

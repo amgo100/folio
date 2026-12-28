@@ -3,7 +3,7 @@
 
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use ecow::{EcoString, EcoVec};
 use skrifa::instance::{LocationRef, Size};
@@ -13,6 +13,7 @@ use skrifa::string::StringId;
 use skrifa::{FontRef, MetadataProvider, Tag};
 
 use crate::data::FontData;
+use crate::truetype;
 
 /// A face of a font file, parsed once. Cheap to clone.
 #[derive(Clone)]
@@ -24,6 +25,8 @@ struct Inner {
     info: FontInfo,
     metrics: Metrics,
     coverage: Coverage,
+    /// Made when an Office file first embeds the face.
+    truetype: OnceLock<Result<truetype::Tables, String>>,
 }
 
 impl Font {
@@ -40,6 +43,7 @@ impl Font {
             info,
             metrics,
             coverage,
+            truetype: OnceLock::new(),
         })))
     }
 
@@ -124,6 +128,16 @@ impl Font {
             .glyph_metrics(Size::unscaled(), LocationRef::default())
             .advance_width(glyph)?;
         Some(f64::from(units) / f64::from(self.0.metrics.units_per_em.max(1)))
+    }
+
+    /// The tables of its outlines converted from CFF to TrueType, or why
+    /// they cannot be. Kept, since converting a face takes tens of
+    /// milliseconds and every export that embeds it needs them.
+    pub(crate) fn truetype_outlines(&self) -> Result<&truetype::Tables, &str> {
+        let made = &self.0.truetype;
+        made.get_or_init(|| truetype::outline_tables(&self.font_ref()))
+            .as_ref()
+            .map_err(String::as_str)
     }
 
     /// The parsed face, for the stages that read glyphs and tables.

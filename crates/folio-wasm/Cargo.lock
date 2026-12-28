@@ -613,6 +613,7 @@ version = "0.1.0-alpha.7"
 dependencies = [
  "ecow",
  "fontdb 0.24.0",
+ "kurbo",
  "memmap2",
  "sha2",
  "skrifa 0.50.0",

@@ -3,10 +3,9 @@
 //! document: whole, so that any letter can be typed later (D-1885-1,
 //! D-2006-1).
 //!
-//! Only faces with TrueType outlines are made ready: Word and PowerPoint
-//! ignore an embedded face with CFF outlines (#1069), so a CFF face is
-//! refused ([`EmbedError::Cff`]) and the document names it without
-//! embedding it (D-1069-1; converting such faces to TrueType is #1077).
+//! Word and PowerPoint ignore an embedded face with CFF outlines (#1069),
+//! so the outlines of such a face are converted to TrueType
+//! (`truetype.rs`, D-1077-1).
 //!
 //! An Office application installs an embedded font as a font of the
 //! system, so this module gives the face the family name the document
@@ -21,6 +20,7 @@ use skrifa::raw::types::Tag;
 use skrifa::{FontRef, MetadataProvider, string::StringId};
 
 use crate::Font;
+use crate::truetype::CFF_TABLES;
 
 /// The style an embedded face takes in its family, as Office names its four
 /// faces (`w:embedRegular` … `w:embedBoldItalic`, `p:regular` …
@@ -76,9 +76,6 @@ pub enum EmbedError {
     /// Its licence forbids embedding it (OS/2 `fsType`), or allows only its
     /// bitmaps, which Office does not embed.
     Restricted,
-    /// Its outlines are CFF, not TrueType, and Word and PowerPoint embed
-    /// only TrueType outlines.
-    Cff,
     /// It could not be read: the reason.
     Malformed(String),
 }
@@ -87,9 +84,6 @@ impl std::fmt::Display for EmbedError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Restricted => f.write_str("its licence forbids embedding it"),
-            Self::Cff => f.write_str(
-                "its outlines are CFF, and Word and PowerPoint embed only TrueType outlines",
-            ),
             Self::Malformed(reason) => write!(f, "it cannot be read for embedding: {reason}"),
         }
     }
@@ -99,9 +93,9 @@ impl std::error::Error for EmbedError {}
 
 /// Makes `font` ready to embed in an Office document as the face of
 /// `style` in `family`: the whole face, as an OpenType font of its own.
-/// Faces without TrueType outlines are refused, since Word and PowerPoint
-/// ignore them, as are fonts whose licence forbids embedding and faces that
-/// only allow their bitmaps.
+/// CFF outlines are converted to TrueType, once per loaded face. Fonts
+/// whose licence forbids embedding and faces that only allow their bitmaps
+/// are refused.
 ///
 /// It depends on the font, the family and the style alone, so every
 /// document embeds the same one. A variable face is embedded at its default
@@ -112,9 +106,6 @@ pub fn office_face(font: &Font, family: &str, style: OfficeStyle) -> Result<Vec<
     let cff = [*b"CFF ", *b"CFF2"]
         .iter()
         .any(|tag| face.table_data(Tag::new(tag)).is_some());
-    if cff && !truetype {
-        return Err(EmbedError::Cff);
-    }
     if !font.info().embedding.allows_embedding() {
         return Err(EmbedError::Restricted);
     }
@@ -129,10 +120,18 @@ pub fn office_face(font: &Font, family: &str, style: OfficeStyle) -> Result<Vec<
         read_tables(data, offset).ok_or_else(|| malformed("the face is unreadable"))?;
     tables.retain(|(tag, _)| tag != b"name" && tag != b"DSIG" && !VARIATION_TABLES.contains(tag));
     tables.push((*b"name", name_table(&face, family, style)));
+    let flavor = if cff && !truetype {
+        let outlines = font.truetype_outlines().map_err(malformed)?;
+        tables.retain(|(tag, _)| {
+            !CFF_TABLES.contains(tag) && outlines.iter().all(|(own, _)| own != tag)
+        });
+        tables.extend(outlines.iter().cloned());
+        &[0, 1, 0, 0]
+    } else {
+        data.get(offset..offset + 4)
+            .ok_or_else(|| malformed("the face is unreadable"))?
+    };
     restyle(&mut tables, style);
-    let flavor = data
-        .get(offset..offset + 4)
-        .ok_or_else(|| malformed("the face is unreadable"))?;
     Ok(assemble(flavor, tables))
 }
 
@@ -381,25 +380,6 @@ mod tests {
             assert_eq!(checksum(&data), 0xB1B0_AFBA, "{postscript}");
             let whole = Font::new(crate::FontData::from(data), 0).expect("a font");
             assert_eq!(whole.coverage(), font.coverage(), "{postscript}");
-        }
-    }
-
-    /// #1069: faces with CFF outlines are refused, whatever their licence,
-    /// since Word and PowerPoint ignore them.
-    #[test]
-    fn cff_faces_are_refused() {
-        for postscript in [
-            "SourceSans3-Regular",
-            "SourceSerif4-Bold",
-            "NewCM10-Regular",
-            "NewCMMath-Regular",
-        ] {
-            let font = bundled_face(postscript);
-            assert_eq!(
-                office_face(&font, "F", OfficeStyle::Regular),
-                Err(EmbedError::Cff),
-                "{postscript}"
-            );
         }
     }
 
