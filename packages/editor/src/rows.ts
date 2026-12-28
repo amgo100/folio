@@ -173,11 +173,11 @@ export class Rows {
     const from = this.lineStops[line]![0]!;
     const copy = (i: number) => this.tables.some((t) => sameGrid(t, own) && this.lineIn(i, t.page, t.box));
     let to: number | null = null;
-    let held: [number, number, number] = [Infinity, 0, 0];
+    let held: [number, number, number, number] = [Infinity, 0, 0, 0];
     this.lines.forEach((l, i) => {
       const stops = this.lineStops[i]!;
       const away = down ? l.page - page : page - l.page;
-      if (stops.length === 0 || away < 0 || l.artifact || this.inTable(i, part)) return;
+      if (stops.length === 0 || away < 0 || (away === 0 && l.artifact) || this.inTable(i, part)) return;
       const first = stops[0]!;
       const stop = this.stops[first]!;
       const further = stop.file === own.file
@@ -188,7 +188,8 @@ export class Rows {
       const under = away === 0 && (down ? middle >= bottom : middle <= top) && l.left <= right && left <= l.right;
       if (away === 0 && !under && !further) return;
       const at = under ? middle : down ? first : stops.at(-1)!;
-      const key: [number, number, number] = [away, under ? 0 : 1, down ? at : -at];
+      // A running header only where its page shows no other text.
+      const key: typeof held = [away, l.artifact ? 1 : 0, under ? 0 : 1, down ? at : -at];
       const n = key.findIndex((k, n) => k !== held[n]);
       if (n >= 0 && key[n]! < held[n]!) [to, held] = [i, key];
     });

@@ -185,7 +185,7 @@ impl CaretMap {
             copies.any(|t| self.line_in(i, t.page, t.rect))
         };
         let (left, right) = (own.rect.origin.x, own.rect.origin.x + own.rect.size.width);
-        let mut best: Option<((usize, bool, Abs), usize)> = None;
+        let mut best: Option<((usize, bool, bool, Abs), usize)> = None;
         for (i, l) in self.lines.iter().enumerate() {
             let (Some(&first), Some(&last)) = (l.stops.first(), l.stops.last()) else {
                 continue;
@@ -196,7 +196,7 @@ impl CaretMap {
                 own.page.checked_sub(l.page)
             };
             let Some(away) = away else { continue };
-            if l.artifact || self.in_table(i, part) {
+            if (away == 0 && l.artifact) || self.in_table(i, part) {
                 continue;
             }
             let stop = &self.stops[first];
@@ -224,7 +224,8 @@ impl CaretMap {
             } else {
                 Abs::pt(if down { first } else { last } as f64)
             };
-            let key = (away, !under, if down { at } else { -at });
+            // A running header only where its page shows no other text.
+            let key = (away, l.artifact, !under, if down { at } else { -at });
             if best.is_none_or(|(held, _)| key < held) {
                 best = Some((key, i));
             }
