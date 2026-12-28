@@ -727,6 +727,12 @@ impl<'a> Cx<'a> {
         } = set;
         let paragraph = &self.collected.paragraphs[index];
         let (inside, outside) = self.own_box();
+        // The first paragraph of a list item without a bullet, which has no
+        // indent of its level where that isn't of the deck's own master.
+        let bare = matches!(self.walk.pending, Some((Bullet::None, ..)))
+            && paragraph.hang.is_none()
+            && !outside
+            && (!self.is_plain() || self.on_template);
         let marked = self.takes_marker(depth, outside, paragraph.hang.is_some());
         let (bullet, level, strip) = marked;
         self.matched
@@ -754,6 +760,13 @@ impl<'a> Cx<'a> {
             // Out of its box, which takes it in ([`Look::panel`]).
             let least = if outside { Abs::zero() } else { h.gutter };
             (emu(start.max(least)), emu(h.gutter))
+        });
+        let hang = hang.or_else(|| {
+            let mut blocks = self.walk.enclosing_blocks[inside..].iter().rev();
+            let item = blocks.find(|b| is_item(b)).filter(|_| bare)?;
+            let blocks = self.walk.enclosing_blocks[inside..].iter().copied();
+            (item.element.name.as_str() == "list-item")
+                .then(|| (emu(crate::docx::hanging_start(self.props, blocks)), 0))
         });
         // PowerPoint's own list indents, in an easy-to-edit file.
         let hang = hang.filter(|_| self.plain.is_none() || bullet == Bullet::None);

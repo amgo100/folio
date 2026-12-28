@@ -1090,3 +1090,41 @@ fn bullets_are_the_stylesheets() {
     let six = properties(&own[3], "Six.");
     assert!(six.contains("<a:buNone/>"), "{six}");
 }
+
+/// The rows of a table in a narrower place are as tall as its words need,
+/// those that a cell spans too, and its bulleted words stay whole.
+#[test]
+fn a_narrow_tables_rows_hold_their_words() {
+    let words = "velocity ".repeat(8);
+    let text = format!(
+        "{PICTURE}\n\n#grid(column-tracks: (1fr, 1fr, 1fr))[\n\
+         | {words} | b | c |\n]"
+    );
+    let row = numbers(&slide(BESIDE, &text), "<a:tr h=\"")[0];
+    // One word on each of eight lines.
+    assert!(row > 8 * 20 * 12_700, "{row}");
+    let text = format!(
+        "{PICTURE}\n\n#grid(column-tracks: (1fr, 1fr))[\n\
+         #cell(rowspan: 2)[{words}{words}]\n| b |\n| c |\n]"
+    );
+    let rows = numbers(&slide(BESIDE, &text), "<a:tr h=\"");
+    assert!(rows.iter().sum::<i64>() > 8 * 20 * 12_700, "{rows:?}");
+    let text = format!(
+        "{PICTURE}\n\n#grid(column-tracks: (1fr, 5fr))[\n\
+         | #cell[- a internationalisation] | b |\n]"
+    );
+    let columns = numbers(&slide(BESIDE, &text), "<a:gridCol w=\"");
+    // The word, its indent and its cell's margins.
+    assert!(columns[0] > (170 + 27 + 8) * 12_700, "{columns:?}");
+}
+
+/// A column as wide as its content keeps its lines whole before others do.
+#[test]
+fn an_automatic_column_keeps_its_lines_first() {
+    let text = format!(
+        "{PICTURE}\n\n#grid(column-tracks: (auto, 1fr, 1fr))[\n\
+         | Body acceleration | metres a sec | metres a sec |\n]"
+    );
+    let columns = numbers(&slide(BESIDE, &text), "<a:gridCol w=\"");
+    assert!(columns[0] > 165 * 12_700, "{columns:?}");
+}

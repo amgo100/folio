@@ -3,7 +3,7 @@
 //! a picture, where its columns can't all give way alike.
 
 use folio_component::{Abs, Location};
-use folio_core::layout::{Grow, Measures};
+use folio_core::layout::{Grow, Piece};
 use folio_ooxml::deck::Bullet;
 
 use super::arrange::GAP;
@@ -16,11 +16,11 @@ use crate::pptx::grid::TableCells;
 const SIDE: i64 = 91_440;
 const HEAD: i64 = 45_720;
 
-/// How wide the paragraphs of blocks in tables are, and how far their markers
+/// The words of the paragraphs of blocks in tables, without the markers that
 /// hang before them.
-pub(super) type Words = HashMap<Location, Vec<(Measures, Abs)>>;
+pub(super) type Words = HashMap<Location, Vec<Vec<Piece>>>;
 
-/// The measures of the paragraphs of blocks `at` in a pass's `lines` of
+/// The words of the paragraphs of blocks `at` in a pass's `lines` of
 /// `text`.
 pub(super) fn words(
     cx: &Cx<'_>,
@@ -37,8 +37,12 @@ pub(super) fn words(
             let fonts = cx.render.exporter.fonts;
             let mut input = folio_core::layout::input(paragraph, cx.props, fonts);
             input.objects = lines.maths.metrics(&paragraph.objects);
-            let gutter = input.style.hang.map_or(Abs::zero(), |hang| hang.gutter);
-            (folio_core::layout::measure_paragraph(&input), gutter)
+            let gutter = input.style.hang.map_or(0.0, |hang| hang.gutter.to_pt());
+            let mut pieces = folio_core::layout::pieces(&input);
+            if let Some(first) = pieces.first_mut() {
+                first.width = (first.width - gutter).max(0.0);
+            }
+            pieces
         });
         Some((*at, own.collect()))
     };
@@ -61,8 +65,8 @@ struct CellText {
     row: usize,
     column: usize,
     span: usize,
-    /// Whether it is in one row alone.
-    alone: bool,
+    /// How many rows it spans.
+    rows: usize,
     /// The margins beside it and those above and below it, together.
     sides: i64,
     heads: i64,
@@ -71,6 +75,8 @@ struct CellText {
 
 #[derive(Clone)]
 struct ParagraphText {
+    /// Its words as wide as PowerPoint sets them, in EMU.
+    pieces: Vec<Piece>,
     /// Its widest word and its widest line, with the room that PowerPoint
     /// needs beside them.
     word: i64,
@@ -97,11 +103,39 @@ impl CellText {
     fn height(&self, width: i64, scale: f64) -> i64 {
         let of = |p: &ParagraphText| {
             let room = (width - self.sides - p.indent).max(1) as f64;
-            let lines = (p.line as f64 * scale / room).ceil().max(1.0);
+            let lines = lines(&p.pieces, scale, room) as f64;
             (lines * p.pitch as f64 * scale) as i64 + p.space
         };
         self.heads + self.paragraphs.iter().map(of).sum::<i64>()
     }
+}
+
+/// The width of the widest line of a text, broken only where it must be.
+fn widest(pieces: &[Piece]) -> f64 {
+    let (mut most, mut at) = (0.0_f64, 0.0);
+    for piece in pieces {
+        most = most.max(at + piece.width);
+        at = match piece.ends {
+            true => 0.0,
+            false => at + piece.width + piece.gap,
+        };
+    }
+    most
+}
+
+/// How many lines a text at `scale` takes in the `room`.
+fn lines(pieces: &[Piece], scale: f64, room: f64) -> usize {
+    let mut lines = 0;
+    let mut at: Option<f64> = None;
+    for piece in pieces {
+        let end = at.map(|at| at + piece.width * scale);
+        let end = end.filter(|end| *end <= room).unwrap_or_else(|| {
+            lines += 1;
+            piece.width * scale
+        });
+        at = (!piece.ends).then_some(end + piece.gap * scale);
+    }
+    lines.max(1)
 }
 
 /// The columns of a table in a width, and the scale of its text there.
@@ -160,27 +194,30 @@ impl Sized {
             let paragraphs = paragraphs.filter_map(|(n, (paragraph, owner))| {
                 let all = words.get(owner)?;
                 // The one of its block that it is, unless some are left out.
-                let first = owners.iter().position(|o| o == owner)?;
-                let written = owners.iter().filter(|o| *o == owner).count();
-                let most = |of: &dyn Fn(&(Measures, Abs)) -> Abs| {
-                    all.iter().map(of).fold(Abs::zero(), Abs::max)
-                };
-                let marked = paragraph.bullet != Bullet::None;
-                // PowerPoint's marker is in the indent.
-                let less = |gutter: Abs| if marked { gutter } else { Abs::zero() };
-                let word = most(&|(own, gutter)| own.min - less(*gutter));
-                let line = |(own, gutter): &(Measures, Abs)| own.max - less(*gutter);
-                let line = match all.get(n - first).filter(|_| all.len() == written) {
-                    Some(own) => line(own),
-                    None => most(&line),
-                };
+                let same = |owners: &[Location]| owners.iter().filter(|o| *o == owner).count();
+                let own = all.get(same(&owners[..n]));
+                let own = own.filter(|_| all.len() == same(owners));
+                let most = || all.iter().max_by(|a, b| widest(a).total_cmp(&widest(b)));
+                let own = own.or_else(most)?;
+                let word = all.iter().flatten().map(|piece| piece.width);
+                let word = word.fold(0.0, f64::max);
                 // The table's style sets its header row bold.
                 let wants = |text: Abs| match heading || !paragraph.math.is_empty() {
-                    true => emu(text + formula_wants(text)),
-                    false => emu(text + line_wants(text)),
+                    true => formula_wants(text),
+                    false => line_wants(text),
                 };
+                let whole = |text: f64| emu(Abs::pt(text) + wants(Abs::pt(text)));
+                // As much wider for each word, without the room of a line.
+                let more = (wants(Abs::pt(100.0)) - wants(Abs::zero())).to_pt() / 100.0;
+                let times = (1.0 + more) * EMU_PER_PT;
+                let pieces = own.iter().map(|piece| Piece {
+                    width: piece.width * times,
+                    gap: piece.gap * times,
+                    ends: piece.ends,
+                });
+                let marked = paragraph.bullet != Bullet::None;
                 let indent = match (paragraph.hang, marked || paragraph.level > 0) {
-                    (Some((start, gutter)), _) => start - gutter,
+                    (Some((start, _)), _) => start,
                     (None, true) => list_indent(paragraph.level.min(8)),
                     (None, false) => 0,
                 };
@@ -190,8 +227,9 @@ impl Sized {
                     (f64::from(size) / 100.0 * 1.2 * percent * EMU_PER_PT) as i64
                 });
                 Some(ParagraphText {
-                    word: wants(word),
-                    line: wants(line),
+                    pieces: pieces.collect(),
+                    word: whole(word),
+                    line: whole(widest(own)),
                     indent: indent + paragraph.inset.0.max(0) + paragraph.inset.1.max(0),
                     pitch,
                     space: (f64::from(paragraph.own_space.unwrap_or(0)) / 100.0 * EMU_PER_PT)
@@ -202,7 +240,7 @@ impl Sized {
                 row: *row,
                 column: *column,
                 span: *colspan as usize,
-                alone: *rowspan == 1,
+                rows: *rowspan as usize,
                 sides: left.unwrap_or(SIDE) + right.unwrap_or(SIDE),
                 heads: top.unwrap_or(HEAD) + bottom.unwrap_or(HEAD),
                 paragraphs: paragraphs.collect(),
@@ -284,16 +322,16 @@ impl Sized {
         }
         // Lines that just fit stay whole too.
         let keeps = |n: usize| self.fitted[n] || lines[n] as f64 <= laid[n] + GAP as f64;
-        let least: Vec<i64> = (0..words.len())
-            .map(|n| {
-                if keeps(n) {
-                    lines[n].max(words[n])
-                } else {
-                    words[n]
-                }
-            })
-            .collect();
-        let columns = if sum(&least) <= width {
+        let least = |keeps: &dyn Fn(usize) -> bool| -> Option<Vec<i64>> {
+            let own = |n: usize| match keeps(n) {
+                true => lines[n].max(words[n]),
+                false => words[n],
+            };
+            let own: Vec<i64> = (0..words.len()).map(own).collect();
+            (sum(&own) <= width).then_some(own)
+        };
+        let least = least(&keeps).or_else(|| least(&|n| self.fitted[n]));
+        let columns = if let Some(least) = least {
             at_least(&laid, &least, width)
         } else {
             // Each has its words, and a like part of what more it had.
@@ -314,10 +352,21 @@ impl Sized {
     pub(super) fn heights(&self, shared: &Shared) -> Vec<i64> {
         let rows = self.table().into_iter().flat_map(|table| &table.rows);
         let mut out: Vec<i64> = rows.map(|(height, _)| *height).collect();
-        for cell in self.cells.iter().filter(|cell| cell.alone) {
+        let mut cells: Vec<&CellText> = self.cells.iter().collect();
+        cells.sort_by_key(|cell| cell.rows);
+        for cell in cells {
             let columns = shared.columns.iter().skip(cell.column).take(cell.span);
-            if let Some(own) = out.get_mut(cell.row) {
-                *own = cell.height(columns.sum(), shared.scale).max(*own);
+            let need = cell.height(columns.sum(), shared.scale);
+            let mut own = out.iter_mut().skip(cell.row).take(cell.rows);
+            // What the rows it spans lack is their last one's.
+            let mut last = own.next();
+            let mut have = last.as_ref().map_or(0, |row| **row);
+            for row in own {
+                have += *row;
+                last = Some(row);
+            }
+            if let Some(last) = last {
+                *last += (need - have).max(0);
             }
         }
         out
