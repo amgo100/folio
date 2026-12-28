@@ -1061,7 +1061,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="3110"/>
+                    <a:spcPts val="750"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -1187,7 +1187,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="3110"/>
+                    <a:spcPts val="750"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -1266,7 +1266,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1782956"/>
+            <a:off x="609600" y="1482601"/>
             <a:ext cx="10972800" cy="2440141"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
@@ -1348,7 +1348,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="3110"/>
+                    <a:spcPts val="750"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -1474,7 +1474,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="3110"/>
+                    <a:spcPts val="750"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -1553,7 +1553,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1782956"/>
+            <a:off x="609600" y="1482601"/>
             <a:ext cx="10972800" cy="2440141"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
@@ -1635,7 +1635,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="3110"/>
+                    <a:spcPts val="750"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -1761,7 +1761,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="3110"/>
+                    <a:spcPts val="750"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -1840,7 +1840,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1782956"/>
+            <a:off x="609600" y="1482601"/>
             <a:ext cx="10972800" cy="2440141"/>
           </a:xfrm>
           <a:prstGeom prst="rect">

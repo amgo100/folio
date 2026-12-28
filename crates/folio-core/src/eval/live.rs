@@ -560,7 +560,6 @@ impl Vm<'_> {
             element.fields.insert(BODY.into(), Value::Content(body));
             return Ok(());
         }
-        let block = holds_blocks(&default);
         let numbers: Vec<u32> = (0..samples.len())
             .map(|i| cx.next_sample + u32::try_from(i).unwrap_or(u32::MAX))
             .collect();
@@ -572,6 +571,8 @@ impl Vm<'_> {
             })
             .collect();
         let mut cells = vec![(default.clone(), defaults.clone(), set.clone())];
+        // Each rendering is a block where its own content holds blocks.
+        let block = holds_blocks(&default);
         let mut body = Content::node(Node::Element(rendering(0, &numbers, default, block, span)));
         for sample in samples {
             let mut values = defaults.clone();
@@ -598,6 +599,7 @@ impl Vm<'_> {
             }
             let content = self.render_at(&func, &values, span)?;
             cells.push((content.clone(), values.clone(), set.clone()));
+            let block = holds_blocks(&content);
             body.extend(Content::node(Node::Element(rendering(
                 cx.next_sample,
                 &[],

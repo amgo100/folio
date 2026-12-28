@@ -495,14 +495,24 @@ pub(crate) fn walk(fragment: &Fragment, at: Point, see: &mut dyn FnMut(Point, &F
 
 /// The baseline of the first run of the first page that shows `word`.
 pub(crate) fn baseline(pages: &Pages, word: &str) -> f64 {
+    baseline_on(pages, 0, word)
+}
+
+/// The baseline of the first run of a page, counted from 0, that shows
+/// `word`.
+pub(crate) fn baseline_on(pages: &Pages, page: usize, word: &str) -> f64 {
     let mut found = None;
-    walk(&pages.pages[0].fragment, Point::zero(), &mut |at, item| {
-        if let FragmentItem::Text(run) = item
-            && run.text.contains(word)
-        {
-            found.get_or_insert(at.y.to_pt());
-        }
-    });
+    walk(
+        &pages.pages[page].fragment,
+        Point::zero(),
+        &mut |at, item| {
+            if let FragmentItem::Text(run) = item
+                && run.text.contains(word)
+            {
+                found.get_or_insert(at.y.to_pt());
+            }
+        },
+    );
     found.unwrap_or_else(|| panic!("no run shows {word:?}"))
 }
 
