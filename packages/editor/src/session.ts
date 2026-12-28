@@ -1021,9 +1021,9 @@ export class EditorSession {
         }
         case "up": case "down": {
           const x = this.goalX ?? map.stops[here]!.x;
-          to = motion === "up" ? map.up(here, x) : map.down(here, x);
-          await this.place(to, extend, true);
-          if (to !== null) this.goalX = x;
+          const next = map.vertical(here, x, motion === "down");
+          await this.place(next?.stop ?? null, extend, true);
+          if (next) this.goalX = next.x;
           return;
         }
         case "lineStart": to = map.lineStart(here); break;

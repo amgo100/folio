@@ -15,6 +15,9 @@ const NEAR = 1;
 
 const area = (b: Box) => (b[2] - b[0]) * (b[3] - b[1]);
 
+/** Whether two parts of tables are written in one place: of one table, or of copies of it. */
+const sameGrid = (a: TablePart, b: TablePart) => a.file === b.file && a.start === b.start && a.end === b.end;
+
 /** The lines and cells of a caret map, as Up and Down go through them. */
 export class Rows {
   private readonly cells: Cell[];
@@ -59,12 +62,8 @@ export class Rows {
       passed.push(part);
     }
     const outer = passed.at(-1);
-    if (outer !== undefined && this.copied(outer)) {
-      const to = this.beyond(line, outer, down);
-      return to === null ? null : enter(to, x);
-    }
-    for (const l of this.linesFrom(line, down)) if (open(l)) return enter(l, x);
-    return null;
+    const to = outer === undefined ? this.linesFrom(line, down).next().value ?? null : this.beyond(line, outer, down);
+    return to === null ? null : enter(to, x);
   }
 
   /** The lines after line `line` in reading order, or before it, each where its stops start (or end). */
@@ -99,13 +98,7 @@ export class Rows {
   /** Whether parts `a` and `b` are of one table, the same copy of it. */
   private sameTable(a: number, b: number): boolean {
     const [one, other] = [this.tables[a]!, this.tables[b]!];
-    return one.grid === other.grid && one.copy === other.copy;
-  }
-
-  /** Whether the pages show other copies of the table of `part`. */
-  private copied(part: number): boolean {
-    const own = this.tables[part]!;
-    return this.tables.some((t) => t.grid === own.grid && t.copy !== own.copy);
+    return sameGrid(one, other) && one.copy === other.copy;
   }
 
   /** Whether line `line` stands in the table that `part` is of. */
@@ -168,34 +161,38 @@ export class Rows {
   }
 
   /**
-   * The line after the table of `part`, or before it, as the pages show
-   * them: reading order goes through the copies of a table together. That
-   * is the nearest further down its column of text, or else the first of the
-   * text beside it or on a later page. On its own page only what `line`
-   * comes before in reading order counts, and the copies, so that the caret
-   * never goes round.
+   * The line after the table of `part`, in which `line` stands, or before
+   * it: the nearest further down its column of text, or else the first in
+   * reading order on its page or a later one. On its own page only text
+   * written after the table counts, and other copies of it, so that the
+   * caret does not go round.
    */
   private beyond(line: number, part: number, down: boolean): number | null {
-    const { page, grid, box: [left, top, right, bottom] } = this.tables[part]!;
+    const own = this.tables[part]!;
+    const { page, box: [left, top, right, bottom] } = own;
     const from = this.lineStops[line]![0]!;
-    const copy = (i: number) => this.tables.some((t) => t.grid === grid && this.lineIn(i, t.page, t.box));
-    let best: { key: [number, number, number]; line: number } | null = null;
+    const copy = (i: number) => this.tables.some((t) => sameGrid(t, own) && this.lineIn(i, t.page, t.box));
+    let to: number | null = null;
+    let held: [number, number, number] = [Infinity, 0, 0];
     this.lines.forEach((l, i) => {
-      if (this.lineStops[i]!.length === 0 || l.artifact || this.inTable(i, part)) return;
-      const middle = (l.top + l.bottom) / 2;
+      const stops = this.lineStops[i]!;
       const away = down ? l.page - page : page - l.page;
-      if (away < 0) return;
-      const under = (down ? middle >= bottom : middle <= top) && l.left <= right && left <= l.right;
-      const beside = down ? l.left >= right : l.right <= left;
-      const first = this.lineStops[i]![0]!;
-      const further = down ? first > from : first < from;
-      if (away === 0 && (!(under || beside) || !(further || copy(i)))) return;
-      const key: [number, number, number] = [away, away === 0 && !under ? 1 : 0, down ? middle : -middle];
-      const held = best?.key;
-      const differs = held ? key.findIndex((k, n) => k !== held[n]) : 0;
-      if (!held || (differs >= 0 && key[differs]! < held[differs]!)) best = { key, line: i };
+      if (stops.length === 0 || away < 0 || l.artifact || this.inTable(i, part)) return;
+      const first = stops[0]!;
+      const stop = this.stops[first]!;
+      const further = stop.file === own.file
+        ? (down ? stop.offset >= own.end : stop.offset < own.start)
+        : (down ? first > from : first < from);
+      if (away === 0 && !further && !copy(i)) return;
+      const middle = (l.top + l.bottom) / 2;
+      const under = away === 0 && (down ? middle >= bottom : middle <= top) && l.left <= right && left <= l.right;
+      if (away === 0 && !under && !further) return;
+      const at = under ? middle : down ? first : stops.at(-1)!;
+      const key: [number, number, number] = [away, under ? 0 : 1, down ? at : -at];
+      const n = key.findIndex((k, n) => k !== held[n]);
+      if (n >= 0 && key[n]! < held[n]!) [to, held] = [i, key];
     });
-    return (best as { line: number } | null)?.line ?? null;
+    return to;
   }
 
   /** The line entered at `line` from a line in the cells `around`: in a table it was not in, that of the row's cell under `x`. */

@@ -257,3 +257,93 @@ fn a_very_narrow_cell_is_left_too() {
         way(text, from, false);
     }
 }
+
+#[test]
+fn a_cell_of_text_written_elsewhere_is_left_as_any_other() {
+    let text =
+        "#let v = [Yes]\n\nIntro\n\n#grid(column-tracks: 2)[\n| #v | b |\n| a | #v |\n]\n\nEnd\n";
+    let map = map(text);
+    let yes = text.find("Yes").unwrap();
+    let first = map.at("main.fol", yes).unwrap();
+    let last = (first..map.len())
+        .rev()
+        .find(|&i| map.stop(i).unwrap().offset == yes)
+        .unwrap();
+    assert_ne!(first, last, "shown twice");
+    let word = |at: Option<usize>| {
+        let line = map.stop(at.unwrap()).unwrap().line;
+        let start = map.stops().iter().find(|s| s.line == line).unwrap();
+        &text[start.offset..][..2]
+    };
+    let x = |i| map.stop(i).unwrap().x;
+    assert_eq!(word(map.down(last, x(last))), "En");
+    assert_eq!(word(map.up(first, x(first))), "In");
+}
+
+#[test]
+fn copies_of_a_formula_on_one_line_each_have_stops() {
+    for v in ["$u$", "$i$", "$a/b$"] {
+        let text = format!("#let v = [{v}]\n\nSpeeds #v and #v\n");
+        let found = stops(&text);
+        let at = text.find('$').unwrap();
+        for offset in [at, at + v.len()] {
+            let xs: Vec<_> = found.iter().filter(|s| s.0 == offset).collect();
+            assert_eq!(xs.len(), 2, "{v}: {found:?}");
+        }
+        let last = found.iter().map(|s| s.2).fold(0.0, f64::max);
+        let end = found.iter().rfind(|s| s.0 == at + v.len()).unwrap();
+        assert_eq!(end.2, last, "{v}: the caret goes past the last");
+    }
+}
+
+#[test]
+fn text_beside_a_tall_formula_is_one_line_with_its_glyphs() {
+    let text = "Where $(a/b)/(c/d)$ holds *bold*\n";
+    let map = map(text);
+    let line = map.stop(0).unwrap().line;
+    assert!(map.stops().iter().all(|s| s.line == line));
+    let data = map.to_json();
+    let (path, bold) = (0, text.find("bold").unwrap());
+    let segments = data["segments"].as_array().unwrap();
+    let of_bold: Vec<_> = segments
+        .iter()
+        .filter(|s| s["file"] == path && s["start"].as_u64() >= Some(bold as u64))
+        .collect();
+    assert_eq!(of_bold.len(), 4);
+    assert!(of_bold.iter().all(|s| s["line"] == line));
+}
+
+#[test]
+fn a_formula_over_two_pages_has_one_stop_at_each_end() {
+    let formula = "$a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p + q + a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p + q$";
+    let mut over = 0;
+    for words in (40..90).step_by(3) {
+        let text = format!("{}{formula}\n\nEnd\n", "words ".repeat(words));
+        let map = map(&text);
+        let at = text.find('$').unwrap();
+        let pages: Vec<_> = [at, at + formula.len()]
+            .map(|offset| {
+                let of: Vec<_> = map.stops().iter().filter(|s| s.offset == offset).collect();
+                assert_eq!(of.len(), 1, "{words} words, {of:?}");
+                of[0].page
+            })
+            .to_vec();
+        over += usize::from(pages[0] != pages[1]);
+    }
+    assert!(over > 0, "some formula goes on over the page");
+}
+
+#[test]
+fn quoted_words_of_a_fraction_keep_their_lines() {
+    let text = "$\"distance\"/\"time\"$\n";
+    let map = map(text);
+    let mut at = 0;
+    let mut offsets = vec![map.stop(0).unwrap().offset];
+    while let Some(to) = map.right(at) {
+        at = to;
+        offsets.push(map.stop(at).unwrap().offset);
+        assert!(offsets.len() < 40, "goes round: {offsets:?}");
+    }
+    assert!(offsets.is_sorted(), "{offsets:?}");
+    assert_eq!(offsets.last(), Some(&(text.len() - 1)));
+}

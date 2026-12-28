@@ -6,7 +6,7 @@
 
 use folio_component::{Abs, Point, Rect};
 
-use super::{CaretMap, holds, within};
+use super::{CaretMap, TablePart, holds, within};
 
 /// How far apart edges of cells that meet may stand.
 const NEAR: f64 = 1.0;
@@ -36,10 +36,8 @@ impl CaretMap {
             passed.push(part);
         }
         let to = match passed.last() {
-            Some(&part) if self.copied(part) => self.beyond(line, part, down),
-            _ => self
-                .lines_from(line, down)
-                .find(|&l| !passed.iter().any(|&p| self.in_table(l, p))),
+            Some(&part) => self.beyond(line, part, down),
+            None => self.lines_from(line, down).next(),
         };
         self.enter(to?, &around, x, down)
     }
@@ -70,15 +68,7 @@ impl CaretMap {
     /// Whether parts `a` and `b` are of one table, the same copy of it.
     fn same_table(&self, a: usize, b: usize) -> bool {
         let (a, b) = (&self.tables[a], &self.tables[b]);
-        a.grid == b.grid && a.copy == b.copy
-    }
-
-    /// Whether the pages show other copies of the table of `part`.
-    fn copied(&self, part: usize) -> bool {
-        let own = &self.tables[part];
-        self.tables
-            .iter()
-            .any(|t| t.grid == own.grid && t.copy != own.copy)
+        (a.file, &a.bytes, a.copy) == (b.file, &b.bytes, b.copy)
     }
 
     /// Whether line `line` stands in `cell`, a box of page `page`.
@@ -181,48 +171,60 @@ impl CaretMap {
         None
     }
 
-    /// The line after the table of `part`, or before it, as the pages show
-    /// them: reading order goes through the copies of a table together.
-    /// That is the nearest further down its column of text, or else the
-    /// first of the text beside it or on a later page. On its own page only
-    /// what `line` comes before in reading order counts, and the copies, so
-    /// that the caret never goes round.
+    /// The line after the table of `part`, in which `line` stands, or
+    /// before it: the nearest further down its column of text, or else the
+    /// first in reading order on its page or a later one. On its own page
+    /// only text written after the table counts, and other copies of it, so
+    /// that the caret does not go round.
     fn beyond(&self, line: usize, part: usize, down: bool) -> Option<usize> {
         let own = &self.tables[part];
         let from = self.lines[line].stops.first();
         let copy = |i: usize| {
-            self.tables
-                .iter()
-                .any(|t| t.grid == own.grid && self.line_in(i, t.page, t.rect))
+            let same = |t: &&TablePart| (t.file, &t.bytes) == (own.file, &own.bytes);
+            let mut copies = self.tables.iter().filter(same);
+            copies.any(|t| self.line_in(i, t.page, t.rect))
         };
         let (left, right) = (own.rect.origin.x, own.rect.origin.x + own.rect.size.width);
         let mut best: Option<((usize, bool, Abs), usize)> = None;
         for (i, l) in self.lines.iter().enumerate() {
-            if l.stops.is_empty() || l.artifact || self.in_table(i, part) {
+            let (Some(&first), Some(&last)) = (l.stops.first(), l.stops.last()) else {
+                continue;
+            };
+            let away = if down {
+                l.page.checked_sub(own.page)
+            } else {
+                own.page.checked_sub(l.page)
+            };
+            let Some(away) = away else { continue };
+            if l.artifact || self.in_table(i, part) {
+                continue;
+            }
+            let stop = &self.stops[first];
+            let further = match (stop.file == own.file, down) {
+                (true, true) => stop.offset >= own.bytes.end,
+                (true, false) => stop.offset < own.bytes.start,
+                (false, true) => Some(&first) > from,
+                (false, false) => Some(&first) < from,
+            };
+            if away == 0 && !further && !copy(i) {
                 continue;
             }
             let middle = (l.top + l.bottom) / 2.0;
-            let (away, beside, y) = if down {
-                (l.page.checked_sub(own.page), l.left >= right, middle)
-            } else {
-                (own.page.checked_sub(l.page), l.right <= left, -middle)
-            };
-            let Some(away) = away else { continue };
             let on = if down {
                 middle >= bottom(own.rect)
             } else {
                 middle <= own.rect.origin.y
             };
-            let under = on && l.left <= right && left <= l.right;
-            let further = if down {
-                l.stops.first() > from
-            } else {
-                l.stops.first() < from
-            };
-            if away == 0 && (!(under || beside) || !(further || copy(i))) {
+            let under = away == 0 && on && l.left <= right && left <= l.right;
+            if away == 0 && !under && !further {
                 continue;
             }
-            let key = (away, away == 0 && !under, y);
+            let at = if under {
+                middle
+            } else {
+                Abs::pt(if down { first } else { last } as f64)
+            };
+            let key = (away, !under, if down { at } else { -at });
             if best.is_none_or(|(held, _)| key < held) {
                 best = Some((key, i));
             }

@@ -1023,6 +1023,29 @@ for (const [doc, moves] of [
   }
 }
 
+// Down a table that goes on in the next column of text keeps to its column,
+// past a cell across both too (#2027).
+{
+  const rows = Array.from({ length: 24 }, (_, i) => (i === 17 ? "| #cell(colspan: 2)[wide] |" : `| a${i}. | b${i}. |`));
+  const doc = `#element set() {\n  kind: block\n  body: blocks\n}\n\n#set(class: "two")[\n#grid(column-tracks: (1fr, 1fr))[\n${rows.join("\n")}\n]\n]\n`;
+  const project = new Project(
+    '[components]\nmulticol = {}\n\n[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\nstyles = ["main.fsty"]\n', null);
+  project.setSource("main.fsty", "page { page-size: A5; }\n.two { columns: 2; column-gap: 12pt; }\n");
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor()));
+  session.onError = (e) => failures.push(e);
+  await session.open(source);
+  await session.settled();
+  await session.select(source, doc.indexOf("b0."), doc.indexOf("b0."));
+  const xs = new Set([Math.round(session.view().caret.x)]);
+  for (let i = 1; i < 24; i++) {
+    await session.move("down");
+    xs.add(Math.round(session.view().caret.x));
+    if (i !== 17) assert.equal(session.focus.offset, doc.indexOf(`b${i}.`), `row ${i}`);
+  }
+  assert.ok(xs.size > 1, "the table goes on in the second column");
+}
+
 // While the pages cannot be laid out, a row's outer pipes stay too.
 {
   const doc = "#grid(column-tracks: 2)[\n  | a | b |\n]\n";

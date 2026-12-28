@@ -37,8 +37,10 @@ export interface TablePart {
   page: number;
   /** Its box, `[left, top, right, bottom]`. */
   box: [number, number, number, number];
-  /** The table's grid, one for all the copies that a loop or a name makes of it. */
-  grid: string;
+  /** Where the table's grid is written, an index into the map's paths and bytes: one place for all the copies that a loop or a name makes of it. */
+  file: number;
+  start: number;
+  end: number;
   /** Which of those copies it is of. */
   copy: string;
 }
@@ -189,9 +191,9 @@ export class CaretMap {
     });
     // The parts of tables, and where each of either map's went.
     const tables: TablePart[] = [];
-    const moved = (from: readonly TablePart[], keep: (page: number) => boolean) =>
-      from.map((t) => (keep(t.page) ? tables.push(t) - 1 : -1));
-    const [oldTable, newTable] = [moved(this.tables, (page) => !taken.has(page)), moved(fresh.tables ?? [], (page) => taken.has(page))];
+    const oldTable = this.tables.map((t) => (taken.has(t.page) ? -1 : tables.push(t) - 1));
+    const newTable = (fresh.tables ?? [])
+      .map((t) => (taken.has(t.page) ? tables.push({ ...t, file: files[t.file]! }) - 1 : -1));
     const tabled = <T extends { table?: number }>(of: T, to: number[]): T =>
       (of.table === undefined ? of : { ...of, table: to[of.table]! });
     // Lines, stops and segments are in page order: each run of the new
@@ -468,20 +470,25 @@ export class CaretMap {
    * the last row what follows the table (`Rows`).
    */
   down(index: number, x: number): number | null {
-    return this.vertical(index, x, true);
+    return this.vertical(index, x, true)?.stop ?? null;
   }
 
   /** The stop on the line before stop `index`'s, nearest `x` across it. */
   up(index: number, x: number): number | null {
-    return this.vertical(index, x, false);
+    return this.vertical(index, x, false)?.stop ?? null;
   }
 
-  private vertical(index: number, x: number, down: boolean): number | null {
+  /**
+   * The stop that `down` or `up` goes to, and the place across that `x` is
+   * there: a table that goes on in another column of text takes it along.
+   */
+  vertical(index: number, x: number, down: boolean): { stop: number; x: number } | null {
     const stop = this.stops[index];
     if (!stop) return null;
     this.rows ??= new Rows(this.lines, this.stops, this.lineStops, this.cells, this.tables);
     const to = this.rows.vertical(stop.line, x, down);
-    return to && this.nearest(...to);
+    const at = to && this.nearest(...to);
+    return at === null ? null : { stop: at, x: to![1] };
   }
 
   /**
@@ -896,7 +903,11 @@ export function moveCaret<T extends Pick<CaretMap, "paths" | "lines" | "stops" |
     paths: map.paths.slice(),
     lines: map.lines.slice(),
     cells: (map.cells ?? []).slice(),
-    tables: (map.tables ?? []).slice(),
+    tables: (map.tables ?? []).map((t) => ({
+      ...t,
+      start: move(map.paths[t.file]!, t.start, "before"),
+      end: at(t.file, t.end),
+    })),
     spaces: (map.spaces ?? []).slice(),
     places: (map.places ?? []).map((c) => ({
       ...c,
