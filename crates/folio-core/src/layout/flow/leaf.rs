@@ -111,6 +111,9 @@ pub(in crate::layout) struct Item {
     /// another number of blank leaves for it, and a page that starts in
     /// that flow finds its place by it ([`Flow::leaf_in`](super::Flow::leaf_in), #854).
     pub blank: Option<usize>,
+    /// How much of such a leaf's height is the padding and borders of blocks
+    /// of the content that start with it, which are none of its lines.
+    pub blank_top: Abs,
     /// Where it lies over the lines of the innermost block around it whose
     /// content does (`display: overlay`, SPEC §6.3).
     pub over: Option<Over>,
@@ -142,12 +145,14 @@ impl Item {
             beside,
             clears,
             blank,
+            blank_top,
             over,
             closed,
             fewest,
         } = self;
         *clears == other.clears
             && *blank == other.blank
+            && *blank_top == other.blank_top
             && *over == other.over
             && *closed == other.closed
             && *leaf == other.leaf

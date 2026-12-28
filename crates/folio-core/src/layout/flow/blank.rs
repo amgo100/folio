@@ -24,6 +24,8 @@ use crate::layout::math::InRow;
 pub(in crate::layout) struct Blank {
     /// Its height.
     height: Abs,
+    /// How much of that is padding and borders ([`Item::blank_top`]).
+    pub(super) top: Abs,
     /// The height before it, dropped at a page break; zero for the first.
     pub(super) gap: Abs,
     /// The padding and borders before it of the blocks of the content that
@@ -162,6 +164,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     // A paragraph with no lines keeps what lies before it.
                     out.push(Blank {
                         height: top,
+                        top,
                         gap,
                         solid,
                         penalty,
@@ -197,6 +200,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     if l == 0 {
                         out.push(Blank {
                             height: height + top,
+                            top,
                             gap,
                             solid,
                             penalty,
@@ -218,6 +222,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         let between = item.between(paragraph, l);
                         out.push(Blank {
                             height,
+                            top: Abs::zero(),
                             gap: between.gap(),
                             solid: Abs::zero(),
                             penalty: between.penalty,
@@ -246,6 +251,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                 let (gap, solid, penalty) = if top != Abs::zero() {
                     out.push(Blank {
                         height: top,
+                        top,
                         gap,
                         solid,
                         penalty,
@@ -269,6 +275,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                 };
                 out.push(Blank {
                     height: band.height,
+                    top: Abs::zero(),
                     gap,
                     solid,
                     penalty,
@@ -292,6 +299,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                 blank_notes(leaf, &mut notes);
                 out.push(Blank {
                     height: leaf_height(leaf) + top,
+                    top,
                     gap,
                     solid,
                     penalty,
@@ -323,6 +331,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
     if out.is_empty() {
         out.push(Blank {
             height: Abs::zero(),
+            top: Abs::zero(),
             gap: Abs::zero(),
             solid: Abs::zero(),
             penalty: 0.0,
@@ -506,6 +515,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
                 beside: EcoVec::new(),
                 clears: false,
                 blank: None,
+                blank_top: blank.top,
                 over: None,
                 closed: blank.closed,
                 fewest: blank.fewest.clone(),
@@ -563,6 +573,7 @@ pub(super) fn slices(height: Abs, above: Abs, spacing: Abs, body: Abs) -> Blanks
             };
             Blank {
                 height: (slice - covered).max(Abs::zero()),
+                top: Abs::zero(),
                 gap: Abs::zero(),
                 solid: Abs::zero(),
                 penalty,

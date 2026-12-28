@@ -47,7 +47,7 @@ impl Fewest {
     /// Adds what the block asks of the breaks between and inside `items`,
     /// all its leaves.
     pub(super) fn keep(self, items: &mut [Item]) {
-        let counts: Vec<usize> = items.iter().map(|i| self.of_leaf(&i.leaf)).collect();
+        let counts: Vec<usize> = items.iter().map(|i| self.of_item(i)).collect();
         let total: usize = counts.iter().sum();
         let mut above = 0;
         for (i, (item, count)) in items.iter_mut().zip(counts).enumerate() {
@@ -107,14 +107,16 @@ impl Fewest {
     }
 
     /// How many lines a leaf counts as.
-    fn of_leaf(&self, leaf: &Leaf) -> usize {
-        match leaf {
+    fn of_item(&self, item: &Item) -> usize {
+        match &item.leaf {
             Leaf::Paragraph(paragraph) => {
                 let lines = paragraph.layout.lines.iter();
                 lines.map(|line| self.of_line(line)).sum()
             }
             Leaf::Empty => 0,
-            Leaf::Box(_) | Leaf::Band(_) | Leaf::Container(_) => self.lines(leaf_height(leaf)),
+            leaf @ (Leaf::Box(_) | Leaf::Band(_) | Leaf::Container(_)) => {
+                self.lines(leaf_height(leaf) - item.blank_top)
+            }
         }
     }
 

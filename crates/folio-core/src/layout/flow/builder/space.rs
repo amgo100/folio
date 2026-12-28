@@ -242,6 +242,7 @@ impl Builder<'_> {
             self.leaf(leaf, Origin::Empty);
             let item = self.items.last_mut().expect("a leaf was added");
             item.blank = Some(blank.item);
+            item.blank_top = blank.top;
             item.closed = blank.closed;
             item.fewest = blank.fewest.clone();
             // The leaf asks for the master its content's leaf asks for: the

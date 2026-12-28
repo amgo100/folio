@@ -214,6 +214,39 @@ fn hidden_content_breaks_as_it_would_shown() {
 }
 
 #[test]
+fn hidden_blocks_count_the_lines_they_hold_not_their_padding() {
+    let page = capacity();
+    // Where the page ends below the padded line, it holds two lines of the
+    // box, however tall the padding is.
+    let text = |left: usize| {
+        let (before, inside) = (lines("Before", page - left), lines("Inside", 12));
+        format!("{before}#box[\n#inner[\nOne.\n\n#pad[\nTwo.\n]\n\n{inside}]\n]\n\nAfter.\n")
+    };
+    let style = format!(
+        "{THREE}pad {{ padding: 30pt 0pt; }}\ninner {{ space-before: 0pt; space-after: 0pt; }}\n"
+    );
+    let hidden = format!("{style}inner {{ display: hidden; }}\n");
+    let elements = "#element pad()\n\n";
+    for left in 3..=9 {
+        let text = format!("{elements}{}", text(left));
+        let (shown, hidden) = (foot(&style, &text, 1), foot(&hidden, &text, 1));
+        assert!(
+            (shown - hidden).abs() < 0.01,
+            "{left}: {shown} against {hidden}"
+        );
+    }
+}
+
+#[test]
+fn a_hidden_block_kept_whole_asks_nothing_of_its_lines() {
+    let page = capacity();
+    let text = format!("#box[\n{}]\n\nAfter.\n", lines("Inside", page + 1));
+    let kept = format!("{THREE}box {{ keep-together: true; }}\n");
+    let hidden = format!("{kept}box {{ display: hidden; }}\n");
+    assert!((foot(&kept, &text, 1) - foot(&hidden, &text, 1)).abs() < 0.01);
+}
+
+#[test]
 fn a_column_ends_by_the_same_rule() {
     let page = capacity();
     let set = "outer { columns: 2; column-fill: auto; }\n";

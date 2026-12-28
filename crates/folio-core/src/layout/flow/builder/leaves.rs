@@ -317,6 +317,7 @@ impl Builder<'_> {
             beside,
             clears,
             blank: None,
+            blank_top: Abs::zero(),
             over: at,
             closed: false,
             fewest: EcoVec::new(),

@@ -194,6 +194,10 @@ impl Builder<'_> {
                 root.overlay = false;
             }
             Bare::Keeps => {
+                // A block kept whole asks nothing of its lines.
+                if root.keep_together || !root.breakable {
+                    root.break_min_lines = 0;
+                }
                 root.keep_together = false;
                 root.keep_on_spread = false;
                 root.break_cost = Scalar::new(0.0);
