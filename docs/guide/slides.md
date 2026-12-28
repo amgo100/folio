@@ -98,6 +98,7 @@ PowerPoint leave it out. It is one of two things:
 - Every other block is *handout notes*, which only a handout shows (see
   [The handout](#the-handout)). Those after a slide are its notes; those
   after a section's heading, before its first slide, are the section's.
+  If no variant of the project shows them, a warning says so.
 
 ```fol
 = Turning forces
@@ -761,9 +762,13 @@ slider redraws, with two samples:
 ```
 
 - The function takes the inputs by name and returns what to show.
-- `reserve` is the box the region keeps, as a width and a height. Folio
+- `reserve` is the box the region keeps, as a width and a height: what
+  follows stands below that height, whatever the inputs show. Folio
   draws the region at the inputs' defaults and extremes, and a drawing
-  taller than the box is an error at the region.
+  taller than the box is an error at the region. The width is not used
+  yet: a region is as wide as the text around it. An
+  easy-to-edit PowerPoint file does not keep the height: text that follows
+  a region stands right below what it shows.
 - `samples` are values to show on paper as well as the defaults.
 
 On paper, `live-static` says how the region is shown:
@@ -870,9 +875,6 @@ once everything on the slide has ended.
   ([above](#masters-layouts-and-roles)).
 - **The master's `footer` is not on the PDF slides.** It is in
   PowerPoint, and the PDF warns that it is not shown.
-- **A live region's `reserve` is checked, not kept.** The PDF sets what
-  follows a `#live` right below what it shows, and not below the height
-  that `reserve` gives it. Timers and controls do keep theirs.
 - **Word is for handouts.** A deck written to Word is its slides' text and
   pictures, one after another; write a handout to Word instead.
 - **Hiding the document's title** (`doc > title { display: none; }`)

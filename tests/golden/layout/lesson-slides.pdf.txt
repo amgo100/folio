@@ -770,10 +770,10 @@ page 13 960.00 × 540.00, 5 line(s)
                 text (271.76, 27.22) SourceSerif4-Regular 20.00 w 320.48 34 glyph(s) "Measured ranges against the model."
 page 14 960.00 × 540.00, 6 line(s)
   box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 30.00..401.70
-    box (0.00, 0.00) 864.00 × 408.40 main.fol:1:2 baselines 30.00..401.70
-      box (0.00, 0.00) 864.00 × 408.40 main.fol:224:1 baselines 30.00..401.70
-        box (0.00, 0.00) 864.00 × 408.40 main.fol:241:2 baselines 30.00..401.70
-          box (0.00, 0.00) 864.00 × 408.40 main.fol:242:3 baselines 30.00..401.70
+    box (0.00, 0.00) 864.00 × 431.89 main.fol:1:2 baselines 30.00..401.70
+      box (0.00, 0.00) 864.00 × 431.89 main.fol:224:1 baselines 30.00..401.70
+        box (0.00, 0.00) 864.00 × 431.89 main.fol:241:2 baselines 30.00..401.70
+          box (0.00, 0.00) 864.00 × 431.89 main.fol:242:3 baselines 30.00..401.70
             box (0.00, 0.00) 864.00 × 46.28 main.fol:242:3 baselines 30.00..30.00 keep penalty 10000
               text (0.00, 30.00) SourceSans3-Bold 30.00 w 424.86 31 glyph(s) fill #1f5fa8ff "Explore: launch angle and speed"
             box (0.00, 61.28) 864.00 × 83.42 main.fol:244:4 baselines 22.50..70.22
@@ -790,8 +790,8 @@ page 14 960.00 × 540.00, 6 line(s)
                 text (43.49, 16.58) NewCMMath-Regular 20.00 w 7.88 1 glyph(s) "s"
                 text (51.37, 9.32) NewCMMath-Regular 14.00 w 10.89 1 glyph(s) "−"
                 text (62.26, 9.32) NewCMMath-Regular 14.00 w 7.00 1 glyph(s) "1"
-            box (0.00, 205.12) 864.00 × 203.28 main.fol:248:4 baselines 151.06..196.58
-              box (0.00, 0.00) 864.00 × 203.28 main.fol:248:4 baselines 151.06..196.58
+            box (0.00, 205.12) 864.00 × 226.77 main.fol:248:4 baselines 151.06..196.58
+              box (0.00, 0.00) 864.00 × 209.78 main.fol:248:4 baselines 151.06..196.58
                 box (0.00, 0.00) 864.00 × 159.36 main.fol:249:6 baselines 151.06..151.06
                   box (0.00, 6.50) 205.46 × 144.56 main.fol:249:6
                     shape (0.00, 144.56) M(12.50, -15.84) L(12.50, -122.81) stroke #b0b0b0ff 0.30 Butt Miter main.fol:249:6
@@ -841,7 +841,7 @@ page 14 960.00 × 540.00, 6 line(s)
                       text (4.66, 9.32) SourceSerif4-Regular 9.00 w 7.16 3 glyph(s) " / "
                       box (11.83, 5.35) 7.57 × 3.98 main.fol:249:6
                         text (0.00, 3.98) NewCMMath-Regular 9.00 w 7.57 1 glyph(s) "m"
-                box (0.00, 169.36) 864.00 × 33.92 main.fol:253:5 baselines 27.22..27.22
+                box (0.00, 169.36) 864.00 × 40.42 main.fol:253:5 baselines 27.22..27.22
                   text (0.00, 27.22) SourceSerif4-Regular 20.00 w 66.24 7 glyph(s) "Range: "
                   box (66.24, 13.56) 42.33 × 14.10 main.fol:253:12
                     text (0.00, 13.66) NewCMMath-Regular 20.00 w 15.66 1 glyph(s) "𝑅"

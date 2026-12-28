@@ -298,6 +298,23 @@ fn a_wrong_stylesheet_is_an_error_where_it_is_listed() {
     );
 }
 
+#[test]
+fn a_stylesheet_cannot_import_a_packages_file() {
+    for path in ["@school/theme/styles/access.fsty", "@other/x.fsty"] {
+        let sheet = format!("\n@import \"{path}\";\n");
+        let w = world("\"main.fsty\"", "", &[("main.fsty", &sheet)]);
+        let found = problems(&w, "plain");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].starts_with(&format!(
+                "main.fsty:2:9: `{path}` is a file of a package, which a stylesheet cannot import"
+            )),
+            "{found:?}"
+        );
+        assert!(found[0].contains("in the `styles`"), "{found:?}");
+    }
+}
+
 const SLIDES: &str = "#slide[\n  = One\n\n  Text\n]\n";
 
 /// The deck's master, the width of its slides and its background, and the

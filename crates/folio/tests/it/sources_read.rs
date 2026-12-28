@@ -1,7 +1,9 @@
 //! The sources a build reads, found without styling or laying it out
 //! (`folio::sources_read`, #731), for `folio fmt`: the same `.fol` and
 //! `.fsty` files that checking the build reads, but for the overrides
-//! sheet, which the cascade reads.
+//! sheet, which the cascade reads, and for the sources of other builds,
+//! which a check of slides reads to see whether one of them shows the text
+//! outside the slides.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -46,8 +48,13 @@ fn every_corpus_build_reads_the_sources_its_check_reads() {
             .overrides_sheet
             .as_ref()
             .map(|sheet| sheet.v.as_str().to_owned());
-        for build in world.versioned_builds() {
-            let (files, diagnostics) = folio::sources_read(&world, &build).unwrap();
+        let builds = world.versioned_builds();
+        let read: Vec<_> = (builds.iter())
+            .map(|build| folio::sources_read(&world, build).unwrap())
+            .collect();
+        let any: BTreeSet<String> = read.iter().flat_map(|(f, _)| sources(f)).collect();
+        for (build, (files, diagnostics)) in builds.iter().zip(&read) {
+            let own = sources(files);
             let checked = folio::check_versioned(
                 &world,
                 build.target,
@@ -59,9 +66,15 @@ fn every_corpus_build_reads_the_sources_its_check_reads() {
             if let Some(sheet) = &overrides {
                 expected.remove(sheet);
             }
-            assert_eq!(sources(&files), expected, "{} {build:?}", dir.display());
+            // What the check reads beyond them are other builds' sources, and
+            // only for a build with slides.
+            let slides = folio::slides(&world, build.target, build.variant.as_ref());
+            if slides.unwrap().is_some() {
+                expected.retain(|file| own.contains(file) || !any.contains(file));
+            }
+            assert_eq!(own, expected, "{} {build:?}", dir.display());
             // Its diagnostics are among the check's.
-            for diagnostic in &diagnostics {
+            for diagnostic in diagnostics {
                 assert!(
                     checked.diagnostics.contains(diagnostic),
                     "{} {build:?}: {diagnostic:?}",

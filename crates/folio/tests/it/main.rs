@@ -134,6 +134,7 @@ mod nested_header_grid;
 mod nesting;
 mod node_display;
 mod numbering_groups;
+mod off_slides;
 mod office_align;
 mod office_dynamic;
 mod office_fonts;
