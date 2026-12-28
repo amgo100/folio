@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { launch, missing } from "./harness.mjs";
+import { bytes, launch, missing } from "./harness.mjs";
 
 const skip = missing() ?? false;
 if (skip) console.log(`# skipped: ${skip}`);
@@ -205,6 +205,72 @@ test("cut, copy and paste work on the page from the keyboard", { skip }, async (
     await settle();
   }
   await until("undo takes the formula away", shows(start));
+});
+
+test("bold text and formulas are copied, cut and pasted as they are (#2027)", { skip }, async () => {
+  const { app, window, until, caretBefore, state } = studio;
+  const start = (await state()).text;
+  const settle = () => window.evaluate(() => window.folioStudio.session.settled());
+  const plain = () => app.evaluate(({ clipboard }) => clipboard.readText());
+  // A formula beside the bold word.
+  const added = "$a + b$ ";
+  await window.evaluate(async ([at, text]) => {
+    await window.folioStudio.session.edit("main.fol", "Add", [{ op: "editSource", range: { start: at, end: at }, text }]);
+  }, [bytes(start.slice(0, start.indexOf(MARK))), added]);
+  await settle();
+  const doc = start.replace(MARK, `${added}${MARK}`);
+  await until("the formula is there", shows(doc));
+  const select = async (from, to) => {
+    await window.evaluate(async ([a, b]) => {
+      await window.folioStudio.session.select("main.fol", a, b);
+      await window.folioStudio.session.settled();
+    }, [bytes(doc.slice(0, doc.indexOf(from))), bytes(doc.slice(0, doc.indexOf(to) + to.length))]);
+    await window.locator("#editor").focus();
+  };
+  const whole = `${added}${MARK}`;
+  await select(added, MARK);
+  await window.keyboard.press("ControlOrMeta+KeyC");
+  // At once, before the core has given the markup.
+  await window.keyboard.press("ArrowRight");
+  await window.keyboard.press("ControlOrMeta+KeyV");
+  await until("the copy is pasted with its look", (s) => s.text.includes(`${MARK}${whole}`) && s.laidOut);
+  // Other programs have the text.
+  assert.match(await plain(), /a \+ b Answer all$/u);
+  await window.keyboard.press("ControlOrMeta+KeyV");
+  await until("and again", (s) => s.text.includes(`${MARK}${whole}${whole}`) && s.laidOut);
+  for (let i = 0; i < 2; i++) {
+    await window.keyboard.press("ControlOrMeta+KeyZ");
+    await settle();
+  }
+  await until("undo takes both back", shows(doc));
+  // A formula is cut, by the keyboard and by the menu's command.
+  for (const cut of [
+    () => window.keyboard.press("ControlOrMeta+KeyX"),
+    () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.cut()),
+  ]) {
+    await select("$a + b$", "$a + b$");
+    await cut();
+    await until("the formula is cut", shows(doc.replace("$a + b$", "")));
+    await window.keyboard.press("ControlOrMeta+KeyV");
+    await until("and pasted back", shows(doc));
+    for (let i = 0; i < 2; i++) {
+      await window.keyboard.press("ControlOrMeta+KeyZ");
+      await settle();
+    }
+  }
+  // What another program copies since is what is pasted, though its text is the same.
+  await select(MARK, MARK);
+  await window.keyboard.press("ControlOrMeta+KeyC");
+  await settle();
+  await app.evaluate(({ clipboard }) => clipboard.writeText("Answer all"));
+  await window.keyboard.press("ArrowRight");
+  await window.keyboard.press("ControlOrMeta+KeyV");
+  await until("plain text stays plain", (s) => /Answer (?:\*allAnswer all\*|\*all\*Answer all)/u.test(s.text) && s.laidOut);
+  for (let i = 0; i < 2; i++) {
+    await window.keyboard.press("ControlOrMeta+KeyZ");
+    await settle();
+  }
+  await until("undo takes it all back", shows(start));
 });
 
 test("the semantic toolbar makes the caret's paragraph a heading, as one undo step", { skip }, async () => {

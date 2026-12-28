@@ -25,6 +25,7 @@ Click in the text and type. The rest works on the place you clicked:
 | --- | --- |
 | Select a word, or several | Double-click it, and drag on for more |
 | Make text strong or emphasised | *Ctrl+B*, *Ctrl+I* |
+| Copy, cut or paste | *Ctrl+C*, *Ctrl+X*, *Ctrl+V* |
 | Turn a paragraph into a heading or a list | *Format* menu |
 | Insert a question, part, figure or other element | The toolbar at the caret, *Insert…* |
 | Insert an image, a table or a reference | *Insert* menu |
@@ -35,6 +36,11 @@ Click in the text and type. The rest works on the place you clicked:
 | Change how things look | The *Style* tab on the right |
 | Change the language, the variants or the outputs | *File > Project Settings…* |
 | Undo | *Ctrl+Z* |
+
+Text copied on the pages keeps its bold, italic, links, formulas and
+references when you paste it in Studio; headings and lists are pasted as
+paragraphs of text. Other programs get the plain text, and what you copy in
+them is pasted as plain text.
 
 What was computed, such as a question's number or the paper's total,
 cannot be typed over. *Source* at the foot of the window shows the file

@@ -13,10 +13,10 @@
 
 import { decode, type DisplayList } from "@folio/viewer";
 import { type Area, type CaretBox, type CaretData, CaretMap, type CaretRequest, type CellPlace, moveCaret } from "./caret.ts";
-import type { BlockKind, BufferState, EditEvent, EditorCore, EmphasisStyle, Op, StyleChange } from "./core.ts";
+import type { BlockKind, BufferState, CopiedMarkup, EditEvent, EditorCore, EmphasisStyle, Op, StyleChange } from "./core.ts";
 import type { Replacement } from "./text.ts";
 import {
-  applyReplacements, byteAt, byteLength, closers, difference, endOfEdit, graphemeAfter, graphemeBefore, insertedAt, mapOffset, replacedEnd, sliceBytes,
+  applyReplacements, byteAt, byteLength, closers, difference, endOfEdit, graphemeAfter, graphemeBefore, insertedAt, mapOffset, markupEnd, replacedEnd, sliceBytes,
   unmapOffset, utf16At,
 } from "./text.ts";
 
@@ -34,6 +34,9 @@ function blankBefore(text: string, offset: number): number | null {
 
 /** A place in a source: a file's project path and a byte offset in its text. */
 export interface Position { path: string; offset: number }
+
+/** A copied selection: as plain text, and as markup where it holds more than text. */
+export interface Copied { text: string; markup: CopiedMarkup | null }
 
 /** Where the caret moves to. */
 export type Motion =
@@ -1514,8 +1517,8 @@ export class EditorSession {
    * go. Where it keeps the selection, both its ends stay, and `Refused` is
    * thrown, or the core's refusal of the text.
    */
-  private async replaceSelection(text: string, group: number, label: string, verb: "delete" | "cut" | "replace" | "paste"):
-    Promise<boolean> {
+  private async replaceSelection(text: string, group: number, label: string, verb: "delete" | "cut" | "replace" | "paste",
+    objects = verb !== "cut"): Promise<boolean> {
     if (!this.range()) return false;
     await this.fresh();
     const range = this.range();
@@ -1525,7 +1528,7 @@ export class EditorSession {
     const bytes = { start, end };
     // While the pages cannot be laid out, they do not tell what they show.
     const shown = this.stale ? {} : { shown: this.map.shownIn(path, start, end) };
-    const ops: Op[] = [{ op: "replaceSelection", range: bytes, text, objects: verb !== "cut", ...shown }];
+    const ops: Op[] = [{ op: "replaceSelection", range: bytes, text, objects, ...shown }];
     // Then whatever lies on one line of source may go, so that the text
     // that broke the build can be taken out.
     if (this.stale && this.deletable(path, start, end)) ops.push({ op: "replaceText", range: bytes, text });
@@ -2155,42 +2158,99 @@ export class EditorSession {
   }
 
   /**
-   * The selection's source text once the calls before are made; with
-   * `cut`, deleted too, as one undo step.
+   * The selection as the pages show it once the calls before are made; with
+   * `cut`, deleted too, as one undo step, unless it holds more than text.
    */
   async copy(cut = false): Promise<string> {
-    const text = await this.run(async () => {
-      await this.fresh();
-      const selected = this.shownText();
-      if (cut && selected !== "") {
-        await this.endComposition();
-        this.typing = null;
-        const gone = await this.taken(() => this.replaceSelection("", this.nextGroup(), LABELS.cut, "cut"));
-        if (gone !== true) this.refuse(gone || "cut");
-      }
-      return selected;
+    let text = "";
+    await this.take(cut, (copied) => {
+      ({ text } = copied);
+      return false;
     });
-    return text ?? "";
+    return text;
   }
 
   /**
-   * Deletes the selection as a cut, if its source text is still `text`:
-   * for a cut whose text was put on the clipboard first.
+   * Gives `write` the selection once the calls before are made, to put it on
+   * the clipboard, and with `cut` deletes it then, as one undo step.
+   * Formulas, references and calls it holds are cut only where `write`
+   * answers that it kept its markup too; where it fails, nothing is cut.
    */
-  cutIf(text: string): Promise<boolean> {
-    return this.told("cut", () => this.taken(async () => {
+  take(cut: boolean, write: (copied: Copied) => boolean | Promise<boolean>): Promise<void> {
+    return this.run(async () => {
       await this.fresh();
-      if (text === "" || this.shownText() !== text) return false;
+      const text = this.shownText();
+      if (text === "") return;
+      const kept = await write({ text, markup: await this.selectedMarkup() });
+      if (!cut) return;
       await this.endComposition();
       this.typing = null;
-      return await this.replaceSelection("", this.nextGroup(), LABELS.cut, "cut");
+      const gone = await this.taken(() => this.replaceSelection("", this.nextGroup(), LABELS.cut, "cut", kept));
+      if (gone !== true) this.refuse(gone || "cut");
+    }).then(() => undefined);
+  }
+
+  /** The selection's markup, or null for plain text, and where the pages do not tell what they show. */
+  private async selectedMarkup(): Promise<CopiedMarkup | null> {
+    const range = this.range();
+    if (!range || this.stale || !this.core.copyMarkup) return null;
+    const { path, start, end } = range;
+    try {
+      return await this.core.copyMarkup(path, { start, end }, this.map.shownIn(path, start, end));
+    } catch (error) {
+      // The plain text is copied all the same.
+      this.report(error);
+      return null;
+    }
+  }
+
+  /**
+   * Pastes at the caret, or over the selection, as one undo step: `markup`,
+   * a selection copied on the pages, or the function that answers it once
+   * the calls before are made, so that its formatting is kept; the plain
+   * `text` without it, and where the core cannot put it there.
+   */
+  paste(text: string, markup: CopiedMarkup | null | (() => CopiedMarkup | null) = null): Promise<boolean> {
+    this.typing = null;
+    return this.told("paste", () => this.taken(async () => {
+      const copied = typeof markup === "function" ? markup() : markup;
+      if (copied) {
+        if (await this.putMarkup(copied)) return true;
+        const { focus, anchor } = this;
+        if (await this.toDrawn() && await this.putMarkup(copied)) return true;
+        // The text goes where the caret was.
+        this.focus = focus;
+        this.anchor = anchor;
+      }
+      return await this.typeText(text, LABELS.paste);
     }));
   }
 
-  /** Pastes plain text at the caret, as one undo step. */
-  paste(text: string): Promise<boolean> {
-    this.typing = null;
-    return this.insertText(text, LABELS.paste);
+  /** Puts copied markup in place of the selection or at the caret, which ends after it; whether the core took it. */
+  private async putMarkup({ lines, names }: CopiedMarkup): Promise<boolean> {
+    if (!this.focus) return false;
+    await this.endComposition();
+    await this.fresh();
+    const { path, offset } = this.focus;
+    const { start, end } = this.range() ?? { start: offset, end: offset };
+    const shown = this.stale || start === end ? {} : { shown: this.map.shownIn(path, start, end) };
+    const before = this.texts.get(path) ?? "";
+    let event: EditEvent;
+    try {
+      event = await this.core.transact(path, LABELS.paste,
+        [{ op: "insertMarkup", range: { start, end }, lines, names, ...shown }], this.nextGroup());
+    } catch {
+      // Pasted as plain text, which says why where that cannot go either.
+      return false;
+    }
+    this.apply(event);
+    const at = markupEnd(before, event.changes);
+    if (at !== null) {
+      this.focus = { path, offset: at };
+      this.anchor = { ...this.focus };
+      this.emit({ kind: "selection" });
+    }
+    return true;
   }
 
   // IME composition (SPEC §12.4): the provisional text is a transaction

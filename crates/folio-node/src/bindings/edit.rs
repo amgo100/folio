@@ -92,6 +92,29 @@ impl JsEditor {
         json(&event)
     }
 
+    /// The markup of the bytes `start`..`end` of a buffer, of which the
+    /// pages show the ranges `shown` (`{start, end}` each): `{lines, names}`
+    /// for the operation `insertMarkup`, or null where it is plain text.
+    #[napi]
+    pub fn copy_markup(
+        &self,
+        project: &JsProject,
+        path: String,
+        start: u32,
+        end: u32,
+        shown: serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        let shown: Vec<std::ops::Range<usize>> =
+            serde_json::from_value(shown).map_err(|e| Error::from_reason(e.to_string()))?;
+        let range = start as usize..end as usize;
+        json(
+            &self
+                .editing
+                .copy_markup(&project.host, &path, range, &shown)
+                .map_err(js)?,
+        )
+    }
+
     /// Undoes the last step of a buffer; answers the editing event.
     #[napi]
     pub fn undo(&mut self, project: &mut JsProject, path: String) -> Result<serde_json::Value> {

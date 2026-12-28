@@ -115,6 +115,7 @@ function bufferCalls(core: StudioCore, window: number, laid: LaidPages) {
     open: (path: string) => core.openBuffer(path),
     transact: (path: string, label: string, ops: unknown[], group: number | null) =>
       core.transact(window, path, label, correction(core, path, ops), group, laid.typing),
+    copyMarkup: (path: string, range: { start: number; end: number }, shown: unknown[]) => core.copyMarkup(path, range, shown),
     undo: (path: string) => core.undo(window, path),
     redo: (path: string) => core.redo(window, path),
   };

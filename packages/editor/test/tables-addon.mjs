@@ -668,13 +668,12 @@ assert.equal(session.text(source), original);
   assert.equal(await session.deleteBackward(), false);
   assert.equal(await session.insertText("x"), false);
   await session.copy(true);
-  assert.equal(await session.cutIf("a*b"), false);
   await session.compositionStart();
   await session.compositionUpdate("n");
   await session.compositionCommit("n");
   assert.equal(session.text(source), doc);
   assert.deepEqual([session.anchor.offset, session.focus.offset], [5, 8]);
-  assert.equal(refused.length, 7);
+  assert.equal(refused.length, 6);
 }
 
 // Selections that reach into, across and over bold, italic and linked text
@@ -790,6 +789,93 @@ assert.equal(session.text(source), original);
     assert.deepEqual([session.anchor.offset, session.focus.offset], at);
     assert.deepEqual(refused.splice(0), ["delete", "delete", "cut", "replace", "paste"].map((v) => REFUSALS[`${v}${why}`]), `${from}..${to}`);
   }
+}
+
+// Copies keep the markup of what the pages show: bold text, formulas and
+// references are pasted as they were, and cut (D-2027-1).
+{
+  const doc = "#let speed = 3\n\nThe *bold* word, _sloped_ and $x + 1$ or @eq. /* unseen */ End.\n\n- An *item*\n- and $y^2$\n\n"
+    + "$ a = b $ <eq>\n\nHere. Plain words.\n\n#grid(column-tracks: 2)[\n  | cell | c |\n]\n\nIts $speed$ #footnote[A *note*.] done.\n";
+  const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\n', null);
+  project.setSource(source, doc);
+  project.setSource("other.fol", "Other text.\n");
+  const session = new EditorSession(addonCore(project, new Editor()));
+  session.onError = (e) => failures.push(e);
+  const refused = [];
+  session.onRefused = (message) => refused.push(message);
+  await session.open(source);
+  await session.settled();
+  const select = (from, to = from) => session.select(source, doc.indexOf(from), doc.indexOf(to, doc.indexOf(from)) + to.length);
+  const after = (text) => session.select(source, doc.indexOf(text) + text.length, doc.indexOf(text) + text.length);
+  const copy = async () => {
+    let copied = null;
+    await session.take(false, (c) => {
+      copied = c;
+      return true;
+    });
+    return copied;
+  };
+  for (const [from, to, at, text, made] of [
+    ["The", "bold", "Here.", "The bold", "Here.The *bold* Plain"],
+    ["old", "wo", "Here. ", "old wo", "Here. *old* woPlain"],
+    ["_sloped_", "@eq", "Here. ", null, "Here. _sloped_ and $x + 1$ or #[@eq]Plain"],
+    ["@eq", "End", "Here. ", null, "Here. @eq. EndPlain"],
+    ["$x + 1$", "$x + 1$", "cell", null, "| cell$x + 1$ | c |"],
+    ["An", "$y^2$", "Here.", null, "Here.An *item*\n\nand $y^2$ Plain"],
+    ["An", "$y^2$", "cell", null, "| cellAn *item* and $y^2$ | c |"],
+    ["$speed$", "done", "Here. ", null, "Here. $speed$ #footnote[A *note*.] donePlain"],
+  ]) {
+    await select(from, to);
+    const copied = await copy();
+    if (text !== null) assert.equal(copied.text, text);
+    assert.ok(copied.markup, `${from}..${to}`);
+    await after(at);
+    assert.ok(await session.paste(copied.text, copied.markup), refused.join());
+    assert.ok(session.text(source).includes(made), `${from}..${to}: ${session.text(source)}`);
+    // The caret stands after it, and the next letter follows it.
+    const now = session.text(source);
+    const { offset } = session.focus;
+    assert.equal(session.anchor.offset, offset);
+    const rest = doc.slice(doc.indexOf(at) + at.length).trimStart();
+    assert.equal(Buffer.from(now).subarray(offset).toString().trimStart(), rest, `${from}..${to}`);
+    await session.settled();
+    assert.ok(session.laidOut);
+    assert.ok(await session.undo());
+    assert.equal(session.text(source), doc, "one step takes it back");
+    await session.settled();
+  }
+  // Plain text has no markup.
+  await select("Plain words");
+  assert.deepEqual(await copy(), { text: "Plain words", markup: null });
+  // Cut where the clipboard has the markup, kept where it has only the text.
+  await select("$x + 1$");
+  await session.take(true, () => false);
+  assert.equal(session.text(source), doc);
+  assert.deepEqual(refused.splice(0), [REFUSALS.cutHeld]);
+  let cut = null;
+  await session.take(true, (c) => {
+    cut = c;
+    return true;
+  });
+  assert.equal(session.text(source), doc.replace("$x + 1$", ""));
+  assert.ok(await session.paste(cut.text, cut.markup));
+  assert.equal(session.text(source), doc);
+  while (session.text(source) !== doc || session.state(source).undoLabel) assert.ok(await session.undo());
+  // A copy that fails cuts nothing.
+  await select("$x + 1$");
+  await session.take(true, () => Promise.reject(new Error("no clipboard")));
+  assert.match(String(failures.pop()), /no clipboard/u);
+  assert.equal(session.text(source), doc);
+  // A name another file does not define comes as text there.
+  await select("$speed$");
+  const speed = await copy();
+  assert.deepEqual(speed.markup.names, ["speed"]);
+  await session.load("other.fol");
+  await session.select("other.fol", 5, 5);
+  assert.ok(await session.paste(speed.text, speed.markup));
+  assert.equal(session.text("other.fol"), `Other${speed.text} text.\n`);
+  // Inside a string, which takes no markup, nothing goes in at all.
+  assert.deepEqual(refused, []);
 }
 
 // Enter goes down its own column where cells share their edges.

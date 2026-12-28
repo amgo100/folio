@@ -40,6 +40,7 @@
 
 mod blocks;
 mod buffer;
+mod fragment;
 pub mod graphic;
 mod labels;
 mod markup;
@@ -60,6 +61,7 @@ use folio_syntax::{LinkedNode, NodeId, SyntaxKind, ast};
 
 pub use self::blocks::block_span;
 pub use self::buffer::{AUTOSAVE_IDLE, Buffer, DiskChange, FileKind};
+pub use self::fragment::{Fragment, copy_markup};
 pub use self::labels::is_label;
 pub use self::markup::{BlockKind, Emphasis};
 pub use self::patch::Patch;

@@ -14,7 +14,7 @@ const ALL: Shown<'static> = Shown {
 };
 
 /// A text without its marks, and the selection they stand for.
-fn marked(text: &str) -> (String, Range<usize>) {
+pub(crate) fn marked(text: &str) -> (String, Range<usize>) {
     let start = text.find('‹').expect("a start");
     let end = text.find('›').expect("an end") - '‹'.len_utf8();
     (text.replace(['‹', '›'], ""), start..end)

@@ -200,6 +200,22 @@ export function writtenAt(edits: readonly (readonly Replacement[])[], head: stri
   return null;
 }
 
+/**
+ * Where markup that `insertMarkup` wrote into `text` ends after its edits, or
+ * null where they wrote none: the last of them puts it in place of a
+ * character for private use, which kept its place.
+ */
+export function markupEnd(text: string, edits: readonly (readonly Replacement[])[]): number | null {
+  for (const edit of edits.slice(0, -1)) text = applyReplacements(text, edit);
+  let shift = 0;
+  for (const r of [...edits.at(-1) ?? []].sort((a, b) => a.start - b.start || a.end - b.end)) {
+    const written = byteLength(r.text);
+    if (/^[\u{e000}-\u{f8ff}]$/u.test(sliceBytes(text, r.start, r.end))) return r.start + shift + written;
+    shift += written - (r.end - r.start);
+  }
+  return null;
+}
+
 /** The end of the last replacement of an edit, in the text after it: where a caret goes after undo or redo. */
 export function endOfEdit(replacements: readonly Replacement[]): number | null {
   if (replacements.length === 0) return null;

@@ -4,7 +4,7 @@
 
 import { Connection } from "@folio/client";
 import type {
-  BlockDrop, CaretData, CaretPages, CaretRequest, Chosen, EditorCore, FloatTarget, HandleRequest, InstanceRef, Layout,
+  BlockDrop, ByteRange, CaretData, CaretPages, CaretRequest, Chosen, CopiedMarkup, EditorCore, FloatTarget, HandleRequest, InstanceRef, Layout,
   NoteCaret, NoteRect, Op, StyleChange as FloatChange, TableColumns,
 } from "@folio/editor";
 import type { Graphic, GraphicOp, StyleChange as GraphicChange } from "@folio/graphic-editor";
@@ -67,6 +67,9 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
   }
   transact(path: string, label: string, ops: Op[], group: number | null) {
     return this.call<EditEvent>("transact", path, label, ops, group);
+  }
+  copyMarkup(path: string, range: ByteRange, shown: ByteRange[]) {
+    return this.call<CopiedMarkup | null>("copyMarkup", path, range, shown);
   }
   undo(path: string) { return this.call<EditEvent>("undo", path); }
   // The drawing editor's calls (#156).
