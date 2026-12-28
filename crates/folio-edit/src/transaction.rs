@@ -129,11 +129,25 @@ impl<'a> Transaction<'a> {
     /// Inserts text as it is into raw text, which has no escapes: a backtick
     /// that would end it is refused.
     fn insert_raw(&mut self, at: usize, text: &str) -> Result<(), EditError> {
-        let before = signature(self.text(), self.buffer.source.root(), 0..0);
+        let root = self.buffer.source.root();
+        let before = signature(self.text(), root, 0..0);
+        // An empty line of a block may lack the indentation that is not shown
+        // of the others, which would all move without it.
+        let line = self.text()[..at].rfind('\n').map_or(0, |i| i + 1);
+        let end = self.text()[at..]
+            .find('\n')
+            .map_or(self.text().len(), |i| at + i);
+        let pad = match raw_around(root, at) {
+            Some(raw) if raw.offset() < line && self.text()[line..end].trim().is_empty() => {
+                let indent = dedent(&raw);
+                EcoString::from(indent.get(at - line..).unwrap_or_default())
+            }
+            _ => EcoString::new(),
+        };
         let mut edits = Edits::new();
-        edits.insert(at, text);
+        edits.insert(at, eco_format!("{pad}{text}"));
         self.edit(edits)?;
-        let gap = at..at + text.len();
+        let gap = at + pad.len()..at + pad.len() + text.len();
         let root = self.buffer.source.root();
         if signature(self.text(), root, gap.clone()) == before && typed_raw(root, gap) {
             return Ok(());
@@ -143,7 +157,7 @@ impl<'a> Transaction<'a> {
     }
 
     /// Splits raw text at a byte offset between its delimiters: a block goes
-    /// on in a new line, indented as the one before; text in a line becomes
+    /// on in a new line, indented as the block is; text in a line becomes
     /// two pieces, each in a block of its own, or stays whole where the
     /// offset is at its end or start.
     fn split_raw(
@@ -154,7 +168,8 @@ impl<'a> Transaction<'a> {
         body: Option<Range<usize>>,
     ) -> Result<(), EditError> {
         if block {
-            let indent = indentation(self.text(), at);
+            let indent = raw_around(self.buffer.source.root(), at)
+                .map_or_else(EcoString::new, |raw| dedent(&raw));
             let mut edits = Edits::new();
             edits.insert(at, eco_format!("\n{indent}"));
             return self.edit_checked(edits).map(|_| ());
@@ -269,7 +284,7 @@ impl<'a> Transaction<'a> {
         // Bold, italic or linked text whose last letter goes leaves no empty
         // markup behind, and what is left stays the text it was: the hyphen
         // of `b - c` is no item's marker without the `b`.
-        if text.is_empty() {
+        if text.is_empty() && !self.text()[range.clone()].trim().is_empty() {
             let shown = Shown {
                 ranges: None,
                 objects: false,
@@ -1376,6 +1391,20 @@ fn raw_around(root: &SyntaxNode, at: usize) -> Option<LinkedNode<'_>> {
             && raw.parent_kind() == Some(SyntaxKind::Markup);
         inside.then(|| raw.clone())
     })
+}
+
+/// The indentation that a block of raw text leaves out of each of its lines.
+fn dedent(raw: &LinkedNode<'_>) -> EcoString {
+    raw.children()
+        .filter(|n| {
+            n.kind() == SyntaxKind::RawTrimmed && n.next_sibling_kind() == Some(SyntaxKind::Text)
+        })
+        .filter_map(|n| {
+            let text = n.get().leaf_text();
+            text.rfind('\n').map(|i| EcoString::from(&text[i + 1..]))
+        })
+        .max_by_key(EcoString::len)
+        .unwrap_or_default()
 }
 
 /// Whether the bytes of `range` are text inside raw text.

@@ -756,6 +756,19 @@ assert.equal(session.text(source), original);
   assert.ok(await session.paste("x\ny\nz"));
   assert.equal(session.text(source), doc.replace("`code`", "`cox`\n\n`y`\n\n`zde`"));
   await restore();
+  // Indented lines pasted into a block of code keep their indentation.
+  {
+    const text = "```\n\n```\n";
+    const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\n', null);
+    project.setSource(source, text);
+    const session = new EditorSession(addonCore(project, new Editor()), { reflowPause: 0 });
+    session.onError = (e) => failures.push(e);
+    await session.open(source);
+    await session.settled();
+    await session.select(source, 4, 4);
+    assert.ok(await session.paste("if x:\n    a\n    b"));
+    assert.equal(session.text(source), "```\nif x:\n    a\n    b\n```\n");
+  }
   // A cut the core refuses writes nothing to the clipboard.
   await session.select(source, doc.indexOf("last"), doc.indexOf("- c"));
   let written = false;

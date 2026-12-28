@@ -91,6 +91,8 @@ export const MARKUP_TYPE = "application/x-folio-markup+json";
 let last: (Copied & { written: boolean }) | null = null;
 /** How many copies are being made: a paste made meanwhile waits behind them, and takes their markup. */
 let copying = 0;
+/** How many of them are cuts, whose text reaches the clipboard only once the core has taken them. */
+let cutting = 0;
 /** How often the window lost the focus: the clipboard may then hold another program's text. */
 let left = 0;
 
@@ -106,10 +108,16 @@ function markupOf(data: string): CopiedMarkup | null {
 }
 
 /** What a paste brings, as `EditorSession.paste` takes it. */
-export function pasted(e: ClipboardEvent): { text: string; markup: CopiedMarkup | null | (() => CopiedMarkup | null) } {
+export function pasted(e: ClipboardEvent): {
+  text: string | (() => string); markup: CopiedMarkup | null | (() => CopiedMarkup | null);
+} {
   const text = e.clipboardData?.getData("text/plain") ?? "";
   const data = e.clipboardData?.getData(MARKUP_TYPE) ?? "";
-  if (data !== "") return { text, markup: markupOf(data) };
+  // Behind a cut still being made: what it cuts, or what the clipboard
+  // holds where it was refused.
+  const held = data === "" ? null : markupOf(data);
+  if (cutting > 0) return { text: () => last?.text ?? text, markup: () => (last ? last.markup : held) };
+  if (data !== "") return { text, markup: held };
   const waits = copying > 0;
   // Windows may end the clipboard's lines with a carriage return too.
   const plain = text.replace(/\r\n?/g, "\n");
@@ -367,13 +375,14 @@ export class EditorInput {
     // again with it. A cut deletes the selection only once the clipboard has
     // it.
     copying++;
+    if (cut) cutting++;
     const stayed = left;
     void this.session.take(cut, async (copied) => {
       const has = now && copied.text === shown && !copied.markup;
       // Since the window lost the focus, the clipboard may hold what another
       // program copied, which stays.
       const written = has || (left === stayed && this.offer(copied));
-      last = written || left === stayed ? { ...copied, written } : null;
+      last = written || (left === stayed && !copied.whole) ? { ...copied, written } : null;
       if (!written && !now && !copied.whole) {
         if (left !== stayed) throw new Error("the window lost the focus before the copy was made");
         const clipboard = globalThis.navigator?.clipboard;
@@ -382,7 +391,10 @@ export class EditorInput {
       }
       // A formula is cut only where every window can have it back.
       return written && copied.markup !== null;
-    }).finally(() => copying--);
+    }).finally(() => {
+      copying--;
+      if (cut) cutting--;
+    });
   }
 
   /**

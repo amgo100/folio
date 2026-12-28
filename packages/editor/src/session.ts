@@ -2253,9 +2253,10 @@ export class EditorSession {
    * Pastes at the caret, or over the selection, as one undo step: `markup`,
    * a selection copied on the pages, or the function that answers it once
    * the calls before are made, so that its formatting is kept; the plain
-   * `text` without it, and where the core cannot put it there.
+   * `text` without it, and where the core cannot put it there, which may be
+   * such a function too.
    */
-  paste(text: string, markup: CopiedMarkup | null | (() => CopiedMarkup | null) = null): Promise<boolean> {
+  paste(text: string | (() => string), markup: CopiedMarkup | null | (() => CopiedMarkup | null) = null): Promise<boolean> {
     this.typing = null;
     return this.told("paste", () => this.taken(async () => {
       const copied = typeof markup === "function" ? markup() : markup;
@@ -2267,7 +2268,7 @@ export class EditorSession {
         this.focus = focus;
         this.anchor = anchor;
       }
-      return await this.typeText(text, LABELS.paste);
+      return await this.typeText(typeof text === "function" ? text() : text, LABELS.paste);
     }));
   }
 

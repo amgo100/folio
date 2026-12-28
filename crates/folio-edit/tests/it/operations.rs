@@ -1022,11 +1022,25 @@ fn insert_text_into_raw_text() {
     refused("a `code` b", |tx, _| tx.replace_text(4..6, "`"));
     refused("```py\na\n```", |tx, _| tx.insert_text(4, "x"));
     // A line break goes on in the block, and makes two of code in a line.
+    // The block's own indentation, which is not shown, goes on in each line.
     check(
-        "```\n  a = 1\n  b\n```",
-        "```\n  a =\n   1\n  b\n```",
+        "```\n  a = 1\n  b\n  ```",
+        "```\n  a =\n   1\n  b\n  ```",
         |tx, _| tx.split_block(9),
     );
+    check("```\n    a\n```", "```\n    a\n\n```", |tx, _| {
+        tx.split_block(9)
+    });
+    check("```\n    a\n```", "```\n\n    a\n```", |tx, _| {
+        tx.split_block(4)
+    });
+    let empty = "- ```\n  a\n\n    b\n  ```";
+    check(empty, "- ```\n  a\n  x\n    b\n  ```", |tx, _| {
+        tx.insert_text(10, "x")
+    });
+    check(empty, "- ```\n  a\n    \n    b\n  ```", |tx, _| {
+        tx.insert_text(10, "  ")
+    });
     for (at, made) in [
         (5, "a `co`\n\n`de` b"),
         (7, "a `code`\n\nb"),
@@ -1058,6 +1072,8 @@ fn replace_text_leaves_no_marker_at_the_start_of_a_line() {
         ("= 1. Intro", 9..10, "= 1. Intr"),
         ("#grid[\n  | - 5 |\n]", 13..14, "#grid[\n  | -  |\n]"),
         ("$x$ = 5", 0..3, " \\= 5"),
+        // A blank alone leaves the markup it was in.
+        ("#link(\"a\")[ ]", 11..12, "#link(\"a\")[]"),
         // Hyphens stay two.
         ("a -x- b", 3..4, "a -\\- b"),
         // Markers that are ones stay.
