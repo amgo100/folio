@@ -903,7 +903,7 @@ fn boxes_and_tables_stand_at_the_texts_edges() {
     const MARGIN: i64 = 91_440;
     // The slide's text is 5% to 95% of 720pt.
     let (left, right) = (36 * 12_700, 684 * 12_700);
-    let near = |a: i64, b: i64| (a - b).abs() <= MARGIN / 2;
+    let near = |a: i64, b: i64| (a - b).abs() <= 3;
     let styles = "callout { background: #ddeeff; padding: 6pt; }\n";
     let grid = "#grid(column-tracks: (1fr, 1fr))[\n  | A | B |\n  |---|---|\n  | 1 | 2 |\n]";
     let one = slide(styles, &format!("Text.\n\n#callout[Boxed.]\n\n{grid}"));
@@ -916,13 +916,14 @@ fn boxes_and_tables_stand_at_the_texts_edges() {
     let xfrm = table[table.find("<a:off").unwrap()..].to_owned();
     assert_eq!(edges(&xfrm).0, left, "{table}");
     let cells = format!("{styles}{CELLS}");
-    let text = "#grid(column-tracks: (1fr, 1fr))[\n  #cell(class: \"card\")[One.]\n  \
-                #cell(class: \"card\")[Two.]\n]";
-    let two = slide(&cells, text);
-    let (one, other) = (of(&two, "One."), of(&two, "Two."));
-    assert_eq!(one.0, left, "{two}");
-    assert_eq!(other.0 - one.1, 2 * MARGIN, "{two}");
-    assert!(near(other.1, right), "{two}");
+    let text = "#grid(column-tracks: (1fr, 1fr, 1fr))[\n  #cell(class: \"card\")[One.]\n  \
+                #cell(class: \"card\")[Two.]\n  #cell(class: \"card\")[Three.]\n]";
+    let three = slide(&cells, text);
+    let [one, two, last] = ["One.", "Two.", "Three."].map(|text| of(&three, text));
+    assert_eq!(one.0, left, "{three}");
+    assert_eq!(two.0 - one.1, 2 * MARGIN, "{three}");
+    assert!(near(last.1 - last.0, one.1 - one.0), "{three}");
+    assert!(near(last.1, right), "{three}");
 }
 
 /// A box that `slide-area: picture` puts in a layout's place for pictures

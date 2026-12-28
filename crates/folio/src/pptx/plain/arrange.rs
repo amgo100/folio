@@ -709,13 +709,17 @@ fn across(columns: &[(f64, Vec<Node>)], frame: Frame) -> Vec<(Frame, &[Node])> {
     let margins = 2 * INSET_X;
     let room = frame.width - margins * columns.len() as i64;
     let whole: f64 = columns.iter().map(|(w, _)| w).sum();
+    // Columns that share the width alike do so to the last bit.
+    let even =
+        (columns.iter()).all(|(w, _)| (w * columns.len() as f64 - whole).abs() < 0.01 * whole);
     let mut x = frame.x;
     let mut out = Vec::new();
     for (share, nodes) in columns {
         let share = share / whole.max(f64::MIN_POSITIVE);
-        // To whole tenths of an inch, for slides to share a layout.
-        let width = (room as f64 * share / GAP as f64).round() as i64;
-        let width = (width * GAP + margins).clamp(1, (frame.x + frame.width - x).max(1));
+        // Else to whole tenths of an inch, for slides to share a layout.
+        let step = if even { 1 } else { GAP };
+        let width = (room as f64 * share / step as f64).round() as i64;
+        let width = (width * step + margins).clamp(1, (frame.x + frame.width - x).max(1));
         out.push((Frame { x, width, ..frame }, nodes.as_slice()));
         x += width;
     }
