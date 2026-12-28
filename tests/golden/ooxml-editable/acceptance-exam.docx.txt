@@ -204,11 +204,13 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -237,11 +239,13 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -313,6 +317,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine2"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -335,11 +340,13 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine2"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine2"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -496,11 +503,13 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -529,11 +538,13 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -556,11 +567,13 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -583,21 +596,25 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -860,6 +877,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -893,11 +911,13 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -931,11 +951,13 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -964,16 +986,19 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -1094,11 +1119,13 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -1181,11 +1208,13 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine2"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine2"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -1208,6 +1237,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine2"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -1236,16 +1266,19 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -1430,11 +1463,13 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -1457,6 +1492,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -1491,11 +1527,13 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -1518,26 +1556,31 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -1627,6 +1670,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableHeading"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Quantity</w:t>
@@ -1640,6 +1684,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableHeading"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Value</w:t>
@@ -1658,6 +1703,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableText"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Wavelength of the light, </w:t>
@@ -1679,6 +1725,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableText"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">633 nm</w:t>
@@ -1697,6 +1744,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableText"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Slit separation, </w:t>
@@ -1718,6 +1766,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableText"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">(0.25 ± 0.01) mm</w:t>
@@ -1736,6 +1785,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableText"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Distance from the slits to the screen, </w:t>
@@ -1757,6 +1807,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="TableText"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">2.40 m</w:t>
@@ -1809,11 +1860,13 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -1836,11 +1889,13 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -1885,16 +1940,19 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -2176,16 +2234,19 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -2208,11 +2269,13 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -2235,11 +2298,13 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -2301,11 +2366,13 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="AnswerLine"/>
+        <w:keepNext/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -4007,6 +4074,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:keepNext/>
       <w:spacing w:after="200" w:before="0"/>
       <w:ind w:left="454"/>
       <w:jc w:val="center"/>

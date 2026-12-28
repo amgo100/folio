@@ -79,6 +79,12 @@ pub(super) struct State<'a> {
     /// The totals that name their question's number by a field: the total's
     /// draft, the question's and the field's instruction.
     totals: Vec<(usize, usize, String)>,
+    /// The drafts that close a numbered element, such as a question's total,
+    /// which stand with what is above them.
+    closing: HashSet<usize>,
+    /// Whether the empty lines of a space that layout measures are kept on
+    /// one page ([`whole_space`]), by its draft.
+    whole: HashMap<usize, bool>,
 }
 
 /// A border and fill that paragraphs carry themselves.
@@ -303,6 +309,29 @@ const MOST_BOXED: f64 = 0.6;
 /// The greatest share of a page of a framing table's one row that is kept
 /// whole.
 const MOST_WHOLE: f64 = 0.4;
+
+/// Whether the empty lines of a block, such as answer space, are kept on one
+/// page, by each line but the last being kept with the next. Word draws the
+/// rule between two lines at the top of a page that starts between them, so
+/// a part's first line would stand at the foot of a page without its rule
+/// (#2027). A space too long for that keeps its first and last lines.
+fn whole_space(cx: &Cx<'_>, block: &TextBlock) -> Option<bool> {
+    // Word would keep a cell's whole row with the next.
+    in_body(cx).then(|| page_share(cx, block.location).is_none_or(|share| share <= MOST_WHOLE))
+}
+
+/// Whether the line `n` of `count` empty ones is kept with the next.
+fn keeps_line(whole: Option<bool>, n: usize, count: usize) -> bool {
+    whole.is_some_and(|whole| n + 1 < count && (whole || n == 0 || n + 2 == count))
+}
+
+/// Keeps the line written last with the next itself, so that all lines of
+/// answer space have one style.
+fn keep_line(cx: &mut Cx<'_>, kept: bool) {
+    if let Some(line) = cx.drafts.last_mut() {
+        line.format.keep_next = kept.then_some(true);
+    }
+}
 
 /// Lists in the export report a property of `block` that has no form here.
 fn omit(cx: &mut Cx<'_>, block: &TextBlock, property: &str) {
@@ -830,7 +859,8 @@ fn ruled(cx: &mut Cx<'_>, block: &TextBlock, boxed: &BlockBox) -> bool {
         space: 1,
         ..Rule::new(stroke_border(stroke))
     };
-    for _ in 0..rules.count {
+    let whole = whole_space(cx, block);
+    for n in 0..rules.count as usize {
         let page = std::mem::take(&mut state(cx).page_break);
         let format = ParagraphFormat {
             page_break_before: page.then_some(true),
@@ -848,6 +878,7 @@ fn ruled(cx: &mut Cx<'_>, block: &TextBlock, boxed: &BlockBox) -> bool {
             0,
             Vec::new(),
         );
+        keep_line(cx, keeps_line(whole, n, rules.count as usize));
     }
     true
 }
@@ -866,7 +897,12 @@ fn empty(cx: &mut Cx<'_>, block: &TextBlock, height: Option<Abs>) {
         }],
     };
     let count = height.map_or(1, |height| lines_in(cx, height));
-    for _ in 0..count {
+    let whole = whole_space(cx, block);
+    if let Some(whole) = whole.filter(|_| height.is_none()) {
+        let at = cx.drafts.len();
+        state(cx).whole.insert(at, whole);
+    }
+    for n in 0..count {
         let page = std::mem::take(&mut state(cx).page_break);
         let frame = state(cx).frame.clone();
         let (start, end) = match frame {
@@ -888,6 +924,7 @@ fn empty(cx: &mut Cx<'_>, block: &TextBlock, height: Option<Abs>) {
             0,
             items(),
         );
+        keep_line(cx, keeps_line(whole, n, count));
     }
 }
 

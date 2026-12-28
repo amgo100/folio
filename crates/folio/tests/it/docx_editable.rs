@@ -25,7 +25,7 @@ fn compile(styles: &str, text: &str) -> (String, String) {
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
-                    [output]\noffice = \"editable\"\n\n[components]\nmulticol = {}\n\n\
+                    [output]\noffice = \"editable\"\n\n[components]\nmulticol = {}\nexam = {}\n\n\
                     [variants.notes]\ntargets = [\"docx\"]\n";
     let mut world = World::new(manifest).unwrap();
     let styles = format!("doc {{ font: \"Source Serif 4\"; font-size: 11pt; }}\n{styles}");
@@ -362,4 +362,91 @@ fn a_layout_grid_of_one_column_is_text() {
     assert_eq!(document.matches("<w:tbl>").count(), 1, "{document}");
     let (document, _) = compile(styles, "#grid[\n| First. |\n| Second. |\n]\n");
     assert_eq!(document.matches("<w:tbl>").count(), 1, "{document}");
+}
+
+/// Every paragraph of a document's text, with whether Word keeps it with
+/// the next.
+fn keeps(document: &str, styles: &str) -> Vec<(String, bool)> {
+    (document.split("<w:p>").skip(1))
+        .map(|p| {
+            let p = &p[..p.find("</w:p>").unwrap()];
+            let id = p.split("w:pStyle w:val=\"").nth(1).unwrap_or("Normal\"");
+            let id = id[..id.find('"').unwrap()].to_owned();
+            let own = p.contains("<w:keepNext/>");
+            let off = p.contains("<w:keepNext w:val=\"0\"/>");
+            let kept = own || !off && style(styles, &id).contains("<w:keepNext/>");
+            (id, kept)
+        })
+        .collect()
+}
+
+/// Whether each paragraph of the style `id` is kept with the next.
+fn kept(text: &str, id: &str) -> Vec<bool> {
+    let (document, styles) = compile("", text);
+    (keeps(&document, &styles).into_iter())
+        .filter_map(|(style, kept)| (style == id).then_some(kept))
+        .collect()
+}
+
+/// A question's total stands with what is above it: the last two of its
+/// answer lines, or its last text.
+#[test]
+fn a_total_stays_with_the_lines_above_it() {
+    let lines = "#question[\nStem.\n\n#part(marks: 2)[\nFind.\n\n#answer(lines: 4)[A.]\n]\n]\n";
+    assert_eq!(kept(lines, "AnswerLine"), [true; 4]);
+    let text = "#question(marks: 2)[\nStem.\n\nMore.\n]\n";
+    assert_eq!(kept(text, "QuestionText"), [true]);
+    assert_eq!(kept(text, "QuestionTotal"), [false]);
+}
+
+/// The answer lines of a part stay on one page, as Word draws the rule
+/// below a line on the next page where that starts after it; a space too
+/// long for that keeps two lines at its start and at its end.
+#[test]
+fn answer_space_stays_on_one_page() {
+    let part = |lines: usize| {
+        let answer = format!("#part(marks: 2)[\nFind.\n\n#answer(lines: {lines})[A.]\n]\n");
+        let kept = kept(
+            &format!("#question[\nStem.\n\n{answer}\n{answer}]\n"),
+            "AnswerLine",
+        );
+        assert_eq!(kept.len(), 2 * lines);
+        kept[..lines].to_vec()
+    };
+    assert_eq!(part(1), [false]);
+    assert_eq!(part(3), [true, true, false]);
+    let long = part(30);
+    let ends: Vec<usize> = (0..30).filter(|n| long[*n]).collect();
+    assert_eq!(ends, [0, 28]);
+}
+
+/// A table in a question's text, and the caption of a figure there, are kept
+/// with the question's first part (`keep-with-next`): all rows of a short
+/// table, and the last row of a long one.
+#[test]
+fn what_a_question_holds_stays_with_its_first_part() {
+    let part = "#part(marks: 2)[\nFind.\n]\n";
+    let table = |rows: usize| {
+        let rows = "| Force | 5 N |\n".repeat(rows);
+        kept(
+            &format!(
+                "#question[\nStem.\n\n#grid(column-tracks: (auto, auto), header-rows: 1)[\n| Quantity | Value |\n{rows}]\n\n{part}]\n"
+            ),
+            "TableText",
+        )
+    };
+    assert_eq!(table(2), [true; 4]);
+    let long = table(60);
+    assert!(long[118..].iter().all(|kept| *kept));
+    assert!(!long[..118].contains(&true));
+    let figure = "#figure(caption: [A force.])[A drawing.]\n";
+    let caption = |after: &str| {
+        kept(
+            &format!("#question[\nStem.\n\n{figure}\n{after}]\n"),
+            "Caption",
+        )
+    };
+    assert_eq!(caption(part), [true]);
+    // Without a part it is the text's end.
+    assert_eq!(kept(figure, "Caption"), [false]);
 }
