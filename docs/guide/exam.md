@@ -398,3 +398,7 @@ your own can open with a title slide and go on with questions. See
 - *Turn over* at the foot of a page and *Question N continues on the next
   page* are not set by themselves. A rule in your stylesheet prints them:
   `page footer { content: continuation-note() " " turn-over(); }`.
+  An easy-to-edit Word file prints *Turn over* too, and it follows the
+  pages as you edit; *Question N continues on the next page* is left out
+  there. LibreOffice shows *Turn over* only in a two-sided document
+  (`page { sides: two; }`).

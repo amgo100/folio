@@ -337,9 +337,104 @@ fn a_running_mark_no_style_picks_out_is_left_out() {
 }
 
 #[test]
+fn turn_over_is_a_field_of_the_page_s_side_and_the_last_page() {
+    let footers = |styles: &str, text: &str| {
+        let mut world = world(styles, text);
+        world.set_office_mode(folio::OfficeMode::Editable);
+        let (parts, messages) = compile(&world);
+        assert!(
+            !(messages.iter()).any(|m| m.contains("page furniture of components")),
+            "{messages:?}"
+        );
+        let found = sections(part(&parts, "word/document.xml"));
+        (found.iter())
+            .map(|section| {
+                ["default", "even", "first"].map(|ty| {
+                    let has = section.contains(&format!("<w:footerReference w:type=\"{ty}\""));
+                    has.then(|| {
+                        printed(referenced(&parts, section, "footerReference", ty))
+                            .replace("&quot;", "\"")
+                            .replace("&lt;", "<")
+                            .replace("{}", "")
+                    })
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let turn = "page footer { content: turn-over(); }\n";
+    let two_pages = "#question[A]\n\n= Data\n\nB\n";
+    let text = "#question[What is a wave?]\n";
+    // One footer for both sides: the inner field asks for the last page.
+    let both = footers(turn, text)[0].clone();
+    assert_eq!(
+        both,
+        [
+            Some(
+                "{IF}{PAGE}{=}{= 2 * INT(}{PAGE}{/ 2)}{\"\"}{IF}{PAGE}{<}{NUMPAGES}\
+                 {\"Turn over\" \"\"}"
+                    .to_owned()
+            ),
+            None,
+            None
+        ]
+    );
+    // Footers of their own for the sides: only the right-hand one has it.
+    let two = footers(&format!("page {{ sides: two; }}\n{turn}"), text)[0].clone();
+    let one_side = "{IF}{PAGE}{<}{NUMPAGES}{\"Turn over\" \"\"}";
+    assert_eq!(two[0].as_deref(), Some(one_side));
+    assert_eq!(two[1].as_deref().unwrap_or_default(), "");
+    // Its result is that of the first page, in the document's language.
+    let long = format!(
+        "doc {{ lang: \"pl\"; }}\nheading {{ break-before: page; }}\npage {{ sides: two; }}\n{turn}"
+    );
+    let polish = footers(&long, two_pages)[0].clone();
+    assert_eq!(
+        polish[0].as_deref(),
+        Some("{IF}{PAGE}{<}{NUMPAGES}{\"Proszę odwrócić kartkę\" \"\"}Proszę odwrócić kartkę")
+    );
+    // Roman numbers are compared as numbers, and a first page that is not
+    // counted is.
+    let roman = footers(
+        &format!("page {{ page-numbering: \"i\"; sides: two; }}\n{turn}"),
+        text,
+    );
+    assert!(
+        roman[0][0]
+            .as_deref()
+            .unwrap()
+            .contains("{PAGE \\* Arabic}")
+    );
+    let cover = footers(
+        &format!("page {{ sides: one; }}\npage:first {{ page-numbering: none; }}\n{turn}"),
+        two_pages,
+    );
+    let main = cover[0][0].clone().unwrap();
+    assert!(main.contains("{=}{PAGE}{+ 1}{<}{NUMPAGES}"), "{main}");
+}
+
+#[test]
+fn turn_over_is_left_out_where_word_cannot_tell_the_page() {
+    // A section that starts on an odd page may add a blank page, which
+    // Word's count of the pages leaves out.
+    let mut world = world(
+        "page footer { content: \"Exam \" turn-over(); }\nheading { break-before: odd-page; }\n",
+        "#question[A]\n\n= Data\n\nB\n",
+    );
+    world.set_office_mode(folio::OfficeMode::Editable);
+    let (parts, messages) = compile(&world);
+    assert!(
+        (messages.iter()).any(|m| m.contains("page furniture of components")),
+        "{messages:?}"
+    );
+    let found = sections(part(&parts, "word/document.xml"));
+    let footer = referenced(&parts, found[0], "footerReference", "default");
+    assert_eq!(printed(footer), "Exam");
+}
+
+#[test]
 fn components_furniture_is_left_out_with_a_warning() {
     let world = world(
-        "page footer { content: \"Page \" page-number() \"\u{2003}\" turn-over(); }\n",
+        "page footer { content: \"Page \" page-number() \"\u{2003}\" continuation-note(); }\n",
         "#question[What is a wave?]\n",
     );
     let (parts, messages) = compile(&world);

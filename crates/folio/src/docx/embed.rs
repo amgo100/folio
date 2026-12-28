@@ -44,6 +44,7 @@ use folio_core::text::{CollectedParagraph, TextBlock, TextFlow, TextMath, collec
 use crate::leaks::Measured;
 use folio_fonts::{EmbedError, OfficeStyle, office_face};
 use folio_ooxml::docx::drawing::Floated;
+use folio_ooxml::docx::fields::NESTED_START;
 use folio_ooxml::docx::{Block, Docx, FontRef, Inline, Paragraph, RunFormat};
 use folio_ooxml::fonts::{EmbeddedFace, FaceSlot, OfficeFont};
 use folio_ooxml::shapes;
@@ -157,8 +158,15 @@ fn paragraph_text(
         }
     }
     for inline in &paragraph.content {
+        let chosen;
         let (format, text) = match inline {
             Inline::Run(run) => (&run.format, &run.text),
+            // One that chooses its text (D-1027-1) may print another
+            // than its result, which its instruction holds.
+            Inline::Field(field) if field.instruction.contains(NESTED_START) => {
+                chosen = field.instruction.replace(char::is_control, "");
+                (&field.format, &chosen)
+            }
             Inline::Field(field) => (&field.format, &field.result),
             Inline::Drawing(drawing) => {
                 labels(&drawing.drawing.items, out);

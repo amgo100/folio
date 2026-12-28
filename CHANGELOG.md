@@ -192,6 +192,9 @@ warning that offers to move its pin.
   above it, and a table or a figure's caption on the page of the part that
   follows. These are Word's own *Keep with next* settings, so you can change
   them in Word.
+- ***Turn over* in Word exams**: an easy-to-edit Word file prints *Turn over*
+  on every odd page but the last, where the stylesheet asks for it. It is a
+  field, so it follows the pages as you edit the paper in Word.
 - **Layout grids are not tables in Office files**: in an easy-to-edit
   PowerPoint file a grid of `#cell`s becomes text, boxes and pictures side by
   side, and coloured cells are shapes that hold their text. In Word it is a

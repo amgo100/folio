@@ -20,7 +20,9 @@ use super::styles::RunFormat;
 /// _Ref1 \h`) and its cached result.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Field {
-    /// The instruction, without the spaces Word puts around it.
+    /// The instruction, without the spaces Word puts around it. It may
+    /// hold other fields, each between [`NESTED_START`] and [`NESTED_END`]
+    /// ([`nested`]).
     pub instruction: String,
     /// The result Folio computed, which Word shows until it updates the
     /// field.
@@ -145,16 +147,52 @@ fn char_run(w: &mut XmlWriter, kind: &str, format: &RunFormat) {
     w.end("w:r");
 }
 
-/// A run of a field's instruction.
+/// The runs of a field's instruction: one, but for the fields it holds,
+/// which are written without results, as Word computes them with it.
 fn instruction_run(w: &mut XmlWriter, instruction: &str, format: &RunFormat) {
-    w.start("w:r", &[]);
-    format.write(w, None);
-    w.text_element(
-        "w:instrText",
-        &[("xml:space", "preserve")],
-        &format!(" {} ", instruction.trim()),
-    );
-    w.end("w:r");
+    let instruction = format!(" {} ", instruction.trim());
+    let mut rest = instruction.as_str();
+    while !rest.is_empty() {
+        let end = rest.find([NESTED_START, NESTED_END]).unwrap_or(rest.len());
+        if end > 0 {
+            w.start("w:r", &[]);
+            format.write(w, None);
+            w.text_element("w:instrText", &[("xml:space", "preserve")], &rest[..end]);
+            w.end("w:r");
+        }
+        rest = &rest[end..];
+        if let Some(mark) = rest.chars().next() {
+            let kind = if mark == NESTED_START { "begin" } else { "end" };
+            char_run(w, kind, format);
+            rest = &rest[mark.len_utf8()..];
+        }
+    }
+}
+
+/// Where a field inside another's instruction starts: the character Word
+/// itself keeps for it in a document's text, which XML cannot hold.
+pub const NESTED_START: char = '\u{13}';
+
+/// Where a field inside another's instruction ends.
+pub const NESTED_END: char = '\u{15}';
+
+/// The field of `instruction` as a part of another field's instruction.
+pub fn nested(instruction: &str) -> String {
+    format!("{NESTED_START} {} {NESTED_END}", instruction.trim())
+}
+
+/// `text` as a quoted argument of a field, on one line.
+pub fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            c if c.is_control() => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// The instruction of a `REF` field to a bookmark, a hyperlink to it
@@ -251,6 +289,30 @@ pub fn chapter_number(level: u8) -> String {
 mod tests {
     use super::*;
     use crate::docx::NumFormat;
+
+    #[test]
+    fn a_field_in_an_instruction_is_a_field_of_its_own() {
+        let mut w = XmlWriter::new();
+        w.start("w:p", &[]);
+        let instruction = format!("IF {} = 1 {} \"\"", nested("PAGE"), quoted("a \"b\" \\ c"));
+        write_field(&mut w, &instruction, "x", &RunFormat::default());
+        w.end("w:p");
+        let xml = String::from_utf8(w.finish()).unwrap();
+        let kinds: Vec<&str> = xml
+            .split("fldCharType=\"")
+            .skip(1)
+            .map(|s| &s[..s.find('"').unwrap()])
+            .collect();
+        assert_eq!(kinds, ["begin", "begin", "end", "separate", "end"]);
+        let texts: Vec<&str> = xml
+            .split("<w:instrText xml:space=\"preserve\">")
+            .skip(1)
+            .map(|s| &s[..s.find('<').unwrap()])
+            .collect();
+        assert_eq!(texts[..2], [" IF ", " PAGE "]);
+        assert!(texts[2].starts_with(" = 1 "), "{texts:?}");
+        assert!(texts[2].contains("\\\\ c"), "{texts:?}");
+    }
 
     #[test]
     fn sequences_as_the_fixture_writes_them() {
