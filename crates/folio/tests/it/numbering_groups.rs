@@ -328,6 +328,87 @@ fn variants_restarting_a_shared_counter_differently_warn() {
             .any(|(_, m)| m.contains("restart counters differently here")),
         "{found:?}"
     );
+    world
+        .set_source(
+            "styles/main.fsty",
+            "@variant markscheme { heading { counters-within: figure; } }\n",
+        )
+        .unwrap();
+    let found = diagnostics(&world, "exam");
+    assert!(
+        found
+            .iter()
+            .any(|(_, m)| m.contains("follow one variant's `counters-within`")),
+        "{found:?}"
+    );
+}
+
+/// #1007: a shared counter counted within chapters has the group's values
+/// in every variant, its chapter's among them, and shows them as the
+/// chapter's pattern does.
+#[test]
+fn a_shared_counter_within_chapters_shows_the_groups_chapter() {
+    let mut world = World::new(&manifest("\"figure\", \"heading\"", "")).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            "heading { numbering: \"A\"; counters-within: figure; }\n\
+             figure { numbering: \"1\"; }\n\
+             @variant exam { .scheme-only { display: none; } }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#heading(level: 1, class: \"scheme-only\")[One]\n\n\
+             #figure[A.]\n\n= Two\n\n\
+             #figure(class: \"scheme-only\")[B.]\n\n#figure[C.]\n",
+        )
+        .unwrap();
+    let shown = |variant: &str| -> Vec<String> {
+        folio::resolve(&world, Target::Pdf, Some(&name(variant)))
+            .unwrap()
+            .unwrap()
+            .numbers
+            .iter()
+            .filter_map(|n| n.number.as_deref().map(str::to_owned))
+            .collect()
+    };
+    // The exam shows the first figure, though not the heading of its chapter.
+    assert_eq!(shown("exam"), ["A.1", "B", "B.2"]);
+    assert_eq!(shown("markscheme"), ["A", "A.1", "B", "B.1", "B.2"]);
+}
+
+/// Where the group shares the figures but not the chapters, a variant that
+/// hides a chapter says that its figures do not show their headings' numbers.
+#[test]
+fn a_chapter_that_is_not_shared_warns_where_its_number_differs() {
+    let mut world = World::new(&manifest("\"figure\"", "")).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            "heading { numbering: \"1\"; counters-within: figure; }\n\
+             figure { numbering: \"1\"; }\n\
+             @variant exam { .scheme-only { display: none; } }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#heading(level: 1, class: \"scheme-only\")[One]\n\n= Two\n\n#figure[A.]\n",
+        )
+        .unwrap();
+    let warned = |variant: &str| {
+        diagnostics(&world, variant)
+            .iter()
+            .filter(|(_, m)| {
+                m == "the chapter of this number is 2 in its numbering group, but has another \
+                      number in this variant"
+            })
+            .count()
+    };
+    assert_eq!(warned("exam"), 1);
+    assert_eq!(warned("markscheme"), 0);
 }
 
 /// #448: instances that each variant of a group shows alone at the same

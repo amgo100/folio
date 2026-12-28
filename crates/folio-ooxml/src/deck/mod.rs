@@ -260,6 +260,9 @@ pub struct LayoutPlaceholder {
     pub anchor: Option<Anchor>,
     /// How its text is aligned; `None` as in the master's.
     pub align: Option<Align>,
+    /// The outline of the picture that fills it, which PowerPoint gives the
+    /// picture again when its slide is reset; `None` a rectangle.
+    pub shape: Option<crate::content::PictureShape>,
 }
 
 /// A slide layout: a name, matched by name when a slide asks for it, and
@@ -2393,12 +2396,14 @@ impl Deck {
             name: "Title and Content".to_owned(),
             placeholders: vec![
                 LayoutPlaceholder {
+                    shape: None,
                     anchor: None,
                     align: None,
                     kind: PlaceholderKind::Title,
                     frame: title,
                 },
                 LayoutPlaceholder {
+                    shape: None,
                     anchor: None,
                     align: None,
                     kind: PlaceholderKind::Body,
@@ -2892,7 +2897,7 @@ impl Deck {
             2,
             "Title Placeholder 1",
             &[("type", "title")],
-            Some(title),
+            Some((title, None)),
             PlaceholderText::Prompt {
                 anchor: "t",
                 lines: &["Click to edit Master title style"],
@@ -2904,7 +2909,7 @@ impl Deck {
             3,
             "Text Placeholder 2",
             &[("type", "body"), ("idx", "1")],
-            Some(body),
+            Some((body, None)),
             PlaceholderText::Prompt {
                 anchor: "t",
                 lines: &BODY_PROMPT,
@@ -3007,7 +3012,10 @@ impl Deck {
                 id,
                 &name,
                 &attrs,
-                Some(master.text_box(&placeholder.kind, index, placeholder.frame)),
+                Some((
+                    master.text_box(&placeholder.kind, index, placeholder.frame),
+                    placeholder.shape,
+                )),
                 PlaceholderText::Empty(&self.language, placeholder.anchor, look),
             );
         }
@@ -3052,12 +3060,15 @@ impl Deck {
             2,
             "Slide Image Placeholder 1",
             &[("type", "sldImg"), ("idx", "2")],
-            Some(Frame {
-                x: w_ / 8,
-                y: h / 12,
-                width: w_ * 3 / 4,
-                height: h / 3,
-            }),
+            Some((
+                Frame {
+                    x: w_ / 8,
+                    y: h / 12,
+                    width: w_ * 3 / 4,
+                    height: h / 3,
+                },
+                None,
+            )),
             PlaceholderText::None,
         );
         write_placeholder_shape(
@@ -3065,12 +3076,15 @@ impl Deck {
             3,
             "Notes Placeholder 2",
             &[("type", "body"), ("idx", "3")],
-            Some(Frame {
-                x: w_ / 10,
-                y: h * 11 / 24,
-                width: w_ * 4 / 5,
-                height: h * 11 / 24,
-            }),
+            Some((
+                Frame {
+                    x: w_ / 10,
+                    y: h * 11 / 24,
+                    width: w_ * 4 / 5,
+                    height: h * 11 / 24,
+                },
+                None,
+            )),
             PlaceholderText::Prompt {
                 anchor: "t",
                 lines: &["Click to edit Master text styles"],
@@ -4558,15 +4572,15 @@ fn write_placeholder_shape(
     id: u32,
     name: &str,
     ph: &[(&str, &str)],
-    frame: Option<Frame>,
+    place: Option<(Frame, Option<crate::content::PictureShape>)>,
     text: PlaceholderText<'_>,
 ) {
     start_placeholder(w, id, name, ph);
-    match frame {
-        Some(frame) => {
+    match place {
+        Some((frame, shape)) => {
             w.start("p:spPr", &[]);
             write_xfrm(w, "a:xfrm", frame);
-            write_rect(w);
+            crate::content::write_picture_shape(w, shape);
             w.end("p:spPr");
         }
         None => w.empty("p:spPr", &[]),

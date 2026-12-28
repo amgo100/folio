@@ -36,6 +36,9 @@ fn file(styles: &str, text: &str) -> zip::ZipArchive<Cursor<Vec<u8>>> {
     let declared = "#element callout() { kind: block; body: blocks }\n\n";
     let text = format!("{declared}{text}");
     world.set_source("main.fol", &text).unwrap();
+    let disc = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"30\">\
+                <circle cx=\"20\" cy=\"15\" r=\"12\"/></svg>";
+    world.set_file("disc.svg", disc.as_bytes()).unwrap();
     let variant = Name::new("slides").unwrap();
     let compiled = folio::compile(&world, Target::Pptx, Some(&variant)).unwrap();
     let errors = compiled.diagnostics.iter();
@@ -393,6 +396,150 @@ fn a_reset_keeps_a_pictures_place_and_size() {
     assert!(layout.contains(own), "{own}\n{layout}");
     let drawing = numbered(&plain_deck(""), text, "ppt/media/image.svg").remove(0);
     assert!(drawing.contains("width=\"2880.000pt\""), "{drawing}");
+}
+
+/// A placeholder has the outline of its picture and the alignment of its
+/// text, which a reset gives them again (D-2217-3).
+#[test]
+fn a_reset_keeps_round_corners_and_centred_text() {
+    let text = "#slide[\n= Title\n\n#figure[#image(\"disc.svg\", alt: \"A disc\", width: 3cm) \
+                Beside it.][A disc.]\n]\n";
+    let outline = |part: &str| {
+        let at = ["<a:prstGeom prst=\"roundRect\"", "<a:custGeom"].map(|tag| part.find(tag));
+        let at = at.into_iter().flatten().min().expect(part);
+        part[at..].split("</p:spPr>").next().unwrap().to_owned()
+    };
+    for corners in ["25%", "9pt 0pt"] {
+        let styles =
+            format!("figure {{ align: center; }}\nimage {{ border-radius: {corners}; }}\n");
+        let slide = slides(&styles, text).remove(0);
+        let layouts = numbered(
+            &plain_deck(&styles),
+            text,
+            "ppt/slideLayouts/slideLayout.xml",
+        );
+        let layout = layouts.iter().find(|l| l.contains("Caption")).unwrap();
+        assert_eq!(outline(&slide), outline(layout));
+        assert!(!slide.contains("algn="), "{slide}");
+        let centred = layout.matches("<a:lvl1pPr algn=\"ctr\"").count();
+        assert_eq!(centred, 2, "{layout}");
+    }
+}
+
+/// Only a picture alone in a paragraph at the top of its slide, or in a step
+/// control there, leaves the text for its layout's place: not one in a grid's
+/// cell or in a box.
+#[test]
+fn a_picture_in_a_cell_or_a_box_stays_there() {
+    let styles = "slide-layout \"Beside\" {\n  title: area(5%, 5%, 90%, 14%);\n  \
+                  body: area(5%, 22%, 45%, 70%);\n  picture: area(55%, 22%, 40%, 70%);\n}\n\
+                  slide { slide-layout: \"Beside\"; }\nimage { slide-role: picture; }\n\
+                  callout { background: #ddeeff; padding: 6pt; }\n";
+    let image = "#image(\"disc.svg\", alt: \"A disc\", width: 1cm)";
+    let placed = |body: &str| {
+        let slide = slide(styles, body);
+        let picture = slide.split("<p:pic>").nth(1).expect(body);
+        picture.contains("<a:off x=\"5029200\"")
+    };
+    assert!(placed(&format!("Words.\n\n{image}")));
+    assert!(placed(&format!("Words.\n\n#uncover(\"1-\")[\n{image}\n]")));
+    let blocks = format!("Words.\n\n#uncover(\"1-\")[\n{image}\n\nMore words.\n]");
+    assert!(placed(&blocks));
+    assert!(!placed(&format!(
+        "#callout[\nInside.\n\n{image}\n\nBelow.\n]"
+    )));
+    let grid = format!("#grid(column-tracks: (1fr, 1fr))[\n#cell[One] #cell[{image}]\n]");
+    assert!(!placed(&grid));
+}
+
+/// Pictures that take each other's place step by step stand in the one place
+/// of their layout, each on a slide of its own.
+#[test]
+fn pictures_take_turns_in_their_place() {
+    let styles = "slide-layout \"Beside\" {\n  title: area(5%, 5%, 90%, 14%);\n  \
+                  body: area(5%, 22%, 45%, 70%);\n  picture: area(55%, 22%, 40%, 70%);\n}\n\
+                  slide { slide-layout: \"Beside\"; }\nfigure, image { slide-role: picture; }\n";
+    let image = "#image(\"disc.svg\", alt: \"A disc\", width: 1cm)";
+    for own in [image.to_owned(), format!("#figure[{image}][A disc.]")] {
+        let next = own.replace("A disc", "Another");
+        let text = format!(
+            "#slide[\n= One\n\nWords.\n\n#only(\"1\")[\n{own}\n]\n\n#only(\"2\")[\n{next}\n]\n]\n"
+        );
+        let slides = slides(styles, &text);
+        assert_eq!(slides.len(), 2);
+        for slide in slides {
+            let picture = slide.split("<p:pic>").nth(1).unwrap();
+            let x = picture.split("<a:off x=\"").nth(1).unwrap();
+            let x: i64 = x.split('"').next().unwrap().parse().unwrap();
+            assert!(x >= 5_029_200, "{x}: {slide}");
+        }
+    }
+}
+
+/// A slide whose text stands in the places of a declared layout but is
+/// aligned another way has that layout again, with its text aligned so, and
+/// slides alike share it. A formula alone is centred by itself.
+#[test]
+fn a_declared_layout_is_kept_beside_its_centred_copy() {
+    let styles = plain_deck(".middle { align: center; }\n");
+    let text = "#slide[\n= One\n\nWords.\n]\n\n\
+                #slide(class: \"middle\")[\n= Two\n\nWords.\n]\n\n\
+                #slide(class: \"middle\")[\n= Three\n\nMore words.\n]\n\n\
+                #slide[\n= Four\n\n$ v = a t $\n]\n";
+    let layouts = numbered(&styles, text, "ppt/slideLayouts/slideLayout.xml");
+    let names: Vec<&str> = (layouts.iter())
+        .filter_map(|l| l.split("<p:cSld name=\"").nth(1)?.split('"').next())
+        .collect();
+    assert_eq!(names, ["Text", "Text (centred text)"]);
+    assert!(!layouts[0].contains("algn="), "{}", layouts[0]);
+    assert!(
+        layouts[1].contains("<a:lvl1pPr algn=\"ctr\""),
+        "{}",
+        layouts[1]
+    );
+
+    // The layout itself is so where all its slides are.
+    let text = "#slide(class: \"middle\")[\n= Two\n\nWords.\n]\n\n\
+                #slide(class: \"middle\")[\n= Three\n\nMore words.\n]\n";
+    let layouts = numbered(&styles, text, "ppt/slideLayouts/slideLayout.xml");
+    assert_eq!(layouts.len(), 1);
+    assert!(layouts[0].contains("name=\"Text\""), "{}", layouts[0]);
+    assert!(
+        layouts[0].contains("<a:lvl1pPr algn=\"ctr\""),
+        "{}",
+        layouts[0]
+    );
+}
+
+/// Rounded pictures of several sizes that fill the place of a layout stay on
+/// that layout.
+#[test]
+fn rounded_pictures_share_their_layout() {
+    let styles = "slide-layout \"Beside\" {\n  title: area(5%, 5%, 90%, 14%);\n  \
+                  body: area(5%, 22%, 45%, 70%);\n  picture: area(55%, 22%, 40%, 70%);\n}\n\
+                  slide { slide-layout: \"Beside\"; }\nimage { slide-role: picture; \
+                  border-radius: 9pt; object-fit: cover; }\n\
+                  image.wide { aspect-ratio: 3; }\n";
+    let text = "#slide[\n= One\n\nWords.\n\n#image(\"disc.svg\", alt: \"A disc\")\n]\n\n\
+                #slide[\n= Two\n\nWords.\n\n\
+                #image(\"disc.svg\", alt: \"A disc\", class: \"wide\")\n]\n";
+    let layouts = numbered(
+        &plain_deck(styles),
+        text,
+        "ppt/slideLayouts/slideLayout.xml",
+    );
+    let layout = layouts.iter().filter(|l| l.contains("roundRect"));
+    let layout: Vec<_> = layout.collect();
+    assert_eq!(layout.len(), 1);
+    assert!(layout[0].contains("name=\"Beside\""), "{}", layout[0]);
+    // And fill its place, though each is in a paragraph of its own.
+    let slides = numbered(&plain_deck(styles), text, "ppt/slides/slide.xml");
+    assert_eq!(slides.len(), 2);
+    for slide in slides {
+        let picture = slide.split("<p:pic>").nth(1).unwrap();
+        assert!(picture.contains("<p:ph idx=\"110\"/>"), "{slide}");
+        assert!(picture.contains("<a:off x=\"5029200\""), "{slide}");
+    }
 }
 
 /// A table's header row looks as PowerPoint's table style has it.
