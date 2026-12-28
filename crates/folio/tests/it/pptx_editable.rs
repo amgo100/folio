@@ -421,6 +421,32 @@ fn a_reset_keeps_round_corners_and_centred_text() {
     }
 }
 
+/// Only a picture alone in a paragraph at the top of its slide, or in a step
+/// control there, leaves the text for its layout's place: not one in a grid's
+/// cell or in a box.
+#[test]
+fn a_picture_in_a_cell_or_a_box_stays_there() {
+    let styles = "slide-layout \"Beside\" {\n  title: area(5%, 5%, 90%, 14%);\n  \
+                  body: area(5%, 22%, 45%, 70%);\n  picture: area(55%, 22%, 40%, 70%);\n}\n\
+                  slide { slide-layout: \"Beside\"; }\nimage { slide-role: picture; }\n\
+                  callout { background: #ddeeff; padding: 6pt; }\n";
+    let image = "#image(\"disc.svg\", alt: \"A disc\", width: 1cm)";
+    let placed = |body: &str| {
+        let slide = slide(styles, body);
+        let picture = slide.split("<p:pic>").nth(1).expect(body);
+        picture.contains("<a:off x=\"5029200\"")
+    };
+    assert!(placed(&format!("Words.\n\n{image}")));
+    assert!(placed(&format!("Words.\n\n#uncover(\"1-\")[\n{image}\n]")));
+    let blocks = format!("Words.\n\n#uncover(\"1-\")[\n{image}\n\nMore words.\n]");
+    assert!(placed(&blocks));
+    assert!(!placed(&format!(
+        "#callout[\nInside.\n\n{image}\n\nBelow.\n]"
+    )));
+    let grid = format!("#grid(column-tracks: (1fr, 1fr))[\n#cell[One] #cell[{image}]\n]");
+    assert!(!placed(&grid));
+}
+
 /// A slide whose text stands in the places of a declared layout but is
 /// aligned another way has that layout again, with its text aligned so, and
 /// slides alike share it. A formula alone is centred by itself.

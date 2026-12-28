@@ -925,7 +925,7 @@ fn walk<'a>(cx: &mut Cx<'a>, of: &Of<'a, '_>, source: Source<'_>) -> Raw {
                 }
                 let block = match cx.blocks.contains_key(picture) {
                     true => Some(*picture),
-                    false => cx.paragraph_of(*picture, &slide.pictures),
+                    false => cx.paragraph_of(*picture, &slide.blocks),
                 };
                 let block = block.filter(|l| cx.blocks.get(l).is_some_and(|b| !b.margin));
                 pictures.extend(block.filter(|l| !pictures.contains(l)));

@@ -421,18 +421,29 @@ impl<'a> Cx<'a> {
             .any(|l| figures.contains(l) && self.blocks.contains_key(l))
     }
 
-    /// The paragraph that `image` stands in, where it holds nothing but
-    /// images that are among the slide's `pictures`.
-    pub(super) fn paragraph_of(&self, image: Location, pictures: &[Location]) -> Option<Location> {
-        let at = *self.parents.get(&image)?;
+    /// The paragraph that holds `image` and nothing else, where it is one of
+    /// the slide's `blocks` or in a step control among them.
+    pub(super) fn paragraph_of(&self, image: Location, blocks: &[Location]) -> Option<Location> {
+        // Past a step control in the paragraph.
+        let mut around = std::iter::successors(self.parents.get(&image), |l| self.parents.get(l));
+        let at = *around.find(|l| self.blocks.contains_key(l))?;
         let [TextFlow::Paragraph(index)] = &self.blocks.get(&at)?.children[..] else {
             return None;
         };
         let paragraph = &self.collected.paragraphs[*index];
-        let mut objects = paragraph.objects.iter();
-        let alone = !has_words(&paragraph.paragraph.text)
-            && objects.all(|o| o.image.is_some() && pictures.contains(&o.location));
-        alone.then_some(at)
+        if has_words(&paragraph.paragraph.text) || paragraph.objects.len() != 1 {
+            return None;
+        }
+        let is = |l: &Location, names: &[&str]| {
+            let name = self.blocks.get(l).map(|block| &block.element);
+            name.is_some_and(|n| n.namespace.is_none() && names.contains(&n.name.as_str()))
+        };
+        // A tree, so the walk ends at the root.
+        let mut top = Some(&at).filter(|l| is(l, &["paragraph"]))?;
+        while !blocks.contains(top) {
+            top = (self.parents.get(top)).filter(|l| is(l, &["only", "uncover", "alert"]))?;
+        }
+        Some(at)
     }
 
     /// Whether a block stands in a grid's cell.
