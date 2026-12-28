@@ -198,6 +198,9 @@ warning that offers to move its pin.
   file a plain table has thin lines, from a PowerPoint table style you can
   change under *Table Design*, and a box with a border on one side keeps it as
   a bar grouped with the box.
+- ***Turn over* in Word exams**: an easy-to-edit Word file prints *Turn over*
+  on every odd page but the last, where the stylesheet asks for it. It is a
+  field, so it follows the pages as you edit the paper in Word.
 - **Layout grids are not tables in Office files**: in an easy-to-edit
   PowerPoint file a grid of `#cell`s becomes text, boxes and pictures side by
   side, and coloured cells are shapes that hold their text. In Word it is a

@@ -971,7 +971,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     }
     let containers = Containers::new(host.as_ref(), styled, build.target(db));
     let call_furniture = |c: &folio_component::Registered, function: &str, page: &PageView| {
-        call_furniture(db, project, c, function, page)
+        crate::package::component_furniture(db, project, c, function, page)
     };
     let slides = aligning(db, build);
     let input = Input {
@@ -2357,7 +2357,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
     let doc = doc_fields(db, build);
     let deck = deck_sections(db, build);
     let call_furniture = |c: &folio_component::Registered, function: &str, page: &PageView| {
-        call_furniture(db, project, c, function, page)
+        crate::package::component_furniture(db, project, c, function, page)
     };
     let slides = aligning(db, build);
     let input = Input {
@@ -2874,29 +2874,6 @@ fn report_page_size(
 /// Reports each page-furniture function that two components in use
 /// declare (SPEC §3.2): `content` calls it unqualified, so the first
 /// registered gives it, and the clash is a warning, once per build.
-/// A component's furniture function for a page: a package's is a function
-/// of the package (#1562), a native component's its own call.
-fn call_furniture(
-    db: &dyn Db,
-    project: crate::db::Project,
-    component: &folio_component::Registered,
-    function: &str,
-    page: &PageView,
-) -> Option<crate::package::FurnitureRuns> {
-    if crate::package::is_package(db, project, component) {
-        return crate::package::furniture(
-            db,
-            project,
-            &component.manifest.namespace(),
-            function,
-            page,
-        );
-    }
-    component
-        .furniture(function, page)
-        .map(|text| vec![(text, None)])
-}
-
 fn report_furniture_clashes(db: &dyn Db, host: Option<&ComponentHost>, span: Span) {
     let mut seen: Vec<(&Name, &folio_component::ComponentName)> = Vec::new();
     for component in host.into_iter().flat_map(ComponentHost::components) {

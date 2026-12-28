@@ -73,12 +73,29 @@ pub struct FurnitureDecl {
     /// `name()`. It is unique among the components in use; where two
     /// declare it, the first registered gives it.
     pub name: Name,
+    /// Whether its text depends on the class of the page alone (D-1027-1):
+    /// its side ([`PageView::left`]), whether it is the last
+    /// ([`PageView::last`]), and what is the same on every page of the
+    /// document, such as its language. An Office program, which breaks the
+    /// pages itself, can then print it: a writer asks for the text of each
+    /// class, on a [`PageView`] without marks.
+    pub page_class: bool,
 }
 
 impl FurnitureDecl {
     /// A function named `name`.
     pub fn new(name: Name) -> Self {
-        Self { name }
+        Self {
+            name,
+            page_class: false,
+        }
+    }
+
+    /// The same function, whose text depends on the class of the page
+    /// alone ([`Self::page_class`]) or not.
+    pub fn with_page_class(mut self, page_class: bool) -> Self {
+        self.page_class = page_class;
+        self
     }
 }
 
