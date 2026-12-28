@@ -199,8 +199,8 @@ fn a_regions_reserve_is_a_sizing_hint() {
     );
 }
 
-/// The baseline of the first run that shows `word` on the first page.
-fn baseline(world: &World, word: &str) -> f64 {
+/// The baseline of the first run that shows `word` on a page.
+fn on_page(page: &folio::Fragment, word: &str) -> Option<f64> {
     fn walk(fragment: &folio::Fragment, y: f64, word: &str) -> Option<f64> {
         fragment.items.iter().find_map(|(pos, item)| {
             let y = y + pos.y.to_pt();
@@ -211,10 +211,15 @@ fn baseline(world: &World, word: &str) -> f64 {
             }
         })
     }
+    walk(page, 0.0, word)
+}
+
+/// The baseline of the first run that shows `word` on the first page.
+fn baseline(world: &World, word: &str) -> f64 {
     let pages = folio::deck_pages(world, Target::Pdf, None)
         .unwrap()
         .unwrap();
-    walk(&pages.pages[0].fragment, 0.0, word).unwrap()
+    on_page(&pages.pages[0].fragment, word).unwrap()
 }
 
 /// What follows a region stands below the height its `reserve` gives it,
@@ -249,6 +254,26 @@ fn a_region_keeps_its_reserved_height() {
     // A `min-height` that is more wins.
     let taller = below(&style("min-height: 6cm;"), "reserve: (100%, 4cm), ");
     assert!((taller - six).abs() < 1e-6, "{taller} {six}");
+}
+
+/// A step that restyles a region keeps the box its own style gives it.
+#[test]
+fn a_restyled_region_keeps_its_reserved_height() {
+    let text = "#slide[\n  #toggle(\"t\")\n  #live(reserve: (100%, 4cm), (t) => [Region])\n\n  \
+                After\n\n  #pause\n\n  Later\n]\n";
+    let after = |rule: &str| {
+        let compiled = world(&format!("live:step(2) {{ {rule} }}\n"), text);
+        assert_eq!(errors(&compiled), []);
+        let pages = folio::deck_pages(&compiled, Target::Pdf, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(pages.pages.len(), 2);
+        [0, 1].map(|page| on_page(&pages.pages[page].fragment, "After").unwrap())
+    };
+    for rule in ["min-height: 1cm;", "padding: 10pt;", "color: #ff0000;"] {
+        let [first, second] = after(rule);
+        assert!((first - second).abs() < 1e-6, "{rule} {first} {second}");
+    }
 }
 
 /// The least height the overflow check accepts holds the region: the box is

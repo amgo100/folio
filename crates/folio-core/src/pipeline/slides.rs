@@ -2432,6 +2432,22 @@ struct Rewriting<'a> {
     starts: &'a HashSet<Location>,
 }
 
+/// The `min-height` with which the node of a name and style keeps the height
+/// its `reserve` gives it, where it is a live region that has one (SPEC
+/// §10.6).
+pub(super) fn reserved(
+    name: &NodeName,
+    style: &crate::style::ComputedStyle,
+    props: &crate::style::Properties,
+) -> Option<Abs> {
+    match name {
+        NodeName::Element(name) if name.namespace.is_none() && name.name.as_str() == "live" => {
+            crate::live::reserved_content(style, props)
+        }
+        _ => None,
+    }
+}
+
 /// `node` with each slide, and each node that holds one, on the master of
 /// its slide, each slide's content aligned as its slide records, each live
 /// region as tall as its `reserve` at least, and without the speaker notes,
@@ -2472,11 +2488,7 @@ fn rewrite(node: &StyledNode, on: &Rewriting<'_>, restyler: &mut Restyler<'_>) -
         style = restyler.align_content(&style, align.name());
     }
     // A live region keeps the height its `reserve` gives it (SPEC §10.6).
-    if let NodeName::Element(name) = &node.name
-        && name.namespace.is_none()
-        && name.name.as_str() == "live"
-        && let Some(height) = crate::live::reserved_content(&style, &on.styled.properties)
-    {
+    if let Some(height) = reserved(&node.name, &style, &on.styled.properties) {
         style = restyler.at_least(&style, height);
     }
     let holder = on.holds.contains(&key);

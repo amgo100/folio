@@ -4521,10 +4521,9 @@ impl<'a> Restyler<'a> {
     /// `style`, an element's on a step, with what the Sequence stage gave
     /// the element (`sequenced`, from `before`, the style stage's style):
     /// the page master of its slide (`break-before`), its float's place
-    /// (`placement`), a slide's mark (`running-mark`), where a slide's
-    /// content stands (`align-content`) and the height a live region keeps
-    /// (`min-height`), where the Sequence stage changed them and the step
-    /// does not.
+    /// (`placement`), a slide's mark (`running-mark`) and where a slide's
+    /// content stands (`align-content`), where the Sequence stage changed
+    /// them and the step does not.
     pub(crate) fn sequenced(
         &mut self,
         props: &Properties,
@@ -4537,7 +4536,6 @@ impl<'a> Restyler<'a> {
             builtin_id!("placement"),
             builtin_id!("running-mark"),
             builtin_id!("align-content"),
-            builtin_id!("min-height"),
         ]
         .into_iter()
         .filter(|&id| {

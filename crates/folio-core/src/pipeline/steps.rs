@@ -838,7 +838,11 @@ impl Diff<'_, '_> {
             && was != is
             && self.seen.insert(node.location)
         {
-            let style = self.restyler.sequenced(self.props, is, &node.style, was);
+            let mut style = self.restyler.sequenced(self.props, is, &node.style, was);
+            // The step's own `reserve`, padding and borders count.
+            if let Some(height) = super::slides::reserved(&node.name, &style, self.props) {
+                style = self.restyler.at_least(&style, height);
+            }
             self.restyled.push((node.location, style));
             if is.layout_hash() != was.layout_hash() {
                 self.shape.push((node.location, is.layout_hash()));
