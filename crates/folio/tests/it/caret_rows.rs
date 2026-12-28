@@ -10,7 +10,8 @@ const MANIFEST: &str = "[components]\nmulticol = {}\n\n[project]\nentry = \"main
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n";
 
 const SHEET: &str = "page { page-size: (100mm, 80mm); margin-inner: 10mm; margin-outer: 10mm; }\n\
-                     doc { font: \"New Computer Modern\"; font-size: 10pt; }\n";
+                     doc { font: \"New Computer Modern\"; font-size: 10pt; }\n\
+                     .two { columns: 2; column-gap: 12pt; }\n";
 
 fn map(text: &str) -> CaretMap {
     let world: World = support::world(MANIFEST, &[("main.fsty", SHEET), ("main.fol", text)]);
@@ -172,4 +173,87 @@ fn bold_text_beside_a_formula_adds_no_second_stop_in_one_place() {
     let mut xs: Vec<f64> = found.iter().map(|s| s.2).collect();
     xs.dedup_by(|a, b| (*a - *b).abs() < 0.01);
     assert_eq!(xs.len(), found.len(), "{found:?}");
+}
+
+#[test]
+fn a_loops_rows_and_tables_are_gone_through_as_the_page_shows_them() {
+    let text = "#grid(column-tracks: 2)[\n#for i in range(3) [\n| A | B |\n]\n]\n\nEnd\n";
+    assert_eq!(way(text, "A", true), ["A", "A", "End"]);
+    let map = map(text);
+    let b = map.at("main.fol", text.find("B").unwrap()).unwrap();
+    assert_eq!(map.up(b, map.stop(b).unwrap().x), None);
+    // Of a table in a loop, the text before the next copy on a later page.
+    let round = |filler: &str| {
+        format!(
+            "#for i in (1, 2) [\nIntro\n\n{filler}#grid(column-tracks: 2)[\n| A | B |\n| C | D |\n]\n]\n\nEnd\n"
+        )
+    };
+    let long = "A paragraph that fills the page with its many words. ".repeat(6) + "\n\n";
+    let way = |text: &str| way(text, "B |", true);
+    assert_eq!(way(&round(&long))[..2], ["D", "Intro"]);
+    // On one page the copies follow each other, and the text after them.
+    let short = round("");
+    let after = way(&short);
+    assert_eq!(after[0], "D");
+    assert_eq!(after.last().unwrap(), "End");
+}
+
+#[test]
+fn down_keeps_its_column_over_columns_of_text() {
+    let mut text = String::from(
+        "#element set() {\n  kind: block\n  body: blocks\n}\n\n#set(class: \"two\")[\n#grid(column-tracks: (1fr, 1fr))[\n",
+    );
+    for i in 0..30 {
+        text.push_str(&format!("| A{i:02} | B{i:02} |\n"));
+    }
+    text.push_str("]\n]\n\nEnd\n");
+    let last = map(&text);
+    let stops = last.stops();
+    assert!(stops[stops.len() - 1].page > 0, "over pages");
+    for c in ['A', 'B'] {
+        let mut wanted: Vec<_> = (1..30).map(|i| format!("{c}{i:02}")).collect();
+        wanted.push("End".to_owned());
+        assert_eq!(way(&text, &format!("{c}00"), true), wanted);
+        let wanted: Vec<_> = (0..29).rev().map(|i| format!("{c}{i:02}")).collect();
+        assert_eq!(way(&text, &format!("{c}29"), false), wanted);
+    }
+}
+
+#[test]
+fn a_repeated_header_row_is_passed() {
+    let mut text = String::from("#grid(column-tracks: 2)[\n| H | K |\n|---|\n");
+    for i in 0..12 {
+        text.push_str(&format!("| A{i:02} | B{i:02} |\n"));
+    }
+    text.push_str("]\n");
+    let wanted: Vec<_> = (1..12).map(|i| format!("B{i:02}")).collect();
+    assert_eq!(way(&text, "B00", true), wanted);
+}
+
+#[test]
+fn copies_of_a_formula_in_a_row_have_stops_of_their_own() {
+    let text = "#let u = [$x$]\n#grid(column-tracks: 3)[\n| #u | text | #u |\n]\n";
+    let found = stops(text);
+    let end = text.find("$x$").unwrap() + 3;
+    let ends: Vec<_> = found.iter().filter(|s| s.0 == end).collect();
+    assert_eq!(ends.len(), 2, "{found:?}");
+    assert_ne!(ends[0].1, ends[1].1);
+}
+
+#[test]
+fn a_formula_alone_in_a_right_to_left_cell_reads_from_the_right() {
+    let text = "שלום מים\n\n$a + b$\n";
+    let found = stops(text);
+    let at = text.find('$').unwrap();
+    let x = |offset| found.iter().find(|s| s.0 == offset).unwrap().2;
+    assert!(x(at) > x(at + "$a + b$".len()), "{found:?}");
+}
+
+#[test]
+fn a_very_narrow_cell_is_left_too() {
+    let text = "#grid(column-tracks: (0.3pt, 1fr))[\n| a | b |\n| c | d |\n]\n\nEnd\n";
+    for from in ["a |", "b |", "c |", "d |"] {
+        way(text, from, true);
+        way(text, from, false);
+    }
 }

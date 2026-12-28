@@ -353,7 +353,7 @@ fn document(name: &str, world: &World, variant: Option<&str>) -> Value {
 /// formula with empty slots made more than once, matrices, empty table
 /// cells, and a drawing on both sides of its origin with parts one over the
 /// other.
-const EXTRA: &str = "Peace is שלום in Hebrew, and *water* is מים, office.\n\n\
+const EXTRA: &str = "#let v = [$u$]\n\nPeace is שלום in Hebrew, and *water* is מים, office.\n\n\
     שלום מים and an efficient office שלום.\n\n\
     #for n in (1, 2, 3) [\n  Copy: $a/() + sqrt(y) + x_()^2$ ends.\n\n]\n\
     $ mat(1, 2, 3; 4, , 6; 7, 8, 9) + (a/b)/(c/d)^(e_f) - vec(v) $\n\n\
@@ -361,6 +361,8 @@ const EXTRA: &str = "Peace is שלום in Hebrew, and *water* is מים, office.
     $c^2$ begins here, *bold*$x$ and ends with $a/b$\n\n\
     #let twice = [#grid(column-tracks: (1fr, 1fr))[\n| one | two |\n| $y$ | four |\n]]\n\
     #twice\n\nBetween the two\n\n#twice\n\n\
+    #for i in (1, 2) [\nRound\n\n#grid(column-tracks: 3)[\n| #v | in | #v |\n\
+    #for j in range(4) [\n| s | $t$ |  |\n]\n]\n\n]\n\n\
     #grid(column-tracks: (1fr, 1fr))[\n\
     \x20 | #cell(colspan: 2)[Wide] |\n\
     \x20 | A | #cell[Top\n\n#grid(column-tracks: (1fr, 1fr))[\n| e | f |\n|  | h |\n]\n] |\n\

@@ -169,13 +169,9 @@ fn a_request_finds_the_pages_the_whole_map_leads_to() {
     }
 }
 
-/// The caret of a pipe row's empty cell stands after the first of its
-/// spaces, past the cell's node: a request for it finds the cell's page,
-/// not that of the text after it.
-#[test]
-fn a_request_finds_the_page_of_an_empty_cell() {
-    let text =
-        "#grid(column-tracks: (1fr, 1fr))[\n  | a |  |\n]\n\n#section(class: \"next\")[After.]\n";
+/// The page that a request for the caret at the last of `mark` in `text`
+/// finds, of two.
+fn page_of(text: &str, mark: &str, past: usize) -> usize {
     let mut world = World::new(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          styles = [\"main.fsty\"]\n",
@@ -192,7 +188,7 @@ fn a_request_finds_the_page_of_an_empty_cell() {
     let kept = Arc::new(pages.pages.iter().map(|p| p.fragment.clone()).collect());
     let fonts = folio::fonts(&world).unwrap();
     let carets = CaretPages::new(kept, index, fonts, Bodies::default());
-    let offset = text.find("|  |").unwrap() + 2;
+    let offset = text.find(mark).unwrap() + past;
     assert!(carets.page(0).unwrap().at("main.fol", offset).is_some());
     let wanted = carets.wanted(&CaretRequest {
         at: Some(CaretPlace {
@@ -201,5 +197,24 @@ fn a_request_finds_the_page_of_an_empty_cell() {
         }),
         ..CaretRequest::default()
     });
-    assert_eq!(wanted, [0]);
+    assert_eq!(wanted.len(), 1);
+    wanted[0]
+}
+
+/// The caret after a formula that ends its page stands past the formula's
+/// symbols, and is of that page.
+#[test]
+fn a_request_finds_the_page_that_a_formula_ends() {
+    let text = "It is $x + y$\n\n#section(class: \"next\")[After.]\n";
+    assert_eq!(page_of(text, "y$", 2), 0);
+}
+
+/// The caret of a pipe row's empty cell stands after the first of its
+/// spaces, past the cell's node: a request for it finds the cell's page,
+/// not that of the text after it.
+#[test]
+fn a_request_finds_the_page_of_an_empty_cell() {
+    let text =
+        "#grid(column-tracks: (1fr, 1fr))[\n  | a |  |\n]\n\n#section(class: \"next\")[After.]\n";
+    assert_eq!(page_of(text, "|  |", 2), 0);
 }

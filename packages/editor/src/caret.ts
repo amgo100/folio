@@ -26,8 +26,21 @@ export interface CaretLine {
   right: number;
   size: number;
   cell?: [number, number, number, number];
-  /** The table of an empty cell with this line: its file, an index into the map's paths, and where its grid is written. */
-  table?: [number, number];
+  /** The part of a table that holds an empty cell with this line, an index into the map's tables. */
+  table?: number;
+  /** Whether all of it shows text written for another place, as a running header does. */
+  artifact?: boolean;
+}
+
+/** The part of a table on a page or in one of its columns of text. */
+export interface TablePart {
+  page: number;
+  /** Its box, `[left, top, right, bottom]`. */
+  box: [number, number, number, number];
+  /** The table's grid, one for all the copies that a loop or a name makes of it. */
+  grid: string;
+  /** Which of those copies it is of. */
+  copy: string;
 }
 
 /** A place where a caret can stand. */
@@ -69,9 +82,11 @@ export interface CaretData {
   /**
    * The boxes of table cells that hold text, as `[left, top, right,
    * bottom]`: a click in one stays out of the empty cells beside it. Each
-   * with its table, as a line's.
+   * with the part of a table that holds it, as a line's.
    */
-  cells?: { page: number; box: [number, number, number, number]; table?: [number, number] }[];
+  cells?: { page: number; box: [number, number, number, number]; table?: number }[];
+  /** The parts of the tables that hold cells, a table's on one page in its order. */
+  tables?: TablePart[];
   /**
    * The boxes that keep the space of content the variant leaves out, as a
    * paper's answer space: a click in one finds no stop.
@@ -126,7 +141,9 @@ export class CaretMap {
   /** The pages it is of, in order, or null for all the pages laid out. */
   readonly pages: readonly number[] | null;
   /** The boxes of table cells that hold text, by page. */
-  readonly cells: readonly { page: number; box: [number, number, number, number]; table?: [number, number] }[];
+  readonly cells: readonly { page: number; box: [number, number, number, number]; table?: number }[];
+  /** The parts of tables. */
+  readonly tables: readonly TablePart[];
   /** The boxes that keep the space of content the variant leaves out, by page. */
   readonly spaces: readonly { page: number; box: [number, number, number, number] }[];
   /** Where the table cells are written, by page. */
@@ -144,6 +161,7 @@ export class CaretMap {
     this.stops = data.stops;
     this.segments = data.segments;
     this.cells = data.cells ?? [];
+    this.tables = data.tables ?? [];
     this.spaces = data.spaces ?? [];
     this.places = data.places ?? [];
     this.lineStops = data.lines.map(() => []);
@@ -169,8 +187,13 @@ export class CaretMap {
       const i = paths.indexOf(path);
       return i < 0 ? paths.push(path) - 1 : i;
     });
-    const tabled = <T extends { table?: [number, number] }>(of: T): T =>
-      (of.table ? { ...of, table: [files[of.table[0]]!, of.table[1]] } : of);
+    // The parts of tables, and where each of either map's went.
+    const tables: TablePart[] = [];
+    const moved = (from: readonly TablePart[], keep: (page: number) => boolean) =>
+      from.map((t) => (keep(t.page) ? tables.push(t) - 1 : -1));
+    const [oldTable, newTable] = [moved(this.tables, (page) => !taken.has(page)), moved(fresh.tables ?? [], (page) => taken.has(page))];
+    const tabled = <T extends { table?: number }>(of: T, to: number[]): T =>
+      (of.table === undefined ? of : { ...of, table: to[of.table]! });
     // Lines, stops and segments are in page order: each run of the new
     // ones of a page goes where the page's old ones were.
     const lines: CaretLine[] = [];
@@ -182,7 +205,7 @@ export class CaretMap {
     const oldLine = new Map<number, number>();
     const newLine = new Map<number, number>();
     merge(kept, added, (l) => l.line.page, (l, fromFresh) => {
-      (fromFresh ? newLine : oldLine).set(l.i, lines.push(fromFresh ? tabled(l.line) : l.line) - 1);
+      (fromFresh ? newLine : oldLine).set(l.i, lines.push(tabled(l.line, fromFresh ? newTable : oldTable)) - 1);
     });
     const stops: CaretStop[] = [];
     merge(this.stops.filter((s) => !taken.has(s.page)), fresh.stops.filter((s) => taken.has(s.page)), (s) => s.page, (s, fromFresh) => {
@@ -201,13 +224,13 @@ export class CaretMap {
           : { ...g, line: oldLine.get(g.line)! });
       },
     );
-    const cells = this.cells.filter((c) => !taken.has(c.page))
-      .concat((fresh.cells ?? []).filter((c) => taken.has(c.page)).map(tabled));
+    const cells = this.cells.filter((c) => !taken.has(c.page)).map((c) => tabled(c, oldTable))
+      .concat((fresh.cells ?? []).filter((c) => taken.has(c.page)).map((c) => tabled(c, newTable)));
     const spaces = this.spaces.filter((c) => !taken.has(c.page))
       .concat((fresh.spaces ?? []).filter((c) => taken.has(c.page)));
     const places = this.places.filter((c) => !taken.has(c.page))
       .concat((fresh.places ?? []).filter((c) => taken.has(c.page)).map((c) => ({ ...c, file: files[c.file]! })));
-    return new CaretMap({ paths, lines, stops, segments, cells, spaces, places, pages });
+    return new CaretMap({ paths, lines, stops, segments, cells, tables, spaces, places, pages });
   }
 
   /** Whether it holds page `page`. */
@@ -456,9 +479,9 @@ export class CaretMap {
   private vertical(index: number, x: number, down: boolean): number | null {
     const stop = this.stops[index];
     if (!stop) return null;
-    this.rows ??= new Rows(this.lines, this.stops, this.lineStops, this.cells);
-    const line = this.rows.vertical(stop.line, x, down);
-    return line === null ? null : this.nearest(line, x);
+    this.rows ??= new Rows(this.lines, this.stops, this.lineStops, this.cells, this.tables);
+    const to = this.rows.vertical(stop.line, x, down);
+    return to && this.nearest(...to);
   }
 
   /**
@@ -863,7 +886,7 @@ function holds(a: CellPlace, b: CellPlace): boolean {
 }
 
 /** A caret map's data with the offsets in each file moved by `move`. */
-export function moveCaret<T extends Pick<CaretMap, "paths" | "lines" | "stops" | "segments" | "cells" | "spaces" | "places" | "pages"> | CaretPages>(
+export function moveCaret<T extends Pick<CaretMap, "paths" | "lines" | "stops" | "segments" | "cells" | "tables" | "spaces" | "places" | "pages"> | CaretPages>(
   map: T,
   move: (path: string, offset: number, bias?: "after" | "before") => number,
 ): CaretData & Pick<T, "pages"> {
@@ -873,6 +896,7 @@ export function moveCaret<T extends Pick<CaretMap, "paths" | "lines" | "stops" |
     paths: map.paths.slice(),
     lines: map.lines.slice(),
     cells: (map.cells ?? []).slice(),
+    tables: (map.tables ?? []).slice(),
     spaces: (map.spaces ?? []).slice(),
     places: (map.places ?? []).map((c) => ({
       ...c,

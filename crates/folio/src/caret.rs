@@ -92,11 +92,11 @@ use folio_core::db::Build;
 use folio_core::eval::{Element, Node, Value};
 use folio_core::style::StyledNode;
 use folio_edit::{given_by_name, may_be_content};
-use folio_syntax::{FileId, LinkedNode, Source, SyntaxKind, ast};
+use folio_syntax::{FileId, LinkedNode, Source, SyntaxKind};
 use icu_segmenter::GraphemeClusterSegmenter;
 
 use crate::diag::Files;
-use crate::span_map::{Index, NodeMap, glyphs, span};
+use crate::span_map::{Index, NodeMap, glyphs, inline_formula, span};
 use crate::{Failed, Fonts, Name, World};
 
 mod rows;
@@ -150,16 +150,25 @@ struct CellPlace {
     grid: usize,
 }
 
-/// A table: its file, and where the call of its grid starts in it.
-type Table = (FileId, usize);
+/// The part of a table on a page or in one of its columns of text.
+#[derive(Debug, Clone, PartialEq)]
+struct TablePart {
+    page: usize,
+    rect: Rect,
+    /// The node that writes the table, one for all the copies that a loop
+    /// or a name makes of it.
+    grid: SourceRef,
+    /// Which of those copies it is of.
+    copy: u64,
+}
 
 /// The box on a page of a table cell that holds text.
 #[derive(Debug, Clone, PartialEq)]
 struct CellBox {
     page: usize,
     rect: Rect,
-    /// Its table, where the file writes the grid around the cell.
-    table: Option<Table>,
+    /// The part of its table that holds it, an index into the map's.
+    table: Option<usize>,
 }
 
 /// A line of a page: runs of glyphs that share a baseline band.
@@ -181,8 +190,8 @@ struct Line {
     /// For the line of the one stop of an empty table cell or body, which
     /// ends no line of text, its box, where a click finds it.
     cell: Option<Rect>,
-    /// The table of an empty cell with this line.
-    table: Option<Table>,
+    /// The part of its table that holds an empty cell with this line.
+    table: Option<usize>,
 }
 
 /// The stretch of a glyph between two neighbouring stops.
@@ -208,6 +217,8 @@ pub struct CaretMap {
     /// The boxes of table cells that hold text, by page: a click in one
     /// stays out of the empty cells beside it.
     cells: Vec<CellBox>,
+    /// The parts of the pages' tables, by page, a table's in its order.
+    tables: Vec<TablePart>,
     /// The boxes that keep the space of content the variant leaves out, by
     /// page: a click in one finds no stop.
     spaces: Vec<(usize, Rect)>,
@@ -402,7 +413,9 @@ impl CaretMap {
     /// Adds the map of a page after the pages of this one.
     fn append(&mut self, page: Self) {
         let (lines, stops) = (self.lines.len(), self.stops.len());
+        let tables = self.tables.len();
         self.lines.extend(page.lines.into_iter().map(|mut line| {
+            line.table = line.table.map(|table| table + tables);
             line.stops.iter_mut().for_each(|stop| *stop += stops);
             line
         }));
@@ -417,9 +430,29 @@ impl CaretMap {
             }));
         self.paths.extend(page.paths);
         self.names.extend(page.names);
-        self.cells.extend(page.cells);
+        self.cells.extend(page.cells.into_iter().map(|mut cell| {
+            cell.table = cell.table.map(|table| table + tables);
+            cell
+        }));
+        self.tables.extend(page.tables);
         self.spaces.extend(page.spaces);
         self.places.extend(page.places);
+    }
+
+    /// The part in `rect` of page `page` of the table laid out as `grid`.
+    fn table_part(&mut self, page: usize, rect: Rect, grid: &Fragment) -> usize {
+        let part = TablePart {
+            page,
+            rect,
+            grid: grid.source,
+            copy: grid.instance,
+        };
+        // Its cells follow each other, but for those of tables in them.
+        let at = self.tables.iter().rposition(|t| *t == part);
+        at.unwrap_or_else(|| {
+            self.tables.push(part);
+            self.tables.len() - 1
+        })
     }
 
     /// Notes that the map shows text of file `id`, which `builder` read.
@@ -1068,6 +1101,7 @@ struct Data<'a> {
     paths: Vec<&'a str>,
     lines: Vec<LineData>,
     cells: Vec<CellData>,
+    tables: Vec<TableData>,
     spaces: Vec<CellData>,
     places: Vec<PlaceData>,
     stops: Vec<StopData>,
@@ -1085,7 +1119,9 @@ struct LineData {
     #[serde(skip_serializing_if = "Option::is_none")]
     cell: Option<[f64; 4]>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    table: Option<(usize, usize)>,
+    table: Option<usize>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    artifact: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -1093,7 +1129,16 @@ struct CellData {
     page: usize,
     r#box: [f64; 4],
     #[serde(skip_serializing_if = "Option::is_none")]
-    table: Option<(usize, usize)>,
+    table: Option<usize>,
+}
+
+#[derive(serde::Serialize)]
+struct TableData {
+    page: usize,
+    r#box: [f64; 4],
+    /// As text, since they are longer than the whole numbers of JSON.
+    grid: String,
+    copy: String,
 }
 
 #[derive(serde::Serialize)]
@@ -1139,6 +1184,7 @@ fn data<'a>(maps: &[&'a CaretMap]) -> Data<'a> {
         paths: Vec::new(),
         lines: Vec::new(),
         cells: Vec::new(),
+        tables: Vec::new(),
         spaces: Vec::new(),
         places: Vec::new(),
         stops: Vec::new(),
@@ -1178,6 +1224,7 @@ fn data<'a>(maps: &[&'a CaretMap]) -> Data<'a> {
                 right: s.right.to_pt(),
             }));
         first += map.lines.len();
+        let tables = data.tables.len();
         data.lines.extend(map.lines.iter().map(|l| LineData {
             page: l.page,
             top: l.top.to_pt(),
@@ -1186,12 +1233,19 @@ fn data<'a>(maps: &[&'a CaretMap]) -> Data<'a> {
             right: l.right.to_pt(),
             size: l.size.to_pt(),
             cell: l.cell.map(edges),
-            table: l.table.map(|(file, grid)| (index(map, file), grid)),
+            table: l.table.map(|table| tables + table),
+            artifact: l.artifact,
         }));
         data.cells.extend(map.cells.iter().map(|c| CellData {
             page: c.page,
             r#box: edges(c.rect),
-            table: c.table.map(|(file, grid)| (index(map, file), grid)),
+            table: c.table.map(|table| tables + table),
+        }));
+        data.tables.extend(map.tables.iter().map(|t| TableData {
+            page: t.page,
+            r#box: edges(t.rect),
+            grid: format!("{:x}", t.grid.0),
+            copy: format!("{:x}", t.copy),
         }));
         data.spaces
             .extend(map.spaces.iter().map(|&(page, rect)| CellData {
@@ -1438,7 +1492,8 @@ impl CaretPages {
     /// The page of the stop at `offset` of the file at `path`, or of the
     /// one nearest it ([`CaretRequest::at`]).
     fn page_at(&self, path: &str, offset: usize) -> Option<usize> {
-        // A node's stops lie within its bytes, so the nodes nearest the
+        // A node's stops lie within its bytes, or at the ends of the inline
+        // formula it is in, so the nodes nearest the
         // offset are looked at first, until none left can be nearer.
         let mut after: Vec<(usize, usize)> = Vec::new();
         let mut before: Vec<(usize, usize)> = Vec::new();
@@ -1522,6 +1577,8 @@ struct Read {
 struct FormulaPiece {
     lines: Vec<usize>,
     file: FileId,
+    /// Which of the copies that a loop or a name makes of it.
+    copy: u64,
     /// The formula, its dollars included.
     bytes: Range<usize>,
     /// From the first of the nodes these glyphs show to the last.
@@ -1628,7 +1685,7 @@ impl<'a> Builder<'a> {
         let node = glyph.source.0;
         let id = span(node).id()?;
         if !self.formulas.contains_key(&node.0) {
-            let around = formula_around(&self.file(id)?.source, node);
+            let around = inline_formula(&self.file(id)?.source, node);
             self.formulas.insert(node.0, around);
         }
         let (formula, own) = self.formulas[&node.0].clone()?;
@@ -1752,7 +1809,8 @@ impl<'a> Builder<'a> {
         let mut boxes = Vec::new();
         let whole = Rect::new(Point::zero(), fragment.size);
         group_boxes(fragment, Point::zero(), whole, &mut boxes);
-        for (node, ..) in boxes {
+        for (group, ..) in boxes {
+            let node = group.source;
             let Some(id) = span(node).id() else {
                 continue;
             };
@@ -1806,10 +1864,11 @@ impl<'a> Builder<'a> {
                     // Glyphs of one box are on one line of text, and so are
                     // boxes whose bands mostly share their height.
                     let boxed: *const Fragment = g.fragment;
+                    let copy = g.fragment.instance;
                     let at = pieces.iter().rposition(|(b, p)| {
                         let overlap = p.bottom.min(bottom) - p.top.max(top);
                         let band = (p.bottom - p.top).min(bottom - top);
-                        p.file == file
+                        (p.file, p.copy) == (file, copy)
                             && p.bytes == bytes
                             && (std::ptr::eq(*b, boxed) || overlap >= band / 2.0)
                     });
@@ -1830,6 +1889,7 @@ impl<'a> Builder<'a> {
                         let piece = FormulaPiece {
                             lines: vec![line],
                             file,
+                            copy,
                             bytes,
                             shown: own,
                             left,
@@ -1912,13 +1972,21 @@ impl<'a> Builder<'a> {
         for (_, piece) in &pieces {
             let same = || {
                 let all = pieces.iter().map(|(_, p)| p);
-                all.filter(|p| p.file == piece.file && p.bytes == piece.bytes)
+                all.filter(|p| {
+                    (p.file, p.copy) == (piece.file, piece.copy) && p.bytes == piece.bytes
+                })
             };
             let start = same().map(|p| p.shown.start).min();
             let end = same().map(|p| p.shown.end).max();
             let (line, baseline) = map.join_formula(piece, &mut found);
             let on_line = || found.iter().filter(|(s, ..)| s.line == line);
-            let rtl = on_line().next().is_some_and(|(s, ..)| s.rtl);
+            // A formula alone on its line reads as the page's nearest text.
+            let away = |s: &Stop| {
+                let l = &map.lines[s.line];
+                (l.top - piece.bottom).max(piece.top - l.bottom)
+            };
+            let near = || found.iter().min_by_key(|(s, ..)| away(s));
+            let rtl = on_line().next().or_else(near).is_some_and(|(s, ..)| s.rtl);
             let mut ends = Vec::new();
             for (at_start, offset, here) in [
                 (true, piece.bytes.start, start == Some(piece.shown.start)),
@@ -1950,7 +2018,8 @@ impl<'a> Builder<'a> {
         let mut cells = Vec::new();
         let whole = Rect::new(Point::zero(), fragment.size);
         group_boxes(fragment, Point::zero(), whole, &mut cells);
-        for (node, instance, rect, row) in cells {
+        for (group, rect, around, row) in cells {
+            let (node, instance) = (group.source, group.instance);
             if cells_seen.contains(&(node, instance)) {
                 // The same cell again: a box inside the cell's naming
                 // it too. Its first box has the stop.
@@ -1962,6 +2031,10 @@ impl<'a> Builder<'a> {
             let Some(cell) = self.cell(node) else {
                 continue;
             };
+            // Layout sets the cells in the box of their table's part. A box
+            // inside the cell's that names it too is none of them.
+            let table = (around.source != node && !around.source.is_detached())
+                .then(|| map.table_part(page, row, around));
             // Once, though a loop shows the cell in each of its rows.
             if let Some(grid) = cell.grid
                 && places_seen.insert((id, cell.bytes.start))
@@ -1975,11 +2048,7 @@ impl<'a> Builder<'a> {
                 });
             }
             let Some(offset) = cell.empty else {
-                map.cells.push(CellBox {
-                    page,
-                    rect,
-                    table: cell.grid.map(|grid| (id, grid)),
-                });
+                map.cells.push(CellBox { page, rect, table });
                 continue;
             };
             if found[..text_found]
@@ -1991,7 +2060,7 @@ impl<'a> Builder<'a> {
                 continue;
             }
             cells_seen.insert((node, instance));
-            empty.push((id, offset, rect, row, cell.grid));
+            empty.push((id, offset, rect, row, table));
         }
         // So has the empty body of an element with a box (D-2041-1).
         for (node, offset, rect, around) in self.empty_bodies(fragment) {
@@ -2011,7 +2080,7 @@ impl<'a> Builder<'a> {
         }
         map.spaces
             .extend(spaces.into_iter().map(|(_, rect, _)| (page, rect)));
-        for (id, offset, rect, row, grid) in empty {
+        for (id, offset, rect, row, table) in empty {
             map.see(self, id);
             let (line, rtl, x) = map.empty_cell_line(page, rect, row, |line| {
                 // The line's first stop in reading order.
@@ -2021,7 +2090,7 @@ impl<'a> Builder<'a> {
                     .min_by_key(|(stop, ..)| (self.rank.get(&stop.file), stop.offset))
                     .is_some_and(|(stop, ..)| stop.rtl)
             });
-            map.lines[line].table = grid.map(|grid| (id, grid));
+            map.lines[line].table = table;
             let size = map.lines[line].size;
             let baseline = map.lines[line].bottom - size / 4.0;
             found.push((
@@ -2149,13 +2218,13 @@ impl<'a> LigatureCarets<'a> {
 
 /// The boxes of the groups nested in a fragment that name a node, outside
 /// artifacts (a header row repeated on a later page shows text written for
-/// another place), each with its instance and the box of the group around
-/// it (`parent` at the top).
-fn group_boxes(
-    fragment: &Fragment,
+/// another place), each with its box, and the group around it with its own
+/// (`parent` at the top).
+fn group_boxes<'a>(
+    fragment: &'a Fragment,
     at: Point,
     parent: Rect,
-    out: &mut Vec<(SourceRef, u64, Rect, Rect)>,
+    out: &mut Vec<(&'a Fragment, Rect, &'a Fragment, Rect)>,
 ) {
     for (pos, item) in &fragment.items {
         if let FragmentItem::Group(group) = item {
@@ -2164,12 +2233,7 @@ fn group_boxes(
             }
             let origin = Point::new(at.x + pos.x, at.y + pos.y);
             if !group.source.is_detached() {
-                out.push((
-                    group.source,
-                    group.instance,
-                    Rect::new(origin, group.size),
-                    parent,
-                ));
+                out.push((group, Rect::new(origin, group.size), fragment, parent));
             }
             group_boxes(group, origin, Rect::new(origin, group.size), out);
         }
@@ -2375,31 +2439,6 @@ fn grid_around(node: &LinkedNode<'_>) -> Option<usize> {
             }
         }
         at = parent.parent();
-    }
-    None
-}
-
-/// The inline formula around `node` that markup writes, where typing beside
-/// it writes text, and `node`'s own bytes.
-fn formula_around(source: &Source, node: SourceRef) -> Option<(Range<usize>, Range<usize>)> {
-    let found = source.find(span(node))?;
-    // Text of the document, as most nodes are.
-    if matches!(found.kind(), SyntaxKind::Text | SyntaxKind::Space) {
-        return None;
-    }
-    let mut at = Some(&found);
-    while let Some(node) = at {
-        let block = match node.kind() {
-            SyntaxKind::Equation => node.cast::<ast::Equation<'_>>()?.block(),
-            SyntaxKind::TexEquation => node.cast::<ast::TexEquation<'_>>()?.block(),
-            SyntaxKind::Markup | SyntaxKind::ContentBlock => return None,
-            _ => {
-                at = node.parent();
-                continue;
-            }
-        };
-        let inline = !block && node.parent_kind() == Some(SyntaxKind::Markup);
-        return inline.then(|| (node.range(), found.range()));
     }
     None
 }

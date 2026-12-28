@@ -44,7 +44,7 @@ use std::ops::Range;
 
 use ecow::EcoString;
 use folio_component::{Fragment, FragmentItem, Glyph, GlyphRun, Point, Size, SourceRef};
-use folio_syntax::{DiagSpan, FileId, LinkedNode, Source, SyntaxKind};
+use folio_syntax::{DiagSpan, FileId, LinkedNode, Source, SyntaxKind, SyntaxNode, ast};
 
 pub use folio_core::span_map::{NodeMap, source_ref, span, text_range};
 
@@ -138,6 +138,34 @@ pub fn find(files: &dyn Files, pages: &[&Fragment], path: &str, bytes: Range<usi
     Index::new(files, pages).find(path, bytes)
 }
 
+/// Whether `node`, a child of markup, is a formula in a line of its text.
+fn is_inline_formula(node: &SyntaxNode) -> bool {
+    match node.kind() {
+        SyntaxKind::Equation => node.cast::<ast::Equation<'_>>().is_some_and(|e| !e.block()),
+        SyntaxKind::TexEquation => node
+            .cast::<ast::TexEquation<'_>>()
+            .is_some_and(|e| !e.block()),
+        _ => false,
+    }
+}
+
+/// The inline formula around `node` that markup writes, where typing beside
+/// it writes text, and `node`'s own bytes.
+pub(crate) fn inline_formula(
+    source: &Source,
+    node: SourceRef,
+) -> Option<(Range<usize>, Range<usize>)> {
+    let found = source.find(span(node))?;
+    let mut at = Some(&found);
+    while let Some(node) = at {
+        if node.parent_kind() == Some(SyntaxKind::Markup) {
+            return is_inline_formula(node).then(|| (node.range(), found.range()));
+        }
+        at = node.parent();
+    }
+    None
+}
+
 /// The places in files that pages show, for [`find`]ing many of them.
 /// Building one walks each file's syntax tree once; a lookup resolves only
 /// the glyphs of the nodes that hold the bytes it looks for. It holds no
@@ -155,6 +183,8 @@ pub struct Index {
     boxes: Vec<BoxEntry>,
     /// The end of the bytes of its text that a node's glyphs show.
     extent: HashMap<SourceRef, u32>,
+    /// The bytes of the inline formula around each node that one holds.
+    formulas: HashMap<SourceRef, Range<usize>>,
     /// The root node of each file, which holds every place and shows none.
     roots: HashSet<SourceRef>,
 }
@@ -292,15 +322,24 @@ impl Index {
             let (Some(source), Some(path)) = (files.source(id), files.path(id)) else {
                 continue;
             };
-            let mut stack = vec![(source.root(), 0)];
-            while let Some((node, start)) = stack.pop() {
-                let reference = source_ref(node.span()).0;
-                if named.contains(&reference) {
-                    nodes.insert(reference, (id, start..start + node.len()));
+            let mut stack = vec![(source.root(), 0, None)];
+            while let Some((node, start, formula)) = stack.pop() {
+                let reference = source_ref(node.span());
+                if named.contains(&reference.0) {
+                    nodes.insert(reference.0, (id, start..start + node.len()));
+                    if let Some(formula) = &formula {
+                        index.formulas.insert(reference, Range::clone(formula));
+                    }
                 }
                 let mut at = start;
                 for child in node.children() {
-                    stack.push((child, at));
+                    let formula = match node.kind() {
+                        SyntaxKind::Markup => {
+                            is_inline_formula(child).then(|| at..at + child.len())
+                        }
+                        _ => formula.clone(),
+                    };
+                    stack.push((child, at, formula));
                     at += child.len();
                 }
             }
@@ -356,7 +395,8 @@ impl Index {
     }
 
     /// Where the pages may show text of the file at `path`: each page with
-    /// the bytes of a node whose text it shows, or of an empty table cell
+    /// the bytes of a node whose text it shows, of the inline formula around
+    /// it, at whose ends a caret stands, or of an empty table cell
     /// or body and the byte after it, so that its caret's place is in them.
     /// A node may come several times, and boxes that are neither may be
     /// among them.
@@ -372,7 +412,12 @@ impl Index {
             .glyphs
             .iter()
             .filter(move |g| Some(g.file) == file)
-            .map(|g| (g.page, g.whole.clone()));
+            .map(|g| {
+                (
+                    g.page,
+                    self.formulas.get(&g.node).unwrap_or(&g.whole).clone(),
+                )
+            });
         // An empty cell is a pipe row's blank or the call `cell`, and an
         // empty body blank brackets that end a call, or stand before others.
         let blank = |t: &str| t.trim_end().ends_with('[');

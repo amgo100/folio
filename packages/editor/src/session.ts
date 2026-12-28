@@ -810,6 +810,7 @@ export class EditorSession {
       lines: data.lines.map((l) => ({ ...l, page: index })),
       stops: data.stops.map((s) => ({ ...s, page: index })),
       cells: (data.cells ?? []).map((c) => ({ ...c, page: index })),
+      tables: (data.tables ?? []).map((t) => ({ ...t, page: index })),
       spaces: (data.spaces ?? []).map((c) => ({ ...c, page: index })),
       places: (data.places ?? []).map((c) => ({ ...c, page: index })),
     };
