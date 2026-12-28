@@ -375,7 +375,7 @@ test("a window reaches only its calls", () => {
     "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm", "labels",
     "layout", "liveSamples", "marginColumn", "marginNotes", "masters", "mathEdit", "mathFormula", "mathText", "moveNote", "moveStep",
     "newFile", "noteAnchor", "open", "outline", "outlineDrop", "pageMirror", "pageOf",
-    "promote", "redo", "rename", "renameFile", "resizeColumn", "resizeObject", "save", "selectableAt", "setDeclaration", "setMasterProperty", "setSamples",
+    "promote", "redo", "rename", "renameFile", "resizeColumn", "resizeObject", "save", "saved", "selectableAt", "setDeclaration", "setMasterProperty", "setSamples",
     "setSteps", "settings", "sourceAreas", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest", "tableColumns", "transact",
     "typedCaret", "undo",
   ]);
@@ -1152,6 +1152,31 @@ test("a file that could not be written is unsaved again, and is saved once it ca
   failing.clear();
   assert.deepEqual(await core.saveAll([]), []);
   assert.equal(disk.get("main.fol"), "mine one\n");
+});
+
+test("a save tells whether it reached the disk, once that is known", async () => {
+  const sent = [];
+  const core = new StudioCore(addon, (m) => { if (m.type === "write") sent.push(m); });
+  core.open("paper", ["folio.toml", "main.fol", "b.fol"].map((path) => ({ path, bytes: bytes("") })));
+  const a = windowApi(core, 1);
+  assert.deepEqual(await a.saved([]), [], "nothing on its way");
+  a.save("main.fol");
+  a.save("b.fol");
+  const answers = [];
+  const answer = a.saved(["main.fol"]).then((files) => answers.push(...files));
+  core.wrote("main.fol", sent[0].id, "the disk is full");
+  await pause(5);
+  assert.deepEqual(answers, [], "the other file is still on its way");
+  core.wrote("b.fol", sent[1].id);
+  await answer;
+  assert.deepEqual(answers, [{ path: "main.fol", why: "the disk is full" }, { path: "b.fol", why: null }]);
+  // Written again before the first write ends: the last one tells.
+  a.save("main.fol");
+  const again = a.saved(["main.fol"]);
+  a.save("main.fol");
+  core.wrote("main.fol", sent[2].id, "the disk is full");
+  core.wrote("main.fol", sent[3].id);
+  assert.deepEqual(await again, [{ path: "main.fol", why: null }]);
 });
 
 test("a file the question did not name is not saved over, though it changes meanwhile", async () => {

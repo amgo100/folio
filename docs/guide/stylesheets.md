@@ -274,6 +274,7 @@ page {
   | `1000` | the whole page: it breaks only if it is taller than a page |
 
   Costs of blocks inside each other add up, so a page ends between two parts of a question rather than inside one. `keep-together: true;` is stronger than any cost, and is reported by `folio check --layout` when it cannot be kept; a cost never is. Word breaks its own pages and does not know the cost.
+- To let a box break, but never with only a line or two of it on a page, give it `break-min-lines`. One rule can cover every box of a document: `.tip, .warning, .example { break-min-lines: 3; }`. A page break then leaves at least three lines of a box on each page, and a box too short for that stays whole. `widows` and `orphans` count the lines of one paragraph; this counts the lines of the whole box, its title included, and something tall, such as a figure, counts as the lines it takes the place of. Where nothing better is possible the page breaks anyway, and `folio check --layout` says so. Word breaks its own pages and does not know the setting.
 - In a document with `sides: two;`, `keep-on-spread: true;` keeps an element on two facing pages, such as a question and the graph it reads: rather than start part-way down a right-hand page and run overleaf, it starts the next left-hand page. It never adds a blank page, so one that starts at the top of a right-hand page may still cross. One that crosses is a warning (`crosses-spread`) with its page numbers; `break-before: even-page` starts it at the top of a spread.
 
 Some pages can be set up apart from the rest:

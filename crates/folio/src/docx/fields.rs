@@ -835,7 +835,7 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
     let tab = cx
         .page
         .text_width()
-        .min(super::styles::twips(cx.width))
+        .min(super::styles::twips(cx.width + cx.place.beside()))
         .saturating_sub(u32::try_from(sides.1).unwrap_or(0))
         .max(1);
     let first_draft = cx.drafts.len();

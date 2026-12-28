@@ -9,6 +9,7 @@ use folio_component::{Abs, Location, Size};
 
 use super::band::{Band, BandCell, first_baseline};
 use super::boundary::{Boundary, Part, Walk};
+use super::fewest::Fewest;
 use super::heights::{extent, leaf_height};
 use super::leaf::{Item, Leaf};
 use super::notes::Note;
@@ -23,6 +24,8 @@ use crate::layout::math::InRow;
 pub(in crate::layout) struct Blank {
     /// Its height.
     height: Abs,
+    /// How much of that is padding and borders ([`Item::blank_top`]).
+    pub(super) top: Abs,
     /// The height before it, dropped at a page break; zero for the first.
     pub(super) gap: Abs,
     /// The padding and borders before it of the blocks of the content that
@@ -57,6 +60,9 @@ pub(in crate::layout) struct Blank {
     /// Whether that leaf is followed by its template's closing line
     /// ([`Item::closed`]).
     pub(super) closed: bool,
+    /// For a band, [`Item::fewest`] of that leaf; what the breaks between the
+    /// lines of a paragraph cost is in their `penalty`.
+    pub(super) fewest: EcoVec<Fewest>,
     /// Where it is the first or the last and stands for a display:
     /// [`BlockObject::in_row`] there.
     pub(super) in_row: (Option<InRow>, Option<InRow>),
@@ -158,6 +164,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     // A paragraph with no lines keeps what lies before it.
                     out.push(Blank {
                         height: top,
+                        top,
                         gap,
                         solid,
                         penalty,
@@ -171,6 +178,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         master: None,
                         item: 0,
                         closed: false,
+                        fewest: EcoVec::new(),
                         in_row: (None, None),
                         first: None,
                     });
@@ -192,6 +200,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     if l == 0 {
                         out.push(Blank {
                             height: height + top,
+                            top,
                             gap,
                             solid,
                             penalty,
@@ -205,6 +214,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             master: None,
                             item: 0,
                             closed: false,
+                            fewest: EcoVec::new(),
                             in_row: (None, None),
                             first: None,
                         });
@@ -212,6 +222,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         let between = item.between(paragraph, l);
                         out.push(Blank {
                             height,
+                            top: Abs::zero(),
                             gap: between.gap(),
                             solid: Abs::zero(),
                             penalty: between.penalty,
@@ -225,6 +236,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             master: None,
                             item: 0,
                             closed: false,
+                            fewest: EcoVec::new(),
                             in_row: (None, None),
                             first: None,
                         });
@@ -239,6 +251,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                 let (gap, solid, penalty) = if top != Abs::zero() {
                     out.push(Blank {
                         height: top,
+                        top,
                         gap,
                         solid,
                         penalty,
@@ -252,6 +265,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         master: None,
                         item: 0,
                         closed: false,
+                        fewest: EcoVec::new(),
                         in_row: (None, None),
                         first: None,
                     });
@@ -261,6 +275,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                 };
                 out.push(Blank {
                     height: band.height,
+                    top: Abs::zero(),
                     gap,
                     solid,
                     penalty,
@@ -274,6 +289,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     master: None,
                     item: 0,
                     closed: false,
+                    fewest: EcoVec::new(),
                     in_row: (None, None),
                     first: None,
                 });
@@ -283,6 +299,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                 blank_notes(leaf, &mut notes);
                 out.push(Blank {
                     height: leaf_height(leaf) + top,
+                    top,
                     gap,
                     solid,
                     penalty,
@@ -296,6 +313,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     master: None,
                     item: 0,
                     closed: false,
+                    fewest: EcoVec::new(),
                     in_row: (None, None),
                     first: None,
                 });
@@ -305,11 +323,15 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
             blank.item = i;
             blank.master = item.master().cloned();
             blank.closed = item.closed;
+            if blank.band.is_some() {
+                blank.fewest = item.fewest.clone();
+            }
         }
     }
     if out.is_empty() {
         out.push(Blank {
             height: Abs::zero(),
+            top: Abs::zero(),
             gap: Abs::zero(),
             solid: Abs::zero(),
             penalty: 0.0,
@@ -323,6 +345,7 @@ pub(super) fn blanks_of(flow: &Flow, location: Location) -> Blanks {
             master: None,
             item: 0,
             closed: false,
+            fewest: EcoVec::new(),
             in_row: (None, None),
             first: None,
         });
@@ -492,8 +515,10 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
                 beside: EcoVec::new(),
                 clears: false,
                 blank: None,
+                blank_top: blank.top,
                 over: None,
                 closed: blank.closed,
+                fewest: blank.fewest.clone(),
             }
         })
         .collect();
@@ -548,6 +573,7 @@ pub(super) fn slices(height: Abs, above: Abs, spacing: Abs, body: Abs) -> Blanks
             };
             Blank {
                 height: (slice - covered).max(Abs::zero()),
+                top: Abs::zero(),
                 gap: Abs::zero(),
                 solid: Abs::zero(),
                 penalty,
@@ -561,6 +587,7 @@ pub(super) fn slices(height: Abs, above: Abs, spacing: Abs, body: Abs) -> Blanks
                 master: None,
                 item: 0,
                 closed: false,
+                fewest: EcoVec::new(),
                 in_row: (None, None),
                 first: None,
             }

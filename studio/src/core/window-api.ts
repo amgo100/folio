@@ -104,6 +104,7 @@ function projectCalls(core: StudioCore, window: number) {
     editSettings: (change: unknown) => core.editSettings(change),
     changes: (since: number, epoch: number) => core.changes(window, since, epoch),
     save: (path: string) => core.save(path),
+    saved: (paths: string[]) => core.saved(paths),
     composing: (open: boolean) => core.setComposing(window, open === true),
   };
 }

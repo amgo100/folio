@@ -284,7 +284,8 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     grid::master(&mut cx, step);
     sections::begin(&mut cx, &collected.root);
     cx.block(&collected.root);
-    cx.report_break_costs(&collected.root);
+    cx.report_breaks(&collected.root, "break-cost");
+    cx.report_breaks(&collected.root, "break-min-lines");
     fields::finish(&mut cx);
 
     // Between the passes over the whole body too.
@@ -806,17 +807,19 @@ impl Cx<'_> {
         });
     }
 
-    /// Reports the `break-cost` of the blocks in `root` (SPEC §7.1), at the
-    /// first of each element that has one: Word breaks pages itself, and has
-    /// no cost to give a break.
-    fn report_break_costs(&mut self, root: &TextBlock) {
-        let id = self.props.builtin("break-cost");
+    /// Reports `property`, the `break-cost` or `break-min-lines` of the blocks
+    /// in `root` (SPEC §7.1), at the first of each element that has one: Word
+    /// breaks pages itself, and has neither.
+    fn report_breaks(&mut self, root: &TextBlock, property: &'static str) {
+        let id = self.props.builtin(property);
+        // One line on either side of a break is no more than none.
+        let least = i64::from(property == "break-min-lines");
         let mut found: Vec<(String, &TextBlock)> = Vec::new();
         let mut open = vec![root];
         while let Some(block) = open.pop() {
             let costs = match block.style.value(self.props, id) {
-                Some(Value::Int(n)) => *n != 0,
-                Some(Value::Number(n)) => n.get() != 0.0,
+                Some(Value::Int(n)) => *n > least,
+                Some(Value::Number(n)) => n.get() > 0.0,
                 _ => false,
             };
             if costs {
@@ -836,7 +839,7 @@ impl Cx<'_> {
         for (element, block) in found {
             let at = self.id(block.span, block.location);
             self.omitted.push(folio_ooxml::docx::Omitted {
-                property: "break-cost".into(),
+                property: property.into(),
                 element,
                 at: Some(at),
             });

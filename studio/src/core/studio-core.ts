@@ -9,7 +9,7 @@
 import type { Build } from "@folio/panels";
 
 import type {
-  BufferChange, Changes, CoreMessage, EditEvent, ProjectFile, ProjectInfo, Unsaved,
+  BufferChange, Changes, CoreMessage, EditEvent, ProjectFile, ProjectInfo, Saved, Unsaved,
 } from "../shared/messages.ts";
 
 /** A store of the project's files, as folio-node's `Project.open` reads one. */
@@ -356,7 +356,10 @@ export class FileStore implements Store {
   private readonly writing = new Map<string, number>();
   /** What each write not answered yet writes. */
   private readonly sent = new Map<number, Uint8Array>();
-  private idlers: (() => void)[] = [];
+  /** What waits for writes to end: of one file, or of every file (null). */
+  private waiting: { path: string | null; resolve: () => void }[] = [];
+  /** Why the last write of a file failed, until it is written again. */
+  private readonly refused = new Map<string, string>();
   private lastWrite = 0;
   private readonly send: (message: CoreMessage) => void;
 
@@ -371,6 +374,7 @@ export class FileStore implements Store {
     this.files.set(path, copy);
     const id = ++this.lastWrite;
     this.writing.set(path, id);
+    this.refused.delete(path);
     this.sent.set(id, copy);
     this.send({ type: "write", path, bytes: new Uint8Array(copy), id,
       ...(this.guarded ? { over: this.disk.get(path) ?? null } : {}) });
@@ -379,33 +383,52 @@ export class FileStore implements Store {
     const had = this.files.delete(path);
     this.disk.delete(path);
     this.writing.delete(path);
+    this.refused.delete(path);
     this.settle();
     if (had) this.send({ type: "remove", path });
     return had;
   }
 
-  /** Write `id` of a file is on disk, or failed. Whether it was the file's last write. */
-  wrote(path: string, id: number, written = true): boolean {
+  /** Write `id` of a file is on disk, or failed with `error`. Whether it was the file's last write. */
+  wrote(path: string, id: number, error: string | null = null): boolean {
     const bytes = this.sent.get(id);
     this.sent.delete(id);
     // One forgotten: another project's, or of a file removed since.
     if (!this.writing.has(path) || !bytes) return false;
-    if (written) this.disk.set(path, bytes);
+    if (error === null) this.disk.set(path, bytes);
     if (this.writing.get(path) !== id) return false;
     this.writing.delete(path);
+    if (error !== null) this.refused.set(path, error);
     this.settle();
     return true;
   }
 
   /** Settles once every write so far is on disk, or failed. */
-  idle(): Promise<void> {
-    if (this.writing.size === 0) return Promise.resolve();
-    return new Promise((resolve) => this.idlers.push(resolve));
+  idle(): Promise<void> { return this.ended(null); }
+
+  /** Settles once no write of a file is on its way: why the last one failed, or null. */
+  async landed(path: string): Promise<string | null> {
+    // Written again before this went on: that write counts.
+    while (this.isWriting(path)) await this.ended(path);
+    return this.refused.get(path) ?? null;
+  }
+
+  /** The files with a write that is not on disk yet. */
+  onTheirWay(): string[] { return [...this.writing.keys()]; }
+
+  private ended(path: string | null): Promise<void> {
+    if (!this.busy(path)) return Promise.resolve();
+    return new Promise((resolve) => this.waiting.push({ path, resolve }));
+  }
+
+  private busy(path: string | null): boolean {
+    return path === null ? this.writing.size > 0 : this.writing.has(path);
   }
 
   private settle(): void {
-    if (this.writing.size > 0) return;
-    for (const resolve of this.idlers.splice(0)) resolve();
+    const done = this.waiting.filter((w) => !this.busy(w.path));
+    this.waiting = this.waiting.filter((w) => !done.includes(w));
+    for (const { resolve } of done) resolve();
   }
 
   /** The write of a file that is not on disk yet, by its id. */
@@ -419,6 +442,7 @@ export class FileStore implements Store {
     this.files.clear();
     this.disk.clear();
     this.writing.clear();
+    this.refused.clear();
     this.sent.clear();
     this.settle();
   }
@@ -582,7 +606,7 @@ export class StudioCore {
    * replace, a conflict.
    */
   wrote(path: string, id: number, error: string | null = null, changed = false): void {
-    const last = this.store.wrote(path, id, error === null);
+    const last = this.store.wrote(path, id, error);
     const saved = this.saves.delete(id);
     if (error === null || !last || !saved || !this.project) return;
     this.modified.set(path, true);
@@ -1075,6 +1099,16 @@ export class StudioCore {
     // A file deleted on disk under its unsaved edits is there again.
     this.list();
     return state;
+  }
+
+  /**
+   * Whether files reached the disk, once that is known: `paths`, just saved
+   * (`save` answers before), and every other file on its way there, each
+   * with why its last write failed, or null.
+   */
+  async saved(paths: string[]): Promise<Saved[]> {
+    const all = [...new Set([...paths, ...this.store.onTheirWay()])];
+    return Promise.all(all.map(async (path) => ({ path, why: await this.store.landed(path) })));
   }
 
   /** The pages of a build, laid out for editing; with `ghosts`, with what its variant hides faded in. */

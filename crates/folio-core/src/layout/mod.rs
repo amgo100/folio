@@ -1364,10 +1364,11 @@ pub mod codes {
     pub const OVERFULL_LINE: &str = "overfull-line";
     /// A justified line stretched too far, or with nothing to stretch.
     pub const UNDERFULL_LINE: &str = "underfull-line";
-    /// A page break that leaves fewer lines at a page's top than `widows`.
+    /// A page break that leaves fewer lines at a page's top than `widows`,
+    /// or than the `break-min-lines` of a block.
     pub const WIDOW: &str = "widow";
     /// A page break that leaves fewer lines at a page's foot than
-    /// `orphans`.
+    /// `orphans`, or than the `break-min-lines` of a block.
     pub const ORPHAN: &str = "orphan";
     /// A page break between a block with `keep-with-next` and the next.
     pub const BROKEN_KEEP_WITH_NEXT: &str = "broken-keep-with-next";

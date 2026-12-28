@@ -16,6 +16,7 @@ use self::space::ContentKey;
 use super::blank::{Blanks, slices};
 use super::boundary::{Constraint, Part, keep_spaces};
 use super::boxes::{asked_width, child_box, in_body, placed_in};
+use super::fewest::Fewest;
 use super::fill::Fill;
 use super::floats::{Float, FloatPlace, Wrapped};
 use super::heights::held_spaces;
@@ -27,7 +28,6 @@ use super::setting::{NoteWidths, Setting};
 use super::shared::{Caches, Shared};
 use super::{CLOSING, CellOrigins, Flow, Origin};
 use crate::fonts::Fonts;
-use crate::layout::FaceMetrics;
 use crate::layout::cache::Cache;
 use crate::layout::container::Containers;
 use crate::layout::grid::GridLayout;
@@ -37,6 +37,7 @@ use crate::layout::overlay::{Over, Overlay};
 use crate::layout::page::{SizeBlock, SizeObject, SpaceHeight};
 use crate::layout::paragraph::{LineSlot, ParagraphLayout};
 use crate::layout::set::set_line;
+use crate::layout::{FaceMetrics, text_line_box};
 use crate::pipeline::slides::SlideAreas;
 use crate::style::{ComputedStyle, Properties};
 use crate::text::{TableRole, Text, TextBlock, TextFlow};
@@ -900,12 +901,27 @@ impl Builder<'_> {
             // It is no part of what the block's content fills.
             fill.min += above;
         }
+        if boxed.break_min_lines > 1 {
+            self.keep_lines(block, &boxed, before);
+        }
         self.stack.pop();
         self.frame = outer_frame;
         self.sized -= usize::from(sized);
         self.clears.pop();
         let boxed = self.keep_lead(block, boxed);
         self.pending.push(Event::Close(boxed));
+    }
+
+    /// Has the breaks inside `block`, which ends now and whose leaves are the
+    /// items from `first` on, cost what its `break-min-lines` asks (SPEC
+    /// §7.1). A block kept whole has no use for it.
+    fn keep_lines(&mut self, block: &TextBlock, boxed: &BlockBox, first: usize) {
+        if !boxed.breakable || boxed.keep_together {
+            return;
+        }
+        let line = text_line_box(self.cx.fonts, &block.style, self.cx.props);
+        let fewest = Fewest::new(boxed.break_min_lines, &line, boxed.span);
+        fewest.keep(&mut self.items[first..]);
     }
 
     /// `boxed`, the box of `block`, which ends now: that of the header of a
