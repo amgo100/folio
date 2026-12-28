@@ -1339,7 +1339,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="8046720" y="1874520"/>
-            <a:ext cx="3413760" cy="1117056"/>
+            <a:ext cx="3413760" cy="1073006"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1394,7 +1394,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="8778240" y="297180"/>
-            <a:ext cx="2682240" cy="885408"/>
+            <a:ext cx="2682240" cy="840324"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1610,7 +1610,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="8046720" y="1874520"/>
-            <a:ext cx="3413760" cy="702528"/>
+            <a:ext cx="3413760" cy="658478"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1665,7 +1665,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="8778240" y="297180"/>
-            <a:ext cx="2682240" cy="885408"/>
+            <a:ext cx="2682240" cy="840324"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1942,7 +1942,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="8046720" y="1874520"/>
-            <a:ext cx="3413760" cy="1218656"/>
+            <a:ext cx="3413760" cy="1174606"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -2027,7 +2027,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="8778240" y="297180"/>
-            <a:ext cx="2682240" cy="885408"/>
+            <a:ext cx="2682240" cy="840324"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -2142,8 +2142,8 @@
         <a:graphic>
           <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
             <a:tbl>
-              <a:tblPr bandRow="1" firstRow="1">
-                <a:tableStyleId>{8E1B6A52-3F0D-4C7A-9B64-0F1D2C5A7E31}</a:tableStyleId>
+              <a:tblPr bandRow="0" firstRow="1">
+                <a:tableStyleId>{9D7B030F-B1BA-407E-804F-0B05F660EEB4}</a:tableStyleId>
               </a:tblPr>
               <a:tblGrid>
                 <a:gridCol w="977341"/>
@@ -2162,14 +2162,14 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
+                        <a:rPr b="0" lang="en-GB" sz="2000">
                           <a:latin typeface="+mn-lt"/>
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
                         <a:t>Force</a:t>
                       </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
+                      <a:endParaRPr b="0" lang="en-GB" sz="2000">
                         <a:latin typeface="+mn-lt"/>
                         <a:ea typeface="+mn-ea"/>
                         <a:cs typeface="+mn-cs"/>
@@ -2190,14 +2190,14 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
+                        <a:rPr b="0" lang="en-GB" sz="2000">
                           <a:latin typeface="+mn-lt"/>
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
                         <a:t>Distance</a:t>
                       </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
+                      <a:endParaRPr b="0" lang="en-GB" sz="2000">
                         <a:latin typeface="+mn-lt"/>
                         <a:ea typeface="+mn-ea"/>
                         <a:cs typeface="+mn-cs"/>
@@ -2560,7 +2560,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="6339840" y="1874520"/>
-            <a:ext cx="5120640" cy="702528"/>
+            <a:ext cx="5120640" cy="658478"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -2620,13 +2620,13 @@
 == ppt/tableStyles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}">
-  <a:tblStyle styleId="{8E1B6A52-3F0D-4C7A-9B64-0F1D2C5A7E31}" styleName="Thin Lines">
+  <a:tblStyle styleId="{9D7B030F-B1BA-407E-804F-0B05F660EEB4}" styleName="Light Style 1">
     <a:wholeTbl>
       <a:tcTxStyle>
         <a:fontRef idx="minor">
           <a:scrgbClr b="0" g="0" r="0"/>
         </a:fontRef>
-        <a:srgbClr val="000000"/>
+        <a:schemeClr val="tx1"/>
       </a:tcTxStyle>
       <a:tcStyle>
         <a:tcBdr>
@@ -2641,16 +2641,16 @@
             </a:ln>
           </a:right>
           <a:top>
-            <a:ln w="10160">
+            <a:ln w="12700">
               <a:solidFill>
-                <a:srgbClr val="000000"/>
+                <a:schemeClr val="tx1"/>
               </a:solidFill>
             </a:ln>
           </a:top>
           <a:bottom>
-            <a:ln w="10160">
+            <a:ln w="12700">
               <a:solidFill>
-                <a:srgbClr val="000000"/>
+                <a:schemeClr val="tx1"/>
               </a:solidFill>
             </a:ln>
           </a:bottom>
@@ -2670,13 +2670,26 @@
         </a:fill>
       </a:tcStyle>
     </a:wholeTbl>
+    <a:band1H>
+      <a:tcStyle>
+        <a:tcBdr/>
+        <a:fill>
+          <a:solidFill>
+            <a:schemeClr val="tx1">
+              <a:alpha val="20000"/>
+            </a:schemeClr>
+          </a:solidFill>
+        </a:fill>
+      </a:tcStyle>
+    </a:band1H>
     <a:firstRow>
+      <a:tcTxStyle b="on"/>
       <a:tcStyle>
         <a:tcBdr>
           <a:bottom>
-            <a:ln w="5080">
+            <a:ln w="12700">
               <a:solidFill>
-                <a:srgbClr val="000000"/>
+                <a:schemeClr val="tx1"/>
               </a:solidFill>
             </a:ln>
           </a:bottom>

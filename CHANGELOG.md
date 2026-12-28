@@ -193,9 +193,9 @@ warning that offers to move its pin.
   follows. These are Word's own *Keep with next* settings, so you can change
   them in Word.
 - **Tables and boxes in PowerPoint look like the PDF's**: in an easy-to-edit
-  file a plain table has thin lines, from a table style you can change under
-  *Table Design*, and a box with a border on one side keeps it as a bar
-  grouped with the box.
+  file a plain table has thin lines, from a PowerPoint table style you can
+  change under *Table Design*, and a box with a border on one side keeps it as
+  a bar grouped with the box.
 - **Layout grids are not tables in Office files**: in an easy-to-edit
   PowerPoint file a grid of `#cell`s becomes text, boxes and pictures side by
   side, and coloured cells are shapes that hold their text. In Word it is a

@@ -590,7 +590,8 @@ impl Stacker<'_> {
                     let [left, top, right, bottom] = callout.look.padding;
                     let body = &callout.body.paragraphs;
                     let inner = width - left - right;
-                    top + bottom + self.lines(&mut body.iter(), inner)
+                    let cut = body.last().map_or(0, |last| self.cut(last, callout.below));
+                    top + bottom + self.lines(&mut body.iter(), inner) - cut
                 }
                 Some(Object::Together(_, around)) => around.height,
                 Some(Object::Table(table)) => {
@@ -620,14 +621,33 @@ impl Stacker<'_> {
         most_percent(own.map(|(p, _)| p.line_percent.unwrap_or(SINGLE)))
     }
 
+    /// How much less than a whole one the last line of a box's text takes,
+    /// where lines are spaced wider than single ones: PowerPoint keeps only
+    /// what single spacing has below the baseline there, the share `below`
+    /// (measured, `tests/office/README.md`).
+    fn cut(&self, last: &Paragraph, below: f64) -> i64 {
+        let percent = f64::from(last.line_percent.unwrap_or(SINGLE)) / 100_000.0;
+        if percent <= 1.0 {
+            return 0;
+        }
+        let single = 1.2 * self.size(last);
+        let cut = single * (percent * (1.0 - EXACT_DROP) - below);
+        (cut.max(0.0) * EMU_PER_PT) as i64
+    }
+
+    /// The size of a paragraph's largest text, in points.
+    fn size(&self, paragraph: &Paragraph) -> f64 {
+        let sizes = paragraph.runs.iter().map(|r| r.style.size);
+        let sizes = sizes.chain(paragraph.math.iter().map(|m| m.style.size));
+        let size = sizes.map(|s| s.unwrap_or(self.body_size)).max();
+        f64::from(size.unwrap_or(self.body_size)) / 100.0
+    }
+
     /// About how tall PowerPoint sets paragraphs in a width.
     fn lines(&self, paragraphs: &mut dyn Iterator<Item = &Paragraph>, width: i64) -> i64 {
         let mut out = 0.0;
         for (n, paragraph) in paragraphs.enumerate() {
-            let sizes = paragraph.runs.iter().map(|r| r.style.size);
-            let sizes = sizes.chain(paragraph.math.iter().map(|m| m.style.size));
-            let size = sizes.map(|s| s.unwrap_or(self.body_size)).max();
-            let size = f64::from(size.unwrap_or(self.body_size)) / 100.0;
+            let size = self.size(paragraph);
             let words = paragraph.runs.iter().map(|r| r.text.as_str());
             let words: String = words.collect();
             let alone = words.trim().is_empty() && !paragraph.math.is_empty();

@@ -399,13 +399,15 @@ fn a_reset_keeps_a_pictures_place_and_size() {
 #[test]
 fn a_header_row_is_the_table_styles() {
     let body = "#grid(column-tracks: (1fr, 1fr))[\n| One | Two |\n|---|---|\n| three | four |\n]";
-    let slide = slide("", body);
-    let run = slide.split("<a:r>").find(|r| r.contains("One")).unwrap();
-    assert!(slide.contains("firstRow=\"1\""), "{slide}");
-    assert!(
-        !run.contains("solidFill") && !run.contains(" b=\"0\""),
-        "{run}"
-    );
+    // The header of the style with thin lines is bold, the stylesheet's not.
+    let own = "grid { border-top: 2pt solid #1f5fa8; }\n";
+    for (styles, regular) in [("", true), (own, false)] {
+        let slide = slide(styles, body);
+        let run = slide.split("<a:r>").find(|r| r.contains("One")).unwrap();
+        assert!(slide.contains("firstRow=\"1\""), "{slide}");
+        assert!(!run.contains("solidFill"), "{run}");
+        assert_eq!(run.contains(" b=\"0\""), regular, "{run}");
+    }
 }
 
 /// Layouts that hold the same are told apart by their picture's size.
@@ -1182,6 +1184,24 @@ fn a_border_on_one_side_is_a_bar_grouped_with_its_box() {
     assert!(!round.contains("<p:grpSp>"), "{round}");
 }
 
+/// A box is as tall as PowerPoint makes it on the first edit, which cuts the
+/// last line of text spaced wider than single below its baseline.
+#[test]
+fn a_box_is_as_tall_as_powerpoint_sets_it() {
+    let styles = "callout { background: #ddeeff; border-left: 4pt solid #1f5fa8; \
+                  padding: 10pt; font-size: 20pt; }\n";
+    let slide = slide(styles, "#callout[In the box.]");
+    let group = slide.split("<p:grpSp>").nth(1).expect("a group");
+    let height = numbers(group, "cy=\"")[0] as f64 / 12_700.0;
+    let percent = numbers(group, "<a:spcPct val=\"")[0] as f64 / 100_000.0;
+    let whole = 20.0 + 20.0 * 1.2 * percent;
+    assert!(percent > 1.2, "{group}");
+    assert!(
+        height < whole - 1.0 && height > whole - 6.0,
+        "{height}, {whole}"
+    );
+}
+
 /// What a step brings with its bar comes in as one.
 #[test]
 fn a_box_with_a_bar_comes_in_whole() {
@@ -1196,8 +1216,8 @@ fn a_box_with_a_bar_comes_in_whole() {
     );
 }
 
-/// A table that the stylesheet leaves plain has the PDF's thin lines, by a
-/// table style of the deck; one with a look of its own PowerPoint's style
+/// A table that the stylesheet leaves plain has thin lines as in the PDF, by
+/// PowerPoint's *Light Style 1*; one with a look of its own PowerPoint's style
 /// (D-2228-4).
 #[test]
 fn a_plain_table_has_thin_lines() {
@@ -1215,7 +1235,7 @@ fn a_plain_table_has_thin_lines() {
     assert!(slide("", grid).contains(LINES_STYLE));
     let sheet = styles("");
     assert!(
-        sheet.contains("Thin Lines") && sheet.contains("w=\"10160\""),
+        sheet.contains("Light Style 1") && sheet.contains("w=\"12700\""),
         "{sheet}"
     );
     for own in [
@@ -1228,7 +1248,7 @@ fn a_plain_table_has_thin_lines() {
             slide.contains(TABLE_STYLE) && !slide.contains(LINES_STYLE),
             "{own}"
         );
-        assert!(!styles(own).contains("Thin Lines"), "{own}");
+        assert!(!styles(own).contains("Light Style 1"), "{own}");
     }
     let two = grid.replace("header-rows: 1", "header-rows: 2");
     assert!(slide("", &two).contains(TABLE_STYLE));

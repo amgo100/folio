@@ -691,9 +691,9 @@ pub struct Table {
     pub rows: Vec<(i64, Vec<TableCell>)>,
     /// Whether its first row is a header row, which the table style marks.
     pub header: bool,
-    /// Whether it has the thin lines of Folio's own tables, by a table style
-    /// that the deck carries (SPEC §11.5, D-2228-4), and not PowerPoint's
-    /// default style.
+    /// Whether it has thin lines above, below and under its header row, by
+    /// PowerPoint's table style [`LINES_STYLE`] without its bands (SPEC §11.5,
+    /// D-2228-4), and not PowerPoint's default style.
     pub ruled: bool,
 }
 
@@ -1336,9 +1336,11 @@ impl Default for Deck {
 /// 1", which it gives a table it inserts.
 pub const TABLE_STYLE: &str = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}";
 
-/// The id of the table style with the lines Folio's base stylesheet gives a
-/// table: one above and one below it and a thinner one below its header row.
-pub const LINES_STYLE: &str = "{8E1B6A52-3F0D-4C7A-9B64-0F1D2C5A7E31}";
+/// The id of PowerPoint's own table style *Light Style 1*: a line above and
+/// one below the table and one below its header row, whose letters are bold,
+/// and grey bands where a table asks for them. PowerPoint's pictures of slides
+/// ignore a style that only the file defines.
+pub const LINES_STYLE: &str = "{9D7B030F-B1BA-407E-804F-0B05F660EEB4}";
 
 /// The spTree's own group shape, which every slide, layout and master
 /// starts with.
@@ -4148,12 +4150,11 @@ impl Deck {
         );
         w.start("a:tbl", &[]);
         let header = if table.header { "1" } else { "0" };
-        w.start("a:tblPr", &[("firstRow", header), ("bandRow", "1")]);
-        let style = if table.ruled {
-            LINES_STYLE
-        } else {
-            TABLE_STYLE
+        let (style, bands) = match table.ruled {
+            true => (LINES_STYLE, "0"),
+            false => (TABLE_STYLE, "1"),
         };
+        w.start("a:tblPr", &[("firstRow", header), ("bandRow", bands)]);
         w.text_element("a:tableStyleId", &[], style);
         w.end("a:tblPr");
         w.start("a:tblGrid", &[]);
@@ -4649,16 +4650,8 @@ fn write_color_map(w: &mut XmlWriter) {
     );
 }
 
-/// The width of the lines above and below a table in [`LINES_STYLE`], in EMU:
-/// 0.8pt.
-pub const TABLE_LINE: i64 = 10_160;
-
-/// The width of the line below its header row: 0.4pt.
-pub const HEADER_LINE: i64 = 5_080;
-
-/// The colour of its lines and letters, those of the base stylesheet, which
-/// a theme does not change.
-const BLACK: Color = Color::Rgb(Rgb(0, 0, 0));
+/// The width of the lines of [`LINES_STYLE`], in EMU: 1pt.
+const STYLE_LINE: i64 = 12_700;
 
 /// A side of a table style's cells: a line, or none.
 fn write_table_line(w: &mut XmlWriter, side: &str, width: Option<i64>) {
@@ -4668,7 +4661,7 @@ fn write_table_line(w: &mut XmlWriter, side: &str, width: Option<i64>) {
         Some(width) => write_outline(
             w,
             Outline {
-                color: BLACK,
+                color: Color::Scheme(ColorSlot::Dark1),
                 width,
                 dash: None,
             },
@@ -4692,20 +4685,20 @@ fn table_styles_xml(ruled: bool) -> Vec<u8> {
         return w.finish();
     }
     w.start("a:tblStyleLst", &attrs);
-    let names = [("styleId", LINES_STYLE), ("styleName", "Thin Lines")];
+    let names = [("styleId", LINES_STYLE), ("styleName", "Light Style 1")];
     w.start("a:tblStyle", &names);
     w.start("a:wholeTbl", &[]);
     w.start("a:tcTxStyle", &[]);
     w.start("a:fontRef", &[("idx", "minor")]);
     w.empty("a:scrgbClr", &[("r", "0"), ("g", "0"), ("b", "0")]);
     w.end("a:fontRef");
-    write_color(&mut w, BLACK);
+    write_color(&mut w, Color::Scheme(ColorSlot::Dark1));
     w.end("a:tcTxStyle");
     w.start("a:tcStyle", &[]);
     w.start("a:tcBdr", &[]);
     let none = ["left", "right", "top", "bottom", "insideH", "insideV"];
     for side in none {
-        let width = matches!(side, "top" | "bottom").then_some(TABLE_LINE);
+        let width = matches!(side, "top" | "bottom").then_some(STYLE_LINE);
         write_table_line(&mut w, side, width);
     }
     w.end("a:tcBdr");
@@ -4714,10 +4707,23 @@ fn table_styles_xml(ruled: bool) -> Vec<u8> {
     w.end("a:fill");
     w.end("a:tcStyle");
     w.end("a:wholeTbl");
+    w.start("a:band1H", &[]);
+    w.start("a:tcStyle", &[]);
+    w.empty("a:tcBdr", &[]);
+    w.start("a:fill", &[]);
+    w.start("a:solidFill", &[]);
+    w.start("a:schemeClr", &[("val", ColorSlot::Dark1.reference())]);
+    w.empty("a:alpha", &[("val", "20000")]);
+    w.end("a:schemeClr");
+    w.end("a:solidFill");
+    w.end("a:fill");
+    w.end("a:tcStyle");
+    w.end("a:band1H");
     w.start("a:firstRow", &[]);
+    w.empty("a:tcTxStyle", &[("b", "on")]);
     w.start("a:tcStyle", &[]);
     w.start("a:tcBdr", &[]);
-    write_table_line(&mut w, "bottom", Some(HEADER_LINE));
+    write_table_line(&mut w, "bottom", Some(STYLE_LINE));
     w.end("a:tcBdr");
     w.end("a:tcStyle");
     w.end("a:firstRow");

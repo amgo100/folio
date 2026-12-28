@@ -23,9 +23,9 @@ use folio_core::pipeline::steps::{Effect, StepControl, StepStyles};
 use folio_core::style::Styled;
 use folio_core::text::{TableRole, TextBlock, TextFlow, collect_text};
 use folio_ooxml::deck::{
-    Align, AreaPlaceholder, AreaText, Bar, Bullet, Color, DeckRun, DeckSlide, Frame, HEADER_LINE,
-    Layout, LayoutPlaceholder, Master, Outline, Paragraph, PlaceholderKind, Shape, Shrink,
-    TABLE_LINE, Table, TableCell, TextBody, TextStyle,
+    Align, AreaPlaceholder, AreaText, Bar, Bullet, Color, DeckRun, DeckSlide, Frame, Layout,
+    LayoutPlaceholder, Master, Outline, Paragraph, PlaceholderKind, Shape, Shrink, Table,
+    TableCell, TextBody, TextStyle,
 };
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::report::SplitReason;
@@ -44,7 +44,8 @@ use super::fit::{
 };
 use super::inline_boxes::InlineParts;
 use super::lines::{
-    LineSet, SINGLE, leading_of, line_sets_of, most_percent, percent_for, percent_of, pitch_of,
+    EXACT_DROP, LineSet, SINGLE, leading_of, line_sets_of, most_percent, percent_for, percent_of,
+    pitch_of,
 };
 use super::looks::Look;
 use super::measured::{Measured, space_points};
@@ -92,6 +93,8 @@ pub(super) struct State {
     ink: Option<Color>,
     /// The colour of the text of the slide's master.
     color: Option<Color>,
+    /// The theme's text colour, where the theme is the deck's own.
+    dark: Option<Color>,
     /// The colour behind the outermost box that the text written now is in.
     outside: Option<Rgb>,
     /// Whether what is written now is in the cells of a grid that
@@ -135,6 +138,8 @@ struct Callout {
     name: String,
     look: Look,
     body: TextBody,
+    /// The share of a line of single spacing below its baseline.
+    below: f64,
     /// Whether it is a cell of a layout grid, as tall as its row where
     /// nothing stands below it in the cell.
     level: bool,
@@ -278,8 +283,15 @@ pub(super) fn deck<'a>(mut cx: Cx<'a>, setup: Setup<'a>) -> Made {
 
 /// Makes the deck's slides.
 fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>) -> Built {
+    // A template's own theme is not read here.
+    let dark = of.template.is_none().then(|| {
+        let mut slots = cx.doc.slots.iter();
+        let mapped = slots.find(|(slot, _)| *slot == ColorSlot::Dark1);
+        Color::Rgb(mapped.map_or(Rgb(0, 0, 0), |(_, rgb)| *rgb))
+    });
     cx.plain = Some(Box::new(State {
         scale: of.scale,
+        dark,
         ..State::default()
     }));
     let mut layouts = Layouts::new(declared, of.frames, of.size, of.template.is_some());
@@ -2244,10 +2256,10 @@ impl<'a> Cx<'a> {
     /// (D-2228-4).
     fn has_plain_lines(&self, block: &TextBlock) -> bool {
         let own = self.look_of(block, self.slide.under);
-        let line = |width| {
+        let line = |width: f64| {
             Some(Outline {
                 color: Color::Rgb(Rgb(0, 0, 0)),
-                width,
+                width: emu(folio_component::Abs::pt(width)),
                 dash: None,
             })
         };
@@ -2266,8 +2278,8 @@ impl<'a> Cx<'a> {
         );
         headed
             && own.fill.is_none()
-            && own.borders == [line(TABLE_LINE), None, line(TABLE_LINE), None]
-            && Look::outline(&header, self.slide.under) == line(HEADER_LINE)
+            && own.borders == [line(0.8), None, line(0.8), None]
+            && Look::outline(&header, self.slide.under) == line(0.4)
             && !(cells.iter()).any(|cell| self.look_of(cell, self.slide.under).draws())
     }
 
@@ -2308,13 +2320,18 @@ impl<'a> Cx<'a> {
     fn plain_header(&mut self, table: &mut Table) {
         // That of a fill left out is the text's around it too.
         let state = self.plain_state();
-        let usual = match table.ruled {
-            true => [Some(Color::Rgb(Rgb(0, 0, 0))), None],
+        let ruled = table.ruled;
+        let usual = match ruled {
+            true => [state.dark, None],
             false => [state.color, state.ink],
         };
         let plain = |style: &mut TextStyle| {
             style.color = style.color.filter(|color| !usual.contains(&Some(*color)));
-            style.bold = style.bold.filter(|bold| *bold);
+            // The style's header is bold.
+            style.bold = match ruled {
+                true => Some(style.bold == Some(true)),
+                false => style.bold.filter(|bold| *bold),
+            };
         };
         let Some((_, cells)) = table.rows.first_mut() else {
             return;
@@ -2589,11 +2606,18 @@ impl<'a> Cx<'a> {
                 first.own_space = None;
             }
             under_items(&mut text);
+            let fonts = self.render.exporter.fonts;
+            let font = crate::office_shapes::text_font(self.props, &block.style, fonts);
+            let font = font.filter(|font| font.office_spacing() > 0.0);
+            let below = font.map_or(1.0 - EXACT_DROP, |font| {
+                font.office_descent() / font.office_spacing()
+            });
             let callout = Callout {
                 at: block.location,
                 name: callout_name(block),
                 look,
                 body: text,
+                below,
                 level: block.table.is_some(),
             };
             let item = Item::Callout(Box::new(callout));
