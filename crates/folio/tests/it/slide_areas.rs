@@ -836,3 +836,33 @@ fn a_tall_box_in_a_padded_block_fits_its_area() {
     let found = messages(&style, text);
     assert!(!found.iter().any(|m| m.contains("taller")), "{found:?}");
 }
+
+/// A layout's rule for its `body` is the body's alone: the other areas take
+/// the slide's own `align-content` (#2027).
+#[test]
+fn a_bodys_alignment_is_not_its_neighbours() {
+    let layout = |rule: &str| {
+        DECK.replace(
+            "timer: area(70%, 30%, 25%, 40%);",
+            &format!("timer: area(70%, 30%, 25%, 40%);\n       {rule}"),
+        )
+    };
+    let places = |style: &str| {
+        let pages = pages(&world(style, SLIDE));
+        (at(&pages, 0, "First").1, at(&pages, 0, "Minutes").1)
+    };
+    let (body, timer) = places(DECK);
+    let centred = places(&layout("body { align-content: center; }"));
+    assert!(centred.0 > body + 50.0, "{centred:?} {body}");
+    assert_eq!(centred.1, timer);
+    // The slide's own value still reaches both, and a rule of the body
+    // takes the body out.
+    let slide = "slide { align-content: center; }\n";
+    let all = places(&format!("{DECK}{slide}"));
+    assert!(all.0 > body + 50.0 && all.1 > timer + 30.0, "{all:?}");
+    let start = places(&format!(
+        "{}{slide}",
+        layout("body { align-content: start; }")
+    ));
+    assert_eq!(start, (body, all.1));
+}

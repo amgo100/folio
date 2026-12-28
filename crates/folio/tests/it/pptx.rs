@@ -1467,13 +1467,17 @@ fn an_exam_question_is_a_slide_with_its_answers_as_steps() {
     assert!(!slide.contains("Accept vertically down."));
 }
 
+/// The warning at text outside every slide in a project without a handout.
+const OFF_SLIDES: &str = "this stands outside every slide, and no build of the project shows it";
+
 #[test]
 fn a_paper_is_a_deck_of_its_questions() {
-    // The paper's front matter is on no slide; each question is a slide,
+    // The front matter is on no slide, which is warned of as this project
+    // makes no paper of it; each question is a slide,
     // without the warning of a document without `#slide` (D-1314-1).
     let text = format!("Answer all questions.\n\n{EXAM}\n{EXAM}");
     let (parts, messages) = exam_deck_of("markscheme", &text);
-    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(messages, [OFF_SLIDES]);
     assert_eq!(slide_count(&parts), 2);
     let first = part(&parts, "ppt/slides/slide1.xml");
     assert!(first.contains("Question 1 (3 marks)"), "{first}");
@@ -3265,7 +3269,7 @@ fn deck_sections_are_powerpoints_sections() {
          #slide[\n  == Friction\n]\n\n= Energy\n\n#slide[\n  == Work\n]\n",
     );
     let (parts, messages) = compile(&world);
-    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(messages, [OFF_SLIDES]);
     assert_eq!(slide_count(&parts), 7);
     // The section-header slides, on their layout, titled by the heading.
     let header = part(&parts, "ppt/slides/slide2.xml");
@@ -3303,7 +3307,7 @@ fn deck_sections_without_slides_are_no_sections() {
     let sections = |source: &str| -> Vec<String> {
         let world = world(MASTER, source);
         let (parts, messages) = compile(&world);
-        assert!(messages.is_empty(), "{messages:?}");
+        assert!(messages.iter().all(|m| m == OFF_SLIDES), "{messages:?}");
         let presentation = part(&parts, "ppt/presentation.xml");
         presentation
             .match_indices(r#"<p14:section name=""#)

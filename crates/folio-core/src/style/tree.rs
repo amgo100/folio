@@ -4594,6 +4594,28 @@ impl<'a> Restyler<'a> {
         out
     }
 
+    /// `style` with a `min-height` of `height`: a live region's, which
+    /// keeps the box its `reserve` gives it (SPEC §10.6).
+    pub(crate) fn at_least(
+        &mut self,
+        style: &ComputedStyle,
+        height: folio_component::Abs,
+    ) -> ComputedStyle {
+        let key = (
+            style.clone(),
+            eco_format!("min-height: {:x}", height.to_pt().to_bits()),
+        );
+        if let Some(found) = self.memo.get(&key) {
+            return found.clone();
+        }
+        let id = builtin_id!("min-height");
+        let value = DeclValue::Value(Declared::Value(Value::Length(height.into())));
+        let asked = self.styler.compute(None, [(id, &value)]);
+        let out = self.styler.adopt(style, &asked, &[id]);
+        self.memo.insert(key, out.clone());
+        out
+    }
+
     /// `style` with the `break-before` of `from`: a block that takes the
     /// page break another asks for, as a deck section's heading in a
     /// handout takes its first slide's (SPEC §10.4).

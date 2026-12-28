@@ -65,6 +65,7 @@ pub mod manifest_edit;
 pub mod margin_note;
 pub mod mirror;
 mod missing;
+mod off_slides;
 mod office_backdrops;
 mod office_pictures;
 mod office_shapes;
@@ -246,11 +247,14 @@ fn compile_now(world: &World, target: Target, variant: Option<&Name>) -> Compile
     let found = pipeline::compile_build::accumulated::<ReportedShown>(db, build);
     add_shown(db, build, found, &mut diagnostics);
     diagnostics.extend(pairing(world, variant));
+    let off_slides = off_slides::check(world, build, &diagnostics);
+    diagnostics.extend(off_slides.warning);
     diagnostics.extend(default_leaks(world, build, true));
     strict_a11y(world, build, &mut diagnostics);
     let mut read = pipeline::compile_build::accumulated::<Read>(db, build);
     read.extend(leak_reads(world, build, true));
     read.extend(pairing_reads(world, variant));
+    read.extend(off_slides.reads);
     let key = BuildKey {
         variant: variant.cloned(),
         version: None,
@@ -404,6 +408,8 @@ fn check_now(world: &World, target: Target, variant: Option<&Name>) -> Checked {
     let found = pipeline::check_build::accumulated::<ReportedShown>(db, build);
     add_shown(db, build, found, &mut diagnostics);
     diagnostics.extend(pairing(world, variant));
+    let off_slides = off_slides::check(world, build, &diagnostics);
+    diagnostics.extend(off_slides.warning);
     diagnostics.extend(default_leaks(world, build, false));
     strict_a11y(world, build, &mut diagnostics);
     // A check computes the packages' files as the build would, to report
@@ -421,6 +427,7 @@ fn check_now(world: &World, target: Target, variant: Option<&Name>) -> Checked {
             let mut read = pipeline::check_build::accumulated::<Read>(db, build);
             read.extend(leak_reads(world, build, false));
             read.extend(pairing_reads(world, variant));
+            read.extend(off_slides.reads);
             read.extend(found.reads);
             read
         }),
@@ -1550,11 +1557,14 @@ pub fn compile_versioned(
         let found = pipeline::compile_build::accumulated::<ReportedShown>(db, build);
         add_shown(db, build, found, &mut diagnostics);
         diagnostics.extend(version_pairing(world, variant, version));
+        let off_slides = off_slides::check(world, build, &diagnostics);
+        diagnostics.extend(off_slides.warning);
         diagnostics.extend(default_leaks(world, build, true));
         strict_a11y(world, build, &mut diagnostics);
         let mut read = pipeline::compile_build::accumulated::<Read>(db, build);
         read.extend(leak_reads(world, build, true));
         read.extend(version_pairing_reads(world, variant, version));
+        read.extend(off_slides.reads);
         let key = BuildKey {
             variant: variant.cloned(),
             version: Some(version.clone()),
@@ -1616,6 +1626,8 @@ pub fn check_versioned(
         let found = pipeline::check_build::accumulated::<ReportedShown>(db, build);
         add_shown(db, build, found, &mut diagnostics);
         diagnostics.extend(version_pairing(world, variant, version));
+        let off_slides = off_slides::check(world, build, &diagnostics);
+        diagnostics.extend(off_slides.warning);
         diagnostics.extend(default_leaks(world, build, false));
         strict_a11y(world, build, &mut diagnostics);
         let key = BuildKey {
@@ -1628,6 +1640,7 @@ pub fn check_versioned(
         let mut read = pipeline::check_build::accumulated::<Read>(db, build);
         read.extend(leak_reads(world, build, false));
         read.extend(version_pairing_reads(world, variant, version));
+        read.extend(off_slides.reads);
         read.extend(found.reads);
         Checked {
             sources: checked.sources.clone(),

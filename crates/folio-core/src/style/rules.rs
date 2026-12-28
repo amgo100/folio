@@ -1238,7 +1238,9 @@ impl<'a> Gather<'a> {
                 // block here.
                 StyleItem::Import(import) => {
                     debug_assert!(applies, "imports stand at the top level");
-                    if let Some(imported) = import_path(path, import) {
+                    if let Some(package) = import.path().filter(|p| p.get().starts_with('@')) {
+                        diag::report(self.db, package_import(package));
+                    } else if let Some(imported) = import_path(path, import) {
                         // Imports bring in themes, whatever imports them.
                         self.file(&imported, Origin::Theme);
                     }
@@ -1423,8 +1425,25 @@ fn report_switch(db: &dyn Db, project: Project, test: ast::AttrSelector<'_>) {
     }
 }
 
+/// The error at an import of a package's file (`@school/theme/x.fsty`):
+/// the manifest lists a package's stylesheets, and no import reads them
+/// (D-2046-1).
+fn package_import(path: ast::Str<'_>) -> Diagnostic {
+    Diagnostic::error(
+        path.to_untyped().span(),
+        eco_format!(
+            "`{}` is a file of a package, which a stylesheet cannot import",
+            path.get()
+        ),
+    )
+    .with_hint(
+        "a package's default stylesheet is read without an import; list an optional one in the \
+         `styles` of the project or of a variant, in folio.toml",
+    )
+}
+
 /// The project file an import names, if it names one: `@` paths name
-/// packages, which are not read yet.
+/// packages, whose files no import reads ([`package_import`]).
 fn import_path(path: &ProjectPath, import: ast::StyleImport<'_>) -> Option<ProjectPath> {
     let target = import.path()?.get();
     if target.starts_with('@') {

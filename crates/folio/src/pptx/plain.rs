@@ -867,6 +867,14 @@ fn walk<'a>(cx: &mut Cx<'a>, of: &Of<'a, '_>, source: Source<'_>) -> Raw {
                 let frame = match (template_areas.get(name), name) {
                     (Some((_, frame)), _) => Some(*frame),
                     (None, "body") if template_body.is_some() => template_body,
+                    // A picture's place is its area, without a text's margins.
+                    (None, "picture") => (sheet_layout.and_then(|l| l.area(name)))
+                        .map(|area| frame_of_area(area, of.size))
+                        .or(Some(Frame {
+                            x: body_frame.x + INSET_X,
+                            width: (body_frame.width - 2 * INSET_X).max(1),
+                            ..body_frame
+                        })),
                     _ => sheet_layout.and_then(|l| area_frame(l, name, of.size)),
                 };
                 region(cx, kind, frame.unwrap_or(body_frame), &blocks, Vec::new());

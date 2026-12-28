@@ -224,7 +224,13 @@ impl Stacker<'_> {
         let picture = region.kind == PlaceholderKind::Picture;
         let room = |frame: Frame| (frame.height as f64 * (1.0 - self.fitting.margin)) as i64;
         if picture {
-            // Its picture fills it, above the caption.
+            // Its picture fills it, above the caption, whose text starts at
+            // the picture's edge.
+            let frame = Frame {
+                x: frame.x - INSET_X,
+                width: frame.width + 2 * INSET_X,
+                ..frame
+            };
             let mut slots = Vec::new();
             self.stack(nodes, frame, &region.kind, &mut slots);
             self.even(&mut slots);
@@ -469,13 +475,21 @@ impl Stacker<'_> {
                     });
                 }
                 Node::Object(key) => {
-                    let sort = self.walked.objects.get(key).map_or(Sort::Other, sort);
+                    let object = self.walked.objects.get(key);
+                    let sort = object.map_or(Sort::Other, sort);
                     let own = match sort {
                         Sort::Other => height.min(self.need(node, at.width, scale)),
                         _ => height,
                     };
+                    // It starts where the text does, not its placeholder.
+                    let beside = object.map_or(0, beside_text);
                     out.push(Slot {
-                        frame: Frame { height: own, ..at },
+                        frame: Frame {
+                            x: at.x + beside,
+                            width: (at.width - 2 * beside).max(1),
+                            height: own,
+                            ..at
+                        },
                         kind: match sort {
                             Sort::Picture => Some(PlaceholderKind::Picture),
                             Sort::Table => Some(PlaceholderKind::Table),
@@ -572,6 +586,7 @@ impl Stacker<'_> {
             }
             Node::Object(key) => match self.walked.objects.get(key) {
                 Some(Object::Callout(callout)) => {
+                    let width = width - 2 * INSET_X;
                     let [left, top, right, bottom] = callout.look.padding;
                     let body = &callout.body.paragraphs;
                     let inner = width - left - right;
@@ -579,6 +594,7 @@ impl Stacker<'_> {
                 }
                 Some(Object::Together(_, around)) => around.height,
                 Some(object @ Object::Shape(shape, _)) => {
+                    let width = width - 2 * INSET_X;
                     let own = native::frame_of(shape);
                     let fits = (width as f64 / own.width.max(1) as f64).min(1.0);
                     match sort(object) {
@@ -677,19 +693,38 @@ fn share(nodes: &[&Node], heights: &[i64], room: i64) -> f64 {
     (room - gaps - rest) as f64 / text.max(1) as f64
 }
 
-/// The frames of columns side by side.
+/// How far in from the frame of a text beside it an object stands at each
+/// side: by the margin PowerPoint keeps in a text's box, so that its edges
+/// are the text's. A grid placed as shapes has the places layout gives it.
+fn beside_text(object: &Object) -> i64 {
+    match object {
+        Object::Together(..) => 0,
+        Object::Callout(_) | Object::Shape(..) => INSET_X,
+    }
+}
+
+/// The frames of columns side by side, for text. They touch, so that what
+/// the columns hold stands two margins apart, text and boxes alike.
 fn across(columns: &[(f64, Vec<Node>)], frame: Frame) -> Vec<(Frame, &[Node])> {
-    let gaps = GAP * (columns.len() as i64 - 1).max(0);
+    let margins = 2 * INSET_X;
+    let room = frame.width - margins * columns.len() as i64;
     let whole: f64 = columns.iter().map(|(w, _)| w).sum();
+    // Columns that share the width alike do so to the last bit.
+    let even =
+        (columns.iter()).all(|(w, _)| (w * columns.len() as f64 - whole).abs() < 0.01 * whole);
     let mut x = frame.x;
     let mut out = Vec::new();
     for (share, nodes) in columns {
-        let share = share / whole.max(f64::MIN_POSITIVE);
-        // To whole tenths of an inch, for slides to share a layout.
-        let width = ((frame.width - gaps) as f64 * share / GAP as f64).round() as i64;
-        let width = (width * GAP).clamp(1, (frame.x + frame.width - x).max(1));
+        let share = match even {
+            true => 1.0 / columns.len() as f64,
+            false => share / whole.max(f64::MIN_POSITIVE),
+        };
+        // Else to whole tenths of an inch, for slides to share a layout.
+        let step = if even { 1 } else { GAP };
+        let width = (room as f64 * share / step as f64).round() as i64;
+        let width = (width * step + margins).clamp(1, (frame.x + frame.width - x).max(1));
         out.push((Frame { x, width, ..frame }, nodes.as_slice()));
-        x += width + GAP;
+        x += width;
     }
     out
 }
