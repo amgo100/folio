@@ -1068,7 +1068,7 @@ fn numbers_within_chapters_are_fields_of_the_heading_and_the_sequence() {
 #[test]
 fn a_chapter_word_cannot_show_stays_text() {
     let world = world(
-        "heading.appendix { numbering: \"A\"; color: #ff0000; }\n\
+        "heading.appendix { numbering: \"A\"; color: #ff0000; counter-reset: heading; }\n\
          heading[level=2] { numbering: \"1.1\"; }\n\
          heading { counters-within: figure; }\n",
         "= Kinematics\n\n#figure(caption: [One.])[A.]\n\n\
@@ -1090,10 +1090,30 @@ fn a_chapter_word_cannot_show_stays_text() {
         exam.document
     );
     let text = text(&exam.document);
-    for caption in ["1.1: One.", "B.1: Two.", "B.2: Three.", "3.1.1: Four."] {
+    for caption in ["1.1: One.", "A.1: Two.", "A.2: Three.", "2.1.1: Four."] {
         assert!(
             text.contains(&format!("Figure {caption}")),
             "{caption}: {text}"
         );
     }
+}
+
+/// The number of a formula in a footnote is text, with its chapter's.
+#[test]
+fn a_number_in_a_footnote_is_text() {
+    let world = world(
+        "heading { counters-within: equation; }\nmath { numbering: \"(1)\"; }\n",
+        "= Kinematics\n\nText.#footnote[Note.\n\n$ b = c $]\n",
+    );
+    let compiled = folio::compile(&world, Target::Docx, Some(&Name::new("exam").unwrap())).unwrap();
+    let bytes = compiled.output.unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut notes = String::new();
+    archive
+        .by_name("word/footnotes.xml")
+        .unwrap()
+        .read_to_string(&mut notes)
+        .unwrap();
+    assert!(instructions(&notes).is_empty(), "{notes}");
+    assert!(notes.contains("1.1"), "{notes}");
 }

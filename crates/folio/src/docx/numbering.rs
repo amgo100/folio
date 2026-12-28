@@ -497,9 +497,9 @@ struct Seq {
 /// The chapter whose number stands before a `SEQ` field (D-1007-2).
 #[derive(Debug, Clone)]
 struct SeqChapter {
-    /// The values of its heading where Word can show the heading's number
-    /// as Folio does.
-    heading: Option<Vec<u64>>,
+    /// Its heading and the heading's level where Word can show the
+    /// heading's number as Folio does.
+    heading: Option<(Location, u8)>,
     /// The element the number is of, for the export report.
     element: String,
 }
@@ -1290,6 +1290,10 @@ pub(super) fn seq_field(
     target: Target,
     provenance: ProvenanceId,
 ) -> Option<(Shown, Vec<Inline>)> {
+    // Those of notes are no part of the body that [`finish`] walks.
+    if cx.note_style {
+        return None;
+    }
     let resolution = folio_core::pipeline::resolution(cx.db, cx.build)?;
     let number = resolution.number(target)?;
     let full = number.number.clone()?;
@@ -1328,7 +1332,7 @@ pub(super) fn seq_field(
         format,
         value,
         chapter: chapter.map(|(chapter, _)| SeqChapter {
-            heading: heading_values(resolution, chapter),
+            heading: shown_heading(resolution, chapter),
             element: block.map(|b| b.element.to_string()).unwrap_or_default(),
         }),
     });
@@ -1360,22 +1364,23 @@ pub(super) fn seq_field(
     ))
 }
 
-/// The values of the heading that is `chapter` where a `STYLEREF` field with
+/// The heading that is `chapter`, and its level, where a `STYLEREF` field with
 /// `\s` shows its number as Folio does: Word leaves out of it the words of
 /// the heading's label and its final full stop. `None` for another element,
 /// and where the heading of the level is missing, whose number is 0.
-fn heading_values(resolution: &Resolution, chapter: &Chapter) -> Option<Vec<u64>> {
+fn shown_heading(resolution: &Resolution, chapter: &Chapter) -> Option<(Location, u8)> {
     let heading = resolution.number(Target::element(chapter.location))?;
     if heading.counter != "heading" || heading.values.len() != chapter.levels {
         return None;
     }
+    let level = u8::try_from(chapter.levels).ok().filter(|l| *l <= 9)?;
     let label = heading.number.as_deref()?;
     let label = label.strip_suffix('.').unwrap_or(label);
     let words = label.strip_suffix(chapter.text.as_str())?;
     words
         .chars()
         .all(|c| c.is_alphabetic() || c.is_whitespace())
-        .then(|| heading.values.to_vec())
+        .then_some((chapter.location, level))
 }
 
 /// The name of a counter's sequence: its element's name, capitalised and
@@ -1608,16 +1613,16 @@ impl SeqCount {
 /// themselves: `STYLEREF` finds no paragraph of a style based on them.
 #[derive(Debug, Default)]
 struct Headings {
-    /// The values of the last of each level; none where Word shows no number
-    /// for it.
-    last: [Option<Vec<u64>>; MAX_LEVEL + 1],
+    /// The last of each level; none where Word shows no number for it.
+    last: [Option<Location>; MAX_LEVEL + 1],
     /// How many there have been of each level.
     count: [usize; MAX_LEVEL + 1],
 }
 
 impl Headings {
-    /// Passes a paragraph, the `item` of a list where it is one.
-    fn enter(&mut self, style: &str, boxed: bool, item: Option<&Item>) {
+    /// Passes a paragraph, that of the element `numbered` where Word shows
+    /// its number.
+    fn enter(&mut self, style: &str, boxed: bool, numbered: Option<Location>) {
         let Some(BuiltinStyle::Heading(level)) = BuiltinStyle::from_id(style) else {
             return;
         };
@@ -1625,9 +1630,7 @@ impl Headings {
             return;
         }
         let i = usize::from(level) - 1;
-        self.last[i] = item
-            .filter(|item| !item.unseen && item.element == "heading")
-            .map(|item| item.values.clone());
+        self.last[i] = numbered;
         self.count[i] += 1;
     }
 
@@ -1635,10 +1638,8 @@ impl Headings {
     /// for `chapter`; `None` where it would show another. In a text box
     /// Word may look for it elsewhere.
     fn level(&self, chapter: &SeqChapter, boxed: bool) -> Option<u8> {
-        let values = chapter.heading.as_ref().filter(|_| !boxed)?;
-        let level = values.len();
-        let last = self.last.get(level.checked_sub(1)?)?;
-        (last.as_ref() == Some(values)).then_some(level as u8)
+        let (heading, level) = chapter.heading.filter(|_| !boxed)?;
+        (self.last[usize::from(level) - 1] == Some(heading)).then_some(level)
     }
 
     fn seen(&self, level: u8) -> usize {
@@ -1675,7 +1676,8 @@ pub(super) fn finish(
         if let Some(reference) = paragraph.format.numbering {
             let index = reference.instance as usize;
             let item = &state.pending[index];
-            headings.enter(&paragraph.style, boxed, Some(item));
+            let shown = (!item.unseen).then(|| super::fields::location_of(cx, item.provenance));
+            headings.enter(&paragraph.style, boxed, shown);
             // A heading whose value no number shows has no list.
             paragraph.format.numbering = counts.get_mut(item.list).map(|count| {
                 let id = count.place(&mut instances, item, boxed, |item| {

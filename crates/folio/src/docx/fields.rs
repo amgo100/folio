@@ -256,7 +256,10 @@ fn within(cx: &Cx<'_>, mut at: Location, of: Location) -> bool {
 }
 
 /// The element instance a provenance id names.
-fn location_of(cx: &Cx<'_>, provenance: folio_ooxml::provenance::ProvenanceId) -> Location {
+pub(super) fn location_of(
+    cx: &Cx<'_>,
+    provenance: folio_ooxml::provenance::ProvenanceId,
+) -> Location {
     cx.provenance
         .get(provenance.0 as usize)
         .map_or(Location::DETACHED, |(_, location)| *location)
