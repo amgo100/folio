@@ -119,6 +119,7 @@ Applies to numbered elements, outlines and figure lists. `counter-reset` applies
 | --- | --- | --- | --- | --- |
 | `numbering` | `none`, or a pattern string: `"1."`, `"(a)"`, `"i"`, `"1.1"` | `none` | no | yes |
 | `counter-reset` | `none`, a counter name such as `figure`, a component's counter as a string such as `"exam.question"`, or a list of them | `none` | no | yes |
+| `counters-within` | `none`, or counters as `counter-reset` names them: they are numbered within the element, such as *Figure 2.1* in chapter 2 | `none` | no | in PDF, live and PowerPoint; in Word the numbers are text, not fields |
 | `marker` | `auto` (the element's number), `none`, or a string set in its place, such as `"•"`. The part `marker` styles it: `list-item > marker { color: #1f5fa8; }` | `auto` | no | yes |
 | `marker-position` | `auto`, `inside`, or `hanging` with or without a length | `auto` | no | `hanging 18pt` hangs the marker in an 18pt gutter at the start of the element, its text after it; `hanging` alone is 1.5em |
 | `ref-format` | `auto` (word and number: *Figure 2*), `number` (the number alone) | `auto` | no | yes |
