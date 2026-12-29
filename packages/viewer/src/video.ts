@@ -19,6 +19,8 @@ interface Said {
   /** That it has only now loaded: what it was told before may be lost. */
   loaded?: boolean;
   playing?: Playing;
+  /** That it loads the video to play on. */
+  buffering?: boolean;
   /** In seconds. */
   time?: number;
 }
@@ -62,8 +64,9 @@ const SITES: Record<string, Site> = {
       return {
         ready: true,
         loaded: message.event === "onReady",
-        // -1 unstarted, 3 buffering and 5 cued say nothing new.
+        // -1 unstarted and 5 cued say nothing new.
         playing: state === 1 ? "playing" : state === 2 ? "paused" : state === 0 ? "ended" : undefined,
+        buffering: state === 3,
         time: typeof time === "number" ? time : undefined,
       };
     },
@@ -212,6 +215,8 @@ export function videoEmbed(fields: EmbedFields, report: (word: string) => void):
     } else if (heard.loaded) {
       follow();
     }
+    // It is about to play, so a pause it told of was of an earlier command.
+    if (heard.buffering) meanwhile = null;
     // Until it does what it was told, or had the time to, what it says is of
     // before.
     if (heard.playing && told && heard.playing !== told) {
