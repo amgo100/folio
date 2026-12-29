@@ -809,86 +809,129 @@
           </a:p>
         </p:txBody>
       </p:sp>
-      <p:grpSp>
-        <p:nvGrpSpPr>
-          <p:cNvPr descr="A feather and a hammer dropped on the Moon" id="4" name="Folio: missing image"/>
-          <p:cNvGrpSpPr/>
-          <p:nvPr/>
-        </p:nvGrpSpPr>
-        <p:grpSpPr>
+      <p:pic>
+        <p:nvPicPr>
+          <p:cNvPr descr="A feather and a hammer dropped on the Moon" id="4" name="Online Media 3">
+            <a:hlinkClick action="ppaction://media" r:id=""/>
+          </p:cNvPr>
+          <p:cNvPicPr>
+            <a:picLocks noChangeAspect="1" noGrp="1" noRot="1"/>
+          </p:cNvPicPr>
+          <p:nvPr>
+            <a:videoFile r:link="rId3"/>
+          </p:nvPr>
+        </p:nvPicPr>
+        <p:blipFill>
+          <a:blip r:embed="rId2"/>
+          <a:stretch>
+            <a:fillRect/>
+          </a:stretch>
+        </p:blipFill>
+        <p:spPr>
           <a:xfrm>
             <a:off x="609600" y="1152322"/>
             <a:ext cx="5486400" cy="3086100"/>
-            <a:chOff x="0" y="0"/>
-            <a:chExt cx="5486400" cy="3086100"/>
           </a:xfrm>
-        </p:grpSpPr>
-        <p:sp>
-          <p:nvSpPr>
-            <p:cNvPr id="5" name="missing image"/>
-            <p:cNvSpPr/>
-            <p:nvPr/>
-          </p:nvSpPr>
-          <p:spPr>
-            <a:xfrm>
-              <a:off x="0" y="0"/>
-              <a:ext cx="5486400" cy="3086100"/>
-            </a:xfrm>
-            <a:prstGeom prst="roundRect">
-              <a:avLst>
-                <a:gd fmla="val 3292" name="adj"/>
-              </a:avLst>
-            </a:prstGeom>
-            <a:solidFill>
-              <a:srgbClr val="202428"/>
-            </a:solidFill>
-            <a:ln>
-              <a:noFill/>
-            </a:ln>
-          </p:spPr>
-          <p:txBody>
-            <a:bodyPr anchor="ctr" bIns="67397" lIns="67397" rIns="67397" tIns="67397" wrap="square">
-              <a:noAutofit/>
-            </a:bodyPr>
-            <a:lstStyle/>
-            <a:p>
-              <a:pPr algn="ctr" indent="0" marL="0">
-                <a:buNone/>
-              </a:pPr>
-              <a:r>
-                <a:rPr b="0" i="0" lang="en-GB" sz="1275">
-                  <a:solidFill>
-                    <a:srgbClr val="FFFFFF"/>
-                  </a:solidFill>
-                  <a:latin typeface="New Computer Modern"/>
-                  <a:ea typeface="New Computer Modern"/>
-                  <a:cs typeface="New Computer Modern"/>
-                </a:rPr>
-                <a:t>A feather and a hammer dropped on the Moon</a:t>
-              </a:r>
-              <a:endParaRPr b="0" i="0" lang="en-GB" sz="1275">
-                <a:solidFill>
-                  <a:srgbClr val="FFFFFF"/>
-                </a:solidFill>
-                <a:latin typeface="New Computer Modern"/>
-                <a:ea typeface="New Computer Modern"/>
-                <a:cs typeface="New Computer Modern"/>
-              </a:endParaRPr>
-            </a:p>
-          </p:txBody>
-        </p:sp>
-      </p:grpSp>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+      </p:pic>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>
     <a:masterClrMapping/>
   </p:clrMapOvr>
+  <p:timing>
+    <p:tnLst>
+      <p:par>
+        <p:cTn dur="indefinite" id="1" nodeType="tmRoot" restart="never">
+          <p:childTnLst>
+            <p:video>
+              <p:cMediaNode vol="80000">
+                <p:cTn display="0" fill="hold" id="2">
+                  <p:stCondLst>
+                    <p:cond delay="indefinite"/>
+                  </p:stCondLst>
+                </p:cTn>
+                <p:tgtEl>
+                  <p:spTgt spid="4"/>
+                </p:tgtEl>
+              </p:cMediaNode>
+            </p:video>
+            <p:seq concurrent="1" nextAc="seek">
+              <p:cTn evtFilter="cancelBubble" fill="hold" id="3" nodeType="interactiveSeq" restart="whenNotActive">
+                <p:stCondLst>
+                  <p:cond delay="0" evt="onClick">
+                    <p:tgtEl>
+                      <p:spTgt spid="4"/>
+                    </p:tgtEl>
+                  </p:cond>
+                </p:stCondLst>
+                <p:endSync delay="0" evt="end">
+                  <p:rtn val="all"/>
+                </p:endSync>
+                <p:childTnLst>
+                  <p:par>
+                    <p:cTn fill="hold" id="4">
+                      <p:stCondLst>
+                        <p:cond delay="0"/>
+                      </p:stCondLst>
+                      <p:childTnLst>
+                        <p:par>
+                          <p:cTn fill="hold" id="5">
+                            <p:stCondLst>
+                              <p:cond delay="0"/>
+                            </p:stCondLst>
+                            <p:childTnLst>
+                              <p:par>
+                                <p:cTn fill="hold" id="6" nodeType="clickEffect" presetClass="mediacall" presetID="2" presetSubtype="0">
+                                  <p:stCondLst>
+                                    <p:cond delay="0"/>
+                                  </p:stCondLst>
+                                  <p:childTnLst>
+                                    <p:cmd cmd="togglePause" type="call">
+                                      <p:cBhvr>
+                                        <p:cTn dur="1" fill="hold" id="7"/>
+                                        <p:tgtEl>
+                                          <p:spTgt spid="4"/>
+                                        </p:tgtEl>
+                                      </p:cBhvr>
+                                    </p:cmd>
+                                  </p:childTnLst>
+                                </p:cTn>
+                              </p:par>
+                            </p:childTnLst>
+                          </p:cTn>
+                        </p:par>
+                      </p:childTnLst>
+                    </p:cTn>
+                  </p:par>
+                </p:childTnLst>
+              </p:cTn>
+              <p:nextCondLst>
+                <p:cond delay="0" evt="onClick">
+                  <p:tgtEl>
+                    <p:spTgt spid="4"/>
+                  </p:tgtEl>
+                </p:cond>
+              </p:nextCondLst>
+            </p:seq>
+          </p:childTnLst>
+        </p:cTn>
+      </p:par>
+    </p:tnLst>
+  </p:timing>
 </p:sld>
 == ppt/slides/_rels/slide1.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
+  <Relationship Id="rId2" Target="../media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId3" Target="https://www.youtube.com/embed/aqz-KE-bpKQ?feature=oembed" TargetMode="External" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/video"/>
 </Relationships>
+== ppt/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+10839 bytes, sha256 161dd9ff6eda440a2f0f8f12b77c4084aba8bc30268fbfce8e148c7f99bd6d1e
 == ppt/slides/slide2.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -965,20 +1008,18 @@
       </p:sp>
       <p:pic>
         <p:nvPicPr>
-          <p:cNvPr descr="A ball in free fall" id="4" name="Picture 3"/>
+          <p:cNvPr descr="A ball in free fall" id="4" name="Online Media 3">
+            <a:hlinkClick action="ppaction://media" r:id=""/>
+          </p:cNvPr>
           <p:cNvPicPr>
-            <a:picLocks noChangeAspect="1" noGrp="1"/>
+            <a:picLocks noChangeAspect="1" noGrp="1" noRot="1"/>
           </p:cNvPicPr>
-          <p:nvPr/>
+          <p:nvPr>
+            <a:videoFile r:link="rId3"/>
+          </p:nvPr>
         </p:nvPicPr>
         <p:blipFill>
-          <a:blip r:embed="rId2">
-            <a:extLst>
-              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId3"/>
-              </a:ext>
-            </a:extLst>
-          </a:blip>
+          <a:blip r:embed="rId2"/>
           <a:srcRect b="12500" t="12500"/>
           <a:stretch>
             <a:fillRect/>
@@ -1055,6 +1096,32 @@
                             </p:childTnLst>
                           </p:cTn>
                         </p:par>
+                        <p:par>
+                          <p:cTn fill="hold" id="7">
+                            <p:stCondLst>
+                              <p:cond delay="0"/>
+                            </p:stCondLst>
+                            <p:childTnLst>
+                              <p:par>
+                                <p:cTn fill="hold" id="8" nodeType="withEffect" presetClass="mediacall" presetID="1" presetSubtype="0">
+                                  <p:stCondLst>
+                                    <p:cond delay="0"/>
+                                  </p:stCondLst>
+                                  <p:childTnLst>
+                                    <p:cmd cmd="playFrom(0.0)" type="call">
+                                      <p:cBhvr>
+                                        <p:cTn dur="1" fill="hold" id="9"/>
+                                        <p:tgtEl>
+                                          <p:spTgt spid="4"/>
+                                        </p:tgtEl>
+                                      </p:cBhvr>
+                                    </p:cmd>
+                                  </p:childTnLst>
+                                </p:cTn>
+                              </p:par>
+                            </p:childTnLst>
+                          </p:cTn>
+                        </p:par>
                       </p:childTnLst>
                     </p:cTn>
                   </p:par>
@@ -1075,6 +1142,76 @@
                 </p:cond>
               </p:nextCondLst>
             </p:seq>
+            <p:video>
+              <p:cMediaNode vol="80000">
+                <p:cTn display="0" fill="hold" id="10">
+                  <p:stCondLst>
+                    <p:cond delay="indefinite"/>
+                  </p:stCondLst>
+                </p:cTn>
+                <p:tgtEl>
+                  <p:spTgt spid="4"/>
+                </p:tgtEl>
+              </p:cMediaNode>
+            </p:video>
+            <p:seq concurrent="1" nextAc="seek">
+              <p:cTn evtFilter="cancelBubble" fill="hold" id="11" nodeType="interactiveSeq" restart="whenNotActive">
+                <p:stCondLst>
+                  <p:cond delay="0" evt="onClick">
+                    <p:tgtEl>
+                      <p:spTgt spid="4"/>
+                    </p:tgtEl>
+                  </p:cond>
+                </p:stCondLst>
+                <p:endSync delay="0" evt="end">
+                  <p:rtn val="all"/>
+                </p:endSync>
+                <p:childTnLst>
+                  <p:par>
+                    <p:cTn fill="hold" id="12">
+                      <p:stCondLst>
+                        <p:cond delay="0"/>
+                      </p:stCondLst>
+                      <p:childTnLst>
+                        <p:par>
+                          <p:cTn fill="hold" id="13">
+                            <p:stCondLst>
+                              <p:cond delay="0"/>
+                            </p:stCondLst>
+                            <p:childTnLst>
+                              <p:par>
+                                <p:cTn fill="hold" id="14" nodeType="clickEffect" presetClass="mediacall" presetID="2" presetSubtype="0">
+                                  <p:stCondLst>
+                                    <p:cond delay="0"/>
+                                  </p:stCondLst>
+                                  <p:childTnLst>
+                                    <p:cmd cmd="togglePause" type="call">
+                                      <p:cBhvr>
+                                        <p:cTn dur="1" fill="hold" id="15"/>
+                                        <p:tgtEl>
+                                          <p:spTgt spid="4"/>
+                                        </p:tgtEl>
+                                      </p:cBhvr>
+                                    </p:cmd>
+                                  </p:childTnLst>
+                                </p:cTn>
+                              </p:par>
+                            </p:childTnLst>
+                          </p:cTn>
+                        </p:par>
+                      </p:childTnLst>
+                    </p:cTn>
+                  </p:par>
+                </p:childTnLst>
+              </p:cTn>
+              <p:nextCondLst>
+                <p:cond delay="0" evt="onClick">
+                  <p:tgtEl>
+                    <p:spTgt spid="4"/>
+                  </p:tgtEl>
+                </p:cond>
+              </p:nextCondLst>
+            </p:seq>
           </p:childTnLst>
         </p:cTn>
       </p:par>
@@ -1088,13 +1225,11 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
-  <Relationship Id="rId2" Target="../media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId3" Target="../media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId2" Target="../media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId3" Target="https://player.vimeo.com/video/76979871#t=65s" TargetMode="External" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/video"/>
 </Relationships>
-== ppt/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+== ppt/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 5055 bytes, sha256 ddbcda077de2977f4e734b8904c607d6b63714fe29d9187d3e2c15abdc410019
-== ppt/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-11775 bytes, sha256 94bf5d488b9dc58bc8e8e3bdb55408ffc4a8fe13f6f85a9f56da29b7c3e95665
 == ppt/tableStyles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>

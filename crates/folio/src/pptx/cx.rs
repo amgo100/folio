@@ -96,6 +96,8 @@ pub(super) struct Document<'a> {
     pub shaped: HashSet<Location>,
     /// What those that play by time hide of themselves as they start.
     pub hidden_at_start: HashSet<Location>,
+    /// The online videos, by the picture each shows (SPEC §13.10).
+    pub videos: super::videos::Videos,
 }
 
 /// What the leak check, the embedded fonts and the animation coverage read of

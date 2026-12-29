@@ -191,7 +191,7 @@ fn moved(
         .contains(&start)
         .then(|| (start - shown.start()).max(enters));
     if let Some(begin) = begin
-        && !visible(slide, index, begin)
+        && !visible(slide, Target::Shape(index), begin)
     {
         return 0;
     }
@@ -282,12 +282,12 @@ fn moved(
     added
 }
 
-/// Whether the shape at `index` is in view after click `click` (0 for the
+/// Whether the shape or picture `target` is in view after click `click` (0 for the
 /// slide's start): its last entrance or exit up to it says, and before any,
 /// it is in view unless its first such effect is an entrance.
-pub(super) fn visible(slide: &DeckSlide, index: usize, click: u32) -> bool {
+pub(super) fn visible(slide: &DeckSlide, target: Target, click: u32) -> bool {
     let whole = |a: &&Animated| {
-        a.target == Target::Shape(index)
+        a.target == target
             && a.paragraph.is_none()
             && matches!(a.effect.class, Class::Entrance | Class::Exit)
     };
@@ -335,6 +335,9 @@ pub(super) fn shift(slide: &mut DeckSlide, from: usize, by: usize) {
         for timed in &mut timeline.effects {
             shift(&mut timed.target);
         }
+    }
+    for video in &mut slide.videos {
+        shift(&mut video.target);
     }
     for interactive in &mut slide.interactive {
         shift(&mut interactive.trigger);

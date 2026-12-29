@@ -630,6 +630,7 @@ fn split(
             flipbooks: _,
             timelines: _,
             interactive: _,
+            videos: _,
             advance: _,
             footer,
             furniture,

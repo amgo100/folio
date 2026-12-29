@@ -40,7 +40,9 @@ pub use self::animate::{Animation, Frame, animations, frame, frame_area, paint_f
 pub use self::scenes::{
     Scene, SceneDrawing, Schedule, clicks, drawn, hidden_at_start, scene, schedule,
 };
-pub use self::sites::{BindSite, Site, StartSite, area, paint, sites};
+pub use self::sites::{
+    BindSite, EmbedPicture, Site, StartSite, area, embed_pictures, paint, sites,
+};
 pub(crate) use self::timed::moments;
 pub use self::timed::{follows, left_still, playable, restyled_by};
 pub use self::track::live_area;

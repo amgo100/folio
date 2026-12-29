@@ -3476,6 +3476,10 @@ impl<'a> Boxes<'a> {
             Item::Missing(location, missing) => {
                 let fragment = shown(location);
                 let picture = fragment.and_then(|f| cx.render.export(f, &missing.alt, missing.id));
+                let picture = picture.map(|picture| folio_ooxml::content::Picture {
+                    link: cx.render.pages.get(&location).cloned(),
+                    ..picture
+                });
                 let shapes = match at {
                     Within::TextBox => Some(Err(in_text_box("image".into(), missing.id))),
                     Within::Footnote => Some(Err(in_footnote("image".into(), missing.id))),

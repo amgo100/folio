@@ -1363,6 +1363,7 @@ impl<'p> Element<'p> {
             alt: String::new(),
             provenance: self.id,
             clip: None,
+            link: None,
         })
     }
 

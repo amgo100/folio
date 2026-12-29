@@ -47,6 +47,8 @@ pub struct Picture {
     pub provenance: ProvenanceId,
     /// How it is cropped and its corners rounded, if it is (#1633).
     pub clip: Option<PictureClip>,
+    /// The address that a click on it opens, if any.
+    pub link: Option<String>,
 }
 
 /// How a picture is cropped and clipped (SPEC §7.2, #1633): what its box

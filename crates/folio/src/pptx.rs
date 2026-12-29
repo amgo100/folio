@@ -81,6 +81,7 @@ mod steps;
 mod styles;
 mod table;
 mod tall;
+mod videos;
 mod written;
 
 /// EMU per point.

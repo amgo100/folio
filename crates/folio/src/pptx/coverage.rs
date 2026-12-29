@@ -142,7 +142,18 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
             animations.entry(index).or_default().push(animation);
         }
     }
+    // The pictures that play their videos.
+    let playing: HashSet<Location> = (made.deck.slides.iter())
+        .flat_map(|slide| {
+            let pictures = slide.videos.iter();
+            pictures.filter_map(|video| provenance_of(slide, video.target))
+        })
+        .filter_map(|id| Some(made.provenance.get(id.0 as usize)?.1))
+        .collect();
     for site in folio_core::runtime::sites(db, build) {
+        if site.held.iter().any(|at| playing.contains(at)) {
+            continue;
+        }
         let entry = still.entry(site.slide).or_default();
         // A dynamic element that is shapes says how it plays (`super::clock`).
         let element = site.element.name.name.as_str();

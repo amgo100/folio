@@ -38,7 +38,9 @@
               <wp:inline distB="0" distL="0" distR="0" distT="0">
                 <wp:extent cx="5486400" cy="3086100"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:docPr descr="A feather and a hammer dropped on the Moon" id="1" name="Folio: missing image"/>
+                <wp:docPr descr="A feather and a hammer dropped on the Moon" id="1" name="Folio: missing image">
+                  <a:hlinkClick r:id="rId6"/>
+                </wp:docPr>
                 <wp:cNvGraphicFramePr/>
                 <a:graphic>
                   <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
@@ -110,7 +112,9 @@
               <wp:inline distB="0" distL="0" distR="0" distT="0">
                 <wp:extent cx="5486400" cy="3086100"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:docPr descr="A feather and a hammer dropped on the Moon" id="1" name="Picture 1"/>
+                <wp:docPr descr="A feather and a hammer dropped on the Moon" id="1" name="Picture 1">
+                  <a:hlinkClick r:id="rId6"/>
+                </wp:docPr>
                 <wp:cNvGraphicFramePr>
                   <a:graphicFrameLocks noChangeAspect="1"/>
                 </wp:cNvGraphicFramePr>
@@ -177,7 +181,9 @@
           <wp:inline distB="0" distL="0" distR="0" distT="0">
             <wp:extent cx="5486400" cy="3086100"/>
             <wp:effectExtent b="0" l="0" r="0" t="0"/>
-            <wp:docPr descr="A ball in free fall" id="3" name="Picture 3"/>
+            <wp:docPr descr="A ball in free fall" id="3" name="Picture 3">
+              <a:hlinkClick r:id="rId9"/>
+            </wp:docPr>
             <wp:cNvGraphicFramePr>
               <a:graphicFrameLocks noChangeAspect="1"/>
             </wp:cNvGraphicFramePr>
@@ -189,10 +195,10 @@
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId6">
+                    <a:blip r:embed="rId7">
                       <a:extLst>
                         <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId7"/>
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId8"/>
                         </a:ext>
                       </a:extLst>
                     </a:blip>
@@ -242,8 +248,10 @@
   <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
   <Relationship Id="rId4" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId5" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId6" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId7" Target="media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId6" Target="https://www.youtube.com/watch?v=aqz-KE-bpKQ" TargetMode="External" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"/>
+  <Relationship Id="rId7" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId8" Target="media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId9" Target="https://vimeo.com/76979871#t=65s" TargetMode="External" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>

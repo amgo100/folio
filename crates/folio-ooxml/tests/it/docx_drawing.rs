@@ -31,6 +31,7 @@ fn picture(alt: &str, provenance: u32) -> Picture {
         alt: alt.into(),
         provenance: ProvenanceId(provenance),
         clip: None,
+        link: None,
     }
 }
 

@@ -211,7 +211,7 @@ impl Cx<'_> {
         let mut boxed = RunFormat::default();
         let at = object.at..object.at + folio_text::OBJECT.len_utf8();
         self.inline_boxes(paragraph, at, &mut boxed);
-        let Some(picture) = self.render.picture(image, line, first, provenance) else {
+        let Some(mut picture) = self.render.picture(image, line, first, provenance) else {
             self.warn_once(
                 "image-format",
                 object.span,
@@ -219,6 +219,7 @@ impl Cx<'_> {
             );
             return None;
         };
+        picture.link = self.render.pages.get(&object.location).cloned();
         // A picture `contain` makes smaller than its box: Word keeps no room
         // around it (#1633).
         let size = folio_core::layout::image_size(image, line, first);

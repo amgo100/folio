@@ -399,7 +399,7 @@ fn begin(
                 return Err(StillReason::Clicks);
             };
             // No earlier than it comes into view.
-            click.max(super::flipbook::entering(slide, index))
+            click.max(super::flipbook::entering(slide, Target::Shape(index)))
         }
         (_, Some(StartSite::Click)) if slide.timelines.iter().all(|t| t.begin == WAITING) => {
             clicks + 1
@@ -421,7 +421,7 @@ fn begin(
     if slide.animation.clicks.iter().flatten().any(emphasised) {
         return Err(StillReason::FinalState);
     }
-    if !super::motion::visible(slide, index, click) {
+    if !super::motion::visible(slide, Target::Shape(index), click) {
         return Err(StillReason::Fallback);
     }
     // The click added to start it ends what the last one started.

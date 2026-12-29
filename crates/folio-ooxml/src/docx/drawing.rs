@@ -10,7 +10,7 @@
 use crate::content::Picture;
 use crate::media::{Media, write_blip};
 use crate::ns;
-use crate::opc::{Error, Package, PartId};
+use crate::opc::{Error, Package, PartId, RelId};
 use crate::provenance::{Emitted, ProvenanceId, ProvenanceLog};
 use crate::shapes;
 use crate::xml::XmlWriter;
@@ -285,6 +285,8 @@ pub struct Frame<'a> {
     pub alt: &'a str,
     /// Whether Word may let it overlap other drawings (`allowOverlap`).
     pub overlap: bool,
+    /// The relationship of the address that a click on it opens.
+    pub link: Option<&'a RelId>,
 }
 
 impl Anchored {
@@ -300,6 +302,7 @@ impl Anchored {
             name: &self.name,
             alt: &self.alt,
             overlap: self.overlap,
+            link: None,
         }
     }
 }
@@ -332,14 +335,7 @@ pub fn write_anchor(
         ];
         w.start("wp:inline", &sides);
         w.empty("wp:extent", &[("cx", &cx), ("cy", &cy)]);
-        w.empty(
-            "wp:docPr",
-            &[
-                ("id", &id.to_string()),
-                ("name", frame.name),
-                ("descr", frame.alt),
-            ],
-        );
+        write_doc_props(w, (id, frame.name, frame.alt), frame.link);
         w.empty("wp:cNvGraphicFramePr", &[]);
         graphic(w);
         w.end("wp:inline");
@@ -378,14 +374,25 @@ pub fn write_anchor(
         Wrap::Square(text) => w.empty("wp:wrapSquare", &[("wrapText", text.as_str())]),
         Wrap::Behind | Wrap::Front => w.empty("wp:wrapNone", &[]),
     }
-    let id = id.to_string();
-    w.empty(
-        "wp:docPr",
-        &[("id", &id), ("name", frame.name), ("descr", frame.alt)],
-    );
+    write_doc_props(w, (id, frame.name, frame.alt), frame.link);
     w.empty("wp:cNvGraphicFramePr", &[]);
     graphic(w);
     w.end("wp:anchor");
+}
+
+/// Writes a drawing's `wp:docPr`: its number, name and description, and the
+/// relationship of the address that a click on it opens.
+fn write_doc_props(w: &mut XmlWriter, (id, name, alt): (u32, &str, &str), link: Option<&RelId>) {
+    let id = id.to_string();
+    let named = [("id", id.as_str()), ("name", name), ("descr", alt)];
+    match link {
+        Some(link) => {
+            w.start("wp:docPr", &named);
+            w.empty("a:hlinkClick", &[("r:id", link.as_str())]);
+            w.end("wp:docPr");
+        }
+        None => w.empty("wp:docPr", &named),
+    }
 }
 
 fn write_position(w: &mut XmlWriter, name: &str, position: Position) {
@@ -407,14 +414,14 @@ pub(crate) fn write_inline_picture(
     w: &mut XmlWriter,
     picture: &Picture,
     format: Option<&crate::docx::RunFormat>,
-    id: u32,
+    (id, link): (u32, Option<&RelId>),
     blip: impl FnOnce(&mut XmlWriter),
 ) {
     w.start("w:r", &[]);
     if let Some(format) = format {
         format.write(w, None);
     }
-    write_inline_picture_drawing(w, picture, id, blip);
+    write_inline_picture_drawing(w, picture, (id, link), blip);
     w.end("w:r");
 }
 
@@ -422,10 +429,9 @@ pub(crate) fn write_inline_picture(
 fn write_inline_picture_drawing(
     w: &mut XmlWriter,
     picture: &Picture,
-    id: u32,
+    (id, link): (u32, Option<&RelId>),
     blip: impl FnOnce(&mut XmlWriter),
 ) {
-    let id = id.to_string();
     let name = format!("Picture {id}");
     let cx = picture.width.max(0).to_string();
     let cy = picture.height.max(0).to_string();
@@ -444,14 +450,11 @@ fn write_inline_picture_drawing(
         "wp:effectExtent",
         &[("l", "0"), ("t", "0"), ("r", "0"), ("b", "0")],
     );
-    w.empty(
-        "wp:docPr",
-        &[("id", &id), ("name", &name), ("descr", &picture.alt)],
-    );
+    write_doc_props(w, (id, &name, &picture.alt), link);
     w.start("wp:cNvGraphicFramePr", &[]);
     w.empty("a:graphicFrameLocks", &[("noChangeAspect", "1")]);
     w.end("wp:cNvGraphicFramePr");
-    write_picture_graphic(w, picture, &id, &name, blip);
+    write_picture_graphic(w, picture, &id.to_string(), &name, blip);
     w.end("wp:inline");
     w.end("w:drawing");
 }
@@ -593,6 +596,15 @@ impl Parts<'_> {
         *self.drawing_id
     }
 
+    /// Relates the part to the address that a click on a picture opens.
+    fn link(&mut self, picture: &Picture) -> Option<RelId> {
+        let address = picture.link.as_ref()?;
+        Some(
+            self.pkg
+                .relate_external(self.part, crate::opc::rel_type::HYPERLINK, address),
+        )
+    }
+
     /// Writes an inline picture and logs it.
     pub(crate) fn inline_picture(
         &mut self,
@@ -605,7 +617,10 @@ impl Parts<'_> {
             .media
             .add(self.pkg, &picture.image)?
             .relate(self.pkg, self.part);
-        write_inline_picture(w, picture, format, id, |w| write_blip(w, &ids));
+        let link = self.link(picture);
+        write_inline_picture(w, picture, format, (id, link.as_ref()), |w| {
+            write_blip(w, &ids);
+        });
         self.picture_logged(picture);
         Ok(())
     }
@@ -622,6 +637,7 @@ impl Parts<'_> {
             .media
             .add(self.pkg, &drawing.fallback.image)?
             .relate(self.pkg, self.part);
+        let link = self.link(&drawing.fallback);
         let shapes = &drawing.drawing;
         // Taller where Word needs room above or below; a line is as wide as
         // the drawing.
@@ -652,14 +668,7 @@ impl Parts<'_> {
             "wp:effectExtent",
             &[("l", "0"), ("t", "0"), ("r", "0"), ("b", "0")],
         );
-        w.empty(
-            "wp:docPr",
-            &[
-                ("id", &id.to_string()),
-                ("name", &shapes.name),
-                ("descr", &shapes.alt),
-            ],
-        );
+        write_doc_props(w, (id, &shapes.name, &shapes.alt), link.as_ref());
         w.empty("wp:cNvGraphicFramePr", &[]);
         shapes::write_word_graphic(
             w,
@@ -671,7 +680,9 @@ impl Parts<'_> {
         w.end("w:drawing");
         w.end("mc:Choice");
         w.start("mc:Fallback", &[]);
-        write_inline_picture_drawing(w, &drawing.fallback, id, |w| write_blip(w, &ids));
+        write_inline_picture_drawing(w, &drawing.fallback, (id, link.as_ref()), |w| {
+            write_blip(w, &ids);
+        });
         w.end("mc:Fallback");
         w.end("mc:AlternateContent");
         w.end("w:r");
@@ -721,6 +732,11 @@ pub(crate) fn write_anchored(
             w.start("w:r", &[]);
             w.start("w:drawing", &[]);
             let name = id.to_string();
+            let link = parts.link(picture);
+            let frame = Frame {
+                link: link.as_ref(),
+                ..frame
+            };
             write_anchor(w, &frame, id, |w| {
                 write_picture_graphic(w, picture, &name, frame.name, |w| write_blip(w, &ids))
             });
@@ -754,7 +770,12 @@ pub(crate) fn write_anchored(
             w.start("w:drawing", &[]);
             // Where it is placed from a side, it reaches past its place as
             // far as Word needs room.
-            let mut placed = anchored.frame();
+            let link = parts.link(&drawing.fallback);
+            let frame = Frame {
+                link: link.as_ref(),
+                ..frame
+            };
+            let mut placed = frame;
             let mut reach = shapes::word_reach(&drawing.drawing);
             if let Position::Offset(_, at) = &mut placed.horizontal {
                 *at -= reach[0];

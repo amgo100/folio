@@ -105,9 +105,30 @@ fn animate(
         shown,
         mut unplayed,
     } = fitted;
+    let shown = shown_steps(&groups, fitted.len(), &shown);
+    // The clicks that only start an online video (SPEC §13.10), which what
+    // runs until the next click counts too.
+    let mut paced = Vec::new();
+    for (_, range, _) in &groups {
+        for at in range.clone() {
+            let (Some(slide), Some(own)) = (fitted.get_mut(at), shown.get(at)) else {
+                continue;
+            };
+            // A step that changes nothing is on no slide. The parts of a long
+            // slide follow each other at one step.
+            let mut after = (at + 1..range.end).filter_map(|at| shown.get(at));
+            let next = after.find(|next| next.start() > own.end());
+            let steps = super::videos::Steps {
+                clicks: own.clone().collect(),
+                last: next.map_or(u32::MAX, |next| next.start().saturating_sub(1)),
+            };
+            let videos = &cx.doc.videos;
+            let steps = super::videos::add_clicks(videos, slide, steps, &cx.log.provenance);
+            paced.push((at, steps));
+        }
+    }
     // The motion paths of continuous animations (SPEC §10.3), on the
     // slides of each source slide's steps.
-    let shown = shown_steps(&groups, fitted.len(), &shown);
     motion::apply(
         db,
         build,
@@ -144,6 +165,14 @@ fn animate(
         },
         &mut unplayed.plays,
     );
+    for (at, steps) in &paced {
+        let slide = &mut fitted[*at];
+        super::videos::apply(&cx.doc.videos, slide, steps, &cx.log.provenance);
+        // A sample's slide only shows them again.
+        if build.sample(db).is_some() {
+            slide.videos.iter_mut().for_each(|video| video.begin = None);
+        }
+    }
     // And the flipbooks of their sampled frames (SPEC §10.3).
     let fitted = flipbook::apply(
         db,

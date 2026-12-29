@@ -584,6 +584,7 @@ pub(super) fn cap(
         alt: String::new(),
         provenance: id,
         clip: None,
+        link: None,
     };
     Some(Anchored {
         content: Floated::Drawing(Box::new(InlineDrawing {

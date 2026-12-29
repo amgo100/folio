@@ -246,6 +246,70 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
     out
 }
 
+/// A picture that a document's own file shows for an element with an embed
+/// (SPEC §10.5, "Embeds"), which Office's writers make more of.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EmbedPicture {
+    /// The picture, an `image` that the element's fallback made.
+    pub picture: Location,
+    /// What a live window shows in its place.
+    pub embed: folio_component::Embed,
+    /// What starts the element, as [`Site::start`].
+    pub start: Option<StartSite>,
+    /// The address of the link the picture is in, if any.
+    pub page: Option<EcoString>,
+}
+
+/// The pictures of a build's elements with embeds, in document order, of
+/// a document of any kind.
+pub fn embed_pictures(db: &dyn Db, build: Build<'_>) -> Vec<EmbedPicture> {
+    let Some(host) = component_host(db, build.project(db)).as_ref() else {
+        return Vec::new();
+    };
+    let Some(root) = crate::pipeline::selected_root(db, build) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    collect(root, None, &HashMap::new(), &mut |element, _| {
+        let Some(namespace) = element.name.namespace.as_ref() else {
+            return;
+        };
+        let name = element.name.name.as_str();
+        let mut components = host.components();
+        let component = components.find(|c| &c.manifest.namespace() == namespace);
+        let Some(behaviour) = component.and_then(|c| c.runtime(name)) else {
+            return;
+        };
+        let Some(embed) = behaviour.embed(&crate::eval::instance_view(element)) else {
+            return;
+        };
+        let mut page = None;
+        let mut picture = None;
+        collect(element, None, &HashMap::new(), &mut |held, _| {
+            if held.name.namespace.is_some() || picture.is_some() {
+                return;
+            }
+            match (held.name.name.as_str(), held.field("dest")) {
+                ("link", Some(Value::Str(address))) => page = Some(address.clone()),
+                ("image", _) => picture = Some(held.location),
+                _ => {}
+            }
+        });
+        if let Some(picture) = picture {
+            out.push(EmbedPicture {
+                picture,
+                embed,
+                start: match element.field("start") {
+                    Some(value) if !matches!(value, Value::None) => start_site(value),
+                    _ => Some(StartSite::Click),
+                },
+                page,
+            });
+        }
+    });
+    out
+}
+
 /// The blocks of the component `namespace` that an element's body holds, one
 /// in another too.
 fn parts_of(element: &Element, namespace: &Name, out: &mut EcoVec<Location>) {

@@ -601,6 +601,7 @@ mod tests {
                 alt: String::new(),
                 provenance: ProvenanceId(0),
                 clip: None,
+                link: None,
             },
             position: None,
         };

@@ -119,6 +119,7 @@ pub(super) fn setup<'a>(db: &'a dyn Db, build: Build<'a>) -> Option<(Cx<'a>, Set
             faces: folio_core::fonts::fonts(db, build.project(db)),
             shaped: folio_core::runtime::drawn(db, build),
             hidden_at_start: folio_core::runtime::hidden_at_start(db, build),
+            videos: super::videos::videos(folio_core::runtime::embed_pictures(db, build)),
         },
         log: Default::default(),
         report: Default::default(),

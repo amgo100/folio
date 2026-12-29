@@ -457,6 +457,7 @@ fn word_drawing() -> InlineDrawing {
         alt: drawing.alt.clone(),
         provenance: drawing.provenance,
         clip: None,
+        link: None,
     };
     InlineDrawing {
         drawing,
@@ -476,6 +477,7 @@ fn headers_docx() -> Docx {
         alt: "The school's logo".into(),
         provenance: ProvenanceId(40),
         clip: None,
+        link: None,
     };
     let drawing = word_drawing();
     let behind = Anchored {
@@ -599,6 +601,7 @@ fn sample_docx() -> Docx {
             alt: format!("Figure {n}"),
             provenance: ProvenanceId(10 + n),
             clip: None,
+            link: None,
         })
     };
     let paragraph = |style: BuiltinStyle, content| Paragraph {
@@ -680,6 +683,7 @@ fn sample_pptx() -> Pptx {
                             alt: "Trajectory".into(),
                             provenance: ProvenanceId(4),
                             clip: None,
+                            link: None,
                         },
                     },
                     text(200, "Line one\nline two", 5),

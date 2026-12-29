@@ -232,7 +232,8 @@ warning that offers to move its pin.
 - **Play online videos on a slide** with `#video` of the `media`
   component: a YouTube or Vimeo address, a picture to show until it plays,
   and the part to play. A click, a step or the presenter view starts it. A
-  PDF, a PowerPoint deck and a Word document show the picture.
+  PowerPoint deck plays it too; a PDF and a Word document show the picture,
+  which opens the video's page.
 - **Show a camera on a slide** with `#camera` of the same component: the
   live picture of a webcam or a document camera, on only while its slide
   shows it, without sound. In PowerPoint it is PowerPoint's own live camera
