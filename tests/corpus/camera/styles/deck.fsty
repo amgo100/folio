@@ -1,0 +1,9 @@
+slide-master "Lesson" {
+  slide-size: 16:9;
+  title { font-size: 28pt; }
+  body { font-size: 15pt; }
+}
+heading { slide-role: title; }
+
+// Smaller than the text, with round corners.
+camera.small image { width: 50%; border-radius: 8pt; }

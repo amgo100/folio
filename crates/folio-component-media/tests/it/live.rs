@@ -70,7 +70,7 @@ fn a_click_plays_and_pauses_it_and_takes_no_keys() {
     is(&s, &[]);
     click(&mut s);
     is(&s, &["playing"]);
-    assert_eq!(s.focused(), None, "the arrows go on moving the deck");
+    assert_eq!(s.focus(), None, "the arrows go on moving the deck");
     click(&mut s);
     is(&s, &["paused"]);
     click(&mut s);
@@ -109,9 +109,9 @@ fn it_follows_what_a_window_reports() {
 fn it_plays_on_through_the_steps_and_stops_with_its_slide() {
     let mut s = session();
     click(&mut s);
-    s.advance();
+    s.forward();
     is(&s, &["playing"]);
-    s.advance();
+    s.forward();
     s.back();
     is(&s, &[]);
 }

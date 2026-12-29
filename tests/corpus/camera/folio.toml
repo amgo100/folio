@@ -1,0 +1,14 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.1.0-alpha.7"
+lang = "en-GB"
+styles = ["styles/deck.fsty"]
+
+# Cameras on slides (SPEC §13.10): each shows its live picture in a
+# presentation and a box with its description everywhere else.
+[components]
+media = {}
+
+[variants.slides]
+targets = ["pdf", "pptx", "docx"]

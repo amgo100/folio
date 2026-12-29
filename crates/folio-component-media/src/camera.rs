@@ -1,7 +1,7 @@
 //! `#camera`: the live picture of a camera of the presenting computer
 //! (SPEC §13.10).
 
-use ecow::{EcoString, EcoVec};
+use ecow::EcoString;
 use folio_component::{
     Body, ContentKind, ElementKind, ElementSchema, Embed, FallbackPiece, FieldDecl, FieldType,
     Instance, RuntimeBehaviour, RuntimeSignature, StaticFallback, Target, Value,
@@ -29,7 +29,6 @@ pub(crate) fn schema() -> ElementSchema {
     ]
     .into_iter()
     .collect();
-    schema.positional = EcoVec::from([name("device")]);
     // The picture, which the core writes when it evaluates an instance
     // (SPEC §10.5).
     schema.body = Body::Content(ContentKind::Inline);

@@ -94,9 +94,9 @@ export async function steadyBox(locator, { scroll = false } = {}) {
  * Studio on a copy of `tests/corpus/<corpus>`: `{ app, window, root,
  * state, until, caretBefore, close }`. With `autosave` false, files are
  * written only by a save or as the session ends (#2033), for tests of what
- * is not saved yet.
+ * is not saved yet. `switches` are Chromium's, such as for made-up cameras.
  */
-export async function launch(corpus, { autosave = true } = {}) {
+export async function launch(corpus, { autosave = true, switches = [] } = {}) {
   const { playwright, electron } = tools();
   const dir = mkdtempSync(join(tmpdir(), "folio-e2e-"));
   const root = join(dir, "project");
@@ -108,7 +108,7 @@ export async function launch(corpus, { autosave = true } = {}) {
   if (!autosave) env.FOLIO_STUDIO_AUTOSAVE = "off";
   // A profile of its own, so that what one run keeps (the window's layout,
   // #1567) does not reach the next.
-  const args = [main, root, `--user-data-dir=${join(dir, "profile")}`];
+  const args = [main, root, `--user-data-dir=${join(dir, "profile")}`, ...switches];
   // Chromium refuses its sandbox to root, as in a container.
   if (process.getuid?.() === 0) args.unshift("--no-sandbox");
   const app = await playwright._electron.launch({ executablePath: electron, args, env });
