@@ -4110,7 +4110,7 @@ impl Deck {
             // As PowerPoint writes its own.
             w.start("a:extLst", &[]);
             w.start("a:ext", &[("uri", LIVE_FEED_EXT)]);
-            w.empty("alf:liveFeedProps", &[("xmlns:alf", crate::ns::LIVE_FEED)]);
+            w.empty("alf:liveFeedProps", &[("xmlns:alf", ns::LIVE_FEED)]);
             w.end("a:ext");
             w.end("a:extLst");
         }

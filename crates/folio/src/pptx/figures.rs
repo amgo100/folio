@@ -340,7 +340,7 @@ impl<'a> Cx<'a> {
         &self,
         block: &TextBlock,
         at: &HashSet<Location>,
-    ) -> Vec<&'a folio_core::text::TextObject> {
+    ) -> Vec<&'a TextObject> {
         let mut out = Vec::new();
         for child in &block.children {
             match child {
