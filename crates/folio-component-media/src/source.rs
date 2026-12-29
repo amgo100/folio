@@ -81,16 +81,23 @@ impl Source {
                 })
             }
             "vimeo.com" | "player.vimeo.com" => {
-                // `vimeo.com/76979871`, with the key of an unlisted one
-                // after it, and the same below a channel or a group.
-                let at = parts.iter().position(|part| is_number(part))?;
-                let key = parts.get(at + 1).copied().or_else(|| parameter("h"));
-                if key.is_some_and(|key| !is_word(key)) {
+                let (id, key) = match parts.as_slice() {
+                    // With the key of an unlisted one after it.
+                    [id] | ["video", id] => (id, None),
+                    [id, key] if is_number(id) => (id, Some(*key)),
+                    ["video", id, key] => (id, Some(*key)),
+                    ["channels", _, id]
+                    | ["groups", _, "videos", id]
+                    | ["showcase" | "album", _, "video", id] => (id, None),
+                    _ => return None,
+                };
+                let key = key.or_else(|| parameter("h"));
+                if !is_number(id) || key.is_some_and(|key| !is_word(key)) {
                     return None;
                 }
                 Some(Self {
                     site: Site::Vimeo,
-                    id: parts[at].into(),
+                    id: (*id).into(),
                     key: key.map(EcoString::from),
                     from,
                 })
@@ -197,6 +204,12 @@ mod tests {
             read("https://vimeo.com/channels/staffpicks/76979871#t=1m5s"),
             vimeo(None, Some(65))
         );
+        for address in [
+            "https://vimeo.com/groups/114/videos/76979871",
+            "https://vimeo.com/showcase/5551234/video/76979871",
+        ] {
+            assert_eq!(read(address), vimeo(None, None), "{address}");
+        }
         assert_eq!(
             read("https://vimeo.com/76979871/ab12cd"),
             vimeo(Some("ab12cd"), None)
@@ -218,6 +231,8 @@ mod tests {
             "https://www.youtube.com/watch?v=short",
             "https://www.youtube.com/watch?v=aqz-KE-bp%22",
             "https://vimeo.com/about",
+            "https://vimeo.com/event/76979871",
+            "https://vimeo.com/groups/114",
             "https://vimeo.com/76979871/a\"b",
             "javascript:alert(1)//youtu.be/aqz-KE-bpKQ",
         ] {

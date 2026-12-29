@@ -9,7 +9,7 @@ use folio_component::{
     RuntimeBehaviour, Scalar, Size, Value,
 };
 use folio_component_media::{Media, VIDEO, Video};
-use folio_runtime::{Behaviour, ElementId, Placement, Session, Slide};
+use folio_runtime::{Behaviour, ElementId, Placement, Session, Slide, Start};
 
 const URL: &str = "https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=30";
 
@@ -32,6 +32,10 @@ pub(crate) fn video(fields: &[(&str, Value)]) -> Instance {
 
 /// A session of two slides with a video on the first, started.
 fn session() -> Session {
+    session_with(|placement| placement)
+}
+
+fn session_with(placed: impl FnOnce(Placement) -> Placement) -> Session {
     let mut session = Session::new([Slide::new(2), Slide::new(1)]);
     let behaviour = Behaviour::new(Arc::new(Media::new()), name(VIDEO)).unwrap();
     let rect = Rect::new(Point::default(), Size::new(Abs::pt(160.), Abs::pt(90.)));
@@ -39,7 +43,7 @@ fn session() -> Session {
         ElementId(1),
         behaviour,
         video(&[("url", text(URL))]),
-        Placement::new(0, rect),
+        placed(Placement::new(0, rect)),
     );
     session.start();
     session
@@ -79,13 +83,37 @@ fn a_click_plays_and_pauses_it_and_takes_no_keys() {
 
 #[test]
 fn the_presenters_keys_start_and_pause_it() {
-    let mut s = session();
+    let mut s = session_with(|placement| placement.start(Start::Manual));
     s.start_key();
     is(&s, &["playing"]);
     s.pause_key();
     is(&s, &["paused"]);
     s.pause_key();
     is(&s, &["playing"]);
+}
+
+#[test]
+fn a_click_lets_a_video_go_on_that_the_pause_key_holds() {
+    let mut s = session_with(|placement| placement.start(Start::Click));
+    click(&mut s);
+    is(&s, &["playing"]);
+    s.pause_key();
+    is(&s, &["paused"]);
+    click(&mut s);
+    is(&s, &["playing"]);
+    s.pause_key();
+    is(&s, &["paused"]);
+    s.pause_key();
+    is(&s, &["playing"]);
+}
+
+#[test]
+fn a_report_that_comes_after_its_slide_is_left_starts_nothing() {
+    let mut s = session();
+    s.go_to(1, 1);
+    says(&mut s, "playing");
+    s.go_to(0, 1);
+    is(&s, &[]);
 }
 
 #[test]

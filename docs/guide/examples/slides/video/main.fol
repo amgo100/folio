@@ -1,0 +1,17 @@
+#doc(title: [Falling bodies])
+
+#slide[
+  = Which lands first?
+
+  #video("https://www.youtube.com/watch?v=aqz-KE-bpKQ", alt: "A feather and a hammer dropped on the Moon")
+]
+
+#slide[
+  = Free fall
+
+  #video("https://vimeo.com/76979871", alt: "A ball in free fall", poster: "poster.svg", from: 65s, to: 90s, start: on-step(2))
+
+  #pause
+
+  Its speed goes up by the same amount every second.
+]

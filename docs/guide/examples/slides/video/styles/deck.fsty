@@ -1,0 +1,18 @@
+slide-master "Lesson" {
+  slide-size: 16:9;
+  title {
+    font-size: 28pt;
+  }
+  body {
+    font-size: 15pt;
+  }
+}
+
+heading {
+  slide-role: title;
+}
+
+video image {
+  width: 60%;
+  border-radius: 8pt;
+}

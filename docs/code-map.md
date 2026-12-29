@@ -201,6 +201,12 @@ moves or renames what a section describes corrects that section.
 - at runtime (#136), `folio present` renders a live region again as its inputs change, through the compiler's own queries in a detached world whose only changing input is the regions' values (`World::detached`, `World::set_live_values`)
 - on its slide alone in a world scoped to it, with the deck evaluated once and its resolution frozen (`live::RegionScope`, `Project::live_scope`; the whole deck rendering what that world cannot; #1396), composing the region's box into the page (`folio::live::compose`), with 256 renderings cached per region by values and step (`folio_runtime::LiveRegionSet`), input changes rendered at most once a frame and bound values ten times a second, seeded by the region's seed and its bound presses (`folio_runtime::region_seed`), and a rendering taller than its box clipped (`folio_core::layout::clip_below`, by glyph outlines) and warned of in the presenter view (#1308)
 
+## `folio-component-media`
+
+- `folio-component-media` is what a live slide shows from outside the project (SPEC §13.10, #2249): `#video`, a YouTube or Vimeo video (`video` module: schema, states, static picture, embed and the lints of its address and times; `source`: what addresses it reads and the pages it makes; `affordances`: its inspector fields and insert-menu entry)
+- embeds (SPEC §10.5): `RuntimeBehaviour::embed`, `Event::Embed` and `FallbackPiece::Picture` in `folio-component`; the picture lowered in `folio-core`'s `eval::runtime`; `folio::live::Dynamic::embed`, the JSON both hosts send their windows, with the corners of the element's picture
+- `EmbedLayer` (`packages/viewer/src/embeds.ts`), which places the embeds of a slide, and the players' messages (`video.ts`), used by `folio present`'s `runtime.js` and by `<folio-slide>`; stand-ins for the players in tests (`packages/test/players.mjs`)
+
 ## `folio-component-multicol`
 
 - `folio-component-multicol` is the multicol component (SPEC §13.2): `columns`, `column-gap`, `column-rule`, `column-fill`, `column-span`, `footnote-columns` and `balance-weight`, column sets opened by `columns: n` on any element and laid out through the layout-container interface, their columns filled in order and broken across pages, and balanced where a set ends (a binary search over the columns' height, on the baseline grid where there is one, candidates scored by their columns' break costs plus `balance-weight` × excess lines, its initial value 1 chosen on evidence at four weights; D-1125-1, #121)

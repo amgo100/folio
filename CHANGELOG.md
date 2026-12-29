@@ -229,6 +229,10 @@ warning that offers to move its pin.
   browser, step by step, with countdowns, sliders and the drawings they
   change, and a presenter view with the next step, the speaker notes and
   the time.
+- **Play online videos on a slide** with `#video` of the `media`
+  component: a YouTube or Vimeo address, a picture to show until it plays,
+  and the part to play. A click, a step or the presenter view starts it. A
+  PDF, a PowerPoint deck and a Word document show the picture.
 - **Write Word files**: a variant with the `docx` target writes a document
   with Word's own styles, numbering, tables and equations, so changing a
   style in Word changes everything set in it.

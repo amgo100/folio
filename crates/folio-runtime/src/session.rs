@@ -1090,13 +1090,21 @@ impl Session {
     /// session works out start conditions and the presenter's keys itself
     /// ([`Session::start_key`], [`Session::pause_key`]); a `Control` sent
     /// here holds or releases the element but leaves its slide's paused
-    /// flag as it is.
+    /// flag as it is. An `Embed` reaches only an element on the page shown.
     pub fn deliver(&mut self, id: ElementId, event: Event) {
         self.record(|| HostInput::Deliver {
             id,
             event: event.clone(),
         });
         if matches!(event, Event::Focus(_) | Event::Resize(_)) {
+            return;
+        }
+        // A window's report of an embed that has left the screen since.
+        let shown = |(slide, step): (usize, u32)| {
+            let placement = self.placements.get(&id);
+            placement.is_some_and(|p| p.slide == slide) && self.is_on_page(id, step)
+        };
+        if matches!(event, Event::Embed(_)) && !self.current.is_some_and(shown) {
             return;
         }
         if self.runtime.contains(id) {

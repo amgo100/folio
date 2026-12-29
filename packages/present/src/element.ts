@@ -109,6 +109,7 @@ export class FolioSlideElement extends HTMLElement {
       },
     });
     this.#embeds = new EmbedLayer((id, event) => this.#window?.send({ type: "embed", id, event }));
+    this.#embeds.interactive(false);
     this.#blank = document.createElement("div");
     this.#blank.className = "blank";
     this.#blank.setAttribute("part", "blank");

@@ -46,10 +46,10 @@ fn other_addresses_and_times_out_of_order_are_errors() {
     let video = |arguments: &str| codes(&format!("#video({arguments})\n"));
     assert_eq!(
         video("\"https://example.com/film.mp4\", alt: \"A film\""),
-        ["media:video-address"]
+        ["media.video-address"]
     );
     let youtube = "\"https://youtu.be/aqz-KE-bpKQ?t=20\", alt: \"A film\"";
-    assert_eq!(video(&format!("{youtube}, to: 10s")), ["media:video-times"]);
+    assert_eq!(video(&format!("{youtube}, to: 10s")), ["media.video-times"]);
     assert_eq!(
         video(&format!("{youtube}, from: 5s, to: 10s")),
         Vec::<String>::new()

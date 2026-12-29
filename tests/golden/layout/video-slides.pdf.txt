@@ -1,0 +1,28 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 960.00 × 540.00, 2 page(s)
+page 1 960.00 × 540.00, 3 line(s)
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 31.72..343.89
+    box (0.00, 0.00) 864.00 × 348.24 main.fol:1:2 baselines 31.72..343.89
+      box (0.00, 0.00) 864.00 × 348.24 main.fol:3:2 baselines 31.72..343.89
+        box (0.00, 0.00) 864.00 × 348.24 main.fol:4:3 baselines 31.72..343.89
+          box (0.00, 0.00) 864.00 × 44.86 main.fol:4:3 baselines 31.72..31.72 keep penalty 10000
+            text (0.00, 31.72) NewCM10-Bold 28.00 w 348.21 22 glyph(s) "A feather and a hammer"
+          box (0.00, 58.86) 864.00 × 255.75 main.fol:6:4 baselines 247.87..247.87
+            box (0.00, 4.87) 432.00 × 243.00 main.fol:6:4
+              shape (0.00, 0.00) M(8.00, 0.00) L(424.00, 0.00) C(428.42, 0.00)(432.00, 3.58)(432.00, 8.00) L(432.00, 235.00) C(432.00, 239.42)(428.42, 243.00)(424.00, 243.00) L(8.00, 243.00) C(3.58, 243.00)(0.00, 239.42)(0.00, 235.00) L(0.00, 8.00) C(0.00, 3.58)(3.58, 0.00)(8.00, 0.00) Z fill #202428ff NonZero main.fol:6:4
+              text (84.36, 126.84) NewCM10-Regular 12.75 w 263.27 42 glyph(s) fill #ffffffff "A feather and a hammer dropped on the Moon"
+          box (0.00, 322.11) 864.00 × 26.13 main.fol:8:3 baselines 21.78..21.78
+            text (0.00, 21.78) NewCM10-Regular 15.00 w 119.80 17 glyph(s) "Which lands first?"
+page 2 960.00 × 540.00, 3 line(s)
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 31.72..351.39
+    box (0.00, 0.00) 864.00 × 355.74 main.fol:1:2 baselines 31.72..351.39
+      box (0.00, 0.00) 864.00 × 355.74 main.fol:11:2 baselines 31.72..351.39
+        box (0.00, 0.00) 864.00 × 355.74 main.fol:12:3 baselines 31.72..351.39
+          box (0.00, 0.00) 864.00 × 44.86 main.fol:12:3 baselines 31.72..31.72 keep penalty 10000
+            text (0.00, 31.72) NewCM10-Bold 28.00 w 346.64 23 glyph(s) "The same, from a poster"
+          box (0.00, 58.86) 864.00 × 255.75 main.fol:14:4 baselines 247.87..247.87
+            box (0.00, 4.87) 432.00 × 243.00 main.fol:14:4
+              image (0.00, 0.00) 432.00 × 243.00 SVG b1dba7551964f3ad main.fol:14:4
+          box (0.00, 322.11) 864.00 × 0.00 main.fol:16:4
+          box (0.00, 329.61) 864.00 × 26.13 main.fol:18:3 baselines 21.78..21.78
+            text (0.00, 21.78) NewCM10-Regular 15.00 w 101.27 15 glyph(s) "Watch the ball."
