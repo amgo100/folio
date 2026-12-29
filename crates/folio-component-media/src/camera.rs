@@ -52,6 +52,7 @@ impl RuntimeBehaviour for Camera {
             file: name("poster"),
             alt: words(fields),
             link: None,
+            camera: true,
         }])
     }
 

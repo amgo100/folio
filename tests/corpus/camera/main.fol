@@ -15,3 +15,11 @@
 
   #camera(alt: "The bench", mirror: true, crop: true, class: "small")
 ]
+
+#slide[
+  = Two views at once
+
+  #camera(alt: "From above", class: "tiny")
+
+  #camera(alt: "From the side", class: "tiny")
+]

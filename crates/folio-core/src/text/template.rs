@@ -513,6 +513,7 @@ impl Collector<'_> {
                 alt: alt.clone(),
                 // A template's image fills its box, at its own shape.
                 fit: std::array::from_fn(|_| Value::Auto),
+                camera: false,
             }),
             Err(message) => {
                 report(self, message.clone(), true);

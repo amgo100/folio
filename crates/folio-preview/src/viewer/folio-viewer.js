@@ -2836,25 +2836,30 @@ select, button { font: inherit; font-size: 14px; max-width: 100%; padding: 4px 8
   background: rgba(20, 20, 20, 0.85); border: 1px solid #aaa; border-radius: 4px; }
 select:focus-visible, button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 `;
+/** Whether `camera` is one that `device` names. */
+const isNamed = (camera, device) => {
+    const wanted = device?.trim().toLowerCase();
+    return !!wanted && camera.label.toLowerCase().includes(wanted);
+};
 /** Where the camera chosen for a `device` is kept, which every window of the origin reads. */
 const chosenKey = (device) => `folio-camera:${(device ?? "").trim().toLowerCase()}`;
 /**
  * The camera to show of those there are: the one chosen by hand, else the
- * first whose name holds `device`, else, where the document names none, the
- * first. A camera named and not there gives null: another one, such as the
- * laptop's own, might show what it was not meant to.
+ * first whose name holds `device`, else, where nobody named or chose one, the
+ * first. A camera named or chosen and not there gives null: another one, such
+ * as the laptop's own, might show what it was not meant to.
  */
 function pickCamera(cameras, device, chosen) {
     // By name where the id is another's: a browser may give each window ids
     // of its own.
     const kept = chosen && (cameras.find((c) => c.id === chosen.id)
         ?? cameras.find((c) => c.label !== "" && c.label === chosen.label));
-    if (kept)
+    const named = cameras.find((c) => isNamed(c, device));
+    if (kept && !(chosen.standIn && named))
         return kept;
-    const wanted = device?.trim().toLowerCase();
-    if (!wanted)
-        return cameras[0] ?? null;
-    return cameras.find((c) => c.label.toLowerCase().includes(wanted)) ?? null;
+    if (named)
+        return named;
+    return device?.trim() || chosen ? null : cameras[0] ?? null;
 }
 /** What to say where a camera could not be opened. */
 function cameraProblem(error) {
@@ -2875,6 +2880,15 @@ function cameraProblem(error) {
 function stop(stream) {
     for (const track of stream?.getTracks() ?? [])
         track.stop();
+}
+/** Whether a list is open; where the browser cannot tell, it is taken to be. */
+function isOpen(select) {
+    try {
+        return select.matches(":open");
+    }
+    catch {
+        return true;
+    }
 }
 /** The embed of kind `camera`. It reports nothing. */
 const cameraEmbed = (fields) => new CameraView({
@@ -2898,9 +2912,15 @@ class CameraView {
     #current = null;
     /** The camera chosen in this window. */
     #choice = null;
+    /** The camera last shown here: one shown for want of a choice is not swapped for another when it drops out. */
+    #last = null;
+    /** The cameras last listed. */
+    #known = [];
     /** Counts the starts and stops, so that one overtaken leaves no camera on. */
     #run = 0;
     #paused = false;
+    /** Whether the list has the focus from a press, not from Tab. */
+    #pressed = false;
     #disposed = false;
     constructor(fields) {
         this.#device = fields.device;
@@ -2944,12 +2964,21 @@ class CameraView {
             // The keys go back to the deck.
             this.#select.blur();
         });
+        this.#select.addEventListener("pointerdown", () => { this.#pressed = true; });
+        this.#select.addEventListener("blur", () => { this.#pressed = false; });
         // What the controls take must not also move the deck.
         for (const control of [this.#retry, this.#select]) {
             for (const kind of ["pointerdown", "pointerup", "click"]) {
                 control.addEventListener(kind, (event) => event.stopPropagation());
             }
             control.addEventListener("keydown", (event) => {
+                // A list closed on the camera already shown reports no change: the
+                // next key is the deck's again.
+                if (control === this.#select && this.#pressed && !isOpen(this.#select)) {
+                    control.blur();
+                    event.preventDefault();
+                    return;
+                }
                 if (event.key === "Escape")
                     control.blur();
                 if (["Escape", "Enter", " ", "ArrowUp", "ArrowDown"].includes(event.key))
@@ -3016,17 +3045,26 @@ class CameraView {
             // Cameras have no names until the window may use one: the first is
             // opened to ask, and shown only if it turns out to be the one wanted.
             if (!cameras.some((c) => c.label)) {
-                stream = await this.#open(null);
+                let failure = null;
+                stream = await this.#open(null).catch((error) => {
+                    failure = error;
+                    return null;
+                });
                 cameras = await this.#cameras();
                 if (over())
                     return stop(stream);
+                // The first may be busy and the one wanted free, once they have names.
+                if (failure !== null && !cameras.some((c) => c.label))
+                    throw failure;
             }
-            const camera = pickCamera(cameras, device, this.#chosen());
+            const chosen = this.#chosen();
+            const camera = pickCamera(cameras, device, chosen);
             if (!camera) {
                 stop(stream);
                 this.#list(cameras, null);
-                this.#say(cameras.length > 0 && device?.trim()
-                    ? `No camera named “${device}” is connected.` : "No camera is connected.", true);
+                const missing = device?.trim() || chosen?.label;
+                this.#say(cameras.length > 0 && missing
+                    ? `No camera named “${missing}” is connected.` : "No camera is connected.", true);
                 return;
             }
             if (stream?.getVideoTracks()[0]?.getSettings().deviceId !== camera.id) {
@@ -3038,13 +3076,12 @@ class CameraView {
             }
             this.#stream = stream;
             this.#current = camera.id;
+            this.#last = camera;
             this.#list(cameras, camera.id);
             // Unplugged, or taken away in the browser's settings.
             stream.getVideoTracks()[0]?.addEventListener("ended", () => {
-                if (over())
-                    return;
-                this.#stop();
-                this.#say("The camera was disconnected.", true);
+                if (!over())
+                    void this.#start();
             });
             this.#video.srcObject = stream;
             this.#notice.hidden = true;
@@ -3077,6 +3114,7 @@ class CameraView {
     }
     /** The cameras to choose from, `shown` selected; nothing where there is no choice. */
     #list(cameras, shown) {
+        this.#known = cameras;
         const named = cameras.filter((c) => c.id !== "");
         const options = named.map((camera, i) => {
             const option = document.createElement("option");
@@ -3106,11 +3144,12 @@ class CameraView {
         catch {
             // A page without storage forgets the choice.
         }
-        return this.#choice;
+        return this.#choice ?? this.#last;
     }
     #choose(id) {
         const label = this.#select.selectedOptions[0]?.textContent ?? "";
-        this.#choice = { id, label };
+        const standIn = !!this.#device?.trim() && !this.#known.some((c) => isNamed(c, this.#device));
+        this.#choice = { id, label, standIn };
         try {
             localStorage.setItem(chosenKey(this.#device), JSON.stringify(this.#choice));
         }
@@ -3136,7 +3175,12 @@ class CameraView {
         }
         const current = this.#current;
         void this.#cameras().then((cameras) => {
-            if (this.#stream && this.#current === current)
+            if (!this.#stream || this.#current !== current)
+                return;
+            // The one shown may be gone, or the one it stands in for back.
+            if (pickCamera(cameras, this.#device, this.#chosen())?.id !== current)
+                void this.#start();
+            else
                 this.#list(cameras, current);
         });
     };

@@ -521,6 +521,7 @@ fn mover(
             alt,
             provenance: id,
             clip: None,
+            camera: false,
         },
     })
 }

@@ -348,6 +348,7 @@ fn state_picture(
             alt: alt.to_owned(),
             provenance: id,
             clip: None,
+            camera: false,
         },
     })
 }

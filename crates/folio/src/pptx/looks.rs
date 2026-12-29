@@ -201,6 +201,7 @@ impl Backdrop {
                 alt: String::new(),
                 provenance: self.id,
                 clip: None,
+                camera: false,
             },
         })
     }

@@ -4118,13 +4118,14 @@ fn report_misplaced_tokens(db: &dyn Db, node: &SyntaxNode, parent: Option<Syntax
 
 /// The fields evaluation gives built-in elements beyond their schemas:
 /// a formula's math tree, a cell's column and whether a grid holds rows
-/// (`eval::math`, `eval::grid`), and whether an image's file is missing
-/// (`eval::element`).
-const EVALUATED_FIELDS: [(&str, &str); 4] = [
+/// (`eval::math`, `eval::grid`), whether an image's file is missing
+/// (`eval::element`), and whether it stands for a camera's (`eval::runtime`).
+const EVALUATED_FIELDS: [(&str, &str); 5] = [
     ("math", "tree"),
     ("cell", "column"),
     ("grid", eval::HAS_ROWS),
     ("image", eval::MISSING),
+    ("image", eval::CAMERA),
 ];
 
 /// A declared value as plain data, for comparing with a property's initial

@@ -8,6 +8,7 @@ use folio_component::{Abs, LineCap, Size, Stroke, Value};
 use folio_core::layout::{BlockBox, BoxText, Cache};
 use folio_core::style::{ComputedStyle, Properties};
 use folio_core::text::TextImage;
+use folio_ooxml::content::{PictureClip, PictureRadius};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::shapes::{
     self, Cap, Drawing, Geometry, Item, Label, Line, Piece, Preset, Shape, TextAlign,
@@ -31,6 +32,8 @@ pub(crate) struct Missing {
     /// The same as layout breaks it into lines.
     text: Option<BoxText>,
     align: TextAlign,
+    /// Whether it stands for a camera's live picture (SPEC §13.10).
+    pub camera: bool,
 }
 
 impl Missing {
@@ -59,7 +62,21 @@ impl Missing {
                 Some(Value::Keyword(k)) if matches!(k.as_str(), "end" | "right") => TextAlign::End,
                 _ => TextAlign::Start,
             },
+            camera: image.camera,
         }
+    }
+
+    /// Its rounded corners, for a picture in its place.
+    pub(crate) fn clip(&self) -> Option<PictureClip> {
+        let radii = self.boxed.radius.map(|r| PictureRadius {
+            length: emu(r.length),
+            share: (r.ratio.get() * 100_000.0).round() as i64,
+        });
+        let clip = PictureClip {
+            crop: [0; 4],
+            radii,
+        };
+        (!clip.is_square()).then_some(clip)
     }
 
     /// Its shape, at the size of its laid-out box, with the words

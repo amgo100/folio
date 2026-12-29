@@ -586,6 +586,7 @@ impl<'a> Cx<'a> {
             alt: image.alt.as_deref().unwrap_or("").to_owned(),
             provenance: id,
             clip,
+            camera: image.camera,
         })
     }
 

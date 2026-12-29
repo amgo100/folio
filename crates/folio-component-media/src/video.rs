@@ -90,6 +90,7 @@ impl RuntimeBehaviour for Video {
             file: name("poster"),
             alt: string(fields, "alt").cloned().unwrap_or(url),
             link,
+            camera: false,
         }])
     }
 

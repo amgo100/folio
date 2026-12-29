@@ -368,6 +368,8 @@ pub struct TextImage {
     /// `border-radius` of its element, which crop, place and clip the
     /// image in its box (SPEC §7.2, #1633).
     pub fit: [Value; 4],
+    /// Whether it stands for a camera's live picture (SPEC §13.10).
+    pub camera: bool,
 }
 
 /// The style and face of a segment of a paragraph.

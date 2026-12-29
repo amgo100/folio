@@ -26,10 +26,15 @@ test("the camera chosen by hand is shown, else the one named, else the first", (
   // One chosen earlier and no longer there does not count.
   assert.equal(pickCamera(cameras, "document camera", { id: "c", label: "Phone" }).id, "b");
   assert.equal(pickCamera([], null, null), null);
+  // One chosen while the named one was missing gives way to it.
+  const standIn = { ...cameras[0], standIn: true };
+  assert.equal(pickCamera(cameras, "document camera", standIn).id, "b");
+  assert.equal(pickCamera(cameras, "microscope", standIn).id, "a");
 });
 
 test("another camera does not stand in for a named one that is missing", () => {
   assert.equal(pickCamera(cameras, "microscope", null), null);
+  assert.equal(pickCamera(cameras, null, { id: "c", label: "Phone" }), null);
 });
 
 test("each failure has words of its own", () => {
@@ -130,5 +135,71 @@ test("a refused camera says so", { skip: !chromium }, async () => {
     });
     await tab.waitForFunction(() => /may not use the camera/.test(view.notice ?? ""));
     assert.equal(await tab.getByRole("button", { name: "Try again" }).isVisible(), true);
+  });
+});
+
+test("a busy first camera does not keep back the one named", { skip: !chromium }, async () => {
+  await open({ args: FAKE }, async (window) => {
+    const { tab } = await window();
+    // The names come with the permission, which the busy camera's opening gives.
+    await tab.evaluate(() => {
+      const media = navigator.mediaDevices;
+      const [list, get] = [media.enumerateDevices.bind(media), media.getUserMedia.bind(media)];
+      let asked = false;
+      media.enumerateDevices = async () => asked ? list() : [{ kind: "videoinput", deviceId: "", label: "" }];
+      media.getUserMedia = async (wanted) => {
+        if (wanted.video.deviceId) return get(wanted);
+        for (const track of (await get(wanted)).getTracks()) track.stop();
+        asked = true;
+        throw new DOMException("", "NotReadableError");
+      };
+      show({ device: "fake_device_1", mirror: false, crop: true, alt: "" });
+    });
+    await playing(tab);
+    assert.match(await tab.evaluate(() => view.camera), /fake_device_1/);
+  });
+});
+
+test("a camera that drops out is not swapped for another, and comes back", { skip: !chromium }, async () => {
+  await open({ args: FAKE }, async (window) => {
+    const { tab } = await window();
+    await tab.evaluate(() => show({ device: null, mirror: false, crop: true, alt: "" }));
+    await playing(tab);
+    const shown = await tab.evaluate(() => {
+      const media = navigator.mediaDevices;
+      const list = media.enumerateDevices.bind(media);
+      const name = view.camera;
+      window.unplugged = true;
+      media.enumerateDevices = async () => (await list()).filter((d) => !window.unplugged || d.label !== name);
+      const [track] = view.element.shadowRoot.querySelector("video").srcObject.getTracks();
+      // The list changes first, then the track ends.
+      media.dispatchEvent(new Event("devicechange"));
+      track.stop();
+      track.dispatchEvent(new Event("ended"));
+      return name;
+    });
+    await tab.waitForFunction((name) => view.notice === `No camera named “${name}” is connected.`, shown);
+    assert.equal(await tab.getByRole("combobox", { name: "Camera" }).locator("option").count(), 2);
+    await tab.evaluate(() => {
+      window.unplugged = false;
+      navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+    });
+    await playing(tab);
+    assert.equal(await tab.evaluate(() => view.camera), shown);
+  });
+});
+
+test("the keys are the deck's again once the list closes unchanged", { skip: !chromium }, async () => {
+  await open({ args: FAKE }, async (window) => {
+    const { tab } = await window();
+    await tab.evaluate(() => show({ device: null, mirror: false, crop: true, alt: "" }));
+    await playing(tab);
+    const select = tab.getByRole("combobox", { name: "Camera" });
+    await select.click();
+    await tab.waitForFunction(() => view.element.shadowRoot.querySelector("select").matches(":open"));
+    await tab.keyboard.press("Enter");
+    await tab.waitForFunction(() => !view.element.shadowRoot.querySelector("select").matches(":open"));
+    await tab.keyboard.press("Space");
+    assert.deepEqual(await tab.evaluate(() => reached), ["keydown"]);
   });
 });
