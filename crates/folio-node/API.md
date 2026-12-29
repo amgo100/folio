@@ -24,6 +24,19 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.73
+
+An element of `Deck.views`, `PresentSession.audience` and
+`PresentSession.presenter` may have `embed`, `{ kind, radii, fields }`: what a
+window shows in its box in place of its drawing, such as an online video's
+player (SPEC §10.5, §13.10, D-2249-1, #2249). An audience element has it only
+while it is shown. `embedEvent(id, word)` of `Deck` and `PresentSession` tells
+the element what became of it. `SessionController` and `<folio-slide>` of
+`@folio/present` do both; a host whose page has a content security policy adds
+`frame-src https://www.youtube-nocookie.com https://player.vimeo.com` to it, and
+one whose pages have no web address sends the players a `Referer`, as Studio
+does (`studio/src/main/security.ts`). Breaks nothing.
+
 ## 0.2.72
 
 `Editor.transact` takes an `insertText` on an empty line between two paragraphs,

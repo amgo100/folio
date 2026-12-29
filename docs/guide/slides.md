@@ -827,6 +827,58 @@ slider {
 }
 ```
 
+## Online videos
+
+The `media` component puts a video from YouTube or Vimeo on a slide.
+Declare it in `folio.toml`:
+
+```toml
+[components]
+media = {}
+```
+
+Give `#video` the address you copy from the browser or from the site's
+*Share* button:
+
+```fol
+#video("https://www.youtube.com/watch?v=aqz-KE-bpKQ", alt: "A feather and a hammer dropped on the Moon")
+```
+
+In a live presentation the site's player stands in the video's place. Click
+it to play and to pause. The arrow keys go on moving the deck, K pauses the
+video, and it stops when you leave the slide.
+
+`from` and `to` play a part of it, `poster` shows a picture of yours until it
+plays, and `start` plays it on a step instead of on a click:
+
+```fol
+#video("https://vimeo.com/76979871", alt: "A ball in free fall", poster: "poster.svg", from: 65s, to: 90s, start: on-step(2))
+```
+
+A video is as wide as the text and 16:9. Rules on its picture change that:
+
+```fsty
+video image {
+  width: 60%;
+  border-radius: 8pt;
+}
+```
+
+A PDF, a PowerPoint deck and a Word document show the poster, or a dark box
+with the `alt` text. In a PDF, a click on it opens the video's page. The
+presenter view shows the same picture, and a click on it plays the video for
+the audience.
+
+- The computer you present on needs the internet. Without it the picture
+  stays.
+- In `folio present`, press a key or click once in the audience's window, as
+  F for full screen does, before a step or the presenter view starts a video:
+  browsers keep sound off until then. Folio Studio needs no press.
+- Some videos may not be shown outside their site. The player says so.
+- Only YouTube and Vimeo work, not the address of a video file.
+
+[This project](examples/slides/video) holds both videos.
+
 ## Pictures and graphics
 
 Images, drawings and plots work on slides as on a page (see

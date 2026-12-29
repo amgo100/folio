@@ -1,5 +1,5 @@
 {
-  "api": "0.2.72",
+  "api": "0.2.73",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -7,6 +7,7 @@
       "animations",
       "back",
       "blur",
+      "embedEvent",
       "font",
       "forward",
       "glyphs",
@@ -78,6 +79,7 @@
       "blur",
       "checkLeaks",
       "effects",
+      "embedEvent",
       "frame",
       "glyphs",
       "goTo",

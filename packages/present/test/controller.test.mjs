@@ -99,6 +99,30 @@ test("windows stay in step while either drags", async () => {
   controller.close();
 });
 
+test("a window's report of an embed reaches the core and every window", async () => {
+  const core = fakeCore();
+  let states = ["playing"];
+  core.embedEvent = (id, word) => (states = word === "ended" ? [] : [word], core.state.reported = id);
+  const audienceState = core.audience;
+  const embed = { kind: "video", radii: [0, 0, 0, 0], fields: { site: "youtube", id: "aqz-KE-bpKQ" } };
+  core.audience = () => {
+    const state = audienceState();
+    return { ...state, elements: [{ ...state.elements[0], states, embed }] };
+  };
+  const controller = new SessionController(core);
+  const [a, b] = [new MessageChannel(), new MessageChannel()];
+  controller.attachAudience(a.port1);
+  controller.attachAudience(b.port1);
+  const [one, other] = [new PresentWindow(a.port2), new PresentWindow(b.port2)];
+  await settle();
+  assert.deepEqual(other.state.state.elements[0].embed, embed);
+  one.send({ type: "embed", id: "1", event: "paused" });
+  await settle();
+  assert.equal(core.state.reported, "1");
+  assert.deepEqual(other.state.state.elements[0].states, ["paused"]);
+  controller.close();
+});
+
 test("an audience window gets no presenter data", async () => {
   const controller = new SessionController(fakeCore());
   const a = new MessageChannel();

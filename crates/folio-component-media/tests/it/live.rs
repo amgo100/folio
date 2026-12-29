@@ -9,7 +9,7 @@ use folio_component::{
     RuntimeBehaviour, Scalar, Size, Value,
 };
 use folio_component_media::{Media, VIDEO, Video};
-use folio_runtime::{Behaviour, ElementId, Placement, Session, Slide};
+use folio_runtime::{Behaviour, ElementId, Placement, Session, Slide, Start};
 
 const URL: &str = "https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=30";
 
@@ -32,6 +32,10 @@ pub(crate) fn video(fields: &[(&str, Value)]) -> Instance {
 
 /// A session of two slides with a video on the first, started.
 fn session() -> Session {
+    session_with(|placement| placement)
+}
+
+fn session_with(placed: impl FnOnce(Placement) -> Placement) -> Session {
     let mut session = Session::new([Slide::new(2), Slide::new(1)]);
     let behaviour = Behaviour::new(Arc::new(Media::new()), name(VIDEO)).unwrap();
     let rect = Rect::new(Point::default(), Size::new(Abs::pt(160.), Abs::pt(90.)));
@@ -39,7 +43,7 @@ fn session() -> Session {
         ElementId(1),
         behaviour,
         video(&[("url", text(URL))]),
-        Placement::new(0, rect),
+        placed(Placement::new(0, rect)),
     );
     session.start();
     session
@@ -70,7 +74,7 @@ fn a_click_plays_and_pauses_it_and_takes_no_keys() {
     is(&s, &[]);
     click(&mut s);
     is(&s, &["playing"]);
-    assert_eq!(s.focused(), None, "the arrows go on moving the deck");
+    assert_eq!(s.focus(), None, "the arrows go on moving the deck");
     click(&mut s);
     is(&s, &["paused"]);
     click(&mut s);
@@ -79,7 +83,7 @@ fn a_click_plays_and_pauses_it_and_takes_no_keys() {
 
 #[test]
 fn the_presenters_keys_start_and_pause_it() {
-    let mut s = session();
+    let mut s = session_with(|placement| placement.start(Start::Manual));
     s.start_key();
     is(&s, &["playing"]);
     s.pause_key();
@@ -109,9 +113,9 @@ fn it_follows_what_a_window_reports() {
 fn it_plays_on_through_the_steps_and_stops_with_its_slide() {
     let mut s = session();
     click(&mut s);
-    s.advance();
+    s.forward();
     is(&s, &["playing"]);
-    s.advance();
+    s.forward();
     s.back();
     is(&s, &[]);
 }
