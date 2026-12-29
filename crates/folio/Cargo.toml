@@ -20,6 +20,7 @@ folio-component-physics.workspace = true
 folio-component-units.workspace = true
 folio-component-citations.workspace = true
 folio-component-inputs.workspace = true
+folio-component-media.workspace = true
 folio-component-multicol.workspace = true
 folio-core.workspace = true
 folio-fonts.workspace = true

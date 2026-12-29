@@ -28,8 +28,10 @@ shownPage.canvas.after(effectCanvas);
 const effectPlayer = new FolioViewer.EffectPlayer(effectCanvas, {
   resources: () => ({ glyphs, images: imageCache }),
   scale: () => zoom * (window.devicePixelRatio || 1),
-  // Tells a test that drives the view (`folioEffects`) what plays.
+  // Tells `runtime.js`, and a test that drives the view (`folioEffects`),
+  // what plays.
   report: (report) => {
+    if (typeof effectPlays === "function") effectPlays(report);
     if (typeof window.folioEffects !== "function") return;
     window.folioEffects({ ...report, slide: at.slide, step: at.step, part: at.part, probe: probe() });
   },

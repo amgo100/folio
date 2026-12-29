@@ -42,6 +42,7 @@ ecow.workspace = true
 # time (tests/it/component_rules.rs).
 folio-component-plot.workspace = true
 folio-component-inputs.workspace = true
+folio-component-media.workspace = true
 folio-component-multicol.workspace = true
 proptest.workspace = true
 semver.workspace = true

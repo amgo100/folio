@@ -122,6 +122,7 @@ pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_t
 pub use self::inline::draws_box;
 pub(crate) use self::inline::paints_box;
 pub use self::linebreak::{Clock, Deadline, SystemClock};
+pub(crate) use self::master::radii;
 pub use self::master::{
     AlignContent, BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES,
     PageMaster, Radius, Region, Rules, Sides,

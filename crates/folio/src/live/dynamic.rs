@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use ecow::EcoString;
-use folio_component::{Component, Fragment, Location, Name, Rect, Target, View};
+use folio_component::{Component, Fragment, Location, Name, Rect, Target, Value, View};
 use folio_runtime::{
     Behaviour, Binding, ElementId, Entry, Placement, Retrigger, Session, Slide as RuntimeSlide,
     Standing, Start,
@@ -61,6 +61,20 @@ impl Dynamic {
     /// Its label, by which `bind:` and `on(<label>)` name it.
     pub fn label(&self) -> Option<&EcoString> {
         self.site.element.label.as_ref()
+    }
+
+    /// What a window shows in its box in place of its drawing (SPEC §10.5,
+    /// "Embeds"), as both hosts of a live deck send it to their windows:
+    /// `{"kind": k, "radii": [..], "fields": {..}}`, the radii of the box's
+    /// corners in points, clockwise from the top left. `None` for an element
+    /// that is only drawn.
+    pub fn embed(&self) -> Option<serde_json::Value> {
+        let embed = self.behaviour.get().embed(&self.site.fields)?;
+        Some(serde_json::json!({
+            "kind": embed.kind.as_str(),
+            "radii": self.site.radii(self.placement.rect.size),
+            "fields": plain_values(&embed.fields),
+        }))
     }
 
     /// The value of an input that a live region's parameter naming it
@@ -370,6 +384,33 @@ impl Dynamics {
             })
         })
     }
+}
+
+/// The largest whole number that JavaScript's numbers hold exactly.
+const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
+
+/// Plain values by name as JSON for a window: numbers, booleans, strings,
+/// and durations in seconds; any other value is left out.
+pub fn plain_values(values: &[(Name, Value)]) -> serde_json::Map<String, serde_json::Value> {
+    values
+        .iter()
+        .filter_map(|(name, value)| {
+            let json = match value {
+                Value::Number(n) => serde_json::Value::from(n.get()),
+                Value::Duration(s) => serde_json::Value::from(s.get()),
+                // An integer JavaScript's numbers hold exactly, else as a
+                // string, as element ids are.
+                Value::Int(n) if n.unsigned_abs() <= MAX_SAFE_INTEGER => {
+                    serde_json::Value::from(*n)
+                }
+                Value::Int(n) => serde_json::Value::from(n.to_string()),
+                Value::Bool(b) => serde_json::Value::from(*b),
+                Value::Str(s) => serde_json::Value::from(s.as_str()),
+                _ => return None,
+            };
+            Some((name.to_string(), json))
+        })
+        .collect()
 }
 
 /// Where each step of a slide, counted from 1, shows something: each of its

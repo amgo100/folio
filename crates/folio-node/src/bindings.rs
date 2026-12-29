@@ -548,6 +548,13 @@ impl JsDeck {
         self.deck.blur();
     }
 
+    /// A window says what became of what it shows in an element's box, in a
+    /// word of the embed's kind, such as `ended` for a video.
+    #[napi]
+    pub fn embed_event(&mut self, id: String, word: String) -> Result<()> {
+        self.deck.embed_event(&id, &word).map_err(js)
+    }
+
     /// The presenter's start key.
     #[napi]
     pub fn start_key(&mut self) {

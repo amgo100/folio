@@ -441,6 +441,12 @@ pub fn float(value: f64) -> eval::Value {
 
 #[allow(dead_code, reason = "for values base.fsty may hold")]
 #[doc(hidden)]
+pub fn ratio(value: f64) -> eval::Value {
+    eval::Value::Ratio(folio_component::Ratio::new(value))
+}
+
+#[allow(dead_code, reason = "for values base.fsty may hold")]
+#[doc(hidden)]
 pub fn rgba(r: u8, g: u8, b: u8, a: u8) -> eval::Value {
     eval::Value::Color(folio_component::Color::rgba(r, g, b, a))
 }
@@ -667,6 +673,7 @@ fn value_code(value: &eval::Value) -> String {
         eval::Value::Bool(b) => format!("eval::Value::Bool({b})"),
         eval::Value::Int(n) => format!("eval::Value::Int({n})"),
         eval::Value::Float(f) => format!("float({:?})", f.get()),
+        eval::Value::Ratio(r) => format!("ratio({:?})", r.get()),
         eval::Value::Length(l) if l.rem.is_zero() => {
             format!("len({:?}, {:?})", l.abs.to_pt(), l.em.get())
         }

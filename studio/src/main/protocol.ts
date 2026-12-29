@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { protocol, type Session } from "electron";
 
-import { CSP, resolvePath, SCHEME } from "./security.js";
+import { policyOf, resolvePath, SCHEME } from "./security.js";
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -37,7 +37,7 @@ export function serveApp(session: Session, roots: { renderer: string; modules: R
       return new Response(bytes, {
         headers: {
           "content-type": type,
-          "content-security-policy": CSP,
+          "content-security-policy": policyOf(url.pathname),
           "x-content-type-options": "nosniff",
           "cache-control": "no-store",
         },

@@ -8,7 +8,7 @@
 // sequence number that only goes up, so a window draws the latest state
 // and drops older ones.
 
-import type { SlideEffects } from "@folio/viewer";
+import type { EmbedSpec, SlideEffects } from "@folio/viewer";
 
 /**
  * A place in a deck: a page of a step of a slide, slides counted from 0,
@@ -43,6 +43,11 @@ export interface AudienceElement {
   focused: boolean;
   states: string[];
   values: Record<string, number | boolean | string>;
+  /**
+   * What the window shows in its box, such as a video's player, where it is
+   * more than drawn and shown. Absent from a core before host API 0.2.73.
+   */
+  embed?: EmbedSpec;
 }
 
 /** What an audience window is sent: nothing the audience does not see. */
@@ -192,6 +197,8 @@ export type Command =
   | { type: "key"; key: string }
   | { type: "tab"; backwards?: boolean }
   | { type: "blur" }
+  /** What became of what the window shows in an element's box, in a word of its kind (`ended`). */
+  | { type: "embed"; id: string; event: string }
   /** Blanks the screen, or shows it again. */
   | { type: "blank"; on: boolean }
   /** Shows the pointer at a point of the slide in points, moves it, or hides it (`null`). */

@@ -612,6 +612,10 @@ pub struct ElementView {
     /// Its published values, by name, as JSON values: numbers, booleans,
     /// strings, and durations in seconds.
     pub values: serde_json::Map<String, serde_json::Value>,
+    /// What a window shows in its box, for an element that is more than
+    /// drawn (`folio::live::Dynamic::embed`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub embed: Option<serde_json::Value>,
     /// Why its package could not answer the last event, for the presenter:
     /// the element is as it was before.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1178,6 +1182,19 @@ impl Deck {
         self.session.blur();
     }
 
+    /// A window says what became of an element's embed (SPEC §10.5), in a
+    /// word of the embed's kind, such as `ended` for a video.
+    pub fn embed_event(&mut self, id: &str, word: &str) -> HostResult<()> {
+        let id = id
+            .parse()
+            .map_err(|_| error(format!("`{id}` is not an element's number")))?;
+        self.session.deliver(
+            folio_runtime::ElementId(id),
+            folio_component::Event::Embed(word.into()),
+        );
+        Ok(())
+    }
+
     /// The presenter's start key: starts what waits for it.
     pub fn start_key(&mut self) {
         self.session.start_key();
@@ -1220,6 +1237,7 @@ impl Deck {
                         .map(|v| v.states.iter().map(ToString::to_string).collect())
                         .unwrap_or_default(),
                     values: view.as_ref().map(values).unwrap_or_default(),
+                    embed: d.embed(),
                     problem: view
                         .as_ref()
                         .and_then(|v| v.problem.as_ref().map(ToString::to_string)),
@@ -1355,33 +1373,12 @@ fn lay_out(
     Ok(presentation.slide(i).cloned())
 }
 
-/// The largest integer JavaScript's numbers hold exactly: 2^53 − 1.
-const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
-
 /// The widest thumbnail [`Deck::thumbnail`] makes, in pixels.
 pub const MAX_THUMBNAIL: u32 = 4096;
 
 /// A view's published values as JSON.
 fn values(view: &View) -> serde_json::Map<String, serde_json::Value> {
-    view.values
-        .iter()
-        .filter_map(|(name, value)| {
-            let json = match value {
-                Value::Number(n) => serde_json::Value::from(n.get()),
-                Value::Duration(s) => serde_json::Value::from(s.get()),
-                // An integer JavaScript's numbers hold exactly, else as a
-                // string, as element ids are.
-                Value::Int(n) if n.unsigned_abs() <= MAX_SAFE_INTEGER => {
-                    serde_json::Value::from(*n)
-                }
-                Value::Int(n) => serde_json::Value::from(n.to_string()),
-                Value::Bool(b) => serde_json::Value::from(*b),
-                Value::Str(s) => serde_json::Value::from(s.as_str()),
-                _ => return None,
-            };
-            Some((name.to_string(), json))
-        })
-        .collect()
+    folio::live::plain_values(&view.values)
 }
 
 /// The fonts a build's display lists name, read on first use.

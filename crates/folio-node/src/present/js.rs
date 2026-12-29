@@ -228,6 +228,13 @@ impl JsPresent {
         self.present.blur();
     }
 
+    /// A window says what became of what it shows in an element's box, in a
+    /// word of the embed's kind, such as `ended` for a video.
+    #[napi]
+    pub fn embed_event(&mut self, id: String, word: String) -> Result<()> {
+        self.present.embed_event(&id, &word).map_err(js)
+    }
+
     /// Reports how long the host took to paint the last update in
     /// microseconds, and whether it painted it; whether it was in time.
     #[napi]

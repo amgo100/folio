@@ -89,14 +89,45 @@ pub struct Site {
     /// The values it binds with `bind:`.
     pub bind: EcoVec<BindSite>,
     /// Its name in the accessible mirror (SPEC §10.6): the plain text of
-    /// its `label` field, or its `name` without one.
+    /// its `label` field, or else its `name` or its `alt`.
     pub accessible_name: Option<EcoString>,
     /// What a component draws of it, itself or an element its fallback
     /// made: each as written in the document, with what its generator was
     /// given, which a view draws again.
     pub(super) drawings: EcoVec<(Element, crate::style::GeneratedDrawing)>,
+    /// The corners of the picture it shows.
+    corners: [crate::layout::Radius; 4],
     /// The track a live presentation draws for it, where it is a slider.
     pub(super) track: Option<Track>,
+}
+
+impl Site {
+    /// The radii of the corners of its box, of a size, in points, clockwise
+    /// from the top left: those of the picture it shows, which a window
+    /// gives what it shows in its place (SPEC §10.5, "Embeds").
+    pub fn radii(&self, size: Size) -> [f64; 4] {
+        let side = size.width.min(size.height).max(Abs::zero());
+        let radii = self.corners.map(|corner| corner.resolve(side).to_pt());
+        folio_draw::fit_radii(size.width.to_pt(), size.height.to_pt(), radii)
+    }
+}
+
+/// The corners of the first picture that a node holds.
+fn picture_corners(
+    node: &StyledNode,
+    props: &crate::style::Properties,
+) -> Option<[crate::layout::Radius; 4]> {
+    if let crate::style::NodeName::Element(name) = &node.name
+        && name.namespace.is_none()
+        && name.name.as_str() == "image"
+    {
+        let radius = node
+            .style
+            .value(props, crate::style::builtin_id!("border-radius"));
+        return Some(crate::layout::radii(radius));
+    }
+    let mut children = node.children.iter();
+    children.find_map(|child| picture_corners(child, props))
 }
 
 /// The dynamic elements that a build's variant shows on its slides, in
@@ -154,13 +185,18 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
         };
         let fields = crate::eval::instance_view(element);
         let mut held = EcoVec::new();
-        if let Some(node) = styled.and_then(|s| find_styled(&s.root, element.location)) {
+        let mut corners = Default::default();
+        let found = styled.and_then(|s| Some((s, find_styled(&s.root, element.location)?)));
+        if let Some((styled, node)) = found {
             holds(node, &mut held);
+            let props = &styled.properties;
+            corners = picture_corners(node, props).unwrap_or_default();
         } else {
             held.push(element.location);
         }
         out.push(Site {
             slide,
+            corners,
             drawings: drawn
                 .iter()
                 .filter(|site| held.contains(&site.location))
@@ -312,7 +348,7 @@ fn bind_sites(value: &Value) -> EcoVec<BindSite> {
         .collect()
 }
 
-/// The plain text of an element's `label` field, or its `name`.
+/// The plain text of an element's `label` field, its `name` or its `alt`.
 fn accessible_name(db: &dyn Db, build: Build<'_>, element: &Element) -> Option<EcoString> {
     let read = |field: &str, content: &crate::eval::Content| {
         let at = crate::style::TextPlace::new(element.location, field);
@@ -327,6 +363,7 @@ fn accessible_name(db: &dyn Db, build: Build<'_>, element: &Element) -> Option<E
     };
     text("label")
         .or_else(|| text("name"))
+        .or_else(|| text("alt"))
         .map(|s| s.trim().into())
         .filter(|s: &EcoString| !s.is_empty())
 }
@@ -399,7 +436,8 @@ fn area_in(
                 }
                 area_in(inner, site, held, around, at, area);
             }
-            FragmentItem::Object(object) if object.location == location => {
+            // Its own object, or a picture it shows.
+            FragmentItem::Object(object) if held.contains(&object.location) => {
                 grow(&mut area.shown, Rect::new(at, object.size));
             }
             FragmentItem::Text(run) => {

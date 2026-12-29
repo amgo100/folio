@@ -140,6 +140,46 @@ pub trait RuntimeBehaviour: Send + Sync + Debug {
         let _ = state;
         View::defaults(&self.signature(fields))
     }
+
+    /// What a window of a live presentation shows in the element's box in
+    /// place of what layout drew there, such as the player of an online
+    /// video (SPEC §10.5, "Embeds"). `None`, the default, for an element
+    /// that is only drawn.
+    fn embed(&self, fields: &Instance) -> Option<Embed> {
+        let _ = fields;
+        None
+    }
+}
+
+/// Something live that a window shows in a dynamic element's box, which
+/// the window makes itself: Folio neither draws it nor knows its pixels
+/// (SPEC §10.5, "Embeds").
+///
+/// It is `#[non_exhaustive]`: build one with [`Embed::new`].
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Embed {
+    /// What it is, by which a window chooses what to make: `video`. A
+    /// window that does not know the kind leaves the box as drawn.
+    pub kind: Name,
+    /// What the window makes it from, by name, as plain values.
+    pub fields: EcoVec<(Name, Value)>,
+}
+
+impl Embed {
+    /// An embed of a kind, without fields.
+    pub fn new(kind: Name) -> Self {
+        Self {
+            kind,
+            fields: EcoVec::new(),
+        }
+    }
+
+    /// The same, with a field.
+    pub fn field(mut self, name: Name, value: Value) -> Self {
+        self.fields.push((name, value));
+        self
+    }
 }
 
 /// The state of a dynamic element in a live presentation (SPEC §10.5):
@@ -276,6 +316,9 @@ pub enum Event {
     /// The presenter paused or resumed the slide; only to an element whose
     /// signature accepts `Control`.
     Control(Control),
+    /// A window says what became of the element's [`Embed`], in a word of
+    /// the embed's kind: `ended`, once a video has played to its end.
+    Embed(EcoString),
 }
 
 /// What a pointer did.
@@ -453,6 +496,9 @@ pub struct RuntimeSignature {
     /// Its role in the accessible mirror (SPEC §10.6); `None` for the role
     /// its first published value's kind gives ([`Role::of`]).
     pub role: Option<Role>,
+    /// Whether only Tab gives it the focus, and a press on it does not, so
+    /// that the keys go on moving the deck after a click on it (a video).
+    pub focus_by_tab: bool,
 }
 
 impl RuntimeSignature {
@@ -483,6 +529,12 @@ impl RuntimeSignature {
     /// The same, with its role in the accessible mirror.
     pub fn role(mut self, role: Role) -> Self {
         self.role = Some(role);
+        self
+    }
+
+    /// The same, taking the focus only by Tab or also by a press.
+    pub fn focus_by_tab(mut self, only: bool) -> Self {
+        self.focus_by_tab = only;
         self
     }
 
@@ -697,6 +749,22 @@ pub enum FallbackPiece {
     /// A word that the core sets in the element's language: the state of
     /// a toggle.
     Word(FallbackWord),
+    /// A picture as wide as its line, set as an `image` element inside the
+    /// element, which stylesheets address as such (`video image`): the file
+    /// that a field of the instance names, or, where it names none, the box
+    /// that stands for a missing image (`image::placeholder`), with the
+    /// words `alt` in it.
+    Picture {
+        /// The field with the picture's path, which is resolved against the
+        /// file the element is written in.
+        file: Name,
+        /// The words of the picture: its `alt` text, and what the box
+        /// without a file shows.
+        alt: EcoString,
+        /// The address that the picture opens when clicked; `None` for
+        /// none.
+        link: Option<EcoString>,
+    },
 }
 
 /// A word of a static fallback, which the core sets in the language of the

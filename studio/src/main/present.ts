@@ -90,7 +90,9 @@ export class PresentWindows {
       autoHideMenuBar: true,
       title: role === "audience" ? "Folio Studio — Audience" : "Folio Studio — Presenter",
       backgroundColor: role === "audience" ? "#000000" : "#1e1e1e",
-      webPreferences: webPreferences(this.preload),
+      // A video that a step or the presenter's window starts plays in the
+      // audience's, though nobody pressed anything there.
+      webPreferences: { ...webPreferences(this.preload), autoplayPolicy: "no-user-gesture-required" },
     });
     window.setMenuBarVisibility(false);
     this.windows.set(role, window);

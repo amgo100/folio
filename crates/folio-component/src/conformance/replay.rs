@@ -333,5 +333,8 @@ fn script(signature: &RuntimeSignature) -> Vec<Event> {
         events.push(Event::Control(Control::Pause));
         events.push(Event::Control(Control::Resume));
     }
+    // A word of no embed, which an element ignores as it does any event it
+    // does not know.
+    events.push(Event::Embed("".into()));
     events
 }
