@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, session, shell, utilityProcess,
+  app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, session, shell, systemPreferences, utilityProcess,
   type MenuItemConstructorOptions, type UtilityProcess,
 } from "electron";
 
@@ -248,7 +248,9 @@ export class Studio {
   /** Once the app is ready: the session, the core and the first window. */
   async whenReady(): Promise<BrowserWindow> {
     await app.whenReady();
-    hardenSession(session.defaultSession);
+    hardenSession(session.defaultSession, async () =>
+      // macOS asks the user itself, once, before an app may use the camera.
+      process.platform !== "darwin" || systemPreferences.askForMediaAccess("camera"));
     // The renderer's modules are built into its directory (`scripts/build.mjs`).
     serveApp(session.defaultSession, { renderer: join(dist, "renderer"), modules: {} });
     Menu.setApplicationMenu(this.menu());

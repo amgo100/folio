@@ -2527,6 +2527,331 @@ function unionBox(items) {
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
+// ---- camera.ts
+// A camera's live picture over the box a `#camera` keeps on a slide (SPEC
+// §13.10): the picture itself, the choice of camera, and what stands in the
+// box while there is none. The stream goes to the `<video>` and nowhere
+// else: nothing is recorded or sent, and no sound is asked for.
+const STYLE = `
+:host { display: block; position: relative; overflow: hidden; background: #111; color: #fff;
+  font: 16px/1.4 system-ui, sans-serif; container-type: size; }
+video { position: absolute; inset: 0; width: 100%; height: 100%; }
+video.mirror { transform: scaleX(-1); }
+[hidden] { display: none !important; }
+.notice { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 0.6em; padding: 0.6em; text-align: center; font-size: clamp(9px, 5cqmin, 24px); }
+.notice p { margin: 0; }
+.bar { position: absolute; right: 8px; bottom: 8px; max-width: calc(100% - 16px); opacity: 0; transition: opacity 0.15s; }
+:host(:hover) .bar, .bar:focus-within, .bar.needed { opacity: 1; }
+select, button { font: inherit; font-size: 14px; max-width: 100%; padding: 4px 8px; color: #fff;
+  background: rgba(20, 20, 20, 0.85); border: 1px solid #aaa; border-radius: 4px; }
+select:focus-visible, button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+`;
+/** Where the camera chosen for a `device` is kept, which every window of the origin reads. */
+const chosenKey = (device) => `folio-camera:${(device ?? "").trim().toLowerCase()}`;
+/**
+ * The camera to show of those there are: the one chosen by hand, else the
+ * first whose name holds `device`, else, where the document names none, the
+ * first. A camera named and not there gives null: another one, such as the
+ * laptop's own, might show what it was not meant to.
+ */
+function pickCamera(cameras, device, chosen) {
+    // By name where the id is another's: a browser may give each window ids
+    // of its own.
+    const kept = chosen && (cameras.find((c) => c.id === chosen.id)
+        ?? cameras.find((c) => c.label !== "" && c.label === chosen.label));
+    if (kept)
+        return kept;
+    const wanted = device?.trim().toLowerCase();
+    if (!wanted)
+        return cameras[0] ?? null;
+    return cameras.find((c) => c.label.toLowerCase().includes(wanted)) ?? null;
+}
+/** What to say where a camera could not be opened. */
+function cameraProblem(error) {
+    switch (error?.name) {
+        case "NotAllowedError":
+        case "SecurityError":
+            return "This window may not use the camera. Allow it in the browser's or the system's settings.";
+        case "NotFoundError":
+        case "OverconstrainedError":
+            return "No camera is connected.";
+        case "NotReadableError":
+        case "AbortError":
+            return "The camera could not be started. Another program may be using it.";
+        default:
+            return "The camera could not be started.";
+    }
+}
+function stop(stream) {
+    for (const track of stream?.getTracks() ?? [])
+        track.stop();
+}
+/**
+ * A camera's picture in `element`, which its owner places over the box. The
+ * camera runs from the first `update` until `dispose`, or while `pause`d.
+ */
+class CameraView {
+    element;
+    #video;
+    #notice;
+    #text;
+    #retry;
+    #bar;
+    #select;
+    #fields = null;
+    #stream = null;
+    /** The camera shown. */
+    #current = null;
+    /** The camera chosen in this window. */
+    #choice = null;
+    /** Counts the starts and stops, so that one overtaken leaves no camera on. */
+    #run = 0;
+    #paused = false;
+    #disposed = false;
+    constructor() {
+        this.element = document.createElement("div");
+        this.element.className = "folio-camera";
+        const root = this.element.attachShadow({ mode: "open" });
+        // Built through the object model: `folio present`'s policy lets no
+        // <style> element through.
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(STYLE);
+        root.adoptedStyleSheets = [sheet];
+        this.#video = document.createElement("video");
+        this.#video.muted = true;
+        this.#video.autoplay = true;
+        this.#video.playsInline = true;
+        this.#video.disablePictureInPicture = true;
+        this.#video.setAttribute("role", "img");
+        this.#notice = document.createElement("div");
+        this.#notice.className = "notice";
+        this.#text = document.createElement("p");
+        this.#text.setAttribute("role", "status");
+        this.#retry = document.createElement("button");
+        this.#retry.type = "button";
+        this.#retry.textContent = "Try again";
+        this.#notice.append(this.#text, this.#retry);
+        this.#bar = document.createElement("div");
+        this.#bar.className = "bar";
+        this.#select = document.createElement("select");
+        this.#select.setAttribute("aria-label", "Camera");
+        this.#bar.append(this.#select);
+        root.append(this.#video, this.#notice, this.#bar);
+        this.#retry.addEventListener("click", () => {
+            this.#retry.blur();
+            void this.#start();
+        });
+        this.#select.addEventListener("change", () => {
+            this.#choose(this.#select.value);
+            // The keys go back to the deck.
+            this.#select.blur();
+        });
+        // What the controls take must not also move the deck.
+        for (const control of [this.#retry, this.#select]) {
+            for (const kind of ["pointerdown", "pointerup", "click"]) {
+                control.addEventListener(kind, (event) => event.stopPropagation());
+            }
+            control.addEventListener("keydown", (event) => {
+                if (event.key === "Escape")
+                    control.blur();
+                if (["Escape", "Enter", " ", "ArrowUp", "ArrowDown"].includes(event.key))
+                    event.stopPropagation();
+            });
+        }
+        navigator.mediaDevices?.addEventListener("devicechange", this.#onDevices);
+        window.addEventListener("storage", this.#onStorage);
+    }
+    /** The name of the camera shown, or null while none is. */
+    get camera() {
+        return this.#stream?.getVideoTracks()[0]?.label ?? null;
+    }
+    /** What the box says in place of a picture, or null while it shows one. */
+    get notice() {
+        return this.#notice.hidden ? null : this.#text.textContent;
+    }
+    /** Shows the camera as `fields` say; one that runs goes on where they name the same. */
+    update(fields) {
+        const before = this.#fields;
+        this.#fields = fields;
+        this.#video.classList.toggle("mirror", fields.mirror);
+        this.#video.style.objectFit = fields.fit;
+        this.#video.setAttribute("aria-label", fields.alt);
+        if (!before || chosenKey(before.device) !== chosenKey(fields.device))
+            void this.#start();
+    }
+    /** Switches the camera off while nothing of the slide shows, and on again. */
+    pause(paused) {
+        if (paused === this.#paused)
+            return;
+        this.#paused = paused;
+        if (paused)
+            this.#stop();
+        else
+            void this.#start();
+    }
+    /** Switches the camera off for good. */
+    dispose() {
+        this.#disposed = true;
+        this.#stop();
+        navigator.mediaDevices?.removeEventListener("devicechange", this.#onDevices);
+        window.removeEventListener("storage", this.#onStorage);
+    }
+    #stop() {
+        this.#run += 1;
+        stop(this.#stream);
+        this.#stream = null;
+        this.#current = null;
+        this.#video.srcObject = null;
+    }
+    async #start() {
+        this.#stop();
+        const fields = this.#fields;
+        if (this.#paused || this.#disposed || !fields)
+            return;
+        const run = this.#run;
+        const over = () => run !== this.#run;
+        this.#say("Starting the camera…", false);
+        // Only a secure page has them: the app's own, https and 127.0.0.1.
+        const media = navigator.mediaDevices;
+        if (!media?.getUserMedia) {
+            this.#say("This window cannot use a camera.", false);
+            return;
+        }
+        let stream = null;
+        try {
+            let cameras = await this.#cameras();
+            if (over())
+                return;
+            // Cameras have no names until the window may use one: the first is
+            // opened to ask, and shown only if it turns out to be the one wanted.
+            if (!cameras.some((c) => c.label)) {
+                stream = await this.#open(null);
+                cameras = await this.#cameras();
+                if (over())
+                    return stop(stream);
+            }
+            const camera = pickCamera(cameras, fields.device, this.#chosen());
+            if (!camera) {
+                stop(stream);
+                this.#list(cameras, null);
+                this.#say(cameras.length > 0 && fields.device
+                    ? `No camera named “${fields.device}” is connected.` : "No camera is connected.", true);
+                return;
+            }
+            if (stream?.getVideoTracks()[0]?.getSettings().deviceId !== camera.id) {
+                stop(stream);
+                stream = null;
+                stream = await this.#open(camera.id);
+                if (over())
+                    return stop(stream);
+            }
+            this.#stream = stream;
+            this.#current = camera.id;
+            this.#list(cameras, camera.id);
+            // Unplugged, or taken away in the browser's settings.
+            stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+                if (over())
+                    return;
+                this.#stop();
+                this.#say("The camera was disconnected.", true);
+            });
+            this.#video.srcObject = stream;
+            this.#notice.hidden = true;
+            this.#bar.classList.remove("needed");
+        }
+        catch (error) {
+            stop(stream);
+            if (over())
+                return;
+            this.#say(cameraProblem(error), true);
+            const cameras = await this.#cameras().catch(() => []);
+            if (!over())
+                this.#list(cameras, null);
+        }
+    }
+    #open(id) {
+        return navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: { width: { ideal: 1920 }, height: { ideal: 1080 }, ...(id === null ? {} : { deviceId: { exact: id } }) },
+        });
+    }
+    async #cameras() {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        return devices.filter((d) => d.kind === "videoinput").map((d) => ({ id: d.deviceId, label: d.label }));
+    }
+    #say(text, retry) {
+        this.#text.textContent = text;
+        this.#retry.hidden = !retry;
+        this.#notice.hidden = false;
+    }
+    /** The cameras to choose from, `shown` selected; nothing where there is no choice. */
+    #list(cameras, shown) {
+        const named = cameras.filter((c) => c.id !== "");
+        const options = named.map((camera, i) => {
+            const option = document.createElement("option");
+            option.value = camera.id;
+            option.textContent = camera.label || `Camera ${i + 1}`;
+            return option;
+        });
+        if (shown === null) {
+            const option = document.createElement("option");
+            option.value = "";
+            option.textContent = "Choose a camera";
+            option.disabled = true;
+            options.unshift(option);
+        }
+        this.#select.replaceChildren(...options);
+        this.#select.value = shown ?? "";
+        this.#bar.hidden = named.length < (shown === null ? 1 : 2);
+        this.#bar.classList.toggle("needed", shown === null);
+    }
+    /** The camera last chosen by hand for this `device`, in any window of the origin. */
+    #chosen() {
+        try {
+            const kept = JSON.parse(localStorage.getItem(chosenKey(this.#fields?.device ?? null)) ?? "null");
+            if (typeof kept?.id === "string" && typeof kept.label === "string")
+                return kept;
+        }
+        catch {
+            // A page without storage forgets the choice.
+        }
+        return this.#choice;
+    }
+    #choose(id) {
+        const label = this.#select.selectedOptions[0]?.textContent ?? "";
+        this.#choice = { id, label };
+        try {
+            localStorage.setItem(chosenKey(this.#fields?.device ?? null), JSON.stringify(this.#choice));
+        }
+        catch {
+            // As above.
+        }
+        void this.#start();
+    }
+    /** The other window of the presentation chose a camera: this one shows it too. */
+    #onStorage = (event) => {
+        if (!this.#fields || event.key !== chosenKey(this.#fields.device))
+            return;
+        if (event.newValue !== null)
+            void this.#start();
+    };
+    /** A camera came or went. */
+    #onDevices = () => {
+        if (this.#paused || this.#disposed)
+            return;
+        if (!this.#stream) {
+            void this.#start();
+            return;
+        }
+        const current = this.#current;
+        void this.#cameras().then((cameras) => {
+            if (this.#stream && this.#current === current)
+                this.#list(cameras, current);
+        });
+    };
+}
+
 // ---- port.ts
 // A transport over a MessagePort, so that a viewer draws what a core in a
 // worker, a utility process or another window sends, without a server.
@@ -2749,5 +3074,5 @@ function defineFolioPage(name = "folio-page") {
         customElements.define(name, FolioPageElement);
 }
 
-globalThis.FolioViewer = Object.freeze({ ACCENT, COMMENT, COMMENT_CHOSEN, DecodeError, EffectPlayer, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, MISSPELLING, OVERRIDE, OverlayView, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SELECTION, SEVERITY, SHOW_AFTER, areasOf, clipRounded, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawItems, drawList, drawOriented, drawOverlay, drawPath, drawState, drawThumbnail, hitTest, pathBounds, picturesNamed, sourceAt, spanMap, withSpans, withoutExif });
+globalThis.FolioViewer = Object.freeze({ ACCENT, COMMENT, COMMENT_CHOSEN, CameraView, DecodeError, EffectPlayer, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, MISSPELLING, OVERRIDE, OverlayView, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SELECTION, SEVERITY, SHOW_AFTER, areasOf, cameraProblem, clipRounded, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawItems, drawList, drawOriented, drawOverlay, drawPath, drawState, drawThumbnail, hitTest, pathBounds, pickCamera, picturesNamed, sourceAt, spanMap, withSpans, withoutExif });
 })();

@@ -37,11 +37,22 @@ test("the policy allows the app's own scripts and nothing remote", () => {
   assert.deepEqual(CSP.split("; ").filter((d) => d.includes("unsafe-inline")), ["style-src 'self' 'unsafe-inline'"]);
 });
 
-test("a renderer may write text to the clipboard and has no other permission", () => {
+test("a renderer may write text to the clipboard and has no other permission by itself", () => {
   assert.equal(isAllowedPermission("clipboard-sanitized-write"), true);
   for (const other of ["clipboard-read", "media", "geolocation", "notifications", "openExternal"]) {
     assert.equal(isAllowedPermission(other), false, other);
   }
+});
+
+test("only a presentation's windows may use a camera, and none the microphone", () => {
+  const ask = (page, ...media) => isAllowedPermission("media", { url: `${ORIGIN}/${page}`, media });
+  assert.equal(ask("present.html?role=audience", "video"), true);
+  assert.equal(ask("present.html?role=audience", "audio"), false);
+  assert.equal(ask("present.html?role=audience", "video", "audio"), false);
+  assert.equal(ask("present.html"), false);
+  assert.equal(ask("index.html", "video"), false);
+  assert.equal(isAllowedPermission("media", { url: "https://example.com/present.html", media: ["video"] }), false);
+  assert.equal(isAllowedPermission("media", { url: undefined, media: ["video"] }), false);
 });
 
 test("only the app's scheme, blobs and data reach the network stack", () => {
