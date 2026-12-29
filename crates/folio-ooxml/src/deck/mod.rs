@@ -4130,7 +4130,9 @@ impl Deck {
         w.end("p:nvPicPr");
         w.start("p:blipFill", &[]);
         write_blip(w, &ids);
-        crate::content::write_src_rect(w, picture.clip.as_ref());
+        // PowerPoint would cut the live picture as the one in its place.
+        let cut = picture.clip.as_ref().filter(|_| !camera);
+        crate::content::write_src_rect(w, cut);
         w.start("a:stretch", &[]);
         w.empty("a:fillRect", &[]);
         w.end("a:stretch");

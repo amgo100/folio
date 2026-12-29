@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use folio_component::{Abs, Fragment, Location, Point, Size, SourceRef};
 use folio_core::text::{Collected, CollectedParagraph, TextImage};
+use folio_ooxml::content::PictureClip;
 use folio_ooxml::deck::{
     Color, DeckPicture, DeckRun, DeckSlide, Frame, Paragraph, Shape, Table, TextBody, TextStyle,
 };
@@ -475,7 +476,18 @@ impl<'l> Placer<'_, 'l, '_, '_> {
                 self.laid(picture, own, cell);
             }
             FreeKind::Picture(picture, image) => {
-                self.picture(picture, image.as_deref(), own, cell);
+                let placed = picture.camera && {
+                    let rounded = picture.clip.map(|clip| PictureClip {
+                        crop: [0; 4],
+                        ..clip
+                    });
+                    let of = (&picture.alt[..], picture.provenance, rounded);
+                    let own = own.as_ref().filter(|(_, alone, _)| *alone);
+                    own.is_some_and(|(frame, ..)| self.camera(location, *frame, of))
+                };
+                if !placed {
+                    self.picture(picture, image.as_deref(), own, cell);
+                }
             }
             FreeKind::Table(table, cells) => {
                 self.table(table, &cells, own, cell);
@@ -574,7 +586,8 @@ impl<'l> Placer<'_, 'l, '_, '_> {
             (self.within(whole, at, size), size)
         });
         if let (Some(missing), Some((frame, _))) = (&native.missing, &own)
-            && self.camera(location, missing, *frame)
+            && missing.camera
+            && self.camera(location, *frame, (&missing.alt, missing.id, missing.clip()))
         {
             return None;
         }
@@ -607,17 +620,23 @@ impl<'l> Placer<'_, 'l, '_, '_> {
         })
     }
 
-    /// Places the box of a camera without a poster as PowerPoint's own live
-    /// camera, over a picture of the box, unless the slide has one, or it is
-    /// the box of a missing image: whether it did.
-    fn camera(&mut self, location: Location, missing: &Missing, frame: Frame) -> bool {
-        if !missing.camera || self.slide.has_camera() {
+    /// Places a camera at `frame` as PowerPoint's own live one, over a
+    /// picture of its box as layout draws it, so that nothing crops the live
+    /// picture; unless the slide has one: whether it did. `of` is its
+    /// description, its provenance and its rounded corners.
+    fn camera(
+        &mut self,
+        location: Location,
+        frame: Frame,
+        (alt, provenance, clip): (&str, ProvenanceId, Option<PictureClip>),
+    ) -> bool {
+        if self.slide.has_camera() {
             return false;
         }
         let image = self.boxes.get(&location).and_then(|(_, _, fragment)| {
             let own = innermost_fragment(fragment, location, Point::zero());
             let own = own.map_or(fragment, |(_, own)| own);
-            self.render.exporter.export(own, &missing.alt)
+            self.render.exporter.export(own, alt)
         });
         let Some(image) = image else {
             return false;
@@ -628,9 +647,9 @@ impl<'l> Placer<'_, 'l, '_, '_> {
                 image,
                 width: frame.width,
                 height: frame.height,
-                alt: missing.alt.clone(),
-                provenance: missing.id,
-                clip: missing.clip(),
+                alt: alt.to_owned(),
+                provenance,
+                clip,
                 camera: true,
             },
         });

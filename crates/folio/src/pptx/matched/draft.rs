@@ -913,7 +913,7 @@ impl<'d, 'a> Drafter<'d, 'a> {
         }
     }
 
-    /// Places the boxes of a figure's missing images in cells, which stand
+    /// Places a figure's cameras and the boxes of its missing images in cells, which stand
     /// over the table too, as it holds none.
     fn missing_in_cells(
         &mut self,
@@ -933,14 +933,11 @@ impl<'d, 'a> Drafter<'d, 'a> {
             }
             if !shown {
                 made.placed.push(location);
-            } else if let Some(missing) = cx.missing(object, &self.setup.fonts) {
+            } else if let Some(kind) = cx.free_image(object, &self.setup.fonts) {
                 cx.matched.drawn.insert(location);
                 let around = [None, Some(block.location)];
                 cx.measuring.opened.entry(location).or_insert(around);
-                free.push(Free {
-                    location,
-                    kind: FreeKind::Native(Box::new(missing)),
-                });
+                free.push(Free { location, kind });
             }
         }
     }

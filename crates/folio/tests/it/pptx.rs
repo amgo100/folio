@@ -3890,12 +3890,20 @@ fn a_slides_first_camera_is_powerpoints_own() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n\n[components]\nmedia = {}\n";
-    let poster = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"160\" height=\"90\">\
-                  <rect width=\"160\" height=\"90\" fill=\"#246\"/></svg>";
+    // Of another shape than the box, which cuts it.
+    let poster = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"90\">\
+                  <rect width=\"120\" height=\"90\" fill=\"#246\"/></svg>";
     let named = "#camera(alt: \"Bench\")";
     let pictured = "#camera(alt: \"Tank\", poster: \"tank.svg\")";
+    // One that a picture placeholder would hold were it an image.
+    let figure = "#figure[#camera(alt: \"Tank\", poster: \"tank.svg\")]";
     for mode in [folio::OfficeMode::MatchPdf, folio::OfficeMode::Editable] {
-        for (first, second, alt) in [(named, pictured, "Bench"), (pictured, named, "Tank")] {
+        for (first, second, alt) in [
+            (named, pictured, "Bench"),
+            (pictured, named, "Tank"),
+            (named, figure, "Bench"),
+            (figure, named, "Tank"),
+        ] {
             let mut world = World::new(manifest).unwrap();
             world.set_office_mode(mode);
             world
@@ -3919,6 +3927,7 @@ fn a_slides_first_camera_is_powerpoints_own() {
             assert!(camera.contains(&format!("descr=\"{alt}\"")), "{camera}");
             assert!(camera.contains("prst=\"roundRect\""), "{camera}");
             assert!(!camera.contains("<p:ph"), "{camera}");
+            assert!(!camera.contains("srcRect"), "{camera}");
             for alt in ["Bench", "Tank"] {
                 let shown = slide.matches(&format!("descr=\"{alt}\"")).count();
                 assert_eq!(shown, 1, "{alt}: {slide}");

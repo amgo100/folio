@@ -51,8 +51,11 @@ const isNamed = (camera: Camera, device: string | null): boolean => {
   return !!wanted && camera.label.toLowerCase().includes(wanted);
 };
 
-/** Where the camera chosen for a `device` is kept, which every window of the origin reads. */
-const chosenKey = (device: string | null) => `folio-camera:${(device ?? "").trim().toLowerCase()}`;
+/** The places of the cameras a window shows now, by the key of the first of their `device`. */
+const taken = new Map<string, Set<number>>();
+
+/** The camera last shown at a place of this window: one shown for want of a choice is not swapped for another. */
+const lastShown = new Map<string, Camera>();
 
 /**
  * The camera to show of those there are: the one chosen by hand, else the
@@ -124,8 +127,13 @@ export class CameraView implements EmbedView {
   #current: string | null = null;
   /** The camera chosen in this window. */
   #choice: Choice | null = null;
-  /** The camera last shown here: one shown for want of a choice is not swapped for another when it drops out. */
-  #last: Camera | null = null;
+  /**
+   * Where the camera chosen is kept, which every window of the origin
+   * reads: by its `device`, and among several of one on the slide, by which
+   * it is of them.
+   */
+  readonly #key: string;
+  readonly #release: () => void;
   /** The cameras last listed. */
   #known: readonly Camera[] = [];
   /** Counts the starts and stops, so that one overtaken leaves no camera on. */
@@ -137,6 +145,14 @@ export class CameraView implements EmbedView {
 
   constructor(fields: CameraFields) {
     this.#device = fields.device;
+    const base = `folio-camera:${(fields.device ?? "").trim().toLowerCase()}`;
+    const places = taken.get(base) ?? new Set<number>();
+    taken.set(base, places);
+    let place = 0;
+    while (places.has(place)) place += 1;
+    places.add(place);
+    this.#release = () => places.delete(place);
+    this.#key = place === 0 ? base : `${base}#${place + 1}`;
     this.element = document.createElement("div");
     this.element.className = "folio-camera";
     const root = this.element.attachShadow({ mode: "open" });
@@ -194,7 +210,9 @@ export class CameraView implements EmbedView {
           return;
         }
         if (event.key === "Escape") control.blur();
-        if (["Escape", "Enter", " ", "ArrowUp", "ArrowDown"].includes(event.key)) event.stopPropagation();
+        // A list finds a camera by the letters typed, and moves by many keys.
+        const own = control === this.#select ? event.key !== "Tab" : ["Escape", "Enter", " "].includes(event.key);
+        if (own) event.stopPropagation();
       });
     }
     navigator.mediaDevices?.addEventListener("devicechange", this.#onDevices);
@@ -225,7 +243,9 @@ export class CameraView implements EmbedView {
 
   /** Switches the camera off for good. */
   dispose(): void {
+    if (this.#disposed) return;
     this.#disposed = true;
+    this.#release();
     this.#stop();
     navigator.mediaDevices?.removeEventListener("devicechange", this.#onDevices);
     window.removeEventListener("storage", this.#onStorage);
@@ -269,7 +289,13 @@ export class CameraView implements EmbedView {
         // The first may be busy and the one wanted free, once they have names.
         if (failure !== null && !cameras.some((c) => c.label)) throw failure;
       }
-      const chosen = this.#chosen();
+      let chosen: Choice | null = this.#chosen();
+      if (!chosen && !device?.trim()) {
+        // The one the browser gave, which its prompt may have let the
+        // presenter pick.
+        const given = stream?.getVideoTracks()[0]?.getSettings().deviceId;
+        chosen = cameras.find((c) => c.id === given) ?? null;
+      }
       const camera = pickCamera(cameras, device, chosen);
       if (!camera) {
         stop(stream);
@@ -287,7 +313,7 @@ export class CameraView implements EmbedView {
       }
       this.#stream = stream;
       this.#current = camera.id;
-      this.#last = camera;
+      lastShown.set(this.#key, camera);
       this.#list(cameras, camera.id);
       // Unplugged, or taken away in the browser's settings.
       stream!.getVideoTracks()[0]?.addEventListener("ended", () => {
@@ -346,15 +372,15 @@ export class CameraView implements EmbedView {
     this.#bar.classList.toggle("needed", shown === null);
   }
 
-  /** The camera last chosen by hand for this `device`, in any window of the origin. */
+  /** The camera last chosen by hand for this place, in any window of the origin, else the one last shown there. */
   #chosen(): Camera | null {
     try {
-      const kept = JSON.parse(localStorage.getItem(chosenKey(this.#device)) ?? "null");
+      const kept = JSON.parse(localStorage.getItem(this.#key) ?? "null");
       if (typeof kept?.id === "string" && typeof kept.label === "string") return kept;
     } catch {
       // A page without storage forgets the choice.
     }
-    return this.#choice ?? this.#last;
+    return this.#choice ?? lastShown.get(this.#key) ?? null;
   }
 
   #choose(id: string): void {
@@ -362,7 +388,7 @@ export class CameraView implements EmbedView {
     const standIn = !!this.#device?.trim() && !this.#known.some((c) => isNamed(c, this.#device));
     this.#choice = { id, label, standIn };
     try {
-      localStorage.setItem(chosenKey(this.#device), JSON.stringify(this.#choice));
+      localStorage.setItem(this.#key, JSON.stringify(this.#choice));
     } catch {
       // As above.
     }
@@ -371,7 +397,7 @@ export class CameraView implements EmbedView {
 
   /** The other window of the presentation chose a camera: this one shows it too. */
   readonly #onStorage = (event: StorageEvent): void => {
-    if (event.key !== chosenKey(this.#device)) return;
+    if (event.key !== this.#key) return;
     if (event.newValue !== null) void this.#start();
   };
 

@@ -95,6 +95,7 @@ test("a camera plays, both windows show the one chosen, and it stops", { skip: !
     await select.selectOption({ label: other });
     for (const { tab } of [one, two]) await tab.waitForFunction((name) => view.camera === name, other);
     await select.press("ArrowDown");
+    await select.press("b");
     assert.deepEqual(await one.tab.evaluate(() => reached), []);
 
     // Paused and disposed, no track is left running.
@@ -157,6 +158,52 @@ test("a busy first camera does not keep back the one named", { skip: !chromium }
     });
     await playing(tab);
     assert.match(await tab.evaluate(() => view.camera), /fake_device_1/);
+  });
+});
+
+test("the camera picked in the browser's prompt is kept", { skip: !chromium }, async () => {
+  await open({ args: FAKE }, async (window) => {
+    const { tab } = await window();
+    // A prompt that gives the second camera, as Firefox's can.
+    await tab.evaluate(async () => {
+      const media = navigator.mediaDevices;
+      const [list, get] = [media.enumerateDevices.bind(media), media.getUserMedia.bind(media)];
+      for (const track of (await get({ video: true })).getTracks()) track.stop();
+      const [, second] = (await list()).filter((d) => d.kind === "videoinput");
+      let asked = false;
+      media.enumerateDevices = async () => asked ? list() : [{ kind: "videoinput", deviceId: "", label: "" }];
+      media.getUserMedia = async (wanted) => {
+        asked = true;
+        return get(wanted.video.deviceId ? wanted : { video: { deviceId: { exact: second.deviceId } } });
+      };
+      show({ device: null, mirror: false, crop: true, alt: "" });
+      window.second = second.label;
+    });
+    await playing(tab);
+    assert.equal(await tab.evaluate(() => view.camera === window.second), true);
+  });
+});
+
+test("two cameras on a slide keep a choice each", { skip: !chromium }, async () => {
+  await open({ args: FAKE }, async (window) => {
+    const { tab } = await window();
+    const both = () => tab.evaluate(() => {
+      const fields = { device: null, mirror: false, crop: true, alt: "" };
+      show(fields);
+      window.other = view;
+      show(fields);
+    });
+    await both();
+    await playing(tab);
+    await tab.waitForFunction(() => other.camera && other.camera === view.camera);
+    const select = tab.getByRole("combobox", { name: "Camera" }).nth(1);
+    const wanted = await select.locator("option").evaluateAll((all) => all.find((o) => !o.selected).textContent);
+    await select.selectOption({ label: wanted });
+    await tab.waitForFunction((name) => view.camera === name, wanted);
+    // The slide left and come back to.
+    await tab.evaluate(() => { for (const v of [other, view]) { v.dispose(); v.element.remove(); } });
+    await both();
+    await tab.waitForFunction((name) => view.camera === name && other.camera && other.camera !== name, wanted);
   });
 });
 
