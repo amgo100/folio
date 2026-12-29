@@ -20,7 +20,8 @@
 
 use ecow::{EcoString, eco_format};
 use folio_component::{
-    BODY, FallbackPiece, FallbackWord, Name, RuntimeBehaviour, StaticFallback, Target,
+    BODY, ElementKind, FallbackPiece, FallbackWord, Location, Name, QualifiedName,
+    RuntimeBehaviour, StaticFallback, Target,
 };
 use folio_syntax::Span;
 
@@ -30,6 +31,7 @@ use super::library::native;
 use super::value::{Arg, Args, Dict, Value};
 use super::vm::Vm;
 use crate::db::component_host;
+use crate::locate::Origin;
 
 /// The key of a start condition that says what starts it.
 pub(crate) const TRIGGER: &str = "trigger";
@@ -179,6 +181,15 @@ impl Vm<'_> {
                     let lang = self.project.manifest(self.db).project.lang.v.language();
                     pieces.extend(text(fallback_word(*word, &lang), span));
                 }
+                FallbackPiece::Picture { file, alt, link } => {
+                    pieces.extend(self.fallback_picture(
+                        element,
+                        file,
+                        alt,
+                        link.as_ref(),
+                        span,
+                    )?);
+                }
                 _ => {}
             }
         }
@@ -205,6 +216,53 @@ impl Vm<'_> {
             out.extend(text(name, span));
         }
         Ok(out)
+    }
+
+    /// The picture of a fallback: an `image` of the file that the field
+    /// `file` names, or the box of a missing image where it names none,
+    /// which is no fault and so reports nothing; in a `link` where the
+    /// picture opens an address.
+    fn fallback_picture(
+        &mut self,
+        element: &Element,
+        file: &Name,
+        alt: &EcoString,
+        link: Option<&EcoString>,
+        span: Span,
+    ) -> EvalResult<Content> {
+        let alt = ("alt", Value::Str(alt.clone()));
+        let image = match element.field(file.as_str()) {
+            Some(Value::Str(path)) => {
+                self.builtin("image", [("path", Value::Str(path.clone())), alt], span)?
+            }
+            _ => Content::node(Node::Element(Element {
+                name: QualifiedName::unqualified(Name::new("image").expect("a name")),
+                kind: ElementKind::Inline,
+                fields: [
+                    ("path", Value::Str(EcoString::new())),
+                    alt,
+                    (super::MISSING, Value::Bool(true)),
+                ]
+                .into_iter()
+                .map(|(name, value)| (name.into(), value))
+                .collect(),
+                label: None,
+                span,
+                location: Location::DETACHED,
+                origin: Origin::default(),
+            })),
+        };
+        match link {
+            Some(dest) => self.builtin(
+                "link",
+                [
+                    ("dest", Value::Str(dest.clone())),
+                    (BODY, Value::Content(image)),
+                ],
+                span,
+            ),
+            None => Ok(image),
+        }
     }
 }
 

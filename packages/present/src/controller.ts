@@ -49,6 +49,8 @@ export interface PresentCore {
   key(name: string): void;
   tab(backwards?: boolean): void;
   blur(): void;
+  /** What became of an element's embed; from host API 0.2.73. */
+  embedEvent?(id: string, word: string): void;
   frame(tookMicros: number, painted: boolean): boolean;
   audience(): AudienceState | null;
   presenter(): PresenterState | null;
@@ -356,6 +358,9 @@ export class SessionController {
         return true;
       case "blur":
         core.blur();
+        return true;
+      case "embed":
+        core.embedEvent?.(String(command.id), String(command.event));
         return true;
       case "frame":
         // A paint counts against the budget when it draws the lists and

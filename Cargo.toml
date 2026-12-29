@@ -27,6 +27,7 @@ folio-component-physics = { path = "crates/folio-component-physics" }
 folio-component-units = { path = "crates/folio-component-units" }
 folio-component-citations = { path = "crates/folio-component-citations" }
 folio-component-inputs = { path = "crates/folio-component-inputs" }
+folio-component-media = { path = "crates/folio-component-media" }
 folio-component-multicol = { path = "crates/folio-component-multicol" }
 folio-core = { path = "crates/folio-core" }
 folio-fonts = { path = "crates/folio-fonts" }

@@ -1,15 +1,28 @@
 // Folio Studio's security settings (SPEC §12.4, §14.3): context isolation,
 // a sandboxed renderer without Node, a strict content security policy, no
-// remote content, and external links opened in the system browser. The
+// remote content but the players of online videos on slides, and external links opened in the system browser. The
 // smoke test (`smoke.ts`) checks each of them in a running window.
 
 import { join, normalize, sep } from "node:path";
-import type { Session, WebContents, WebPreferences } from "electron";
+import type { Session, WebContents, WebFrameMain, WebPreferences } from "electron";
 
 /** The scheme the app's own pages and scripts are served on (`protocol.ts`). */
 export const SCHEME = "folio-studio";
 /** The origin of the app's pages. */
 export const ORIGIN = `${SCHEME}://app`;
+
+/**
+ * The pages an audience window may show in a slide: the players of the
+ * `media` component's online videos (SPEC §13.10), as `folio present`'s does.
+ */
+export const PLAYERS = ["https://www.youtube-nocookie.com", "https://player.vimeo.com"];
+
+/**
+ * How Studio names itself to YouTube, which plays a video only for a page
+ * that says where it is: an app's pages have no address on the web, so an
+ * app gives its identifier (`electron-builder.yml`) as one.
+ */
+const REFERER = "https://org.folio.studio/";
 
 /**
  * The policy of every page the app serves: its own scripts and styles,
@@ -35,6 +48,11 @@ export const CSP = [
   "form-action 'none'",
   "frame-ancestors 'none'",
 ].join("; ");
+
+/** The policy of the page at a URL path: a presentation's may show the players. */
+export function policyOf(path: string): string {
+  return path === "/present.html" ? CSP.replace("frame-src 'none'", `frame-src ${PLAYERS.join(" ")}`) : CSP;
+}
 
 /** The web preferences of every window: a sandboxed renderer without Node. */
 export function webPreferences(preload: string): WebPreferences {
@@ -119,21 +137,48 @@ export function isAllowedRequest(url: string): boolean {
   }
 }
 
+/** The frame a request comes from, as far as `isPlayerRequest` reads it. */
+type Asking = Pick<WebFrameMain, "url"> & { parent: Asking | null };
+
 /**
- * Whether a renderer has a permission: only to put text on the clipboard,
- * as a copy does whose text the pages show a moment later than the keys.
+ * Whether a request is a video's player's: a player's page that a
+ * presentation's page shows in a frame, or what such a frame asks for over
+ * HTTPS. The frames that the page shows itself are the players' alone, by
+ * its policy and here; those in them are the players' own.
  */
-export function isAllowedPermission(permission: string): boolean {
-  return permission === "clipboard-sanitized-write";
+export function isPlayerRequest(url: string, resourceType: string, frame: Asking | null | undefined): boolean {
+  if (!frame?.parent || !URL.canParse(url)) return false;
+  let page = frame.parent;
+  while (page.parent) page = page.parent;
+  if (!isAppUrl(page.url) || new URL(page.url).pathname !== "/present.html") return false;
+  const { protocol, origin } = new URL(url);
+  if (resourceType === "subFrame" && !frame.parent.parent) return PLAYERS.includes(origin);
+  return protocol === "https:";
 }
 
-/** Denies every other permission and every request off the app's scheme in a session. */
+/**
+ * Whether a renderer has a permission: only to put text on the clipboard,
+ * as a copy does whose text the pages show a moment later than the keys,
+ * and to fill the screen, as a video's player does.
+ */
+export function isAllowedPermission(permission: string): boolean {
+  return permission === "clipboard-sanitized-write" || permission === "fullscreen";
+}
+
+/** Denies every other permission and every request off the app's scheme in a session, but a video's player's. */
 export function hardenSession(session: Session): void {
   session.setPermissionRequestHandler((_contents, permission, callback) => callback(isAllowedPermission(permission)));
   session.setPermissionCheckHandler((_contents, permission) => isAllowedPermission(permission));
   session.setDevicePermissionHandler(() => false);
   session.webRequest.onBeforeRequest((details, callback) => {
-    callback({ cancel: !isAllowedRequest(details.url) });
+    callback({
+      cancel: !isAllowedRequest(details.url) && !isPlayerRequest(details.url, details.resourceType, details.frame),
+    });
+  });
+  session.webRequest.onBeforeSendHeaders({ urls: PLAYERS.map((origin) => `${origin}/*`) }, (details, callback) => {
+    const { requestHeaders } = details;
+    if (details.resourceType === "subFrame") requestHeaders.Referer = REFERER;
+    callback({ requestHeaders });
   });
   session.on("will-download", (event) => event.preventDefault());
   // Chromium's spell checker would download its dictionaries from Google;

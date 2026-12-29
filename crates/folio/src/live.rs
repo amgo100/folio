@@ -41,7 +41,7 @@ mod region;
 pub(crate) mod sent;
 
 pub use self::animate::{Animated, Animations};
-pub use self::dynamic::{Dynamic, Dynamics};
+pub use self::dynamic::{Dynamic, Dynamics, plain_values};
 pub use self::effects::SlideEffects;
 pub use self::region::{LiveRegion, RegionRenderer, Regions, Rendering, compose};
 

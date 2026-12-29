@@ -3219,6 +3219,23 @@ fn a_presentation_draws_its_controls_in_chromium() {
 }
 
 #[test]
+fn a_presentation_plays_its_online_videos_in_chromium() {
+    // The audience view in Chromium (`tests/present-video.cjs`) with
+    // stand-ins for the sites' players. Needs Node.js with Playwright and
+    // its Chromium.
+    if !playwright() {
+        eprintln!("skipped: Node.js with Playwright is not installed");
+        return;
+    }
+    let presenter = present_corpus("video");
+    node(
+        "present-video.cjs",
+        &[&presenter.url(), &presenter.presenter_url()],
+    );
+    presenter.stop();
+}
+
+#[test]
 fn a_presentation_sends_its_animation_once_and_then_events() {
     // `tests/corpus/dynamic`: the projectile of SPEC §10.3 on the last
     // slide, starting on its first step and running for 4 s (#1306). The

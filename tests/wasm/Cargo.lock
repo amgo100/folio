@@ -463,6 +463,7 @@ dependencies = [
  "folio-component",
  "folio-component-citations",
  "folio-component-inputs",
+ "folio-component-media",
  "folio-component-multicol",
  "folio-component-physics",
  "folio-component-plot",
@@ -515,6 +516,15 @@ dependencies = [
 
 [[package]]
 name = "folio-component-inputs"
+version = "0.1.0-alpha.7"
+dependencies = [
+ "ecow",
+ "folio-component",
+ "semver",
+]
+
+[[package]]
+name = "folio-component-media"
 version = "0.1.0-alpha.7"
 dependencies = [
  "ecow",
@@ -613,6 +623,7 @@ version = "0.1.0-alpha.7"
 dependencies = [
  "ecow",
  "fontdb 0.24.0",
+ "kurbo",
  "memmap2",
  "sha2",
  "skrifa 0.50.0",
@@ -650,7 +661,7 @@ dependencies = [
  "folio-draw",
  "folio-fonts",
  "folio-math",
- "gif",
+ "folio-render",
  "hayro-svg",
  "krilla",
  "krilla-svg",

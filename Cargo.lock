@@ -684,6 +684,7 @@ dependencies = [
  "folio-component",
  "folio-component-citations",
  "folio-component-inputs",
+ "folio-component-media",
  "folio-component-multicol",
  "folio-component-physics",
  "folio-component-plot",
@@ -770,6 +771,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "folio-component-media"
+version = "0.1.0-alpha.7"
+dependencies = [
+ "ecow",
+ "folio",
+ "folio-component",
+ "folio-pdf",
+ "folio-runtime",
+ "folio-testkit",
+ "semver",
+]
+
+[[package]]
 name = "folio-component-multicol"
 version = "0.1.0-alpha.7"
 dependencies = [
@@ -821,6 +835,7 @@ dependencies = [
  "foldhash",
  "folio-component",
  "folio-component-inputs",
+ "folio-component-media",
  "folio-component-multicol",
  "folio-component-plot",
  "folio-draw",

@@ -944,7 +944,7 @@ impl Session {
                 self.capture = hit;
                 self.pressed = Some(hit);
                 if hit.is_some() {
-                    self.move_focus(hit, &mut events);
+                    self.move_focus(self.pressable(hit), &mut events);
                 }
                 hit
             }
@@ -954,7 +954,7 @@ impl Session {
                 let pressed = self.pressed.take().unwrap_or(hit);
                 clicks = pressed == hit;
                 if clicks || pressed.is_none() {
-                    self.move_focus(pressed, &mut events);
+                    self.move_focus(self.pressable(pressed), &mut events);
                 }
                 hit.filter(|_| clicks)
             }
@@ -1022,6 +1022,17 @@ impl Session {
         self.cascade(events);
     }
 
+    /// The element a press on `hit` focuses: none on one that only Tab
+    /// gives the focus.
+    fn pressable(&self, hit: Option<ElementId>) -> Option<ElementId> {
+        hit.filter(|&id| {
+            !self
+                .runtime
+                .signature(id)
+                .is_some_and(|signature| signature.focus_by_tab)
+        })
+    }
+
     /// Moves the focus to an element, or to none, and queues `Focus(false)`
     /// for the element that loses it and `Focus(true)` for the one that
     /// gains it; nothing if it stays where it is.
@@ -1079,13 +1090,21 @@ impl Session {
     /// session works out start conditions and the presenter's keys itself
     /// ([`Session::start_key`], [`Session::pause_key`]); a `Control` sent
     /// here holds or releases the element but leaves its slide's paused
-    /// flag as it is.
+    /// flag as it is. An `Embed` reaches only an element on the page shown.
     pub fn deliver(&mut self, id: ElementId, event: Event) {
         self.record(|| HostInput::Deliver {
             id,
             event: event.clone(),
         });
         if matches!(event, Event::Focus(_) | Event::Resize(_)) {
+            return;
+        }
+        // A window's report of an embed that has left the screen since.
+        let shown = |(slide, step): (usize, u32)| {
+            let placement = self.placements.get(&id);
+            placement.is_some_and(|p| p.slide == slide) && self.is_on_page(id, step)
+        };
+        if matches!(event, Event::Embed(_)) && !self.current.is_some_and(shown) {
             return;
         }
         if self.runtime.contains(id) {

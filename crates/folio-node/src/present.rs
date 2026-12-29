@@ -120,6 +120,10 @@ pub struct AudienceElement {
     pub states: Vec<String>,
     /// Its published values, by name.
     pub values: serde_json::Map<String, serde_json::Value>,
+    /// What a window shows in its box, for an element that is more than
+    /// drawn; none for a hidden one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub embed: Option<serde_json::Value>,
 }
 
 impl From<&ElementView> for AudienceElement {
@@ -140,6 +144,7 @@ impl From<&ElementView> for AudienceElement {
             } else {
                 serde_json::Map::new()
             },
+            embed: view.embed.clone().filter(|_| shown),
         }
     }
 }
@@ -320,6 +325,12 @@ impl Present {
     /// Escape: the focus leaves the focused element.
     pub fn blur(&mut self) {
         self.deck.blur();
+    }
+
+    /// A window says what became of an element's embed
+    /// ([`Deck::embed_event`]).
+    pub fn embed_event(&mut self, id: &str, word: &str) -> HostResult<()> {
+        self.deck.embed_event(id, word)
     }
 
     /// Reports how long the host took to paint the last update, in

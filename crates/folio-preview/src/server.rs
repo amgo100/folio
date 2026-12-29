@@ -257,20 +257,25 @@ async fn read_head(stream: &mut TcpStream) -> std::io::Result<Option<Request>> {
 /// viewer in a frame beside the source (see "Security" in the crate's
 /// documentation).
 fn page(shared: &Shared) -> Vec<u8> {
-    html(PAGE, &shared.token)
+    html(PAGE, &shared.token, "")
 }
 
-/// A page of the viewer with the session token, under the viewer's policy.
-pub(crate) fn html(page: &str, token: &str) -> Vec<u8> {
+/// A page of the viewer with the session token, under the viewer's policy,
+/// which lets it show frames from the origins `frames` alone, if any.
+pub(crate) fn html(page: &str, token: &str, frames: &str) -> Vec<u8> {
     let body = page.replace("{token}", token);
+    let frames = match frames {
+        "" => String::new(),
+        origins => format!("; frame-src {origins}"),
+    };
+    let policy = format!(
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
+         connect-src 'self'; base-uri 'none'; form-action 'none'{frames}"
+    );
     http::response(
         "200 OK",
         "text/html; charset=utf-8",
-        &[(
-            "Content-Security-Policy",
-            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
-             connect-src 'self'; base-uri 'none'; form-action 'none'",
-        )],
+        &[("Content-Security-Policy", &policy)],
         body.as_bytes(),
     )
 }

@@ -1,0 +1,14 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.1.0-alpha.7"
+lang = "en-GB"
+styles = ["styles/deck.fsty"]
+
+# Online videos on slides (SPEC §13.10): each plays in a live presentation
+# and is a picture that opens the video's page everywhere else.
+[components]
+media = {}
+
+[variants.slides]
+targets = ["pdf", "pptx", "docx"]
