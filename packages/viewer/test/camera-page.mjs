@@ -4,7 +4,8 @@ import { CameraView } from "/viewer/camera.js";
 
 window.reached = [];
 for (const kind of ["click", "keydown"]) addEventListener(kind, () => window.reached.push(kind));
-const view = new CameraView();
-view.element.style.cssText = "width: 480px; height: 270px";
-document.body.append(view.element);
-window.view = view;
+window.show = (fields) => {
+  const view = window.view = new CameraView(fields);
+  view.element.style.cssText = "width: 480px; height: 270px";
+  document.body.append(view.element);
+};

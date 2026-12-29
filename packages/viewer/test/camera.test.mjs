@@ -56,7 +56,7 @@ async function open(options, use) {
       tab.on("console", (m) => { if (m.type() === "error" && !/404/.test(m.text())) errors.push(m.text()); });
       tab.on("pageerror", (e) => errors.push(String(e)));
       await tab.goto(url);
-      await tab.waitForFunction(() => window.view);
+      await tab.waitForFunction(() => window.show);
       return { tab, errors };
     };
     await use(window);
@@ -76,7 +76,7 @@ test("a camera plays, both windows show the one chosen, and it stops", { skip: !
   await open({ args: FAKE }, async (window) => {
     const [one, two] = [await window(), await window()];
     for (const { tab } of [one, two]) {
-      await tab.evaluate(() => view.update({ device: null, mirror: true, fit: "cover", alt: "The bench" }));
+      await tab.evaluate(() => show({ device: null, mirror: true, crop: true, alt: "The bench" }));
       await playing(tab);
     }
     const first = await one.tab.evaluate(() => view.camera);
@@ -110,7 +110,7 @@ test("a camera plays, both windows show the one chosen, and it stops", { skip: !
 test("a named camera that is missing is said, with the others to choose from", { skip: !chromium }, async () => {
   await open({ args: FAKE }, async (window) => {
     const { tab } = await window();
-    await tab.evaluate(() => view.update({ device: "microscope", mirror: false, fit: "contain", alt: "" }));
+    await tab.evaluate(() => show({ device: "microscope", mirror: false, crop: false, alt: "" }));
     await tab.waitForFunction(() => /No camera named “microscope”/.test(view.notice ?? ""));
     assert.equal(await tab.evaluate(() => view.camera), null);
     const select = tab.getByRole("combobox", { name: "Camera" });
@@ -126,7 +126,7 @@ test("a refused camera says so", { skip: !chromium }, async () => {
     // Headless Chromium has no prompt to refuse.
     await tab.evaluate(() => {
       navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("", "NotAllowedError"));
-      view.update({ device: null, mirror: false, fit: "cover", alt: "" });
+      show({ device: null, mirror: false, crop: true, alt: "" });
     });
     await tab.waitForFunction(() => /may not use the camera/.test(view.notice ?? ""));
     assert.equal(await tab.getByRole("button", { name: "Try again" }).isVisible(), true);

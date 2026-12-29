@@ -50,9 +50,10 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use ecow::EcoString;
 use folio::live::{self, Animations, Dynamics, LiveSlide, Position, RegionRenderer, Regions};
 use folio::{Name, World};
-use folio_component::{Abs, Fragment, Key, Point, PointerKind, SessionTime, Value, View};
+use folio_component::{Abs, Event, Fragment, Key, Point, PointerKind, SessionTime, Value, View};
 use folio_render::DisplayList;
 use folio_runtime::{
     ElementId, FRAME, Frames, LiveRegionSet, MirrorItem, RegionId, RenderKey, Session, TimelineRun,
@@ -72,7 +73,7 @@ const AFTER_END: Duration = Duration::from_millis(250);
 pub(crate) const PAINTED: u32 = u32::MAX;
 
 /// What a window asks of the dynamic elements.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Command {
     /// The deck moved.
     Go(Position),
@@ -88,6 +89,8 @@ pub(crate) enum Command {
     Start,
     /// The presenter's pause key.
     Pause,
+    /// What became of an element's embed, in a word of its kind.
+    Embed(ElementId, EcoString),
     /// The window that sent it closed: its number is forgotten.
     Forget,
     /// A message for the elements that asks nothing the session reads,
@@ -492,6 +495,7 @@ impl Runner {
             Command::Blur => self.session.blur(),
             Command::Start => self.session.start_key(),
             Command::Pause => self.session.pause_key(),
+            Command::Embed(id, word) => self.session.deliver(id, Event::Embed(word)),
             Command::Forget | Command::Taken => {}
         }
     }
@@ -735,6 +739,10 @@ struct ElementMessage {
     /// presenter view shows: the element is as it was before (SPEC §10.5).
     #[serde(skip_serializing_if = "Option::is_none")]
     problem: Option<String>,
+    /// What a window shows in its box, for an element that is more than
+    /// drawn (`folio::live::Dynamic::embed`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    embed: Option<serde_json::Value>,
 }
 
 /// A live region of the slide shown, as the `views` message gives it.
@@ -840,6 +848,7 @@ fn views_message(
                 problem: runtime
                     .view(d.id)
                     .and_then(|v| v.problem.as_ref().map(ToString::to_string)),
+                embed: d.embed(),
             }
         })
         .collect();

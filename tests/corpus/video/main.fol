@@ -1,0 +1,19 @@
+#doc(title: [Falling bodies])
+
+#slide[
+  = A feather and a hammer
+
+  #video("https://www.youtube.com/watch?v=aqz-KE-bpKQ", alt: "A feather and a hammer dropped on the Moon", class: "small")
+
+  Which lands first?
+]
+
+#slide[
+  = The same, from a poster
+
+  #video("https://vimeo.com/76979871", alt: "A ball in free fall", poster: "poster.svg", from: 65s, to: 90s, start: on-step(2), class: "small")
+
+  #pause
+
+  Watch the ball.
+]

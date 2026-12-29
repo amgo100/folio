@@ -60,7 +60,7 @@ pub(crate) use self::base::{Precompiled, precompiled};
 pub mod precompiled {
     pub use super::base::{
         Builder, Precompiled, attr, call, compound, el, float, fr, kw, len, len_rem, list, part,
-        qel, rgba, sel, str, val,
+        qel, ratio, rgba, sel, str, val,
     };
     pub use super::selector::{AttrOp, Combinator, Pseudo};
     pub use super::value::Declared;

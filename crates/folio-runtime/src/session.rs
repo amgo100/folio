@@ -944,7 +944,7 @@ impl Session {
                 self.capture = hit;
                 self.pressed = Some(hit);
                 if hit.is_some() {
-                    self.move_focus(hit, &mut events);
+                    self.move_focus(self.pressable(hit), &mut events);
                 }
                 hit
             }
@@ -954,7 +954,7 @@ impl Session {
                 let pressed = self.pressed.take().unwrap_or(hit);
                 clicks = pressed == hit;
                 if clicks || pressed.is_none() {
-                    self.move_focus(pressed, &mut events);
+                    self.move_focus(self.pressable(pressed), &mut events);
                 }
                 hit.filter(|_| clicks)
             }
@@ -1020,6 +1020,17 @@ impl Session {
         let mut events = VecDeque::new();
         self.move_focus(None, &mut events);
         self.cascade(events);
+    }
+
+    /// The element a press on `hit` focuses: none on one that only Tab
+    /// gives the focus.
+    fn pressable(&self, hit: Option<ElementId>) -> Option<ElementId> {
+        hit.filter(|&id| {
+            !self
+                .runtime
+                .signature(id)
+                .is_some_and(|signature| signature.focus_by_tab)
+        })
     }
 
     /// Moves the focus to an element, or to none, and queues `Focus(false)`

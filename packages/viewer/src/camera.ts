@@ -3,14 +3,16 @@
 // box while there is none. The stream goes to the `<video>` and nowhere
 // else: nothing is recorded or sent, and no sound is asked for.
 
+import type { EmbedFactory, EmbedView } from "./embeds.ts";
+
 /** What a `#camera` says of itself. */
 export interface CameraFields {
   /** Part of the name of the camera to show, or null for the one last chosen. */
   device: string | null;
   /** Whether left and right are swapped, as in a mirror. */
   mirror: boolean;
-  /** `cover` fills the box and cuts what is over; `contain` shows the whole picture. */
-  fit: "cover" | "contain";
+  /** Whether the picture fills its box and is cut to it, or is shown whole. */
+  crop: boolean;
   /** What the camera shows, for a screen reader. */
   alt: string;
 }
@@ -78,11 +80,16 @@ function stop(stream: MediaStream | null): void {
   for (const track of stream?.getTracks() ?? []) track.stop();
 }
 
-/**
- * A camera's picture in `element`, which its owner places over the box. The
- * camera runs from the first `update` until `dispose`, or while `pause`d.
- */
-export class CameraView {
+/** The embed of kind `camera`. It reports nothing. */
+export const cameraEmbed: EmbedFactory = (fields) => new CameraView({
+  device: typeof fields.device === "string" ? fields.device : null,
+  mirror: fields.mirror === true,
+  crop: fields.crop === true,
+  alt: typeof fields.alt === "string" ? fields.alt : "",
+});
+
+/** A camera's picture, on from the start until `dispose`, but while it is held. */
+export class CameraView implements EmbedView {
   readonly element: HTMLElement;
   readonly #video: HTMLVideoElement;
   readonly #notice: HTMLDivElement;
@@ -90,7 +97,7 @@ export class CameraView {
   readonly #retry: HTMLButtonElement;
   readonly #bar: HTMLDivElement;
   readonly #select: HTMLSelectElement;
-  #fields: CameraFields | null = null;
+  readonly #device: string | null;
   #stream: MediaStream | null = null;
   /** The camera shown. */
   #current: string | null = null;
@@ -101,7 +108,8 @@ export class CameraView {
   #paused = false;
   #disposed = false;
 
-  constructor() {
+  constructor(fields: CameraFields) {
+    this.#device = fields.device;
     this.element = document.createElement("div");
     this.element.className = "folio-camera";
     const root = this.element.attachShadow({ mode: "open" });
@@ -116,6 +124,9 @@ export class CameraView {
     this.#video.playsInline = true;
     this.#video.disablePictureInPicture = true;
     this.#video.setAttribute("role", "img");
+    this.#video.setAttribute("aria-label", fields.alt);
+    this.#video.classList.toggle("mirror", fields.mirror);
+    this.#video.style.objectFit = fields.crop ? "cover" : "contain";
     this.#notice = document.createElement("div");
     this.#notice.className = "notice";
     this.#text = document.createElement("p");
@@ -152,6 +163,7 @@ export class CameraView {
     }
     navigator.mediaDevices?.addEventListener("devicechange", this.#onDevices);
     window.addEventListener("storage", this.#onStorage);
+    void this.#start();
   }
 
   /** The name of the camera shown, or null while none is. */
@@ -164,17 +176,10 @@ export class CameraView {
     return this.#notice.hidden ? null : this.#text.textContent;
   }
 
-  /** Shows the camera as `fields` say; one that runs goes on where they name the same. */
-  update(fields: CameraFields): void {
-    const before = this.#fields;
-    this.#fields = fields;
-    this.#video.classList.toggle("mirror", fields.mirror);
-    this.#video.style.objectFit = fields.fit;
-    this.#video.setAttribute("aria-label", fields.alt);
-    if (!before || chosenKey(before.device) !== chosenKey(fields.device)) void this.#start();
-  }
+  /** A camera has no states. */
+  update(): void {}
 
-  /** Switches the camera off while nothing of the slide shows, and on again. */
+  /** Switches the camera off while the screen is blank, and on again. */
   pause(paused: boolean): void {
     if (paused === this.#paused) return;
     this.#paused = paused;
@@ -200,8 +205,8 @@ export class CameraView {
 
   async #start(): Promise<void> {
     this.#stop();
-    const fields = this.#fields;
-    if (this.#paused || this.#disposed || !fields) return;
+    if (this.#paused || this.#disposed) return;
+    const device = this.#device;
     const run = this.#run;
     const over = () => run !== this.#run;
     this.#say("Starting the camera…", false);
@@ -222,12 +227,12 @@ export class CameraView {
         cameras = await this.#cameras();
         if (over()) return stop(stream);
       }
-      const camera = pickCamera(cameras, fields.device, this.#chosen());
+      const camera = pickCamera(cameras, device, this.#chosen());
       if (!camera) {
         stop(stream);
         this.#list(cameras, null);
-        this.#say(cameras.length > 0 && fields.device
-          ? `No camera named “${fields.device}” is connected.` : "No camera is connected.", true);
+        this.#say(cameras.length > 0 && device?.trim()
+          ? `No camera named “${device}” is connected.` : "No camera is connected.", true);
         return;
       }
       if (stream?.getVideoTracks()[0]?.getSettings().deviceId !== camera.id) {
@@ -300,7 +305,7 @@ export class CameraView {
   /** The camera last chosen by hand for this `device`, in any window of the origin. */
   #chosen(): Camera | null {
     try {
-      const kept = JSON.parse(localStorage.getItem(chosenKey(this.#fields?.device ?? null)) ?? "null");
+      const kept = JSON.parse(localStorage.getItem(chosenKey(this.#device)) ?? "null");
       if (typeof kept?.id === "string" && typeof kept.label === "string") return kept;
     } catch {
       // A page without storage forgets the choice.
@@ -312,7 +317,7 @@ export class CameraView {
     const label = this.#select.selectedOptions[0]?.textContent ?? "";
     this.#choice = { id, label };
     try {
-      localStorage.setItem(chosenKey(this.#fields?.device ?? null), JSON.stringify(this.#choice));
+      localStorage.setItem(chosenKey(this.#device), JSON.stringify(this.#choice));
     } catch {
       // As above.
     }
@@ -321,7 +326,7 @@ export class CameraView {
 
   /** The other window of the presentation chose a camera: this one shows it too. */
   readonly #onStorage = (event: StorageEvent): void => {
-    if (!this.#fields || event.key !== chosenKey(this.#fields.device)) return;
+    if (event.key !== chosenKey(this.#device)) return;
     if (event.newValue !== null) void this.#start();
   };
 

@@ -6,7 +6,7 @@
 // the rest of the package (`index.ts`) runs in Node too.
 
 import {
-  decode, type DisplayList, EffectPlayer, type EffectReport, type FigureLoader, type GlyphRequest, type Painted, type Pictures,
+  decode, type DisplayList, EffectPlayer, type EmbedElement, EmbedLayer, type EffectReport, type FigureLoader, type GlyphRequest, type Painted, type Pictures,
 } from "@folio/viewer";
 import { defineFolioPage, type FolioPageElement, PAINTED_EVENT } from "@folio/viewer/element";
 
@@ -51,12 +51,17 @@ folio-page.empty { visibility: hidden; }
  * as `folio present` does (SPEC §11.4, #2119), once the page has what the
  * new place shows; every other move, and the place a window joins at, it
  * shows at once, with what `grow` holds enlarged there.
+ *
+ * In an audience window, a current view shows what is more than drawn, such
+ * as a video's player, over the slide (SPEC §10.5, "Embeds"); a presenter's
+ * shows its still picture.
  */
 export class FolioSlideElement extends HTMLElement {
-  static readonly observedAttributes = ["show"];
+  static readonly observedAttributes = ["show", "interactive", "laser"];
 
   readonly #page: FolioPageElement;
   readonly #effects: EffectPlayer;
+  readonly #embeds: EmbedLayer;
   readonly #blank: HTMLDivElement;
   readonly #laser: HTMLDivElement;
   #window: PresentWindow | null = null;
@@ -98,15 +103,19 @@ export class FolioSlideElement extends HTMLElement {
     this.#effects = new EffectPlayer(effects, {
       resources: () => this.#page.resources,
       scale: (list) => this.#page.scaleOf(list),
-      report: (detail) => this.dispatchEvent(new CustomEvent<EffectReport>(EFFECT_EVENT, { detail })),
+      report: (detail) => {
+        if (detail.kind === "transition" && detail.phase !== "middle") this.#embeds.hide(detail.phase === "start");
+        this.dispatchEvent(new CustomEvent<EffectReport>(EFFECT_EVENT, { detail }));
+      },
     });
+    this.#embeds = new EmbedLayer((id, event) => this.#window?.send({ type: "embed", id, event }));
     this.#blank = document.createElement("div");
     this.#blank.className = "blank";
     this.#blank.setAttribute("part", "blank");
     this.#laser = document.createElement("div");
     this.#laser.className = "laser";
     this.#laser.setAttribute("part", "laser");
-    root.append(style, this.#page, effects, this.#blank, this.#laser);
+    root.append(style, this.#page, effects, this.#embeds.element, this.#blank, this.#laser);
     this.#page.addEventListener(PAINTED_EVENT, (event) => this.#onPainted((event as CustomEvent<Painted>).detail));
     for (const kind of ["down", "move", "up", "click"] as const) {
       this.#page.addEventListener(kind === "click" ? "click" : `pointer${kind}`, (event) =>
@@ -137,6 +146,7 @@ export class FolioSlideElement extends HTMLElement {
     this.#painted = window?.paintedList ?? null;
     this.#place = null;
     this.#stopEffects();
+    this.#embeds.show(null);
     if (!window) return;
     this.#unsubscribe = window.subscribe((message) => this.#receive(message as Message));
     const state = window.state;
@@ -158,18 +168,22 @@ export class FolioSlideElement extends HTMLElement {
     return this.#screen;
   }
 
-  attributeChangedCallback(): void {
+  attributeChangedCallback(name: string): void {
+    this.#embeds.interactive(this.hasAttribute("interactive") && !this.hasAttribute("laser"));
+    if (name !== "show") return;
     this.#update();
     this.#showAtOnce();
   }
 
   connectedCallback(): void {
+    this.#showEmbeds();
     this.#showAtOnce();
   }
 
   disconnectedCallback(): void {
     this.#pressed = false;
     this.#stopEffects();
+    this.#embeds.show(null);
   }
 
   #receive(message: Message): void {
@@ -276,7 +290,20 @@ export class FolioSlideElement extends HTMLElement {
     };
   }
 
+  /** Shows the embeds of the audience's slide, while it is in a document. */
+  #showEmbeds(): void {
+    const state = this.#window?.state?.state;
+    const step = this.#step;
+    // A presenter's state says what comes next.
+    const audience = state && !("next" in state) && this.show === "current" && this.isConnected;
+    this.#embeds.show(audience && step
+      ? { slide: state.place.slide, width: step.width, height: step.height, elements: state.elements as EmbedElement[] }
+      : null);
+    this.#embeds.blank(this.#screen.blank);
+  }
+
   #update(): void {
+    this.#showEmbeds();
     const next = this.show === "next";
     const step = next ? this.#nextStep : this.#step;
     // The slide painted for its elements' views stands for the step's own

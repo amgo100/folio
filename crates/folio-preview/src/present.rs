@@ -197,7 +197,9 @@
 //! [x, y]}` for pointer input at a point of the slide, `{"type": "key",
 //! "key": k}` for a key for the focused element, as the DOM names it
 //! (`ArrowRight`, `Enter`, `a`), `{"type": "tab", "back": b}` for Tab and
-//! Shift+Tab, `{"type": "blur"}` to take the focus away, and the `start`
+//! Shift+Tab, `{"type": "blur"}` to take the focus away, `{"type":
+//! "embed", "id": i, "event": e}` for what became of what the window shows
+//! in an element's box (`playing`, `ended`), and the `start`
 //! and `pause` messages above for the presenter's start and pause keys.
 //! A window and the server ignore messages and fields they do not
 //! know; the server still acknowledges such a message's `seq`.
@@ -276,6 +278,11 @@ const STOP: usize = usize::MAX;
 
 /// The version of the presentation's protocol.
 pub const PRESENT_PROTOCOL: u32 = 4;
+
+/// The origins whose pages the audience view may show in an element's box:
+/// the players of the videos of the `media` component (SPEC §14.3). No
+/// other page of the viewer shows any.
+const EMBED_FRAMES: &str = "https://www.youtube-nocookie.com https://player.vimeo.com";
 
 /// The audience view, its script and its stylesheet.
 const PAGE: &str = include_str!("viewer/present.html");
@@ -995,14 +1002,14 @@ async fn connection(mut stream: TcpStream, shared: Arc<Shared>) {
             }
             return;
         }
-        "/" => server::html(PAGE, &shared.token),
+        "/" => server::html(PAGE, &shared.token, EMBED_FRAMES),
         "/render.js" => server::script(RENDER),
         "/present.js" => server::script(SCRIPT),
         "/runtime.js" => server::script(RUNTIME_SCRIPT),
         "/present.css" => {
             http::response("200 OK", "text/css; charset=utf-8", &[], STYLE.as_bytes())
         }
-        "/presenter" => server::html(PRESENTER_PAGE, &shared.token),
+        "/presenter" => server::html(PRESENTER_PAGE, &shared.token, ""),
         "/nav.js" => server::script(NAV),
         "/effects.js" => server::script(EFFECTS),
         "/animate.js" => server::script(ANIMATE),
@@ -1102,6 +1109,13 @@ enum FromWindow {
         #[serde(default)]
         seq: u64,
     },
+    /// What became of an element's embed, in a word of its kind.
+    Embed {
+        id: String,
+        event: String,
+        #[serde(default)]
+        seq: u64,
+    },
     /// The window is a presenter view, which is sent the notes and the
     /// clock.
     Presenter,
@@ -1141,7 +1155,8 @@ impl FromWindow {
             | FromWindow::Input { seq, .. }
             | FromWindow::Key { seq, .. }
             | FromWindow::Tab { seq, .. }
-            | FromWindow::Blur { seq } => Some(seq),
+            | FromWindow::Blur { seq }
+            | FromWindow::Embed { seq, .. } => Some(seq),
             FromWindow::Presenter | FromWindow::Animations | FromWindow::Other => None,
         }
     }
@@ -1482,7 +1497,8 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
             | FromWindow::Input { .. }
             | FromWindow::Key { .. }
             | FromWindow::Tab { .. }
-            | FromWindow::Blur { .. } => return,
+            | FromWindow::Blur { .. }
+            | FromWindow::Embed { .. } => return,
             _ => return,
         }
     };
@@ -1517,7 +1533,8 @@ fn parsed(shared: &Shared, from: u64, text: &str) -> Option<FromWindow> {
                 let _ = shared.notes.send(Note::Ack(from));
                 // One for the elements is acknowledged in their views too.
                 if let Some(runtime) = &shared.runtime
-                    && ["input", "key", "tab", "blur", "start", "pause"].contains(&r#type.as_str())
+                    && ["input", "key", "tab", "blur", "start", "pause", "embed"]
+                        .contains(&r#type.as_str())
                 {
                     runtime.send(from, seq, Command::Taken);
                 }
@@ -1538,6 +1555,9 @@ fn runtime_command(message: &FromWindow) -> Option<Command> {
         FromWindow::Key { key, .. } => Command::Key(folio_runtime::key_named(key)?),
         FromWindow::Tab { back, .. } => Command::Tab(*back),
         FromWindow::Blur { .. } => Command::Blur,
+        FromWindow::Embed { id, event, .. } => {
+            Command::Embed(folio_runtime::ElementId(id.parse().ok()?), event.into())
+        }
         FromWindow::Start { .. } => Command::Start,
         FromWindow::Pause { .. } => Command::Pause,
         _ => return None,

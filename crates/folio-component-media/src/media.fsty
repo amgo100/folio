@@ -1,0 +1,7 @@
+// The default look of an online video and of a camera's picture (SPEC
+// §13.10): as wide as its text, in the shape of most videos, a poster of another shape cut to it.
+// Without a poster each is a dark box with its description.
+video image, camera image { width: 100%; aspect-ratio: 16/9; object-fit: cover; }
+video image > placeholder, camera image > placeholder {
+  aspect-ratio: 16/9; border: none; background: #202428; color: #ffffff;
+}

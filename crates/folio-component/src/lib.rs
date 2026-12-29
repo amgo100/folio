@@ -160,7 +160,7 @@ pub use self::reference::{
 pub use self::registry::{Registered, Registry, RegistryError};
 pub use self::roman::{MAX_ROMAN, roman};
 pub use self::runtime::{
-    Control, Event, FallbackPiece, FallbackWord, Key, PointerKind, PublishedValue, Role,
+    Control, Embed, Event, FallbackPiece, FallbackWord, Key, PointerKind, PublishedValue, Role,
     RuntimeBehaviour, RuntimeDecl, RuntimeSignature, SessionTime, StateBlob, StaticFallback,
     Trigger, ValueKind, View, published_value,
 };

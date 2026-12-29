@@ -2,13 +2,15 @@
 // scheme (`security.ts`), and the project folder (`project.ts`).
 import assert from "node:assert/strict";
 import fsPromises, { link, mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import {
-  CSP, isAllowedPermission, isAllowedRequest, isAppUrl, isExternalUrl, ORIGIN, resolvePath, webPreferences,
+  CSP, isAllowedPermission, isAllowedRequest, isAppUrl, isExternalUrl, isPlayerRequest, ORIGIN, PLAYERS, policyOf,
+  resolvePath, webPreferences,
 } from "../dist/main/security.js";
 import {
   createProjectFile, diskPath, ProjectWatcher, projectPath, readProject, removeProjectFile, renameProjectFile, skipped, within, writeOutput, writeProjectFile, writeTemplate,
@@ -37,7 +39,36 @@ test("the policy allows the app's own scripts and nothing remote", () => {
   assert.deepEqual(CSP.split("; ").filter((d) => d.includes("unsafe-inline")), ["style-src 'self' 'unsafe-inline'"]);
 });
 
-test("a renderer may write text to the clipboard and has no other permission by itself", () => {
+test("only a presentation's page may show frames, the videos' players", () => {
+  assert.equal(policyOf("/index.html"), CSP);
+  assert.match(CSP, /frame-src 'none'/);
+  const policy = policyOf("/present.html");
+  assert.match(policy, new RegExp(`frame-src ${PLAYERS.join(" ")};`));
+  assert.equal(policy.replace(/frame-src [^;]*/, "frame-src 'none'"), CSP);
+  // The page says the same of itself.
+  const html = readFileSync(new URL("../src/renderer/present.html", import.meta.url), "utf8");
+  assert.ok(html.includes(`frame-src ${PLAYERS.join(" ")};`));
+});
+
+test("only a player in a presentation's page reaches the web", () => {
+  const top = (url) => ({ url, parent: null });
+  const inside = (parent, url = "about:blank") => ({ url, parent });
+  const page = top(`${ORIGIN}/present.html?role=audience`);
+  const player = inside(page, `${PLAYERS[0]}/embed/x`);
+  assert.equal(isPlayerRequest(`${PLAYERS[0]}/embed/x`, "subFrame", inside(page)), true);
+  assert.equal(isPlayerRequest("https://example.com/", "subFrame", inside(page)), false);
+  assert.equal(isPlayerRequest("https://example.com/video", "media", player), true);
+  assert.equal(isPlayerRequest("https://example.com/frame", "subFrame", inside(player)), true);
+  assert.equal(isPlayerRequest("http://example.com/video", "media", player), false);
+  assert.equal(isPlayerRequest("file:///etc/passwd", "xhr", player), false);
+  // The page itself asks for nothing, nor does a frame of another page.
+  assert.equal(isPlayerRequest(`${PLAYERS[0]}/x`, "xhr", page), false);
+  assert.equal(isPlayerRequest(`${PLAYERS[0]}/embed/x`, "subFrame", inside(top(`${ORIGIN}/index.html`))), false);
+  assert.equal(isPlayerRequest(`${PLAYERS[0]}/embed/x`, "subFrame", null), false);
+});
+
+test("a renderer may write text to the clipboard, fill the screen, and has no other permission by itself", () => {
+  assert.equal(isAllowedPermission("fullscreen"), true);
   assert.equal(isAllowedPermission("clipboard-sanitized-write"), true);
   for (const other of ["clipboard-read", "media", "geolocation", "notifications", "openExternal"]) {
     assert.equal(isAllowedPermission(other), false, other);

@@ -18,6 +18,33 @@ overlayEl.id = "runtime";
 slideEl.appendChild(overlayEl);
 const mirrorEl = q("mirror");
 
+// What is more than drawn (SPEC §10.5, "Embeds"), such as a video's player,
+// over the slide and its effects, and under the pointer.
+const embeds = new FolioViewer.EmbedLayer((id, event) => send({ type: "embed", id, event }));
+pointerEl.before(embeds.element);
+
+// The embeds of the slide shown. A step's views come after the view moves
+// to it: until then those of the step before go on.
+function drawEmbeds() {
+  const { list } = shownPage;
+  if (!runtime || runtime.slide !== at.slide || !list) embeds.show(null);
+  else if (samePlace(runtime, at)) {
+    embeds.show({ slide: at.slide, width: list.width, height: list.height, elements: runtime.elements });
+  }
+  screenEmbeds();
+}
+
+// The blank screen holds them, and the presenter's pointer passes over them.
+function screenEmbeds() {
+  embeds.blank(blank);
+  embeds.interactive(!pointing);
+}
+
+// They wait for the transition to their slide to end.
+function effectPlays({ kind, phase }) {
+  if (kind === "transition" && phase !== "middle") embeds.hide(phase === "start");
+}
+
 // The list a place shows when its elements' views change it.
 function runtimeListAt(place) {
   if (!runtime || !runtime.list || !samePlace(runtime, place)) return null;
@@ -52,6 +79,7 @@ function runtimeViews(message) {
   if ((message.ack || 0) >= focusSeq) focusAsked = null;
   drawOverlay();
   drawMirror();
+  drawEmbeds();
   // Without a painted page, the step's layout shows the elements.
   if (!message.page) show();
 }
@@ -244,8 +272,9 @@ function runtimeKey(event) {
   return false;
 }
 
-// After `show()` draws a place: the boxes and the mirror for it.
+// After `show()` draws a place: the boxes, the mirror and the embeds for it.
 function runtimeShown() {
   drawOverlay();
   drawMirror();
+  drawEmbeds();
 }

@@ -153,6 +153,7 @@ window.addEventListener("keydown", (event) => {
     setBlank(!blank);
   } else if (key === "l" || key === "L") {
     pointing = !pointing;
+    if (typeof screenEmbeds === "function") screenEmbeds();
     if (!pointing) send({ type: "pointer", at: null });
   } else if (key === "f" || key === "F") {
     if (document.fullscreenElement) document.exitFullscreen();
@@ -224,6 +225,7 @@ const view = {
     else {
       blankEl.hidden = !blank;
       showPointer();
+      if (typeof screenEmbeds === "function") screenEmbeds();
     }
   },
   // The current slide is shown once it is all here.

@@ -1,0 +1,28 @@
+[package]
+name = "folio-component-media"
+description = "The media component of Folio: online videos that play on live slides, with a picture in printed output"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# A first-party component reaches the compiler only through
+# `folio-component` (SPEC §2.2, §3). Dev-dependencies are exempt: the tests
+# build videos with `folio`.
+[dependencies]
+folio-component.workspace = true
+ecow.workspace = true
+semver.workspace = true
+
+[dev-dependencies]
+folio.workspace = true
+# Laid-out samples.
+folio-testkit.workspace = true
+folio-pdf.workspace = true
+# Live sessions of the elements.
+folio-runtime.workspace = true
+
+[lints]
+workspace = true

@@ -2527,6 +2527,283 @@ function unionBox(items) {
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
+// ---- port.ts
+// A transport over a MessagePort, so that a viewer draws what a core in a
+// worker, a utility process or another window sends, without a server.
+//
+// The core posts:
+//   { type: "list", bytes }            a display list (wire format) to show,
+//                                      or a span map alone for the list
+//                                      sent before it
+//   { type: "glyphs", id, bytes }      an answer: a glyph message, or null
+//                                      when the core has no such font
+// The viewer posts:
+//   { type: "glyphs", id, font, size, glyphs }   a request, `glyphs` as
+//                                                 `id.sub` strings
+/** The viewer's end of a port: glyph requests out, lists and answers in. */
+class PortTransport {
+    port;
+    next = 1;
+    waiting = new Map();
+    /** Called with each display list the core sends. */
+    onList = () => { };
+    constructor(port) {
+        this.port = port;
+        port.onmessage = (event) => {
+            const message = event.data;
+            if (message.type === "list")
+                this.onList(message.bytes);
+            else if (message.type === "glyphs") {
+                const resolve = this.waiting.get(message.id);
+                this.waiting.delete(message.id);
+                resolve?.(message.bytes);
+            }
+        };
+    }
+    /** Glyph requests over the port, for a `GlyphCache`. */
+    glyphs = (font, size, glyphs) => new Promise((resolve) => {
+        const id = this.next++;
+        this.waiting.set(id, resolve);
+        const message = { type: "glyphs", id, font, size, glyphs };
+        this.port.postMessage(message);
+    });
+    /** Stops listening. */
+    close() {
+        this.port.onmessage = null;
+        this.port.close();
+    }
+}
+
+// ---- video.ts
+// The player of an online video in a live presentation's audience window
+// (SPEC §13.10): the site's own player in a frame, told by messages to play
+// and to pause, which says what a person does in it. The core gives the
+// site and the video's id, never an address: the address is made here, and
+// no other site's page can be shown.
+//
+// Both sites publish their players' messages through a script of their own
+// (YouTube's IFrame API, Vimeo's player.js), which a window's policy keeps
+// out; the messages are few, so they are spoken here.
+const youtube = (func, ...args) => JSON.stringify({ event: "command", func, args });
+const SITES = {
+    youtube: {
+        origin: "https://www.youtube-nocookie.com",
+        address(id, _key, from) {
+            const query = new URLSearchParams({ enablejsapi: "1", playsinline: "1", rel: "0", start: String(from) });
+            // The page that speaks to the player; one of an app's own scheme has
+            // no origin the site takes.
+            if (/^https?:/.test(location.origin))
+                query.set("origin", location.origin);
+            return `${this.origin}/embed/${encodeURIComponent(id)}?${query}`;
+        },
+        hello: JSON.stringify({ event: "listening", id: 1, channel: "widget" }),
+        greeting: [youtube("addEventListener", "onStateChange")],
+        play: [youtube("playVideo")],
+        pause: [youtube("pauseVideo")],
+        seek: (time) => [youtube("seekTo", time, true)],
+        heard(message) {
+            const info = message.info;
+            const state = typeof info === "object" ? info?.playerState : message.event === "onStateChange" ? info : undefined;
+            const time = typeof info === "object" ? info?.currentTime : undefined;
+            return {
+                ready: true,
+                loaded: message.event === "onReady",
+                // -1 unstarted, 3 buffering and 5 cued say nothing new.
+                playing: state === 1 ? "playing" : state === 2 ? "paused" : state === 0 ? "ended" : undefined,
+                time: typeof time === "number" ? time : undefined,
+            };
+        },
+    },
+    vimeo: {
+        origin: "https://player.vimeo.com",
+        address(id, key, from) {
+            const query = new URLSearchParams({ dnt: "1" });
+            if (key)
+                query.set("h", key);
+            return `${this.origin}/video/${encodeURIComponent(id)}?${query}${from ? `#t=${from}s` : ""}`;
+        },
+        hello: { method: "ping" },
+        greeting: ["play", "pause", "ended", "timeupdate"].map((value) => ({ method: "addEventListener", value })),
+        play: [{ method: "play" }],
+        pause: [{ method: "pause" }],
+        seek: (value) => [{ method: "setCurrentTime", value }],
+        heard(message) {
+            const { event } = message;
+            const seconds = message.data?.seconds;
+            return {
+                ready: event === "ready" || message.method === "ping",
+                playing: event === "play" ? "playing" : event === "pause" ? "paused"
+                    : event === "ended" || event === "finish" ? "ended" : undefined,
+                time: event === "timeupdate" && typeof seconds === "number" ? seconds : undefined,
+            };
+        },
+    },
+};
+/** How often a player that has not answered is asked again, in milliseconds. */
+const ASK_EVERY = 250;
+/** How long a player that has not answered a play is waited for before it is shown as it is. */
+const ANSWER_WITHIN = 3000;
+/**
+ * How long after a command the player's words may still be of the time
+ * before it, in milliseconds: until then only what was asked counts.
+ */
+const SETTLE = 1500;
+/**
+ * The player of a video: `playing`, `paused` or neither, as its element's
+ * states say, and its reports are those words or `ended`. It is shown once
+ * it answers, so that a window without a network keeps the still picture,
+ * and over a poster only while the video is on.
+ */
+function videoEmbed(fields, report) {
+    const site = Object.hasOwn(SITES, String(fields.site)) ? SITES[String(fields.site)] : null;
+    if (!site || typeof fields.id !== "string")
+        return null;
+    const from = typeof fields.from === "number" ? fields.from : 0;
+    const to = typeof fields.to === "number" ? fields.to : null;
+    const frame = document.createElement("iframe");
+    frame.title = typeof fields.alt === "string" ? fields.alt : "Video";
+    frame.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
+    // YouTube plays only where it is told the page's origin; the address,
+    // which holds a session's token, stays here.
+    frame.referrerPolicy = "strict-origin-when-cross-origin";
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox");
+    frame.tabIndex = -1;
+    frame.src = site.address(fields.id, typeof fields.key === "string" ? fields.key : null, from);
+    // What the element says, and whether the screen is blank.
+    let wanted = "idle";
+    let held = false;
+    let ready = false;
+    // Shown although it has not answered.
+    let late = false;
+    // Whether it was ever told to play, or a person started it.
+    let begun = false;
+    // What the player last said, and what it was last told, until it has had
+    // the time to do it.
+    let said = null;
+    let told = null;
+    let settling;
+    const post = (messages) => {
+        for (const message of messages)
+            frame.contentWindow?.postMessage(message, site.origin);
+    };
+    const asking = setInterval(() => post([site.hello]), ASK_EVERY);
+    let waiting;
+    const show = () => {
+        const over = fields.poster === true && wanted === "idle";
+        frame.style.visibility = (ready || late) && !over ? "visible" : "hidden";
+    };
+    /** Tells the element what a person did in the player. */
+    const tell = () => {
+        if (told || held || !said || said === (wanted === "idle" ? "ended" : wanted))
+            return;
+        // A player that rests before it is played is no news.
+        if (wanted === "idle" && said !== "playing")
+            return;
+        report(said);
+    };
+    const command = (next, messages) => {
+        post(messages);
+        told = next;
+        clearTimeout(settling);
+        settling = setTimeout(() => {
+            told = null;
+            tell();
+        }, SETTLE);
+    };
+    /** Has the player do what the element and the screen say. */
+    const follow = () => {
+        if (!ready)
+            return;
+        if (wanted === "playing" && !held) {
+            begun = true;
+            if (said !== "playing" || told)
+                command("playing", site.play);
+        }
+        else if (wanted === "idle") {
+            // Back at the start, for the next time.
+            if (begun)
+                command("paused", [...site.pause, ...site.seek(from), ...site.pause]);
+            begun = false;
+        }
+        else if (begun && (said !== "paused" || told)) {
+            command("paused", site.pause);
+        }
+    };
+    const hear = (event) => {
+        if (event.source !== frame.contentWindow || event.origin !== site.origin)
+            return;
+        let message = event.data;
+        if (typeof message === "string") {
+            try {
+                message = JSON.parse(message);
+            }
+            catch {
+                return;
+            }
+        }
+        if (typeof message !== "object" || message === null)
+            return;
+        const heard = site.heard(message);
+        if (heard.ready && !ready) {
+            ready = true;
+            clearInterval(asking);
+            clearTimeout(waiting);
+            post(site.greeting);
+            show();
+            follow();
+        }
+        else if (heard.loaded) {
+            follow();
+        }
+        if (heard.playing) {
+            said = heard.playing;
+            if (said === "playing")
+                begun = true;
+            if (told === said)
+                told = null;
+            tell();
+        }
+        if (to !== null && heard.time !== undefined && heard.time >= to && wanted === "playing" && !told && !held) {
+            command("paused", site.pause);
+            report("ended");
+        }
+    };
+    window.addEventListener("message", hear);
+    show();
+    return {
+        element: frame,
+        update(states) {
+            const next = states.includes("playing") ? "playing" : states.includes("paused") ? "paused" : "idle";
+            if (next === wanted)
+                return;
+            wanted = next;
+            if (wanted === "playing" && !ready && waiting === undefined) {
+                waiting = setTimeout(() => {
+                    late = true;
+                    show();
+                }, ANSWER_WITHIN);
+            }
+            show();
+            // What the person did in the player it does already.
+            if (said !== wanted || told)
+                follow();
+        },
+        pause(on) {
+            if (on === held)
+                return;
+            held = on;
+            follow();
+        },
+        dispose() {
+            clearInterval(asking);
+            clearTimeout(waiting);
+            clearTimeout(settling);
+            window.removeEventListener("message", hear);
+            frame.remove();
+        },
+    };
+}
+
 // ---- camera.ts
 // A camera's live picture over the box a `#camera` keeps on a slide (SPEC
 // §13.10): the picture itself, the choice of camera, and what stands in the
@@ -2587,10 +2864,14 @@ function stop(stream) {
     for (const track of stream?.getTracks() ?? [])
         track.stop();
 }
-/**
- * A camera's picture in `element`, which its owner places over the box. The
- * camera runs from the first `update` until `dispose`, or while `pause`d.
- */
+/** The embed of kind `camera`. It reports nothing. */
+const cameraEmbed = (fields) => new CameraView({
+    device: typeof fields.device === "string" ? fields.device : null,
+    mirror: fields.mirror === true,
+    crop: fields.crop === true,
+    alt: typeof fields.alt === "string" ? fields.alt : "",
+});
+/** A camera's picture, on from the start until `dispose`, but while it is held. */
 class CameraView {
     element;
     #video;
@@ -2599,7 +2880,7 @@ class CameraView {
     #retry;
     #bar;
     #select;
-    #fields = null;
+    #device;
     #stream = null;
     /** The camera shown. */
     #current = null;
@@ -2609,7 +2890,8 @@ class CameraView {
     #run = 0;
     #paused = false;
     #disposed = false;
-    constructor() {
+    constructor(fields) {
+        this.#device = fields.device;
         this.element = document.createElement("div");
         this.element.className = "folio-camera";
         const root = this.element.attachShadow({ mode: "open" });
@@ -2624,6 +2906,9 @@ class CameraView {
         this.#video.playsInline = true;
         this.#video.disablePictureInPicture = true;
         this.#video.setAttribute("role", "img");
+        this.#video.setAttribute("aria-label", fields.alt);
+        this.#video.classList.toggle("mirror", fields.mirror);
+        this.#video.style.objectFit = fields.crop ? "cover" : "contain";
         this.#notice = document.createElement("div");
         this.#notice.className = "notice";
         this.#text = document.createElement("p");
@@ -2661,6 +2946,7 @@ class CameraView {
         }
         navigator.mediaDevices?.addEventListener("devicechange", this.#onDevices);
         window.addEventListener("storage", this.#onStorage);
+        void this.#start();
     }
     /** The name of the camera shown, or null while none is. */
     get camera() {
@@ -2670,17 +2956,9 @@ class CameraView {
     get notice() {
         return this.#notice.hidden ? null : this.#text.textContent;
     }
-    /** Shows the camera as `fields` say; one that runs goes on where they name the same. */
-    update(fields) {
-        const before = this.#fields;
-        this.#fields = fields;
-        this.#video.classList.toggle("mirror", fields.mirror);
-        this.#video.style.objectFit = fields.fit;
-        this.#video.setAttribute("aria-label", fields.alt);
-        if (!before || chosenKey(before.device) !== chosenKey(fields.device))
-            void this.#start();
-    }
-    /** Switches the camera off while nothing of the slide shows, and on again. */
+    /** A camera has no states. */
+    update() { }
+    /** Switches the camera off while the screen is blank, and on again. */
     pause(paused) {
         if (paused === this.#paused)
             return;
@@ -2706,9 +2984,9 @@ class CameraView {
     }
     async #start() {
         this.#stop();
-        const fields = this.#fields;
-        if (this.#paused || this.#disposed || !fields)
+        if (this.#paused || this.#disposed)
             return;
+        const device = this.#device;
         const run = this.#run;
         const over = () => run !== this.#run;
         this.#say("Starting the camera…", false);
@@ -2731,12 +3009,12 @@ class CameraView {
                 if (over())
                     return stop(stream);
             }
-            const camera = pickCamera(cameras, fields.device, this.#chosen());
+            const camera = pickCamera(cameras, device, this.#chosen());
             if (!camera) {
                 stop(stream);
                 this.#list(cameras, null);
-                this.#say(cameras.length > 0 && fields.device
-                    ? `No camera named “${fields.device}” is connected.` : "No camera is connected.", true);
+                this.#say(cameras.length > 0 && device?.trim()
+                    ? `No camera named “${device}” is connected.` : "No camera is connected.", true);
                 return;
             }
             if (stream?.getVideoTracks()[0]?.getSettings().deviceId !== camera.id) {
@@ -2809,7 +3087,7 @@ class CameraView {
     /** The camera last chosen by hand for this `device`, in any window of the origin. */
     #chosen() {
         try {
-            const kept = JSON.parse(localStorage.getItem(chosenKey(this.#fields?.device ?? null)) ?? "null");
+            const kept = JSON.parse(localStorage.getItem(chosenKey(this.#device)) ?? "null");
             if (typeof kept?.id === "string" && typeof kept.label === "string")
                 return kept;
         }
@@ -2822,7 +3100,7 @@ class CameraView {
         const label = this.#select.selectedOptions[0]?.textContent ?? "";
         this.#choice = { id, label };
         try {
-            localStorage.setItem(chosenKey(this.#fields?.device ?? null), JSON.stringify(this.#choice));
+            localStorage.setItem(chosenKey(this.#device), JSON.stringify(this.#choice));
         }
         catch {
             // As above.
@@ -2831,7 +3109,7 @@ class CameraView {
     }
     /** The other window of the presentation chose a camera: this one shows it too. */
     #onStorage = (event) => {
-        if (!this.#fields || event.key !== chosenKey(this.#fields.device))
+        if (event.key !== chosenKey(this.#device))
             return;
         if (event.newValue !== null)
             void this.#start();
@@ -2852,51 +3130,113 @@ class CameraView {
     };
 }
 
-// ---- port.ts
-// A transport over a MessagePort, so that a viewer draws what a core in a
-// worker, a utility process or another window sends, without a server.
-//
-// The core posts:
-//   { type: "list", bytes }            a display list (wire format) to show,
-//                                      or a span map alone for the list
-//                                      sent before it
-//   { type: "glyphs", id, bytes }      an answer: a glyph message, or null
-//                                      when the core has no such font
-// The viewer posts:
-//   { type: "glyphs", id, font, size, glyphs }   a request, `glyphs` as
-//                                                 `id.sub` strings
-/** The viewer's end of a port: glyph requests out, lists and answers in. */
-class PortTransport {
-    port;
-    next = 1;
-    waiting = new Map();
-    /** Called with each display list the core sends. */
-    onList = () => { };
-    constructor(port) {
-        this.port = port;
-        port.onmessage = (event) => {
-            const message = event.data;
-            if (message.type === "list")
-                this.onList(message.bytes);
-            else if (message.type === "glyphs") {
-                const resolve = this.waiting.get(message.id);
-                this.waiting.delete(message.id);
-                resolve?.(message.bytes);
+// ---- embeds.ts
+// What a live presentation's audience window shows in an element's box in
+// place of its drawing (SPEC §10.5, "Embeds"): an online video's player, or
+// a camera's picture.
+// The element, its states and its still picture are the core's; the window
+// shows the embed over the picture, brings it to the element's states, and
+// reports what becomes of it.
+/** The kinds of embeds a window can show. It shows the still picture of any other. */
+const EMBEDS = { video: videoEmbed, camera: cameraEmbed };
+/**
+ * The embeds of the slide shown, in a layer over its page. It is as wide as
+ * the element it is put in, which holds the page at its top left. Presses
+ * on an embed are the embed's own; the keys stay with the presentation.
+ */
+class EmbedLayer {
+    element;
+    #report;
+    #shown = new Map();
+    #blank = false;
+    constructor(report) {
+        this.#report = report;
+        const layer = this.element = document.createElement("div");
+        layer.className = "embeds";
+        Object.assign(layer.style, {
+            position: "absolute", left: "0", top: "0", width: "100%", overflow: "hidden",
+            pointerEvents: "none", containerType: "inline-size",
+        });
+    }
+    /** Shows a place's embeds, or none. */
+    show(place) {
+        const { width = 0, height = 0 } = place ?? {};
+        const elements = width > 0 && height > 0 ? place.elements.filter((e) => e.embed && !e.hidden) : [];
+        const keyed = new Map(elements.map((e) => [e.id, `${place.slide} ${JSON.stringify(e.embed)}`]));
+        for (const [id, { view, box, key }] of this.#shown) {
+            if (keyed.get(id) === key)
+                continue;
+            this.#shown.delete(id);
+            view.dispose();
+            box.remove();
+        }
+        if (elements.length) {
+            this.element.style.aspectRatio = `${width} / ${height}`;
+            window.addEventListener("blur", this.#keepKeys);
+        }
+        else {
+            window.removeEventListener("blur", this.#keepKeys);
+        }
+        for (const { id, rect: [x, y, w, h], states, embed } of elements) {
+            let shown = this.#shown.get(id);
+            if (!shown) {
+                const { kind, fields } = embed;
+                const make = Object.hasOwn(EMBEDS, kind) ? EMBEDS[kind] : null;
+                const view = make?.(fields, (word) => this.#report(id, word));
+                if (!view)
+                    continue;
+                const box = document.createElement("div");
+                Object.assign(box.style, { position: "absolute", overflow: "hidden" });
+                Object.assign(view.element.style, { display: "block", width: "100%", height: "100%", border: "0", pointerEvents: "auto" });
+                box.dataset.id = id;
+                box.append(view.element);
+                this.element.append(box);
+                shown = { view, box, key: keyed.get(id) };
+                this.#shown.set(id, shown);
+                view.pause(this.#blank);
             }
-        };
+            Object.assign(shown.box.style, {
+                left: `${(x / width) * 100}%`,
+                top: `${(y / height) * 100}%`,
+                width: `${(w / width) * 100}%`,
+                height: `${(h / height) * 100}%`,
+                // In the layer's own widths, as the page scales.
+                borderRadius: embed.radii.map((r) => `${(r / width) * 100}cqw`).join(" "),
+            });
+            shown.view.update(states);
+        }
     }
-    /** Glyph requests over the port, for a `GlyphCache`. */
-    glyphs = (font, size, glyphs) => new Promise((resolve) => {
-        const id = this.next++;
-        this.waiting.set(id, resolve);
-        const message = { type: "glyphs", id, font, size, glyphs };
-        this.port.postMessage(message);
-    });
-    /** Stops listening. */
-    close() {
-        this.port.onmessage = null;
-        this.port.close();
+    /** Holds the embeds while the screen is blank. */
+    blank(on) {
+        if (on === this.#blank)
+            return;
+        this.#blank = on;
+        for (const { view } of this.#shown.values())
+            view.pause(on);
     }
+    /** Hides them, as while a slide's transition plays; they stay as they are. */
+    hide(on) {
+        this.element.style.opacity = on ? "0" : "";
+    }
+    /** Whether presses reach the embeds, or go to the slide under them. */
+    interactive(on) {
+        this.element.inert = !on;
+    }
+    /**
+     * A press in a frame gives it the keyboard, and with it the keys that
+     * move the deck: they are taken back at once.
+     */
+    #keepKeys = () => {
+        // The frame has the focus only after the event.
+        setTimeout(() => {
+            const root = this.element.getRootNode();
+            const focused = root.activeElement;
+            if (!(focused instanceof HTMLIFrameElement) || !this.element.contains(focused))
+                return;
+            focused.blur();
+            window.focus();
+        });
+    };
 }
 
 // ---- element.ts
@@ -3074,5 +3414,5 @@ function defineFolioPage(name = "folio-page") {
         customElements.define(name, FolioPageElement);
 }
 
-globalThis.FolioViewer = Object.freeze({ ACCENT, COMMENT, COMMENT_CHOSEN, CameraView, DecodeError, EffectPlayer, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, MISSPELLING, OVERRIDE, OverlayView, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SELECTION, SEVERITY, SHOW_AFTER, areasOf, cameraProblem, clipRounded, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawItems, drawList, drawOriented, drawOverlay, drawPath, drawState, drawThumbnail, hitTest, pathBounds, pickCamera, picturesNamed, sourceAt, spanMap, withSpans, withoutExif });
+globalThis.FolioViewer = Object.freeze({ ACCENT, COMMENT, COMMENT_CHOSEN, CameraView, DecodeError, EMBEDS, EffectPlayer, EmbedLayer, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, MISSPELLING, OVERRIDE, OverlayView, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SELECTION, SEVERITY, SHOW_AFTER, areasOf, cameraEmbed, cameraProblem, clipRounded, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawItems, drawList, drawOriented, drawOverlay, drawPath, drawState, drawThumbnail, hitTest, pathBounds, pickCamera, picturesNamed, sourceAt, spanMap, videoEmbed, withSpans, withoutExif });
 })();
