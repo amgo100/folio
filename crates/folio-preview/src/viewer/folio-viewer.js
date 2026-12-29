@@ -2681,6 +2681,8 @@ function videoEmbed(fields, report) {
     // the time to do it.
     let said = null;
     let told = null;
+    // What it said instead since it was told.
+    let meanwhile = null;
     let settling;
     const post = (messages) => {
         for (const message of messages)
@@ -2705,8 +2707,15 @@ function videoEmbed(fields, report) {
         post(messages);
         told = next;
         said = null;
+        meanwhile = null;
         clearTimeout(settling);
-        settling = setTimeout(() => (told = null), SETTLE);
+        settling = setTimeout(() => {
+            // It did something else, as a player that may not start by itself.
+            if (told && meanwhile)
+                said = meanwhile;
+            told = null;
+            tell();
+        }, SETTLE);
     };
     /** Has the player do what the element and the screen say. */
     const follow = () => {
@@ -2755,7 +2764,10 @@ function videoEmbed(fields, report) {
         }
         // Until it does what it was told, or had the time to, what it says is of
         // before.
-        if (heard.playing && (!told || heard.playing === told)) {
+        if (heard.playing && told && heard.playing !== told) {
+            meanwhile = heard.playing;
+        }
+        else if (heard.playing) {
             said = heard.playing;
             if (said === "playing")
                 begun = true;

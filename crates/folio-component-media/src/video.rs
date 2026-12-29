@@ -14,7 +14,7 @@ use crate::{VIDEO, name, string};
 
 /// The behaviour of a video.
 ///
-/// Its state is one byte: [`IDLE`], [`PLAYING`] or [`PAUSED`]. It holds no
+/// Its state is one byte: `IDLE`, `PLAYING` or `PAUSED`. It holds no
 /// place in the video, which the window's player keeps.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct Video;

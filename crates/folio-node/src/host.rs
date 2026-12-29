@@ -29,7 +29,7 @@ use folio::{
     Abs, BuildKey, Diagnostic, Failed, FileKind, FileRead, FontFile, FontOrigin, Name, Point,
     ProjectPath, Target, World, WorldBuilder,
 };
-use folio_component::{Image, SessionTime, Value, View};
+use folio_component::{Image, SessionTime, View};
 use folio_render::{Command, DisplayList};
 use folio_runtime::Session;
 use serde::Serialize;

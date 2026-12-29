@@ -138,6 +138,8 @@ export function videoEmbed(fields: EmbedFields, report: (word: string) => void):
   // the time to do it.
   let said: Playing | null = null;
   let told: Playing | null = null;
+  // What it said instead since it was told.
+  let meanwhile: Playing | null = null;
   let settling: ReturnType<typeof setTimeout> | undefined;
 
   const post = (messages: unknown[]) => {
@@ -163,8 +165,14 @@ export function videoEmbed(fields: EmbedFields, report: (word: string) => void):
     post(messages);
     told = next;
     said = null;
+    meanwhile = null;
     clearTimeout(settling);
-    settling = setTimeout(() => (told = null), SETTLE);
+    settling = setTimeout(() => {
+      // It did something else, as a player that may not start by itself.
+      if (told && meanwhile) said = meanwhile;
+      told = null;
+      tell();
+    }, SETTLE);
   };
 
   /** Has the player do what the element and the screen say. */
@@ -206,7 +214,9 @@ export function videoEmbed(fields: EmbedFields, report: (word: string) => void):
     }
     // Until it does what it was told, or had the time to, what it says is of
     // before.
-    if (heard.playing && (!told || heard.playing === told)) {
+    if (heard.playing && told && heard.playing !== told) {
+      meanwhile = heard.playing;
+    } else if (heard.playing) {
       said = heard.playing;
       if (said === "playing") begun = true;
       told = null;
