@@ -95,7 +95,9 @@ pub struct Site {
     /// made: each as written in the document, with what its generator was
     /// given, which a view draws again.
     pub(super) drawings: EcoVec<(Element, crate::style::GeneratedDrawing)>,
-    /// The corners of the picture it shows.
+    /// The pictures it holds, whose boxes are the element's as well.
+    pictures: EcoVec<Location>,
+    /// The corners of the first of them.
     corners: [crate::layout::Radius; 4],
     /// The track a live presentation draws for it, where it is a slider.
     pub(super) track: Option<Track>,
@@ -112,22 +114,17 @@ impl Site {
     }
 }
 
-/// The corners of the first picture that a node holds.
-fn picture_corners(
-    node: &StyledNode,
-    props: &crate::style::Properties,
-) -> Option<[crate::layout::Radius; 4]> {
+/// The pictures that a node holds, with the style each is drawn in.
+fn pictures_in<'a>(node: &'a StyledNode, out: &mut Vec<&'a StyledNode>) {
     if let crate::style::NodeName::Element(name) = &node.name
         && name.namespace.is_none()
         && name.name.as_str() == "image"
     {
-        let radius = node
-            .style
-            .value(props, crate::style::builtin_id!("border-radius"));
-        return Some(crate::layout::radii(radius));
+        out.push(node);
     }
-    let mut children = node.children.iter();
-    children.find_map(|child| picture_corners(child, props))
+    for child in &node.children {
+        pictures_in(child, out);
+    }
 }
 
 /// The dynamic elements that a build's variant shows on its slides, in
@@ -186,16 +183,23 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
         let fields = crate::eval::instance_view(element);
         let mut held = EcoVec::new();
         let mut corners = Default::default();
+        let mut pictures = EcoVec::new();
         let found = styled.and_then(|s| Some((s, find_styled(&s.root, element.location)?)));
         if let Some((styled, node)) = found {
             holds(node, &mut held);
-            let props = &styled.properties;
-            corners = picture_corners(node, props).unwrap_or_default();
+            let mut found = Vec::new();
+            pictures_in(node, &mut found);
+            if let Some(first) = found.first() {
+                let id = crate::style::builtin_id!("border-radius");
+                corners = crate::layout::radii(first.style.value(&styled.properties, id));
+            }
+            pictures.extend(found.iter().map(|picture| picture.location));
         } else {
             held.push(element.location);
         }
         out.push(Site {
             slide,
+            pictures,
             corners,
             drawings: drawn
                 .iter()
@@ -431,14 +435,19 @@ fn area_in(
                     } else {
                         grow(&mut area.shown, rect);
                     }
-                } else if site.parts.contains(&inner.location()) {
+                } else if site.parts.contains(&inner.location())
+                    // What stands for a picture whose file is missing.
+                    || site.pictures.contains(&inner.location())
+                {
                     grow(&mut area.shown, rect);
                 }
                 area_in(inner, site, held, around, at, area);
             }
-            // Its own object, or a picture it shows.
-            FragmentItem::Object(object) if held.contains(&object.location) => {
+            FragmentItem::Object(object) if object.location == location => {
                 grow(&mut area.shown, Rect::new(at, object.size));
+            }
+            FragmentItem::Image(image) if site.pictures.contains(&image.location) => {
+                grow(&mut area.shown, Rect::new(at, image.size));
             }
             FragmentItem::Text(run) => {
                 if let Some(glyphs) = own_glyphs(run, held, around) {

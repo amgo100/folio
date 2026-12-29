@@ -866,8 +866,9 @@ video image {
 
 A PDF, a PowerPoint deck and a Word document show the poster, or a dark box
 with the `alt` text. In a PDF, a click on it opens the video's page. The
-presenter view shows the same picture, and a click on it plays the video for
-the audience.
+presenter view shows the same picture. In Folio Studio, a click on it plays
+the video for the audience; in `folio present`, give the video
+`start: manual`, and the presenter view's Start button plays it.
 
 - The computer you present on needs the internet. Without it the picture
   stays.

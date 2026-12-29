@@ -45,6 +45,10 @@ async function main() {
     assert.equal(asked[0].referer, `${new URL(url).origin}/`);
     const box = await page.locator('#runtime .dynamic').boundingBox();
     const shown = await frame.boundingBox();
+    // As large as the picture: half of a body 864 pt wide of 960, 16:9.
+    const slideWidth = 1280;
+    assert.ok(Math.abs(box.width - slideWidth * 0.45) < 2, `${box.width} wide`);
+    assert.ok(Math.abs(box.width / box.height - 16 / 9) < 0.02, `${box.width} by ${box.height}`);
     for (const side of ['x', 'y', 'width', 'height']) assert.ok(Math.abs(box[side] - shown[side]) < 1, side);
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 
@@ -94,6 +98,7 @@ async function main() {
     assert.equal((await vimeo.state()).time, 65);
     // A press on the poster plays it, and does not move the deck.
     const poster = await page.locator('#runtime .dynamic').boundingBox();
+    assert.ok(Math.abs(poster.width - box.width) < 2, `a poster ${poster.width} wide`);
     await page.mouse.click(poster.x + poster.width / 2, poster.y + poster.height / 2);
     await vimeo.until(true);
     assert.equal(await place(), '1.2');

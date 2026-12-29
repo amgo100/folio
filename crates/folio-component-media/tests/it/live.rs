@@ -93,6 +93,30 @@ fn the_presenters_keys_start_and_pause_it() {
 }
 
 #[test]
+fn a_click_lets_a_video_go_on_that_the_pause_key_holds() {
+    let mut s = session_with(|placement| placement.start(Start::Click));
+    click(&mut s);
+    is(&s, &["playing"]);
+    s.pause_key();
+    is(&s, &["paused"]);
+    click(&mut s);
+    is(&s, &["playing"]);
+    s.pause_key();
+    is(&s, &["paused"]);
+    s.pause_key();
+    is(&s, &["playing"]);
+}
+
+#[test]
+fn a_report_that_comes_after_its_slide_is_left_starts_nothing() {
+    let mut s = session();
+    s.go_to(1, 1);
+    says(&mut s, "playing");
+    s.go_to(0, 1);
+    is(&s, &[]);
+}
+
+#[test]
 fn it_follows_what_a_window_reports() {
     let mut s = session();
     // A player that loads says that it rests, which is no news.

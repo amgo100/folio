@@ -2673,7 +2673,7 @@ function videoEmbed(fields, report) {
     let wanted = "idle";
     let held = false;
     let ready = false;
-    // Shown although it has not answered.
+    // Shown although it has not answered, on a network that may refuse it.
     let late = false;
     // Whether it was ever told to play, or a person started it.
     let begun = false;
@@ -2704,11 +2704,9 @@ function videoEmbed(fields, report) {
     const command = (next, messages) => {
         post(messages);
         told = next;
+        said = null;
         clearTimeout(settling);
-        settling = setTimeout(() => {
-            told = null;
-            tell();
-        }, SETTLE);
+        settling = setTimeout(() => (told = null), SETTLE);
     };
     /** Has the player do what the element and the screen say. */
     const follow = () => {
@@ -2755,12 +2753,13 @@ function videoEmbed(fields, report) {
         else if (heard.loaded) {
             follow();
         }
-        if (heard.playing) {
+        // Until it does what it was told, or had the time to, what it says is of
+        // before.
+        if (heard.playing && (!told || heard.playing === told)) {
             said = heard.playing;
             if (said === "playing")
                 begun = true;
-            if (told === said)
-                told = null;
+            told = null;
             tell();
         }
         if (to !== null && heard.time !== undefined && heard.time >= to && wanted === "playing" && !told && !held) {
@@ -2779,7 +2778,8 @@ function videoEmbed(fields, report) {
             wanted = next;
             if (wanted === "playing" && !ready && waiting === undefined) {
                 waiting = setTimeout(() => {
-                    late = true;
+                    // Without a network the still picture says more than the frame.
+                    late = navigator.onLine;
                     show();
                 }, ANSWER_WITHIN);
             }

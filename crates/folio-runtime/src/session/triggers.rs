@@ -709,14 +709,19 @@ impl Session {
     /// presenter has paused, what starts starts held, as everything on it
     /// is: a timeline at its start, and a dynamic element that accepts
     /// `Control` gets `Control(Pause)` after the trigger, so that the
-    /// pause key sets everything moving at once.
+    /// pause key sets everything moving at once. A click on an element that
+    /// the pause holds lets that one go on (D-2249-1).
     fn push_trigger(
         &self,
         id: ElementId,
         trigger: Trigger,
         queue: &mut VecDeque<(ElementId, Event)>,
     ) {
+        let released = trigger == Trigger::Click && self.triggers.held.contains(&id);
         queue.push_back((id, Event::Triggered(trigger)));
+        if released {
+            return;
+        }
         let Some(placement) = self.placements.get(&id) else {
             return;
         };
@@ -759,6 +764,9 @@ impl Session {
         match event {
             Event::Triggered(_) => {
                 self.triggers.triggered.insert(id);
+                if element {
+                    self.triggers.held.remove(&id);
+                }
             }
             Event::Control(Control::Pause)
                 if !element || self.runtime.signature(id).is_some_and(|sig| sig.control) =>
