@@ -84,8 +84,13 @@ export async function fakePlayers(page, context = page) {
         });
         return { playing, time, told };
       },
-      /** Waits until it plays, or rests. */
-      until: (playing) => frame().waitForFunction((p) => window.player?.playing === p, playing, { timeout: 15000 }),
+      /** Waits until it plays, or rests; first until its frame has its page. */
+      async until(playing) {
+        for (const deadline = Date.now() + 15_000; !frame(); await new Promise((r) => setTimeout(r, 50))) {
+          if (Date.now() > deadline) throw new Error(`no player of ${id}`);
+        }
+        await frame().waitForFunction((p) => window.player?.playing === p, playing, { timeout: 15000 });
+      },
       /** Whether it can be seen. */
       async shown() {
         return (await frame().frameElement()).evaluate((el) => getComputedStyle(el).visibility === "visible");
