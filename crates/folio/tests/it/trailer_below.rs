@@ -251,6 +251,27 @@ fn a_total_keeps_with_its_rule() {
     }
 }
 
+/// Nor where the question holds nothing above them.
+#[test]
+fn a_total_alone_keeps_with_its_rule() {
+    let sheet = "exam.question { template: none; marker: none; trailer: \"Total\" rule(1pt); \
+        trailer-position: below; }";
+    for before in 4..12 {
+        let main = format!("{}#exam.question[]\n", "Line.\n\n".repeat(before));
+        let w = world(&main, sheet);
+        let pages: Pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+        let texts = texts(&w);
+        for (page, text) in pages.pages.iter().zip(&texts) {
+            let mut rule = false;
+            see(&page.fragment, Point::zero(), &mut |_, item| {
+                rule |= matches!(item, FragmentItem::Shape { .. });
+            });
+            let total = text.iter().any(|t| t == "Total");
+            assert_eq!(rule, total, "{before}: {texts:?}");
+        }
+    }
+}
+
 /// The paragraphs of a Word file: the text of each, its spaces above and
 /// below in twentieths of a point, whether it keeps with the next, and
 /// whether a rule is below it, its style's formatting included.
@@ -354,6 +375,69 @@ fn a_rule_of_a_trailer_is_a_line_in_word() {
     }
 }
 
+/// The rule takes what its place gives any paragraph: the page break before
+/// its element, and the element's keep with the text after it.
+#[test]
+fn a_rule_of_a_trailer_takes_breaks_and_keeps_in_word() {
+    let below = "trailer: rule(1pt); trailer-position: below;";
+    for mode in MODES {
+        let mut w = world("= Forces\n\nText.\n", &format!("heading {{ {below} }}"));
+        w.set_office_mode(mode);
+        let all = word(&w);
+        assert!(all[1].4 && all[0].3 && all[1].3, "{mode:?}: {all:?}");
+
+        let sheet = format!(
+            "exam.question {{ template: none; marker: none; break-before: page; {below} }}"
+        );
+        let mut w = world("Before.\n\n#exam.question[]\n\nAfter.\n", &sheet);
+        w.set_office_mode(mode);
+        let compiled = folio::compile(&w, Target::Docx, None).unwrap();
+        let parts = parts(&compiled.output.unwrap());
+        let document = &parts.iter().find(|p| p.0 == "word/document.xml").unwrap().1;
+        let paragraphs: Vec<_> = document.split("<w:p>").skip(1).collect();
+        assert_eq!(paragraphs.len(), 3, "{document}");
+        assert!(!paragraphs[2].contains("pageBreakBefore"), "{document}");
+        assert!(
+            paragraphs[1].contains("pageBreakBefore") || mode == folio::OfficeMode::MatchPdf,
+            "{document}"
+        );
+    }
+}
+
+/// A rule that draws nothing takes no spaces from the text above it.
+#[test]
+fn a_rule_without_a_stroke_leaves_the_spaces_in_word() {
+    let sheet = "exam.question { template: none; space-after: 40pt; trailer: \"Total\" rule(1pt); \
+        trailer-position: below; }\nexam.question > trailer rule { border-top: none !important; }";
+    let sheet = sheet
+        .replace("rule(1pt)", "rule()")
+        .replace(" !important", "");
+    for mode in MODES {
+        let mut w = world(&format!("{MARKED}\nAfter.\n"), &sheet);
+        w.set_office_mode(mode);
+        let all = word(&w);
+        let total = all.iter().position(|p| p.0 == "Total").unwrap();
+        assert_eq!(all[total].2, 800, "{mode:?}: {all:?}");
+        assert_eq!(all[total + 1].0, "After.", "{mode:?}: {all:?}");
+    }
+}
+
+/// A trailer that ends with a table does not hold it to what follows.
+#[test]
+fn a_table_that_ends_a_trailer_is_not_kept_with_the_next_in_word() {
+    let sheet = "figure { trailer: grid(\"Total\", \"3\", columns: 1fr 1fr); \
+        trailer-position: below; }";
+    for mode in MODES {
+        let mut w = world("#figure[Body][Caption]\n\nAfter.\n", sheet);
+        w.set_office_mode(mode);
+        let all = word(&w);
+        for cell in ["Total", "3"] {
+            let at = all.iter().position(|p| p.0 == cell).unwrap();
+            assert!(!all[at].3, "{mode:?}: {all:?}");
+        }
+    }
+}
+
 /// So is one in the cell of a row or grid of the trailer.
 #[test]
 fn a_rule_in_a_grid_of_a_trailer_is_a_line_in_word() {
@@ -363,10 +447,8 @@ fn a_rule_in_a_grid_of_a_trailer_is_a_line_in_word() {
         let mut w = world(MARKED, sheet);
         w.set_office_mode(mode);
         let all = word(&w);
-        assert!(
-            all.iter().any(|p| p.0.is_empty() && p.4),
-            "{mode:?}: {all:?}"
-        );
+        let rule = all.iter().find(|p| p.0.is_empty() && p.4);
+        assert!(rule.is_some(), "{mode:?}: {all:?}");
     }
 }
 

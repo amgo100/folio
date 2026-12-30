@@ -27,6 +27,8 @@ use folio_ooxml::docx::{Block, Inline, ParagraphBorders, ParagraphFormat, Rule, 
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::theme::Rgb;
 
+pub(super) use self::text::at_edge;
+
 use super::body::{Draft, Item, block_box, frame_in, framing_box, stroke_border};
 use super::drawing::{self, FloatKind};
 use super::styles::plain::{Use, Uses};
@@ -986,18 +988,25 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
     // ends, up to its element, as their margins collapse in layout.
     if templates::in_trailer(cx) {
         let element = (cx.enclosing.iter()).rposition(|b| b.part.is_none());
-        for around in cx.enclosing.iter().skip(element.unwrap_or(0)) {
+        let mut from = element.unwrap_or(0);
+        // In a cell, those of the blocks in it.
+        if let Some(plain) = cx.plain.as_ref().filter(|plain| plain.cell.is_some()) {
+            from = from.max(plain.base);
+        }
+        for around in cx.enclosing.iter().skip(from) {
             let boxed = BlockBox::for_office(&around.style, cx.props, around.span);
-            if text::at_edge(around, false, block) {
+            if at_edge(cx.props, around, false, block) {
                 above = above.max(boxed.space_before);
             }
-            if text::at_edge(around, true, block) {
+            if at_edge(cx.props, around, true, block) {
                 below = below.max(boxed.space_after);
             }
         }
     }
     let (start, end) = cx.place.around().text();
+    let page = std::mem::take(&mut state(cx).page_break);
     let format = ParagraphFormat {
+        page_break_before: page.then_some(true),
         space_before: Some(twips(above.max(Abs::zero()))),
         space_after: Some(twips(below.max(Abs::zero()))),
         border_bottom: Some(Rule::new(stroke_border(stroke))),

@@ -676,7 +676,7 @@ impl<'a> Cx<'a> {
                         };
                         super::tables::keep_trailer(self, from, first);
                         // Its own paragraphs stay together (D-2246-1).
-                        let last = self.drafts.len() - 1;
+                        let last = super::tables::ending(self, first);
                         for draft in &mut self.drafts[first..last] {
                             draft.format.keep_next = Some(true);
                         }

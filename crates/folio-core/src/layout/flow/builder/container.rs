@@ -530,8 +530,8 @@ impl Builder<'_> {
                     if closes {
                         builder.close_grid(start, b.span);
                     }
-                    if is_trailer(b, block.location, &block.children[..n]) && start > 0 {
-                        builder.keep_trailer(start, b.span);
+                    if is_trailer(b, block.location, &block.children[..n]) {
+                        builder.keep_trailer(start, start > 0, b.span);
                     }
                 }
             }

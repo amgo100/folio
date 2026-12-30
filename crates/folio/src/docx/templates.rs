@@ -856,6 +856,12 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
     if in_trailer(cx) {
         format.space_before = None;
         format.space_after = None;
+        // The keeps of the blocks it ends are not in that style.
+        let keeps = |b: &&TextBlock| {
+            super::plain::at_edge(props, b, true, block)
+                && super::styles::paragraph_format(props, &b.style).keep_next == Some(true)
+        };
+        format.keep_next = cx.enclosing.iter().any(|b| keeps(b)).then_some(true);
         let flow = cx.body_flow(None);
         let sides = cx.place.sides(framed);
         style = cx.styles.exact_paragraph(&cx.defaults, flow, sides);
