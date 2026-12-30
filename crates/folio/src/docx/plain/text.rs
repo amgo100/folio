@@ -4,7 +4,7 @@
 use folio_component::{Location, QualifiedName, Value};
 use folio_core::layout::hanging;
 use folio_core::resolve::Target;
-use folio_core::style::ComputedStyle;
+use folio_core::style::{ComputedStyle, TRAILER_PART};
 use folio_core::text::{CollectedParagraph, TextBlock, TextFlow, TextMath};
 use folio_ooxml::docx::numbering::NumRef;
 use folio_ooxml::docx::{Align, BuiltinStyle, Inline, LineHeight, ParagraphFormat, Run, RunFormat};
@@ -64,11 +64,36 @@ pub(super) fn is_part(block: &TextBlock, name: &str) -> bool {
     block.part.as_ref().is_some_and(|p| p.as_str() == name)
 }
 
-/// The first or last paragraph a block holds.
+/// The first or last paragraph a block holds: none where the rule of a
+/// trailer comes before it, which has the spaces there ([`at_edge`]).
 fn edge(block: &TextBlock, last: bool) -> Option<usize> {
-    let of = |flow: &TextFlow| match flow {
-        TextFlow::Paragraph(index) => Some(*index),
-        TextFlow::Block(block) => edge(block, last),
+    match end(block, last, is_part(block, TRAILER_PART))? {
+        Edge::Paragraph(index) => Some(index),
+        Edge::Rule(_) => None,
+    }
+}
+
+/// Whether `rule`, the rule of a trailer in `block`, is what the block
+/// starts or ends with.
+pub(super) fn at_edge(block: &TextBlock, last: bool, rule: &TextBlock) -> bool {
+    matches!(
+        end(block, last, is_part(block, TRAILER_PART)),
+        Some(Edge::Rule(at)) if std::ptr::eq(at, rule)
+    )
+}
+
+/// What a block starts or ends with.
+enum Edge<'a> {
+    Paragraph(usize),
+    /// The rule of a trailer.
+    Rule(&'a TextBlock),
+}
+
+fn end(block: &TextBlock, last: bool, trailer: bool) -> Option<Edge<'_>> {
+    let of = |flow| match flow {
+        &TextFlow::Paragraph(index) => Some(Edge::Paragraph(index)),
+        TextFlow::Block(block) if trailer && is_part(block, "rule") => Some(Edge::Rule(block)),
+        TextFlow::Block(block) => end(block, last, trailer || is_part(block, TRAILER_PART)),
     };
     match last {
         true => block.children.iter().rev().find_map(of),
@@ -303,6 +328,18 @@ fn used(
     let space = |a: Option<u32>, b: Option<u32>| a.max(b);
     format.space_before = own.space_before;
     format.space_after = own.space_after;
+    // Text beside a rule in a trailer is in the trailer's own style, whose
+    // spaces are the rule's there.
+    if let Some(trailer) = cx.enclosing.last().filter(|b| is_part(b, TRAILER_PART))
+        && index.is_some()
+    {
+        if edge(trailer, false) != index {
+            format.space_before = Some(0);
+        }
+        if edge(trailer, true) != index {
+            format.space_after = Some(0);
+        }
+    }
     let around = named
         .block
         .map(|b| (b, styles::paragraph_format(props, &b.style)));

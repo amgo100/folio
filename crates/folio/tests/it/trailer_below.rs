@@ -249,47 +249,124 @@ fn a_total_keeps_with_its_rule() {
         assert!(page.len() > 1, "{before}: {pages:?}");
         assert_eq!(page.last().unwrap(), TOTAL);
     }
-    let compiled = folio::compile(&world(MARKED, &sheet), Target::Docx, None).unwrap();
-    let parts = parts(&compiled.output.unwrap());
-    let document = &parts.iter().find(|p| p.0 == "word/document.xml").unwrap().1;
-    let total = document.find("(Total for Question ").unwrap();
-    let paragraph = &document[document[..total].rfind("<w:p>").unwrap()..total];
-    assert!(paragraph.contains("<w:keepNext/>"), "{document}");
 }
 
-/// The rule of a trailer is an empty paragraph with a border in Word, in
-/// both modes, below the trailer's space and kept with the line above it.
-#[test]
-fn a_trailer_of_only_a_rule_is_a_line_in_word() {
-    let main = "#exam.question[\nA ball falls.\n\n#exam.part[Find its speed.]\n]\n\nAfter.\n";
-    let sheet = "exam.question { template: none; numbering: \"1\"; trailer: rule(1pt); \
-        trailer-position: below; }\n\
-        exam.part { template: none; trailer: none; }\n\
-        exam.question > trailer { space-before: 20pt; }\n";
-    for mode in [folio::OfficeMode::MatchPdf, folio::OfficeMode::Editable] {
-        let mut w = world(main, sheet);
-        w.set_office_mode(mode);
-        let compiled = folio::compile(&w, Target::Docx, None).unwrap();
-        let parts = parts(&compiled.output.unwrap());
-        let part = |name: &str| &parts.iter().find(|p| p.0 == name).unwrap().1;
-        let document = part("word/document.xml");
-        let from = document.find("Find its speed.").unwrap();
-        let to = document.find("After.").unwrap();
-        let between = &document[from..to];
-        let line = match between.contains("w:val=\"Line\"") {
-            true => {
-                let styles = part("word/styles.xml");
-                let at = styles.find("w:styleId=\"Line\"").unwrap();
-                &styles[at..at + styles[at..].find("</w:style>").unwrap()]
-            }
-            false => between,
-        };
-        assert!(line.contains("<w:bottom w:val=\"single\""), "{document}");
-        assert!(line.contains("w:before=\"400\""), "{line}");
-        if mode == folio::OfficeMode::MatchPdf {
-            let part = &document[document[..from].rfind("<w:p>").unwrap()..from];
-            assert!(part.contains("<w:keepNext/>"), "{part}");
+/// The paragraphs of a Word file: the text of each, its spaces above and
+/// below in twentieths of a point, whether it keeps with the next, and
+/// whether a rule is below it, its style's formatting included.
+fn word(w: &World) -> Vec<(String, u32, u32, bool, bool)> {
+    let compiled = folio::compile(w, Target::Docx, None).unwrap();
+    let parts = parts(&compiled.output.unwrap());
+    let part = |name: &str| &parts.iter().find(|p| p.0 == name).unwrap().1;
+    let styles = part("word/styles.xml");
+    let named = |name: &str| {
+        let at = styles.find(&format!("w:styleId=\"{name}\"")).unwrap();
+        &styles[at..at + styles[at..].find("</w:style>").unwrap()]
+    };
+    let attribute = |xml: &str, name: &str| {
+        let at = xml.find(name)? + name.len();
+        Some(xml[at..at + xml[at..].find('"')?].to_owned())
+    };
+    let document = part("word/document.xml");
+    let of = |xml: &str| {
+        // Its own formatting, then its style's and those that is based on.
+        let xml = &xml[..xml.find("</w:p>").unwrap()];
+        let mut from = vec![xml];
+        let own = attribute(xml, "<w:pStyle w:val=\"");
+        let mut style = Some(own.unwrap_or("Normal".into()));
+        while let Some(name) = style {
+            let found = named(&name);
+            from.push(found);
+            style = attribute(found, "<w:basedOn w:val=\"");
         }
+        let space = |name| {
+            let found = from.iter().find_map(|xml| attribute(xml, name));
+            found.map_or(0, |v| v.parse().unwrap())
+        };
+        let keep = (from.iter()).find_map(|xml| match xml {
+            xml if xml.contains("<w:keepNext/>") => Some(true),
+            xml if xml.contains("<w:keepNext w:val=") => Some(false),
+            _ => None,
+        });
+        let rule = (from.iter()).find_map(|xml| {
+            let at = xml.find("<w:bottom w:val=\"")?;
+            Some(!xml[at..].starts_with("<w:bottom w:val=\"nil"))
+        });
+        let text = xml.split("<w:t xml:space=\"preserve\">").skip(1);
+        let text = text.map(|t| &t[..t.find('<').unwrap()]).collect::<String>();
+        (
+            text.replace('\u{a0}', " "),
+            space("w:before=\""),
+            space("w:after=\""),
+            keep == Some(true),
+            rule == Some(true),
+        )
+    };
+    document.split("<w:p>").skip(1).map(of).collect()
+}
+
+const MODES: [folio::OfficeMode; 2] = [folio::OfficeMode::MatchPdf, folio::OfficeMode::Editable];
+
+/// The rule of a trailer is an empty paragraph with a border in Word, in
+/// both modes. It has the spaces of the blocks it starts or ends, which the
+/// paragraph beside it then has not, and stands with what is above it.
+#[test]
+fn a_rule_of_a_trailer_is_a_line_in_word() {
+    for (trailer, rows) in [
+        ("rule(1pt)", vec![("", 400, 800, true)]),
+        ("stack(rule(1pt))", vec![("", 400, 800, true)]),
+        (
+            "\"(Total)\" rule(1pt)",
+            vec![("(Total)", 400, 0, false), ("", 100, 800, true)],
+        ),
+        (
+            "rule(1pt) \"(Total)\"",
+            vec![("", 400, 100, true), ("(Total)", 0, 800, false)],
+        ),
+    ] {
+        let sheet = format!(
+            "doc {{ space-before: 0pt; space-after: 0pt; }}\n\
+             exam.question {{ template: none; numbering: \"1\"; trailer: {trailer}; \
+             trailer-position: below; space-after: 40pt; }}\n\
+             exam.part {{ template: none; trailer: none; space-after: 3pt; }}\n\
+             exam.question > trailer {{ align: end; space-before: 20pt; }}\n\
+             exam.question > trailer rule {{ space-before: 5pt; space-after: 5pt; }}\n"
+        );
+        for mode in MODES {
+            let mut w = world(&format!("{MARKED}\nAfter.\n"), &sheet);
+            w.set_office_mode(mode);
+            let all = word(&w);
+            let context = format!("{trailer} {mode:?}: {all:?}");
+            let from = all.iter().position(|p| p.0.contains("Find it.")).unwrap();
+            assert!(all[from].3, "{context}");
+            for (at, row) in rows.iter().enumerate() {
+                let found = &all[from + 1 + at];
+                assert_eq!(
+                    (found.0.as_str(), found.1, found.2, found.4),
+                    *row,
+                    "{context}"
+                );
+                // All but the last keep with the next.
+                assert_eq!(found.3, at + 1 < rows.len(), "{context}");
+            }
+            assert_eq!(all[from + 1 + rows.len()].0, "After.", "{context}");
+        }
+    }
+}
+
+/// So is one in the cell of a row or grid of the trailer.
+#[test]
+fn a_rule_in_a_grid_of_a_trailer_is_a_line_in_word() {
+    let sheet = "exam.question { template: none; trailer-position: below; \
+        trailer: grid(\"Total\", rule(1pt), columns: 1fr); }";
+    for mode in MODES {
+        let mut w = world(MARKED, sheet);
+        w.set_office_mode(mode);
+        let all = word(&w);
+        assert!(
+            all.iter().any(|p| p.0.is_empty() && p.4),
+            "{mode:?}: {all:?}"
+        );
     }
 }
 

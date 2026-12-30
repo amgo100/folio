@@ -204,6 +204,14 @@ pub(super) fn block<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     numbering::enter(cx, block);
     let start = cx.drafts.len();
     inner(cx, block);
+    // A trailer below its element stands with what is above it, and in one
+    // piece (SPEC §5.1).
+    if text::is_part(block, folio_core::style::TRAILER_PART) && in_body(cx) {
+        let parent = cx.enclosing.iter().rev().nth(1);
+        let alone = parent.is_none_or(|parent| parent.children.len() < 2);
+        let end = cx.drafts.len();
+        state(cx).kept.extend(start + usize::from(alone)..end);
+    }
     numbering::leave(cx, block);
     if (block.part.as_ref()).is_some_and(|p| p.as_str() == folio_core::style::HEADER_PART) {
         let end = cx.drafts.len();
@@ -973,11 +981,25 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
     let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
     let stroke = boxed.border.top.as_ref().or(boxed.border.bottom.as_ref());
     let Some(stroke) = stroke else { return };
-    let (above, below) = templates::rule_space(cx, block, &boxed);
+    let (mut above, mut below) = (boxed.space_before, boxed.space_after);
+    // The rule of a trailer shares the spaces of the blocks it starts or
+    // ends, up to its element, as their margins collapse in layout.
+    if templates::in_trailer(cx) {
+        let element = (cx.enclosing.iter()).rposition(|b| b.part.is_none());
+        for around in cx.enclosing.iter().skip(element.unwrap_or(0)) {
+            let boxed = BlockBox::for_office(&around.style, cx.props, around.span);
+            if text::at_edge(around, false, block) {
+                above = above.max(boxed.space_before);
+            }
+            if text::at_edge(around, true, block) {
+                below = below.max(boxed.space_after);
+            }
+        }
+    }
     let (start, end) = cx.place.around().text();
     let format = ParagraphFormat {
-        space_before: Some(twips(above)),
-        space_after: Some(twips(below)),
+        space_before: Some(twips(above.max(Abs::zero()))),
+        space_after: Some(twips(below.max(Abs::zero()))),
         border_bottom: Some(Rule::new(stroke_border(stroke))),
         indent_start: Some(start),
         indent_end: Some(end),
