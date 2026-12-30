@@ -32,6 +32,10 @@ use crate::locate::{Frame, Origin};
 /// `field(..)` make in the body of a `list-of`.
 pub(crate) const LIST_VALUE: &str = "list-value";
 
+/// The arguments of `field(..)` that give the word for a number, by the
+/// form that agrees with it (D-2257-1).
+pub(crate) const WORD_FORMS: [&str; 3] = ["one", "few", "many"];
+
 /// The field that the document model gives each block of an entry: its
 /// instance, as an array of the element's name and the instance's number.
 /// No schema declares it, so nothing that reads elements by their schema

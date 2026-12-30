@@ -207,7 +207,53 @@ pub(super) enum ListValue {
     Counter,
     /// The element's word in the language of the text.
     Term(EcoString),
-    Field(EcoString),
+    /// A field, a number with the word that agrees with it where the body
+    /// gives one (D-2257-1).
+    Field(EcoString, Option<CountWords>),
+}
+
+/// The forms of a word that stands after a number, in the language of the
+/// text: *mark* and *marks*, or *punkt*, *punkty* and *punktów*.
+#[derive(Debug, Clone)]
+pub(super) struct CountWords {
+    pub one: EcoString,
+    pub few: Option<EcoString>,
+    pub many: EcoString,
+}
+
+impl CountWords {
+    /// A number as an entry shows it, a no-break space and the form that
+    /// agrees with it; `None` for a value that is no number. In Polish, 2 to
+    /// 4 take `few`, and so do 22 to 24 but not 12 to 14.
+    pub(super) fn count(
+        &self,
+        value: &Value,
+        marker: char,
+        lang: &folio_text::Lang,
+    ) -> Option<EcoString> {
+        // The number as it is shown, so that 0.1 added ten times is one.
+        let whole = match value {
+            Value::Int(n) => Some(n.unsigned_abs()),
+            Value::Float(_) => {
+                let text = show_value(value, '.', lang);
+                text.trim_start_matches('-').parse().ok()
+            }
+            _ => return None,
+        };
+        let word = match whole {
+            Some(1) => &self.one,
+            Some(n)
+                if lang.primary() == "pl"
+                    && matches!(n % 10, 2..=4)
+                    && !matches!(n % 100, 12..=14) =>
+            {
+                self.few.as_ref().unwrap_or(&self.many)
+            }
+            _ => &self.many,
+        };
+        let number = show_value(value, marker, lang);
+        Some(eco_format!("{number}{}{word}", super::NBSP))
+    }
 }
 
 /// Whether an element is the one a query names. A query stores the
@@ -787,6 +833,15 @@ pub(super) fn content_in_value(query: Span, name: &QualifiedName, field: &str) -
         ),
     )
     .with_hint("list a field that is content, a string or a number")
+}
+
+/// The warning for a field given a word for its number that holds none.
+pub(super) fn no_number(query: Span, name: &QualifiedName, field: &str) -> Diagnostic {
+    Diagnostic::warning(
+        query,
+        eco_format!("`{field}` of a `{name}` is no number, so this shows it without a word"),
+    )
+    .with_hint("leave out `one`, `few` and `many`")
 }
 
 /// A field's value as an entry of a list shows it, but for content: a

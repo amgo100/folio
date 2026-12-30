@@ -323,6 +323,10 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .fields([
                 FieldDecl::required(name("show"), FieldType::Str),
                 optional("field", FieldType::Str),
+                // The word for the field's number, by its form (D-2257-1).
+                optional("one", FieldType::Str),
+                optional("few", FieldType::Str),
+                optional("many", FieldType::Str),
                 optional("target", FieldType::Str),
                 optional("instance", FieldType::Int),
             ])

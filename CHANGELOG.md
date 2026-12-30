@@ -46,6 +46,9 @@ warning that offers to move its pin.
   that only the mark scheme shows. The exam and the mark scheme share
   their question, figure and page numbers, in every format: what one
   format hides (`@target docx { .. }`) does not renumber the others.
+  A teacher's copy can print the mark schemes at the end, each entry with
+  its marks in words (*1 mark*, *3 marks*):
+  `#field("marks", one: "mark", many: "marks")`.
 - **Make several outputs from one source**: variants (such as `exam` and
   `markscheme`), versions of a paper (A and B), and content shown only in
   some of them. A leak check stops a build when content meant for one

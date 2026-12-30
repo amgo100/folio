@@ -2042,7 +2042,10 @@ impl Walk<'_> {
         };
         let lang = self.lang(style);
         let show = match (element.field("show"), element.field("field")) {
-            (_, Some(Value::Str(field))) => query::ListValue::Field(field.clone()),
+            (_, Some(Value::Str(field))) => {
+                let words = self.count_words(element, &name, &lang);
+                query::ListValue::Field(field.clone(), words)
+            }
             (Some(Value::Str(show)), _) if show == "term" => {
                 let counted = self.counted(&name);
                 let word = self.word(&name, &counted, &lang);
@@ -2063,6 +2066,43 @@ impl Walk<'_> {
                 lang,
             },
         });
+    }
+
+    /// The words that a `field(..)` of an entry gives for its number
+    /// (D-2257-1), of an instance of `target`. One that is the key of a word
+    /// of the instance's component, or `namespace.key` of another's, is that
+    /// word in the language of the text; any other is itself.
+    fn count_words(
+        &self,
+        element: &Element,
+        target: &QualifiedName,
+        lang: &Lang,
+    ) -> Option<query::CountWords> {
+        let host = component_host(self.db, self.build.project(self.db)).as_ref();
+        let word = |form: &str| {
+            let Some(Value::Str(text)) = element.field(form) else {
+                return None;
+            };
+            let (namespace, key) = match text.split_once('.') {
+                Some((namespace, key)) => (Some(namespace), key),
+                None => (target.namespace.as_ref().map(Name::as_str), text.as_str()),
+            };
+            let word = namespace.and_then(|namespace| {
+                let mut components = host?.components();
+                let component =
+                    components.find(|c| c.manifest.namespace().as_str() == namespace)?;
+                // A key of the core's words alone, such as `page`, is text.
+                let mut own = component.declarations.locale_strings.iter();
+                own.any(|s| s.key.as_str() == key)
+                    .then(|| locale::component_word(component, lang, key))?
+            });
+            Some(word.map_or_else(|| text.clone(), |word| word.text.into()))
+        };
+        Some(query::CountWords {
+            one: word("one")?,
+            few: word("few"),
+            many: word("many")?,
+        })
     }
 
     /// The numbered element that an element in an entry of a collection
@@ -2150,7 +2190,7 @@ impl Walk<'_> {
         number: NumberFormat,
         lang: &Lang,
     ) -> (EcoVec<TitlePiece>, Option<PagedSource>) {
-        let field = match show {
+        let (field, words) = match show {
             query::ListValue::Counter => {
                 let text = self.out.counter_text(element.location).unwrap_or_default();
                 let paged = is_builtin(&element.name, "footnote")
@@ -2158,7 +2198,7 @@ impl Walk<'_> {
                 return (text_pieces(text), paged);
             }
             query::ListValue::Term(word) => return (text_pieces(word.clone()), None),
-            query::ListValue::Field(field) => field,
+            query::ListValue::Field(field, words) => (field, words),
         };
         // What the nodes of its own template hide (D-880-1).
         let selected = crate::pipeline::select(self.db, self.build.base(self.db)).as_ref();
@@ -2214,6 +2254,15 @@ impl Walk<'_> {
                 }
             }
         };
+        if let Some(words) = words.as_ref().filter(|_| value != Value::None) {
+            if let Some(text) = words.count(&value, number.decimal_marker, lang) {
+                return (text_pieces(text), None);
+            }
+            self.report_once(
+                eco_format!("list-field:{span:?}"),
+                query::no_number(span, &element.name, field),
+            );
+        }
         let Value::Content(content) = &value else {
             if query::holds_content(&value) {
                 self.report_once(

@@ -213,6 +213,12 @@ total, and `marks` only what its own `marks:` gives. Write the row on a line
 of its own, as every pipe row is. A question that a variant hides has no
 row there, though `#exam.total-marks()` still counts it.
 
+To print the word too, give `field` its forms:
+`#field("total", one: "mark", many: "marks")` prints *1 mark* and *3 marks*.
+The exam's own words, `mark` and `marks`, follow the document's language
+(*3 pkt* in Polish); any other word is printed as you write it, and `few:`
+adds the form Polish uses after 2, 3 and 4.
+
 It works for any element and outside a grid too:
 
 ```fol
@@ -363,6 +369,9 @@ once for each question or part. `#slot()` is what is collected there, and
   ]
 ]
 ```
+
+Without a column headed *Marks*, print the word as well:
+`#field("marks", one: "mark", many: "marks")` gives *1 mark* or *3 marks*.
 
 A variant prints each collection once. What is collected but printed
 nowhere is left out, with a warning. Slide steps, live regions and controls

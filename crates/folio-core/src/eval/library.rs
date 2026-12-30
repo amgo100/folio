@@ -143,7 +143,7 @@ pub(super) const COLLECTED_VALUES: &[(&str, NativeFn)] = &[
 
 /// `full-number()`: the number of an entry's element in full, *3(b)(ii)*.
 fn list_full_number(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
-    list_value(vm, crate::model::collected::FULL_NUMBER, None, args.span)
+    list_value(vm, crate::model::collected::FULL_NUMBER, &[], args.span)
 }
 
 /// `slot()`: what is collected in an entry.
@@ -158,29 +158,43 @@ fn list_slot(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
 /// `counter()`: the instance's number, as a template's `counter()` shows
 /// it.
 fn list_counter(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
-    list_value(vm, "counter", None, args.span)
+    list_value(vm, "counter", &[], args.span)
 }
 
 /// `term()`: the element's name in the language of the text, such as
 /// *Question*.
 fn list_term(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
-    list_value(vm, "term", None, args.span)
+    list_value(vm, "term", &[], args.span)
 }
 
-/// `field("marks")`: a field of the instance.
+/// `field("marks")`: a field of the instance; with `one:` and `many:`, and
+/// `few:` for Polish, a number with the word that agrees with it, *1 mark*
+/// and *3 marks* (D-2257-1).
 fn list_field(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
-    let field: EcoString = args.expect("field")?;
-    list_value(vm, "field", Some(field), args.span)
+    use crate::model::listed::WORD_FORMS;
+    let mut fields = vec![("field", args.expect("field")?)];
+    for form in WORD_FORMS {
+        fields.extend(args.named::<EcoString>(form)?.map(|word| (form, word)));
+    }
+    let given = |form: &str| fields.iter().any(|(name, _)| *name == form);
+    if fields.len() > 1 && !(given("one") && given("many")) {
+        return Err(
+            EvalError::new(args.span, "`field` with a word takes both `one` and `many`")
+                .with_hint("write `field(\"marks\", one: \"mark\", many: \"marks\")`")
+                .into(),
+        );
+    }
+    list_value(vm, "field", &fields, args.span)
 }
 
 fn list_value(
     vm: &mut Vm<'_>,
     show: &str,
-    field: Option<EcoString>,
+    given: &[(&'static str, EcoString)],
     span: Span,
 ) -> EvalResult<Value> {
     let mut fields = vec![("show", Value::Str(show.into()))];
-    fields.extend(field.map(|field| ("field", Value::Str(field))));
+    fields.extend(given.iter().map(|(k, v)| (*k, Value::Str(v.clone()))));
     Ok(Value::Content(vm.builtin(
         crate::model::listed::LIST_VALUE,
         fields,
