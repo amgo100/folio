@@ -112,6 +112,31 @@ fn schemes_are_printed_at_the_end_under_their_full_numbers() {
     }
 }
 
+/// #2257: an entry worth one mark says "1 mark", also through a field of an
+/// element that a template sets.
+#[test]
+fn an_entry_says_one_mark_and_three_marks() {
+    let marks = "#field(\"marks\", one: \"mark\", many: \"marks\")";
+    let world = world_with(
+        &format!("{STYLE}render entry {{ body: field(marks) slot(); }}\n"),
+        &format!(
+            "#element entry(marks: content) {{\n  kind: block\n  body: blocks\n}}\n\n\
+             #question(marks: 1)[Why?\n  #block(class: \"scheme\")[Gravity.]\n]\n\n\
+             #question(marks: 3)[When?\n  #block(class: \"scheme\")[Later.]\n]\n\n\
+             #collected(\"schemes\")[#entry(marks: [{marks}])[#slot()]]\n"
+        ),
+    );
+    for target in [Target::Pdf, Target::Docx] {
+        assert_eq!(diagnostics(&world, target, "teacher"), []);
+    }
+    let found = paragraphs(&world, Target::Pdf, "teacher");
+    assert_eq!(
+        &found[found.len() - 4..],
+        ["1~mark", "Gravity.", "3~marks", "Later."],
+        "{found:?}"
+    );
+}
+
 /// The exam hides them, and prints nothing where they are collected; the
 /// mark scheme shows them where they are written.
 #[test]

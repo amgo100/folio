@@ -105,6 +105,97 @@ fn a_body_of_a_paragraph_is_set_for_each_instance() {
     assert_eq!(diagnostics(&world, Target::Pdf, "exam"), []);
 }
 
+/// D-2257-1: `field(..)` gives a number the word that agrees with it, and
+/// shows nothing for a question without the field.
+#[test]
+fn a_field_takes_the_word_that_agrees_with_its_number() {
+    let world = world(
+        "#list-of(question)[#counter(): #field(\"marks\", one: \"point\", many: \"points\").]\n\n\
+         #question(marks: 1)[A.]\n\n#question(marks: 3)[B.]\n\n\
+         #question(marks: 0.5)[C.]\n\n#question(marks: 1.0)[D.]\n\n#question[E.]\n",
+    );
+    let found = paragraphs(&world, Target::Pdf, "exam");
+    assert_eq!(
+        &found[..5],
+        [
+            "1: 1~point.",
+            "2: 3~points.",
+            "3: 0.5~points.",
+            "4: 1~point.",
+            "5: ."
+        ],
+        "{found:?}"
+    );
+    assert_eq!(diagnostics(&world, Target::Pdf, "exam"), []);
+}
+
+/// In Polish, 2 to 4 take `few`, but 12 to 14 do not; the key of a word of
+/// the element's component is that word in the language of the text.
+#[test]
+fn the_word_of_a_field_follows_the_language() {
+    let polish = |body: &str, marks: &[u32]| {
+        let questions: String = marks
+            .iter()
+            .map(|n| format!("#question(marks: {n})[A.]\n\n"))
+            .collect();
+        let world = world_with(
+            &MANIFEST.replace("lang = \"en\"", "lang = \"pl\""),
+            &format!("#list-of(question)[{body}]\n\n{questions}"),
+        );
+        assert_eq!(diagnostics(&world, Target::Pdf, "exam"), []);
+        let mut found = paragraphs(&world, Target::Pdf, "exam");
+        found.truncate(marks.len());
+        found
+    };
+    let forms = "#field(\"marks\", one: \"punkt\", few: \"punkty\", many: \"punktów\")";
+    assert_eq!(
+        polish(forms, &[0, 1, 2, 4, 5, 12, 21, 22]),
+        [
+            "0~punktów",
+            "1~punkt",
+            "2~punkty",
+            "4~punkty",
+            "5~punktów",
+            "12~punktów",
+            "21~punktów",
+            "22~punkty"
+        ]
+    );
+    for body in [
+        "#field(\"marks\", one: \"mark\", many: \"marks\")",
+        "#field(\"marks\", one: \"exam.mark\", many: \"exam.marks\")",
+    ] {
+        assert_eq!(polish(body, &[1, 3]), ["1~pkt", "3~pkt"]);
+    }
+    // A word of the core's is no key here.
+    let core = "#field(\"marks\", one: \"page\", many: \"pages\")";
+    assert_eq!(polish(core, &[1, 3]), ["1~page", "3~pages"]);
+}
+
+/// One form alone is an error, and a word for a field that is no number a
+/// warning.
+#[test]
+fn a_word_a_field_cannot_take_is_reported() {
+    let found = |body: &str| {
+        let text = format!(
+            "#element task(level: str) {{\n  kind: block\n  body: blocks\n}}\n\n#list-of(task)[{body}]\n\n\
+             #task(level: \"hard\")[A.]\n"
+        );
+        diagnostics(&world(&text), Target::Pdf, "exam")
+    };
+    let half = found("#field(\"level\", one: \"mark\")");
+    assert_eq!(half.len(), 1, "{half:?}");
+    assert_eq!(half[0].0, Severity::Error);
+    assert!(half[0].1.contains("both `one` and `many`"), "{half:?}");
+    let text = found("#field(\"level\", one: \"mark\", many: \"marks\")");
+    assert_eq!(text.len(), 1, "{text:?}");
+    assert_eq!(text[0].0, Severity::Warning);
+    assert!(text[0].1.contains("is no number"), "{text:?}");
+    let content = found("#field(\"body\", one: \"mark\", many: \"marks\")");
+    assert_eq!(content.len(), 1, "{content:?}");
+    assert!(content[0].1.contains("is no number"), "{content:?}");
+}
+
 /// A content field shows its text and formulas, as a title does.
 #[test]
 fn a_field_of_content_shows_its_text_and_formulas() {
