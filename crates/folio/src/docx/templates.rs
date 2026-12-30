@@ -47,6 +47,7 @@ use folio_component::{
 };
 use folio_core::diag::{self, Diagnostic};
 use folio_core::layout::BlockBox;
+use folio_core::style::TRAILER_PART;
 use folio_core::text::{TableRole, TextBlock, TextFlow, TextImage};
 use folio_ooxml::docx::tables::LineStyle;
 use folio_ooxml::docx::{
@@ -760,7 +761,11 @@ pub(super) fn part<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
         .iter()
         .rev()
         .find(|b| b.part.is_none() && b.span == block.span);
-    if let Some(element) = element
+    // The rule of a trailer below its element is no piece of the element's
+    // own template, and stands whatever the element is exported as.
+    let trailer = name.as_str() == "rule" && trailer_around(cx, block).is_some();
+    if !trailer
+        && let Some(element) = element
         && let Some(mapping) = cx.mapping(&element.location)
         && !matches!(mapping, Mapping::Template(_))
     {
@@ -784,6 +789,36 @@ pub(super) fn part<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
 /// of a point.
 const MAX_LINE: u32 = 31_680;
 
+/// The trailer below its element (SPEC §5.1) that a part a template made
+/// stands in.
+fn trailer_around<'a>(cx: &Cx<'a>, block: &TextBlock) -> Option<&'a TextBlock> {
+    (cx.enclosing.iter().rev().copied())
+        .take_while(|b| b.part.is_some() && b.location == block.location)
+        .find(|b| {
+            b.part
+                .as_ref()
+                .is_some_and(|part| part.as_str() == TRAILER_PART)
+        })
+}
+
+/// The space above and below a template's `rule`, whose box is `boxed`. One
+/// that starts or ends a trailer shares the trailer's space there, as the
+/// margins of layout do: Word has no paragraph for the trailer itself.
+pub(super) fn rule_space(cx: &Cx<'_>, block: &TextBlock, boxed: &BlockBox) -> (Abs, Abs) {
+    let (mut above, mut below) = (boxed.space_before, boxed.space_after);
+    if let Some(trailer) = trailer_around(cx, block) {
+        let is_rule = |child: Option<&TextFlow>| matches!(child, Some(TextFlow::Block(b)) if std::ptr::eq(b, block));
+        let around = BlockBox::for_office(&trailer.style, cx.props, trailer.span);
+        if is_rule(trailer.children.first()) {
+            above = above.max(around.space_before);
+        }
+        if is_rule(trailer.children.last()) {
+            below = below.max(around.space_after);
+        }
+    }
+    (above.max(Abs::zero()), below.max(Abs::zero()))
+}
+
 /// A template's `rule`: an empty paragraph one rule high with the rule
 /// below it, spaced as the rule is.
 fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
@@ -796,11 +831,11 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
         return;
     };
     let border = super::body::stroke_border(stroke);
-    let space = |abs: Abs| Some(twips(abs.max(Abs::zero())));
+    let (above, below) = rule_space(cx, block, &boxed);
     let provenance = cx.id(block.span, block.location);
     let mut format = ParagraphFormat {
-        space_before: space(boxed.space_before),
-        space_after: space(boxed.space_after),
+        space_before: Some(twips(above)),
+        space_after: Some(twips(below)),
         line_exact: Some(twips(stroke.thickness).clamp(20, MAX_LINE)),
         border_bottom: Some(folio_ooxml::docx::Rule::new(border)),
         ..ParagraphFormat::default()

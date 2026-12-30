@@ -973,10 +973,11 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
     let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
     let stroke = boxed.border.top.as_ref().or(boxed.border.bottom.as_ref());
     let Some(stroke) = stroke else { return };
+    let (above, below) = templates::rule_space(cx, block, &boxed);
     let (start, end) = cx.place.around().text();
     let format = ParagraphFormat {
-        space_before: Some(twips(boxed.space_before.max(Abs::zero()))),
-        space_after: Some(twips(boxed.space_after.max(Abs::zero()))),
+        space_before: Some(twips(above)),
+        space_after: Some(twips(below)),
         border_bottom: Some(Rule::new(stroke_border(stroke))),
         indent_start: Some(start),
         indent_end: Some(end),

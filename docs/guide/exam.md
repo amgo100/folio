@@ -159,13 +159,14 @@ render question {
   `field(total)` its marks.
 
 If a question needs no template of its own, you can keep it as plain text
-with its number in a gutter, and set the total below it as its trailer:
+with its number in a gutter, and set the total and a rule below it as its trailer:
 
 ```fsty
 question {
   template: none;
   marker-position: hanging 10mm;
-  trailer: "(Total for Question " counter() " = " field(total) " marks)";
+  trailer: if field(total) { "(Total for Question " counter() " = " field(total) " marks)" }
+           rule(0.4pt);
   trailer-position: below;
 }
 question > marker { font-size: 12pt; font-weight: bold; }
@@ -176,6 +177,9 @@ question > trailer { align: end; font-weight: bold; space-before: 6pt; }
   everything the question holds, and keeps it on the page of the last line.
 - `question > marker` styles the question's number, and
   `question > trailer` the total.
+- `rule(0.4pt)` in the trailer draws a line across the block, also where a
+  question has no marks and so no total above it: every question ends with
+  the same line.
 
 ## The paper's total
 

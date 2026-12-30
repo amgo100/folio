@@ -1127,7 +1127,8 @@ impl Builder<'_> {
 
     /// Keeps a trailer set below its element's content, from leaf `start`,
     /// with the last line of the content (SPEC §5.1, D-2054-1), as the line
-    /// that closes a template is kept with the grid above it.
+    /// that closes a template is kept with the grid above it, and what it
+    /// holds together.
     fn keep_trailer(&mut self, start: usize, span: Span) {
         let Some((above, [line, ..])) = self.items.split_at_mut_checked(start) else {
             return;
@@ -1139,6 +1140,11 @@ impl Builder<'_> {
         }
         line.before.penalty += CLOSING;
         line.before.constraints.push(Constraint::ClosingLine(span));
+        // Its own lines and rules stay together (D-2246-1).
+        for item in &mut self.items[start + 1..] {
+            item.before.penalty += CLOSING;
+            item.before.constraints.push(Constraint::ClosingLine(span));
+        }
     }
 
     /// Keeps the line that closes a template, leaf `start`, with the last

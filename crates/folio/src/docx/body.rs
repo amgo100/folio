@@ -675,6 +675,11 @@ impl<'a> Cx<'a> {
                             false => before,
                         };
                         super::tables::keep_trailer(self, from, first);
+                        // Its own paragraphs stay together (D-2246-1).
+                        let last = self.drafts.len() - 1;
+                        for draft in &mut self.drafts[first..last] {
+                            draft.format.keep_next = Some(true);
+                        }
                     }
                     if let Some(TextFlow::Block(above)) =
                         at.checked_sub(1).and_then(|b| children.get(b))

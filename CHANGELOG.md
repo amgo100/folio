@@ -157,7 +157,8 @@ warning that offers to move its pin.
   declares it looks the same. Rules reach the parts a design needs: a
   list's numbers (`list-item > marker`), a table's header row
   (`cell:header`), the distance between lines (`line-height`), the total
-  below a question (`trailer-position: below`) and drawings in headers.
+  or the line below a question (`trailer-position: below`) and drawings in
+  headers.
 - **Restyle a deck from PowerPoint's theme**: `@export theme { accent1:
   $accent; major-font: $heading-font; }` maps your tokens to the Office
   theme, and text in those colours follows the theme when you change it in

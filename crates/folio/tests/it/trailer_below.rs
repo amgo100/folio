@@ -3,9 +3,9 @@
 //! holds, styled by the part `trailer`, never alone on a page.
 
 use folio::{BuildKey, Pages, ReportItem, Target, World};
-use folio_component::Point;
+use folio_component::{FragmentItem, Point};
 
-use super::support::{glyph_runs as walk, text_parts as parts};
+use super::support::{glyph_runs as walk, text_parts as parts, walk as see};
 
 const MANIFEST: &str = r#"
 [project]
@@ -111,7 +111,7 @@ fn a_question_with_a_hanging_number_ends_with_its_total() {
 fn a_total_keeps_with_the_last_line_before_it() {
     for before in 4..12 {
         let mut main = "Line.\n\n".repeat(before);
-        main.push_str("#exam.question[\nA ball falls.\n\n#exam.part(marks: 3)[Find it.]\n]\n");
+        main.push_str(MARKED);
         let pages = texts(&world(&main, QUESTION));
         for page in &pages {
             assert_ne!(
@@ -169,6 +169,128 @@ fn a_trailer_that_holds_nothing_or_is_hidden_is_no_line() {
     assert_eq!(plain, hidden);
     let shown = texts(&world(main, &format!("{below} \"x\"; }}")));
     assert_eq!(shown[0], ["Forces", "x", "Text."]);
+}
+
+const MARKED: &str = "#exam.question[\nA ball falls.\n\n#exam.part(marks: 3)[Find it.]\n]\n";
+
+/// The ends of each rule of the first page, and its height on the page.
+fn rules(world: &World) -> Vec<(f64, f64, f64)> {
+    let pages: Pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
+    let mut rules = Vec::new();
+    let page = &pages.pages[0].fragment;
+    see(page, Point::zero(), &mut |at, item| {
+        if let FragmentItem::Shape { shape, .. } = item {
+            // The crate's path types are not re-exported: read the points
+            // from their debug form (`x: 12.5pt`).
+            let path = format!("{:?}", shape.path);
+            let xs = (path.split("x: ").skip(1))
+                .map(|rest| rest[..rest.find("pt").unwrap()].parse::<f64>().unwrap());
+            let (from, to) = xs.fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
+            rules.push((at.x.to_pt() + from, at.x.to_pt() + to, at.y.to_pt()));
+        }
+    });
+    rules
+}
+
+/// A trailer that holds only a rule draws it, as wide as the line below a
+/// total, also across the margin column (D-2246-1, #2246).
+#[test]
+fn a_trailer_of_only_a_rule_draws_it() {
+    let main = "#exam.question[\nA ball falls.\n\n#exam.part[Find its speed.]\n]\n\n\
+                #exam.question[\nA ball falls.\n\n#exam.part(marks: 3)[Find it.]\n]\n";
+    let sheet = "page { page-size: (300pt, 300pt); margin-outer: 90pt; margin-column: outer, width 60pt, gap 10pt; }\n\
+        exam.question { template: none; numbering: \"1\"; marker-position: hanging 24pt; \
+        trailer: if field(total) { \"(Total \" field(total) \")\" } rule(1pt); \
+        trailer-position: below; }\n\
+        exam.part { template: none; trailer: none; }\n\
+        exam.question > trailer { space-before: 6pt; extend: outer; }\n";
+    let w = world(main, sheet);
+    let lines = &lines(&w)[0];
+    let texts: Vec<_> = lines.iter().map(|l| l.0.replace('\u{a0}', " ")).collect();
+    assert_eq!(
+        texts,
+        [
+            "1 A ball falls.",
+            "(a) Find its speed.",
+            "2 A ball falls.",
+            "(a) Find it.",
+            "(Total 3)"
+        ]
+    );
+    let rules = rules(&w);
+    let [bare, total] = rules[..] else {
+        panic!("{rules:?}")
+    };
+    assert_eq!((bare.0, bare.1), (total.0, total.1));
+    // The end of the margin column, 20pt from the page's edge.
+    assert!((bare.1 - 280.0).abs() < 0.01, "{bare:?}");
+    assert!(lines[1].2 < bare.2 && bare.2 < lines[2].2, "{bare:?}");
+}
+
+/// A page break parts neither the rule from the total above it nor the two
+/// from the question.
+#[test]
+fn a_total_keeps_with_its_rule() {
+    let sheet = QUESTION.replace("\" marks)\"", "\" marks)\" rule(1pt)");
+    for before in 4..12 {
+        let mut main = "Line.\n\n".repeat(before);
+        main.push_str(MARKED);
+        let w = world(&main, &sheet);
+        let last = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+        let mut shapes = 0;
+        see(
+            &last.pages.last().unwrap().fragment,
+            Point::zero(),
+            &mut |_, item| shapes += usize::from(matches!(item, FragmentItem::Shape { .. })),
+        );
+        let pages = texts(&w);
+        let page = pages.last().unwrap();
+        assert_eq!(shapes, 1, "{before}: {pages:?}");
+        assert!(page.len() > 1, "{before}: {pages:?}");
+        assert_eq!(page.last().unwrap(), TOTAL);
+    }
+    let compiled = folio::compile(&world(MARKED, &sheet), Target::Docx, None).unwrap();
+    let parts = parts(&compiled.output.unwrap());
+    let document = &parts.iter().find(|p| p.0 == "word/document.xml").unwrap().1;
+    let total = document.find("(Total for Question ").unwrap();
+    let paragraph = &document[document[..total].rfind("<w:p>").unwrap()..total];
+    assert!(paragraph.contains("<w:keepNext/>"), "{document}");
+}
+
+/// The rule of a trailer is an empty paragraph with a border in Word, in
+/// both modes, below the trailer's space and kept with the line above it.
+#[test]
+fn a_trailer_of_only_a_rule_is_a_line_in_word() {
+    let main = "#exam.question[\nA ball falls.\n\n#exam.part[Find its speed.]\n]\n\nAfter.\n";
+    let sheet = "exam.question { template: none; numbering: \"1\"; trailer: rule(1pt); \
+        trailer-position: below; }\n\
+        exam.part { template: none; trailer: none; }\n\
+        exam.question > trailer { space-before: 20pt; }\n";
+    for mode in [folio::OfficeMode::MatchPdf, folio::OfficeMode::Editable] {
+        let mut w = world(main, sheet);
+        w.set_office_mode(mode);
+        let compiled = folio::compile(&w, Target::Docx, None).unwrap();
+        let parts = parts(&compiled.output.unwrap());
+        let part = |name: &str| &parts.iter().find(|p| p.0 == name).unwrap().1;
+        let document = part("word/document.xml");
+        let from = document.find("Find its speed.").unwrap();
+        let to = document.find("After.").unwrap();
+        let between = &document[from..to];
+        let line = match between.contains("w:val=\"Line\"") {
+            true => {
+                let styles = part("word/styles.xml");
+                let at = styles.find("w:styleId=\"Line\"").unwrap();
+                &styles[at..at + styles[at..].find("</w:style>").unwrap()]
+            }
+            false => between,
+        };
+        assert!(line.contains("<w:bottom w:val=\"single\""), "{document}");
+        assert!(line.contains("w:before=\"400\""), "{line}");
+        if mode == folio::OfficeMode::MatchPdf {
+            let part = &document[document[..from].rfind("<w:p>").unwrap()..from];
+            assert!(part.contains("<w:keepNext/>"), "{part}");
+        }
+    }
 }
 
 #[test]
