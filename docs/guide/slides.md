@@ -864,9 +864,13 @@ video image {
 }
 ```
 
-A PDF, a PowerPoint deck and a Word document show the poster, or a dark box
-with the `alt` text. In a PDF, a click on it opens the video's page. The
-presenter view shows the same picture. In Folio Studio, a click on it plays
+A PDF and a Word document show the poster, or a dark box with the `alt`
+text, and a click on it opens the video's page (in Word, with Ctrl held). In
+PowerPoint the video plays on the slide, on a click or on its step.
+PowerPoint asks the site for the part from `from` to `to`; Vimeo has no end
+to ask for, so there the video goes on.
+
+The presenter view shows the poster too. In Folio Studio, a click on it plays
 the video for the audience; in `folio present`, give the video
 `start: manual`, and the presenter view's Start button plays it.
 

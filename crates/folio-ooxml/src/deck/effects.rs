@@ -257,6 +257,15 @@ impl Built {
     }
 }
 
+/// What a slide plays beside its clicks' effects.
+type Playing<'a> = (
+    &'a [super::motion::Motion],
+    &'a [super::flipbook::Flipbook],
+    &'a [super::timeline::Timeline],
+    &'a [super::interactive::Interactive],
+    &'a [super::video::Video],
+);
+
 /// Writes a slide's `p:timing`, where `resolve` gives each target's shape
 /// id and kind on the slide, with the motion paths of its continuous
 /// animations (SPEC §10.3) beside its clicks' effects: a motion that starts
@@ -270,12 +279,7 @@ impl Built {
 pub(crate) fn write_timing(
     w: &mut XmlWriter,
     animation: &Animation,
-    (motions, flipbooks, timelines, interactive): (
-        &[super::motion::Motion],
-        &[super::flipbook::Flipbook],
-        &[super::timeline::Timeline],
-        &[super::interactive::Interactive],
-    ),
+    (motions, flipbooks, timelines, interactive, videos): Playing<'_>,
     resolve: &dyn Fn(Target) -> Option<(u32, Built)>,
 ) {
     use super::motion::Begin;
@@ -320,7 +324,21 @@ pub(crate) fn write_timing(
             .filter(|effects| !effects.is_empty())
             .collect()
     };
-    let starting = (moving(0), flipping(0), timing(0));
+    // And the videos' shapes.
+    let playing = |click: usize| -> Vec<u32> {
+        videos
+            .iter()
+            .filter(|v| matches!(v.begin, Some(Begin::Click(n)) if n as usize == click))
+            .filter_map(|v| Some(resolve(v.target)?.0))
+            .collect()
+    };
+    let starting = Click {
+        effects: Vec::new(),
+        motions: moving(0),
+        flipbooks: flipping(0),
+        timelines: timing(0),
+        videos: playing(0),
+    };
     let clicks: Vec<Click<'_>> = animation
         .clicks
         .iter()
@@ -335,16 +353,12 @@ pub(crate) fn write_timing(
                 motions: moving(k + 1),
                 flipbooks: flipping(k + 1),
                 timelines: timing(k + 1),
+                videos: playing(k + 1),
             }
         })
-        .filter(|click| {
-            !click.effects.is_empty()
-                || !click.motions.is_empty()
-                || !click.flipbooks.is_empty()
-                || !click.timelines.is_empty()
-        })
+        .filter(|click| !click.is_empty())
         .collect();
-    let starts = !starting.0.is_empty() || !starting.1.is_empty() || !starting.2.is_empty();
+    let starts = !starting.is_empty();
     // The clicks on shapes of their own. A click keeps its place, so none of
     // them may be left without an effect.
     let clicked: Vec<(u32, Vec<Vec<Clicked<'_>>>)> = interactive
@@ -364,7 +378,11 @@ pub(crate) fn write_timing(
             Some((resolve(i.trigger).filter(|_| whole)?.0, clicks))
         })
         .collect();
-    if clicks.is_empty() && !starts && clicked.is_empty() {
+    let videos: Vec<u32> = videos
+        .iter()
+        .filter_map(|v| Some(resolve(v.target)?.0))
+        .collect();
+    if clicks.is_empty() && !starts && clicked.is_empty() && videos.is_empty() {
         return;
     }
     // Build groups, numbered per shape in the order they first play: one
@@ -392,10 +410,19 @@ pub(crate) fn write_timing(
     for (trigger, clicks) in &clicked {
         write_interactive(w, &mut ids, &mut groups, *trigger, clicks);
     }
+    for video in &videos {
+        super::video::write_node(w, &mut ids, *video);
+        super::video::write_toggle(w, &mut ids, *video);
+    }
     w.end("p:childTnLst");
     w.end("p:cTn");
     w.end("p:par");
     w.end("p:tnLst");
+    if groups.is_empty() {
+        // Nothing but videos plays, which have none.
+        w.end("p:timing");
+        return;
+    }
     w.start("p:bldLst", &[]);
     for (n, g) in groups.iter().enumerate() {
         let grp = groups[..n].iter().filter(|o| o.shape == g.shape).count();
@@ -414,15 +441,12 @@ pub(crate) fn write_timing(
     w.end("p:timing");
 }
 
-/// What starts with a slide: motions, flipbooks and timelines.
-type Starting<'a> = (Vec<Moving<'a>>, Vec<Flipping<'a>>, Vec<Timing<'a>>);
-
 /// Writes the main sequence: what starts with the slide, then its clicks.
 fn write_main(
     w: &mut XmlWriter,
     ids: &mut Ids,
     groups: &mut Vec<Group>,
-    starting: &Starting<'_>,
+    starting: &Click<'_>,
     clicks: &[Click<'_>],
 ) {
     w.start("p:seq", &[("concurrent", "1"), ("nextAc", "seek")]);
@@ -439,7 +463,7 @@ fn write_main(
     // Motion that starts with the slide: a group that starts as the main
     // sequence begins, as the verified fixture writes it; flipbooks that
     // start with the slide join it.
-    if !starting.0.is_empty() || !starting.1.is_empty() || !starting.2.is_empty() {
+    if !starting.is_empty() {
         w.start("p:par", &[]);
         let id = ids.next();
         w.start("p:cTn", &[("id", &id), ("fill", "hold")]);
@@ -451,36 +475,46 @@ fn write_main(
         w.end("p:stCondLst");
         w.start("p:childTnLst", &[]);
         // The first after the slide's start, the others with it.
-        for (n, &(motion, shape, built)) in starting.0.iter().enumerate() {
+        for (n, &(motion, shape, built)) in starting.motions.iter().enumerate() {
             let first = if n == 0 { "afterEffect" } else { "withEffect" };
             write_motion(w, ids, groups, (motion, shape, built), first);
         }
-        for (n, flipping) in starting.1.iter().enumerate() {
-            let first = if n == 0 && starting.0.is_empty() {
+        for (n, flipping) in starting.flipbooks.iter().enumerate() {
+            let first = if n == 0 && starting.motions.is_empty() {
                 "afterEffect"
             } else {
                 "withEffect"
             };
             write_flipbook(w, ids, groups, flipping, first);
         }
-        for (n, timing) in starting.2.iter().enumerate() {
-            let first = if n == 0 && starting.0.is_empty() && starting.1.is_empty() {
+        for (n, timing) in starting.timelines.iter().enumerate() {
+            let first = if n == 0 && starting.motions.is_empty() && starting.flipbooks.is_empty() {
                 "afterEffect"
             } else {
                 "withEffect"
             };
             write_timeline(w, ids, groups, timing, first);
         }
+        for (n, video) in starting.videos.iter().enumerate() {
+            let first = if n == 0 && starting.plays_only_videos() {
+                "afterEffect"
+            } else {
+                "withEffect"
+            };
+            super::video::write_play(w, ids, *video, first);
+        }
         w.end("p:childTnLst");
         w.end("p:cTn");
         w.end("p:par");
     }
     for click in clicks {
+        let only_videos = click.plays_only_videos();
         let Click {
             effects: click,
             motions,
             flipbooks,
             timelines,
+            videos,
         } = click;
         w.start("p:par", &[]);
         let id = ids.next();
@@ -517,6 +551,15 @@ fn write_main(
                 "withEffect"
             };
             write_timeline(w, ids, groups, timing, first);
+        }
+        // And its videos.
+        for (n, video) in videos.iter().enumerate() {
+            let first = if n == 0 && only_videos {
+                "clickEffect"
+            } else {
+                "withEffect"
+            };
+            super::video::write_play(w, ids, *video, first);
         }
         w.end("p:childTnLst");
         w.end("p:cTn");
@@ -674,6 +717,23 @@ struct Click<'a> {
     motions: Vec<Moving<'a>>,
     flipbooks: Vec<Flipping<'a>>,
     timelines: Vec<Timing<'a>>,
+    /// The shapes of the videos it starts.
+    videos: Vec<u32>,
+}
+
+impl Click<'_> {
+    /// Whether it plays nothing.
+    fn is_empty(&self) -> bool {
+        self.plays_only_videos() && self.videos.is_empty()
+    }
+
+    /// Whether it plays nothing but videos.
+    fn plays_only_videos(&self) -> bool {
+        self.effects.is_empty()
+            && self.motions.is_empty()
+            && self.flipbooks.is_empty()
+            && self.timelines.is_empty()
+    }
 }
 
 /// A timeline's effects (`super::timeline`), all in one stage that starts
@@ -804,10 +864,10 @@ struct Group {
 }
 
 /// The ids of a slide's time nodes, from 1.
-struct Ids(u32);
+pub(super) struct Ids(u32);
 
 impl Ids {
-    fn next(&mut self) -> String {
+    pub(super) fn next(&mut self) -> String {
         self.0 += 1;
         self.0.to_string()
     }
@@ -841,7 +901,7 @@ impl Element {
 
 /// A time node's start condition: a delay in milliseconds, or
 /// `indefinite`, which waits for a click.
-fn start_at(w: &mut XmlWriter, delay: &str) {
+pub(super) fn start_at(w: &mut XmlWriter, delay: &str) {
     w.start("p:stCondLst", &[]);
     w.empty("p:cond", &[("delay", delay)]);
     w.end("p:stCondLst");
@@ -1151,7 +1211,7 @@ mod tests {
             Target::Shape(0) => Some((5, Built::Graphic)),
             _ => None,
         };
-        write_timing(&mut w, animation, (motions, &[], &[], &[]), &resolve);
+        write_timing(&mut w, animation, (motions, &[], &[], &[], &[]), &resolve);
         let bytes = w.finish();
         let text = String::from_utf8(bytes).unwrap_or_default();
         text.split_once('\n')
@@ -1420,7 +1480,7 @@ mod tests {
         write_timing(
             &mut w,
             &animation,
-            (&[], &[flipbook(Begin::Click(1))], &[], &[]),
+            (&[], &[flipbook(Begin::Click(1))], &[], &[], &[]),
             &resolve,
         );
         let xml = String::from_utf8(w.finish()).unwrap();
@@ -1460,7 +1520,7 @@ mod tests {
         write_timing(
             &mut w,
             &none,
-            (&[], &[flipbook(Begin::Click(0))], &[], &[]),
+            (&[], &[flipbook(Begin::Click(0))], &[], &[], &[]),
             &resolve,
         );
         let xml = String::from_utf8(w.finish()).unwrap();
@@ -1470,7 +1530,7 @@ mod tests {
         let mut w = XmlWriter::new();
         let mut far = flipbook(Begin::Click(0));
         far.frames.push(Target::Shape(7));
-        write_timing(&mut w, &none, (&[], &[far], &[], &[]), &resolve);
+        write_timing(&mut w, &none, (&[], &[far], &[], &[], &[]), &resolve);
         assert!(!String::from_utf8(w.finish()).unwrap().contains("p:timing"));
     }
 
@@ -1510,7 +1570,7 @@ mod tests {
                 &Animation {
                     clicks: vec![vec![]],
                 },
-                (&[], &[], &[timeline], &[]),
+                (&[], &[], &[timeline], &[], &[]),
                 &resolve,
             );
             String::from_utf8(w.finish()).unwrap()
@@ -1549,6 +1609,34 @@ mod tests {
     }
 
     #[test]
+    fn a_video_plays_on_its_click_and_on_a_click_on_it() {
+        use super::super::motion::Begin;
+        use super::super::video::Video;
+        let resolve = |target: Target| (target == Target::Shape(0)).then_some((7, Built::Picture));
+        let xml = |begin, clicks| {
+            let video = Video {
+                target: Target::Shape(0),
+                address: String::new(),
+                begin,
+            };
+            let mut w = XmlWriter::new();
+            let playing: Playing<'_> = (&[], &[], &[], &[], &[video]);
+            write_timing(&mut w, &Animation { clicks }, playing, &resolve);
+            String::from_utf8(w.finish()).unwrap()
+        };
+        let own = xml(None, vec![]);
+        assert!(own.contains("<p:video>") && own.contains("togglePause"));
+        assert!(!own.contains("mainSeq") && !own.contains("p:bldLst"));
+        let first = xml(Some(Begin::Click(0)), vec![]);
+        assert!(first.contains("evt=\"onBegin\"") && first.contains("playFrom(0.0)"));
+        // A click that plays nothing else is one all the same.
+        let click = xml(Some(Begin::Click(1)), vec![vec![]]);
+        let play = "presetID=\"1\" presetClass=\"mediacall\" presetSubtype=\"0\" \
+                    fill=\"hold\" nodeType=\"clickEffect\"";
+        assert!(click.contains(play), "{click}");
+    }
+
+    #[test]
     fn clicks_on_a_shape_play_a_sequence_of_their_own() {
         use super::super::interactive::Interactive;
         let resolve = |target: Target| match target {
@@ -1570,7 +1658,7 @@ mod tests {
             write_timing(
                 &mut w,
                 &animation,
-                (&[], &[], &[], &[interactive]),
+                (&[], &[], &[], &[interactive], &[]),
                 &resolve,
             );
             String::from_utf8(w.finish()).unwrap()

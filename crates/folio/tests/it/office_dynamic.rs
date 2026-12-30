@@ -21,7 +21,11 @@ fn variant() -> Name {
 
 /// A deck with the example package, whose slides are `text`.
 fn world(text: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
+    world_of(MANIFEST, text)
+}
+
+fn world_of(manifest: &str, text: &str) -> World {
+    let mut world = World::new(manifest).unwrap();
     world.set_office_mode(folio::OfficeMode::MatchPdf);
     let package = PACKAGE.as_bytes().to_vec();
     world
@@ -1260,4 +1264,36 @@ fn a_click_starts_an_element_that_clicks_change() {
     world.set_source("school/lib.fol", &lib).unwrap();
     let slide = &slides(&world)[0];
     assert_eq!(clicks(slide), [[2, 4]], "{slide}");
+}
+
+/// A step that only starts a video (D-2249-2) has its click before the one
+/// added for a timer, which keeps its own.
+#[test]
+fn a_video_and_a_timer_have_a_click_each() {
+    let manifest = MANIFEST.replace("[components]\n", "[components]\nmedia = {}\n");
+    let text = slide(
+        "  #video(\"https://vimeo.com/76979871\", alt: \"A\", start: on-step(2), width: 5cm)\n\n  \
+         #timer(1min)",
+    );
+    let xml = slides(&world_of(&manifest, &text)).join("");
+    let clicks: Vec<&str> = xml.split("nodeType=\"clickEffect\"").collect();
+    assert!(clicks.len() >= 3, "{xml}");
+    assert!(clicks[1].contains("playFrom(0.0)"), "{xml}");
+    assert!(!clicks[2].contains("playFrom(0.0)"), "{xml}");
+}
+
+/// PowerPoint's next click ends a timer, so one that runs on over a video's
+/// stands still, as one that runs on over a pause does.
+#[test]
+fn a_timer_stands_still_where_a_later_click_starts_a_video() {
+    let manifest = MANIFEST.replace("[components]\n", "[components]\nmedia = {}\n");
+    let made = |step: u32| {
+        let text = slide(&format!(
+            "  #video(\"https://vimeo.com/76979871\", alt: \"A\", start: on-step({step}), \
+             width: 5cm)\n\n  #timer(1min, start: on-step(1))"
+        ));
+        report(&world_of(&manifest, &text), Target::Pptx)
+    };
+    assert_ne!(made(1), made(2));
+    assert!(made(2).contains("Clicks"), "{}", made(2));
 }

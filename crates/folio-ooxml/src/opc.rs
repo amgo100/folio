@@ -76,6 +76,9 @@ pub mod rel_type {
     /// An image.
     pub const IMAGE: &str =
         "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+    /// A video that a slide's picture plays, external.
+    pub const VIDEO: &str =
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/video";
     /// A hyperlink, external.
     pub const HYPERLINK: &str =
         "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";

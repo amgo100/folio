@@ -33,6 +33,7 @@ pub mod motion;
 pub mod plan;
 pub mod timeline;
 pub mod transition;
+pub mod video;
 
 pub use crate::pptx::Frame;
 
@@ -978,6 +979,8 @@ pub struct DeckSlide {
     /// What clicks on its dynamic elements play (SPEC §10.5), each apart from
     /// its build sequence.
     pub interactive: Vec<interactive::Interactive>,
+    /// The online videos that pictures of it play (SPEC §13.10).
+    pub videos: Vec<video::Video>,
     /// How long it stays before PowerPoint moves on to the next slide by
     /// itself, in milliseconds (`advTm`), or `None` for a click: a split
     /// slide of a flipbook's frame (SPEC §10.3).
@@ -1053,6 +1056,7 @@ impl DeckSlide {
             flipbooks: Vec::new(),
             timelines: Vec::new(),
             interactive: Vec::new(),
+            videos: Vec::new(),
             advance: None,
             footer: None,
             furniture: Vec::new(),
@@ -3316,7 +3320,12 @@ impl Deck {
             .filter(|p| p.kind == PlaceholderKind::Picture)
             .enumerate()
             .map(|(i, _)| i as u32);
+        let video = |target: effects::Target| {
+            let video = slide.videos.iter().find(|v| v.target == target);
+            video.map(|v| v.address.as_str())
+        };
         for (n, (picture, frame)) in slide.pictures.iter().enumerate() {
+            let video = video(effects::Target::Picture(n));
             let shape_id = next_id();
             animated.push((
                 effects::Target::Picture(n),
@@ -3329,9 +3338,11 @@ impl Deck {
                         .and_then(|a| a.into_iter().find(|(k, _)| *k == "idx").map(|(_, v)| v))
                         .unwrap_or_else(|| picture_idx(i).to_string());
                     let frame = fit(picture, *frame);
-                    self.write_picture(&mut w, shape_id, frame, picture, Some(&idx), cx)?;
+                    self.write_picture(&mut w, shape_id, frame, picture, (Some(&idx), video), cx)?;
                 }
-                None => self.write_picture(&mut w, shape_id, *frame, picture, None, cx)?,
+                None => {
+                    self.write_picture(&mut w, shape_id, *frame, picture, (None, video), cx)?;
+                }
             }
         }
         for (n, shape) in slide.shapes.iter().enumerate() {
@@ -3343,12 +3354,16 @@ impl Deck {
             ));
             let ids: Vec<u32> = (0..shape_ids(shape)).map(|_| next_id()).collect();
             let fills = slide.fills.iter().find(|(at, _)| *at == n);
+            let video = video(effects::Target::Shape(n));
             match (shape, fills) {
+                (Shape::Picture { frame, picture }, None) => {
+                    self.write_picture(&mut w, shape_id, *frame, picture, (None, video), cx)?;
+                }
                 (Shape::Picture { frame, picture }, Some(&(_, nth))) => {
                     let idx = ph(&PlaceholderKind::Picture, nth as usize)
                         .and_then(|a| a.into_iter().find(|(k, _)| *k == "idx").map(|(_, v)| v))
                         .unwrap_or_else(|| picture_idx(nth).to_string());
-                    self.write_picture(&mut w, shape_id, *frame, picture, Some(&idx), cx)?;
+                    self.write_picture(&mut w, shape_id, *frame, picture, (Some(&idx), video), cx)?;
                 }
                 (Shape::Table { frame, table }, Some(&(_, nth))) => {
                     self.alternate(&mut w, table.has_math(), &mut |w, fallback| {
@@ -3406,6 +3421,7 @@ impl Deck {
             &slide.flipbooks[..],
             &slide.timelines[..],
             &slide.interactive[..],
+            &slide.videos[..],
         );
         effects::write_timing(&mut w, &slide.animation, animated_by, &|target| {
             animated
@@ -3674,7 +3690,7 @@ impl Deck {
                 });
             }
             Shape::Picture { frame, picture } => {
-                self.write_picture(w, id, *frame, picture, None, cx)?
+                self.write_picture(w, id, *frame, picture, (None, None), cx)?
             }
             // A table with a formula in a cell is written twice, as text
             // boxes are: its formulas Office Math, then their readings
@@ -4080,13 +4096,15 @@ impl Deck {
         w.end("p:grpSp");
     }
 
+    /// A picture, in the layout's placeholder of the index `placeholder`,
+    /// if any, which plays the video at the address `video`, if any.
     fn write_picture(
         &self,
         w: &mut XmlWriter,
         id: u32,
         frame: Frame,
         picture: &DeckPicture,
-        placeholder: Option<&str>,
+        (placeholder, video): (Option<&str>, Option<&str>),
         cx: &mut SlideCx<'_>,
     ) -> Result<(), Error> {
         let parts = cx.media.add(cx.pkg, &picture.image)?;
@@ -4096,16 +4114,35 @@ impl Deck {
         let kind = if camera { "Camera" } else { "Picture" };
         w.start("p:pic", &[]);
         w.start("p:nvPicPr", &[]);
-        w.empty(
-            "p:cNvPr",
-            &[
-                ("id", &id.to_string()),
-                ("name", &format!("{kind} {}", id - 1)),
-                ("descr", &picture.alt),
-            ],
-        );
+        let kind = if video.is_some() {
+            "Online Media"
+        } else {
+            kind
+        };
+        let (id, name) = (id.to_string(), format!("{kind} {}", id - 1));
+        let named = [
+            ("id", id.as_str()),
+            ("name", name.as_str()),
+            ("descr", picture.alt.as_str()),
+        ];
+        match video {
+            Some(_) => {
+                w.start("p:cNvPr", &named);
+                // A click on it plays it.
+                w.empty(
+                    "a:hlinkClick",
+                    &[("r:id", ""), ("action", "ppaction://media")],
+                );
+                w.end("p:cNvPr");
+            }
+            None => w.empty("p:cNvPr", &named),
+        }
         w.start("p:cNvPicPr", &[]);
-        w.empty("a:picLocks", &[("noGrp", "1"), ("noChangeAspect", "1")]);
+        let locks = [("noGrp", "1"), ("noRot", "1"), ("noChangeAspect", "1")];
+        match video {
+            Some(_) => w.empty("a:picLocks", &locks),
+            None => w.empty("a:picLocks", &[locks[0], locks[2]]),
+        }
         if camera {
             // As PowerPoint writes its own.
             w.start("a:extLst", &[]);
@@ -4115,6 +4152,12 @@ impl Deck {
             w.end("a:extLst");
         }
         w.end("p:cNvPicPr");
+        let video = video.map(|address| cx.pkg.relate_external(cx.part, rel_type::VIDEO, address));
+        let play = |w: &mut XmlWriter| {
+            if let Some(video) = &video {
+                w.empty("a:videoFile", &[("r:link", video.as_str())]);
+            }
+        };
         match placeholder {
             Some(idx) => {
                 w.start("p:nvPr", &[]);
@@ -4123,6 +4166,12 @@ impl Deck {
                 let content = self.editable && self.template.is_none();
                 let attrs = [("type", "pic"), ("idx", idx)];
                 w.empty("p:ph", &attrs[usize::from(content)..]);
+                play(w);
+                w.end("p:nvPr");
+            }
+            None if video.is_some() => {
+                w.start("p:nvPr", &[]);
+                play(w);
                 w.end("p:nvPr");
             }
             None => w.empty("p:nvPr", &[]),

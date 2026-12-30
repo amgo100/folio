@@ -92,6 +92,7 @@ fn picture(fragment: &Fragment, out: &Exported) -> Picture {
         alt: out.alt.clone().unwrap_or_default(),
         provenance: ProvenanceId(1),
         clip: None,
+        link: None,
     }
 }
 
@@ -389,6 +390,7 @@ fn cropped_pictures_keep_the_whole_image() {
         alt: "A photograph".into(),
         provenance: ProvenanceId(1),
         clip: None,
+        link: None,
     };
     let xml = |picture: &Picture| {
         let docx = docx(picture).write(&ZipOptions::default()).unwrap().bytes;

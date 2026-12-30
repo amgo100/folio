@@ -140,6 +140,7 @@ mod office_align;
 mod office_dynamic;
 mod office_fonts;
 mod office_inline_boxes;
+mod office_video;
 mod origins;
 mod outline;
 mod overfull;

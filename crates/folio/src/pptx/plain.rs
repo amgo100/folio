@@ -58,6 +58,7 @@ use super::setup::Setup;
 use super::steps::{Shown, StepView};
 use super::styles::{ThemeFonts, rgb_color, run_style};
 use super::table::grid_overflows;
+use super::videos;
 use super::{EMU_PER_PT, Made, Unplayed, coverage, grid, native, parts};
 use crate::office_shapes::{emu, emu_pt};
 
@@ -1501,6 +1502,14 @@ impl<'a> Maker<'_, 'a, '_> {
             }
         };
         let steps: Vec<u32> = made.iter().map(|m| m.step).collect();
+        let (videos, log) = (&cx.doc.videos, &cx.log.provenance);
+        // The steps after these have slides of their own, but for a last one
+        // that changes nothing.
+        let end = walks.last().map_or(1, |(step, _)| *step);
+        let end = match end < self.source.slide.last_step() {
+            true => end,
+            false => u32::MAX,
+        };
         let look = |made: Option<&native::Made>| parts::look(&made?.slide, part.unwrap_or(0));
         let looks = [look(made.first()), look(made.last())];
         if made.len() < 2 {
@@ -1508,6 +1517,12 @@ impl<'a> Maker<'_, 'a, '_> {
             let slides = slides.map(|(made, step)| {
                 let mut slide = made.slide;
                 fill(&mut slide);
+                let shown = videos::Steps {
+                    clicks: vec![step],
+                    last: end,
+                };
+                let shown = videos::add_clicks(videos, &mut slide, shown, log);
+                videos::apply(videos, &mut slide, &shown, log);
                 (slide, step)
             });
             return (slides.collect(), looks, native::Planned::default());
@@ -1541,6 +1556,13 @@ impl<'a> Maker<'_, 'a, '_> {
         }
         let slides = joined.slides.into_iter().map(|(mut slide, shown)| {
             fill(&mut slide);
+            let next = steps.get(*shown.end() as usize);
+            let clicks = videos::Steps {
+                clicks: shown.clone().map(of).collect(),
+                last: next.map_or(end, |next| next - 1),
+            };
+            let clicks = videos::add_clicks(videos, &mut slide, clicks, log);
+            videos::apply(videos, &mut slide, &clicks, log);
             (slide, of(*shown.start()))
         });
         (slides.collect(), looks, joined.planned)

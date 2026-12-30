@@ -56,6 +56,7 @@ fn docx() -> Docx {
             alt: format!("Figure {n}"),
             provenance: ProvenanceId(10 + n),
             clip: None,
+            link: None,
         })
     };
     Docx {
@@ -131,6 +132,7 @@ fn pptx() -> Pptx {
                             alt: "Trajectory".into(),
                             provenance: ProvenanceId(4),
                             clip: None,
+                            link: None,
                         },
                     },
                     text(200, "Line one\nline two", 5),

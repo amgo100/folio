@@ -559,6 +559,16 @@ impl<'a> Cx<'a> {
         fonts: &ThemeFonts,
     ) -> Option<FreeKind> {
         if object.placeholder.is_some() {
+            // That of a video without a poster is a picture too, as
+            // PowerPoint plays a video in nothing else.
+            if self.doc.videos.contains_key(&object.location) {
+                let alt = object.image.as_ref()?.alt.as_deref();
+                return Some(FreeKind::Laid {
+                    alt: alt.unwrap_or("").to_owned(),
+                    provenance: self.id(object.span, object.location),
+                    math: None,
+                });
+            }
             let missing = self.missing(object, fonts)?;
             return Some(FreeKind::Native(Box::new(missing)));
         }

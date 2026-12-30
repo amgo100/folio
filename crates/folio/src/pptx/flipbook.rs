@@ -301,18 +301,16 @@ pub(super) fn location_of(
     log.get(id.0 as usize).map(|&(_, location)| location)
 }
 
-/// The click a drawing comes into view on, if one brings it: 0 where it is
+/// The click a shape or a picture comes into view on, if one brings it: 0 where it is
 /// in view from the slide's start.
-pub(super) fn entering(slide: &DeckSlide, index: usize) -> u32 {
+pub(super) fn entering(slide: &DeckSlide, target: Target) -> u32 {
     slide
         .animation
         .clicks
         .iter()
         .position(|click| {
             click.iter().any(|a| {
-                a.target == Target::Shape(index)
-                    && a.paragraph.is_none()
-                    && a.effect.class == Class::Entrance
+                a.target == target && a.paragraph.is_none() && a.effect.class == Class::Entrance
             })
         })
         .map_or(0, |k| k as u32 + 1)
@@ -423,8 +421,8 @@ fn plan<'a>(
     let begin = if start > *shown.end() {
         None
     } else {
-        let begin = (start - shown.start()).max(entering(slide, index));
-        if !visible(slide, index, begin) {
+        let begin = (start - shown.start()).max(entering(slide, Target::Shape(index)));
+        if !visible(slide, Target::Shape(index), begin) {
             return None;
         }
         Some(begin)
@@ -540,7 +538,7 @@ fn starting_native<'a>(
     if start != *shown.start() || start > count {
         return None;
     }
-    if entering(slide, index) != 0 || !visible(slide, index, 0) {
+    if entering(slide, Target::Shape(index)) != 0 || !visible(slide, Target::Shape(index), 0) {
         return None;
     }
     let at = *log.get(drawing.provenance.0 as usize)?;
@@ -717,6 +715,8 @@ fn at_start(mut slide: DeckSlide, advance: u32) -> DeckSlide {
     slide.flipbooks = Vec::new();
     slide.timelines = Vec::new();
     slide.interactive = Vec::new();
+    // They play on the slide that all of this ends on.
+    slide.videos = Vec::new();
     slide.advance = Some(advance);
     slide
 }

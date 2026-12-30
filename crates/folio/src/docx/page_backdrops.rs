@@ -45,6 +45,7 @@ pub(super) fn anchors(cx: &mut Cx<'_>, style: &MasterStyle, mirrored: bool) -> V
             alt: String::new(),
             clip: None,
             provenance,
+            link: None,
         };
         let content = match folio_ooxml::shapes::coverage(&piece.drawing) {
             Ok(()) => Floated::Drawing(Box::new(InlineDrawing {

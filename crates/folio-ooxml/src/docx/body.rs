@@ -169,7 +169,12 @@ fn write_paragraph(
                 *out.drawing_id += 1;
                 let parts = out.media.add(out.pkg, &picture.image)?;
                 let ids = parts.relate(out.pkg, out.document);
-                super::drawing::write_inline_picture(w, picture, format, *out.drawing_id, |w| {
+                let link = picture.link.as_ref().map(|address| {
+                    let kind = crate::opc::rel_type::HYPERLINK;
+                    out.pkg.relate_external(out.document, kind, address)
+                });
+                let of = (*out.drawing_id, link.as_ref());
+                super::drawing::write_inline_picture(w, picture, format, of, |w| {
                     write_blip(w, &ids)
                 });
                 out.log.record(

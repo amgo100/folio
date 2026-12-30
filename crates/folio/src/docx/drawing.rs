@@ -30,6 +30,9 @@ pub(super) struct Render<'a> {
     /// The lines of their own paragraphs the build's `wrap` floats are level
     /// with ([`Render::beside`]).
     beside: OnceCell<HashMap<Location, folio_core::layout::BesideLine>>,
+    /// The page of each online video, by the picture it shows, which a
+    /// click on the picture opens (SPEC §13.10).
+    pub(super) pages: HashMap<Location, String>,
     /// The answer spaces (SPEC §6.3), each by its first draft, the first
     /// draft of the Word table cell or text box it is in (0 for the body)
     /// and its provenance, which the text before it in that cell keeps
@@ -50,6 +53,10 @@ impl<'a> Render<'a> {
             floats: Floats::default(),
             placed_out: Default::default(),
             beside: OnceCell::new(),
+            pages: folio_core::runtime::embed_pictures(db, build)
+                .into_iter()
+                .filter_map(|embed| Some((embed.picture, embed.page?.into())))
+                .collect(),
             answers: Vec::new(),
             cells: Vec::new(),
             hidden: HashSet::new(),
@@ -92,6 +99,7 @@ impl<'a> Render<'a> {
             alt: alt.to_owned(),
             provenance,
             clip: None,
+            link: None,
         })
     }
 
@@ -131,6 +139,7 @@ impl<'a> Render<'a> {
             alt: image.alt.as_deref().unwrap_or("").to_owned(),
             provenance,
             clip,
+            link: None,
         })
     }
 }

@@ -81,8 +81,8 @@ pub(super) fn order<T: PartialEq>(
     out
 }
 
-/// The steps that animations and dynamic elements start on, each with the
-/// drawing or the element.
+/// The steps that animations, dynamic elements and online videos start on,
+/// each with the drawing, the element or the video's picture.
 pub(super) fn starts(db: &dyn Db, build: Build<'_>) -> HashSet<(u32, Location)> {
     let mut out = HashSet::new();
     for site in folio_core::runtime::sites(db, build) {
@@ -95,6 +95,11 @@ pub(super) fn starts(db: &dyn Db, build: Build<'_>) -> HashSet<(u32, Location)> 
             let tracks = animation.tracks.iter().map(|track| track.drawing);
             let drawings = animation.drawings.iter().copied().chain(tracks);
             out.extend(drawings.map(|drawing| (step, drawing)));
+        }
+    }
+    for embed in folio_core::runtime::embed_pictures(db, build) {
+        if let Some(StartSite::Step(step)) = embed.start {
+            out.insert((step, embed.picture));
         }
     }
     out
@@ -116,10 +121,13 @@ pub(super) fn seen(
         let (part, n) = (at / count, at % count);
         looks[n].push(look(slide, part));
         let begins = steps.get(n).is_some_and(|step| {
-            slide.shapes.iter().any(|shape| {
-                let drawing = location_of(shape, provenance);
-                drawing.is_some_and(|drawing| starts.contains(&(*step, drawing)))
-            })
+            let drawings = slide.shapes.iter().map(|s| location_of(s, provenance));
+            let pictures = slide.pictures.iter().map(|(picture, _)| {
+                let id = picture.provenance.0 as usize;
+                provenance.get(id).map(|(_, at)| *at)
+            });
+            let mut all = drawings.chain(pictures).flatten();
+            all.any(|at| starts.contains(&(*step, at)))
         });
         if begins {
             started.insert((n as u32 + 1, part));
@@ -146,9 +154,11 @@ pub(super) struct Part {
 }
 
 impl Part {
-    /// Whether it changes in its run.
+    /// Whether it changes in its run, or plays a video in it.
     fn moves(&self) -> bool {
-        self.slides.len() > 1 || self.slides.iter().any(|s| !s.animation.clicks.is_empty())
+        let plays = |s: &DeckSlide| s.videos.iter().any(|v| v.begin.is_some());
+        let mut slides = self.slides.iter();
+        self.slides.len() > 1 || slides.any(|s| !s.animation.clicks.is_empty() || plays(s))
     }
 }
 
