@@ -47,6 +47,7 @@ use folio_component::{
 };
 use folio_core::diag::{self, Diagnostic};
 use folio_core::layout::BlockBox;
+use folio_core::style::TRAILER_PART;
 use folio_core::text::{TableRole, TextBlock, TextFlow, TextImage};
 use folio_ooxml::docx::tables::LineStyle;
 use folio_ooxml::docx::{
@@ -760,7 +761,11 @@ pub(super) fn part<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
         .iter()
         .rev()
         .find(|b| b.part.is_none() && b.span == block.span);
-    if let Some(element) = element
+    // The rule of a trailer below its element is no piece of the element's
+    // own template, and stands whatever the element is exported as.
+    let trailer = name.as_str() == "rule" && in_trailer(cx);
+    if !trailer
+        && let Some(element) = element
         && let Some(mapping) = cx.mapping(&element.location)
         && !matches!(mapping, Mapping::Template(_))
     {
@@ -783,6 +788,14 @@ pub(super) fn part<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
 /// The greatest height Word gives a line exactly (1,584pt), in twentieths
 /// of a point.
 const MAX_LINE: u32 = 31_680;
+
+/// Whether what is written now is a part of a trailer below its element
+/// (SPEC §5.1).
+pub(super) fn in_trailer(cx: &Cx<'_>) -> bool {
+    (cx.enclosing.iter().rev())
+        .take_while(|b| b.part.is_some())
+        .any(|b| (b.part.as_ref()).is_some_and(|part| part.as_str() == TRAILER_PART))
+}
 
 /// A template's `rule`: an empty paragraph one rule high with the rule
 /// below it, spaced as the rule is.
@@ -837,8 +850,24 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
         // answer below or above, which shift at their end.
         format.indent_start = Some(start + super::styles::SHIFT);
     }
+    // The rule of a trailer has the spaces of the blocks it starts or ends,
+    // as a ruled line has, and what stands above it has them no longer.
+    let mut style = "Normal".into();
+    if in_trailer(cx) {
+        format.space_before = None;
+        format.space_after = None;
+        // The keeps of the blocks it ends are not in that style.
+        let keeps = |b: &&TextBlock| {
+            super::plain::at_edge(props, b, true, block)
+                && super::styles::paragraph_format(props, &b.style).keep_next == Some(true)
+        };
+        format.keep_next = cx.enclosing.iter().any(keeps).then_some(true);
+        let flow = cx.body_flow(None);
+        let sides = cx.place.sides(framed);
+        style = cx.styles.exact_paragraph(&cx.defaults, flow, sides);
+    }
     cx.drafts.push(Draft {
-        style: "Normal".into(),
+        style,
         format,
         items: Vec::new(),
     });

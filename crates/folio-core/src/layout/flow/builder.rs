@@ -779,8 +779,8 @@ impl Builder<'_> {
                     if closes {
                         self.close_grid(start, b.span);
                     }
-                    if is_trailer(b, block.location, &block.children[..n]) && start > before {
-                        self.keep_trailer(start, b.span);
+                    if is_trailer(b, block.location, &block.children[..n]) {
+                        self.keep_trailer(start, start > before, b.span);
                     }
                     if let Some((of, name, found)) = &self.part
                         && b.part.as_ref() == Some(name)
@@ -1126,19 +1126,24 @@ impl Builder<'_> {
     }
 
     /// Keeps a trailer set below its element's content, from leaf `start`,
-    /// with the last line of the content (SPEC §5.1, D-2054-1), as the line
-    /// that closes a template is kept with the grid above it.
-    fn keep_trailer(&mut self, start: usize, span: Span) {
-        let Some((above, [line, ..])) = self.items.split_at_mut_checked(start) else {
+    /// in one piece (D-2246-1) and, where there is content (`below`), with
+    /// its last line (SPEC §5.1, D-2054-1), as the line that closes a
+    /// template is kept with the grid above it.
+    fn keep_trailer(&mut self, start: usize, below: bool, span: Span) {
+        let Some((above, trailer)) = self.items.split_at_mut_checked(start) else {
             return;
         };
-        if let Some(item) = above.last_mut()
+        if below
+            && !trailer.is_empty()
+            && let Some(item) = above.last_mut()
             && matches!(item.leaf, Leaf::Band(_))
         {
             item.closed = true;
         }
-        line.before.penalty += CLOSING;
-        line.before.constraints.push(Constraint::ClosingLine(span));
+        for line in trailer.iter_mut().skip(usize::from(!below)) {
+            line.before.penalty += CLOSING;
+            line.before.constraints.push(Constraint::ClosingLine(span));
+        }
     }
 
     /// Keeps the line that closes a template, leaf `start`, with the last

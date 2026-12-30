@@ -1,11 +1,13 @@
 page { page-size: A4; }
 doc { font: "Source Serif 4"; font-size: 11pt; }
 
-// The number in a gutter, and the total on a line of its own.
+// The number in a gutter, the total on a line of its own, and a rule
+// below every question.
 question {
   template: none;
   marker-position: hanging 10mm;
-  trailer: "(Total for Question " counter() " = " field(total) " marks)";
+  trailer: if field(total) { "(Total for Question " counter() " = " field(total) " marks)" }
+           rule(0.4pt);
   trailer-position: below;
 }
 question > marker { font-size: 12pt; font-weight: bold; }

@@ -2850,6 +2850,21 @@ pub(super) fn keep_with_next(cx: &mut Cx<'_>, body: &[usize], rest: bool) {
     }
 }
 
+/// Where what the drafts from `from` on end with starts: their last
+/// paragraph, or a table.
+pub(super) fn ending(cx: &Cx<'_>, from: usize) -> usize {
+    let end = cx.drafts.len();
+    let table = (from..end).find(|&i| {
+        (cx.drafts[i].items.iter()).any(|item| match item {
+            Item::Table(index) => (cx.tables.drafts.get(*index))
+                .and_then(|draft| draft.as_ref())
+                .is_some_and(|draft| draft.end >= end),
+            _ => false,
+        })
+    });
+    table.unwrap_or(end.saturating_sub(1))
+}
+
 /// Keeps the last line of the drafts from `from` to `end` with the trailer
 /// written after them (`trailer-position: below`, D-2054-1): their last
 /// paragraph, or the last row of a table there. A row that may break is

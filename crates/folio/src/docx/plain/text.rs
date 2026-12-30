@@ -2,9 +2,9 @@
 //! after what it is, and its number.
 
 use folio_component::{Location, QualifiedName, Value};
-use folio_core::layout::hanging;
+use folio_core::layout::{BlockBox, hanging};
 use folio_core::resolve::Target;
-use folio_core::style::ComputedStyle;
+use folio_core::style::{ComputedStyle, Properties, TRAILER_PART};
 use folio_core::text::{CollectedParagraph, TextBlock, TextFlow, TextMath};
 use folio_ooxml::docx::numbering::NumRef;
 use folio_ooxml::docx::{Align, BuiltinStyle, Inline, LineHeight, ParagraphFormat, Run, RunFormat};
@@ -64,11 +64,52 @@ pub(super) fn is_part(block: &TextBlock, name: &str) -> bool {
     block.part.as_ref().is_some_and(|p| p.as_str() == name)
 }
 
-/// The first or last paragraph a block holds.
-fn edge(block: &TextBlock, last: bool) -> Option<usize> {
-    let of = |flow: &TextFlow| match flow {
-        TextFlow::Paragraph(index) => Some(*index),
-        TextFlow::Block(block) => edge(block, last),
+/// The first or last paragraph a block holds: none where the rule of a
+/// trailer comes before it, which has the spaces there ([`at_edge`]).
+fn edge(props: &Properties, block: &TextBlock, last: bool) -> Option<usize> {
+    match end(props, block, last, is_part(block, TRAILER_PART))? {
+        Edge::Paragraph(index) => Some(index),
+        Edge::Rule(_) => None,
+    }
+}
+
+/// Whether `rule`, the rule of a trailer in `block`, is what the block
+/// starts or ends with.
+pub(in crate::docx) fn at_edge(
+    props: &Properties,
+    block: &TextBlock,
+    last: bool,
+    rule: &TextBlock,
+) -> bool {
+    matches!(
+        end(props, block, last, is_part(block, TRAILER_PART)),
+        Some(Edge::Rule(at)) if std::ptr::eq(at, rule)
+    )
+}
+
+/// What a block starts or ends with.
+enum Edge<'a> {
+    Paragraph(usize),
+    /// The rule of a trailer, where it draws a line.
+    Rule(&'a TextBlock),
+}
+
+fn end<'a>(
+    props: &Properties,
+    block: &'a TextBlock,
+    last: bool,
+    trailer: bool,
+) -> Option<Edge<'a>> {
+    let drawn = |block: &TextBlock| {
+        let border = BlockBox::for_office(&block.style, props, block.span).border;
+        border.top.is_some() || border.bottom.is_some()
+    };
+    let of = |flow: &'a TextFlow| match flow {
+        &TextFlow::Paragraph(index) => Some(Edge::Paragraph(index)),
+        TextFlow::Block(block) if trailer && is_part(block, "rule") => {
+            drawn(block).then_some(Edge::Rule(block))
+        }
+        TextFlow::Block(block) => end(props, block, last, trailer || is_part(block, TRAILER_PART)),
     };
     match last {
         true => block.children.iter().rev().find_map(of),
@@ -303,12 +344,24 @@ fn used(
     let space = |a: Option<u32>, b: Option<u32>| a.max(b);
     format.space_before = own.space_before;
     format.space_after = own.space_after;
+    // Text beside a rule in a trailer is in the trailer's own style, whose
+    // spaces are the rule's there.
+    if let Some(trailer) = cx.enclosing.last().filter(|b| is_part(b, TRAILER_PART))
+        && index.is_some()
+    {
+        if edge(props, trailer, false) != index {
+            format.space_before = Some(0);
+        }
+        if edge(props, trailer, true) != index {
+            format.space_after = Some(0);
+        }
+    }
     let around = named
         .block
         .map(|b| (b, styles::paragraph_format(props, &b.style)));
     if let Some((block, around)) = &around {
-        let first = index.is_none() || number.is_some() || edge(block, false) == index;
-        let last = index.is_none() || edge(block, true) == index;
+        let first = index.is_none() || number.is_some() || edge(props, block, false) == index;
+        let last = index.is_none() || edge(props, block, true) == index;
         if first {
             format.space_before = space(format.space_before, around.space_before);
         }
@@ -321,17 +374,17 @@ fn used(
         && let Some(figure) = cx.enclosing.iter().rev().find(|b| is(b, "figure"))
     {
         let around = styles::paragraph_format(props, &figure.style);
-        if edge(figure, false) == index {
+        if edge(props, figure, false) == index {
             format.space_before = space(format.space_before, around.space_before);
         }
-        if edge(figure, true) == index {
+        if edge(props, figure, true) == index {
             format.space_after = space(format.space_after, around.space_after);
         }
     }
     // A cell's own margins stand around its text.
     if state(cx).cell.is_some() {
         let base = state(cx).base;
-        let last = (cx.enclosing.get(base)).is_none_or(|cell| edge(cell, true) == index);
+        let last = (cx.enclosing.get(base)).is_none_or(|cell| edge(props, cell, true) == index);
         format.space_after = match last {
             true => None,
             false => space(format.space_before, format.space_after),

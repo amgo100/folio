@@ -36,7 +36,7 @@ impl Collector<'_> {
                 children: trailer_shown(&block.children),
                 ..block.clone()
             };
-            if self.shows_text(element, &block.children) {
+            if self.shows(element, &block.children) {
                 // A marker no text took starts the content, not its end.
                 let markers = std::mem::take(&mut self.markers);
                 self.template_block(element, node, &block);
@@ -107,12 +107,15 @@ impl Collector<'_> {
         });
     }
 
-    /// Whether pieces of a trailer of `element` show text.
-    fn shows_text(&self, element: &Element, pieces: &[TemplatePiece]) -> bool {
+    /// Whether pieces of a trailer below its element's content show
+    /// anything: text, or a rule (D-2246-1).
+    fn shows(&self, element: &Element, pieces: &[TemplatePiece]) -> bool {
         pieces.iter().any(|piece| match piece {
             TemplatePiece::Text { text, .. } => !text.trim().is_empty(),
             TemplatePiece::Counter { .. } => self.counter_text(element).is_some(),
-            TemplatePiece::Block(block) => self.shows_text(element, &block.children),
+            TemplatePiece::Block(block) => {
+                block.kind == BlockKind::Rule || self.shows(element, &block.children)
+            }
             _ => false,
         })
     }
@@ -267,8 +270,8 @@ pub(super) fn trailer_below(trailer: &Expansion) -> Option<&TemplateBlock> {
     }
 }
 
-/// What a trailer shows of its pieces: text and numbers, with the blocks
-/// that hold them. Content, slots and images are not set in a trailer.
+/// What a trailer shows of its pieces: text, numbers and rules, with the
+/// blocks that hold them. Content, slots and images are not set in a trailer.
 pub(super) fn trailer_shown(pieces: &[TemplatePiece]) -> EcoVec<TemplatePiece> {
     let shown = pieces.iter().filter_map(|piece| match piece {
         TemplatePiece::Text { .. } | TemplatePiece::Counter { .. } => Some(piece.clone()),
