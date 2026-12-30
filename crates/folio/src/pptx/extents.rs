@@ -635,11 +635,20 @@ pub(super) fn innermost(
     location: Location,
     at: folio_component::Point,
 ) -> Option<(folio_component::Point, folio_component::Size)> {
+    innermost_fragment(fragment, location, at).map(|(at, fragment)| (at, fragment.size))
+}
+
+/// The same, with the fragment itself.
+pub(super) fn innermost_fragment(
+    fragment: &Fragment,
+    location: Location,
+    at: folio_component::Point,
+) -> Option<(folio_component::Point, &Fragment)> {
     let inner = fragment.items.iter().find_map(|(offset, item)| match item {
-        FragmentItem::Group(group) => innermost(group, location, at + *offset),
+        FragmentItem::Group(group) => innermost_fragment(group, location, at + *offset),
         _ => None,
     });
-    inner.or_else(|| (fragment.location() == location).then_some((at, fragment.size)))
+    inner.or_else(|| (fragment.location() == location).then_some((at, fragment)))
 }
 
 pub(super) fn frame_of(origin: folio_component::Point, size: folio_component::Size) -> Frame {

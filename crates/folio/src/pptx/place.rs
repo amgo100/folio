@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use folio_component::{Abs, Fragment, Location, Point, Size, SourceRef};
 use folio_core::text::{Collected, CollectedParagraph, TextImage};
+use folio_ooxml::content::PictureClip;
 use folio_ooxml::deck::{
     Color, DeckPicture, DeckRun, DeckSlide, Frame, Paragraph, Shape, Table, TextBody, TextStyle,
 };
@@ -15,12 +16,15 @@ use folio_syntax::Span;
 use super::boxed::{Laid, Step};
 use super::cx::Render;
 use super::drawings::math_tabs;
-use super::extents::{BoxOf, Boxes, frame_of, inner_box, innermost, nested_box};
+use super::extents::{
+    BoxOf, Boxes, frame_of, inner_box, innermost, innermost_fragment, nested_box,
+};
 use super::groups::Grouped;
 use super::inline_boxes::{InlineParts, InlineShape};
 use super::looks::Backdrop;
 use super::{EMU_PER_PT, grid, native, ruled};
 use crate::dynamic::{Drawn, Dynamic};
+use crate::missing::Missing;
 use crate::office_shapes::emu;
 
 /// Content of a slide that goes in no placeholder: placed after the text.
@@ -152,7 +156,7 @@ pub(super) struct Native {
     pub unshown: HashSet<(Span, Location)>,
     /// For an image whose file does not exist, the box that stands for it
     /// (SPEC §7.2, #1341), which its laid-out box sizes.
-    pub missing: Option<crate::missing::Missing>,
+    pub missing: Option<Missing>,
     /// The share of its laid-out size that box keeps where its slide is too
     /// full for its pictures (`tall`).
     pub share: f64,
@@ -472,7 +476,18 @@ impl<'l> Placer<'_, 'l, '_, '_> {
                 self.laid(picture, own, cell);
             }
             FreeKind::Picture(picture, image) => {
-                self.picture(picture, image.as_deref(), own, cell);
+                let placed = picture.camera && {
+                    let rounded = picture.clip.map(|clip| PictureClip {
+                        crop: [0; 4],
+                        ..clip
+                    });
+                    let of = (&picture.alt[..], picture.provenance, rounded);
+                    let own = own.as_ref().filter(|(_, alone, _)| *alone);
+                    own.is_some_and(|(frame, ..)| self.camera(location, *frame, of))
+                };
+                if !placed {
+                    self.picture(picture, image.as_deref(), own, cell);
+                }
             }
             FreeKind::Table(table, cells) => {
                 self.table(table, &cells, own, cell);
@@ -570,6 +585,12 @@ impl<'l> Placer<'_, 'l, '_, '_> {
             let size = Size::new(size.width * share, size.height * share);
             (self.within(whole, at, size), size)
         });
+        if let (Some(missing), Some((frame, _))) = (&native.missing, &own)
+            && missing.camera
+            && self.camera(location, *frame, (&missing.alt, missing.id, missing.clip()))
+        {
+            return None;
+        }
         let drawings = self.from.drawings;
         let plain = drawings.get(&(location, 0));
         let resolved = drawings.get(&(location, self.from.step)).or(plain);
@@ -597,6 +618,42 @@ impl<'l> Placer<'_, 'l, '_, '_> {
             provenance: native.id,
             math: None,
         })
+    }
+
+    /// Places a camera at `frame` as PowerPoint's own live one, over a
+    /// picture of its box as layout draws it, so that nothing crops the live
+    /// picture; unless the slide has one: whether it did. `of` is its
+    /// description, its provenance and its rounded corners.
+    fn camera(
+        &mut self,
+        location: Location,
+        frame: Frame,
+        (alt, provenance, clip): (&str, ProvenanceId, Option<PictureClip>),
+    ) -> bool {
+        if self.slide.has_camera() {
+            return false;
+        }
+        let image = self.boxes.get(&location).and_then(|(_, _, fragment)| {
+            let own = innermost_fragment(fragment, location, Point::zero());
+            let own = own.map_or(fragment, |(_, own)| own);
+            self.render.exporter.export(own, alt)
+        });
+        let Some(image) = image else {
+            return false;
+        };
+        self.slide.shapes.push(Shape::Picture {
+            frame,
+            picture: DeckPicture {
+                image,
+                width: frame.width,
+                height: frame.height,
+                alt: alt.to_owned(),
+                provenance,
+                clip,
+                camera: true,
+            },
+        });
+        true
     }
 
     /// Places a picture of an image, fitted to the box layout gives it.
@@ -835,6 +892,7 @@ impl<'l> Placer<'_, 'l, '_, '_> {
                     alt,
                     provenance,
                     clip: None,
+                    camera: false,
                 },
             },
             None => Shape::Text {

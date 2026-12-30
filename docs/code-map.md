@@ -203,9 +203,9 @@ moves or renames what a section describes corrects that section.
 
 ## `folio-component-media`
 
-- `folio-component-media` is what a live slide shows from outside the project (SPEC §13.10, #2249): `#video`, a YouTube or Vimeo video (`video` module: schema, states, static picture, embed and the lints of its address and times; `source`: what addresses it reads and the pages it makes; `affordances`: its inspector fields and insert-menu entry)
+- `folio-component-media` is what a live slide shows from outside the project (SPEC §13.10, #2249): `#video`, a YouTube or Vimeo video (`video` module: schema, states, static picture, embed and the lints of its address and times; `source`: what addresses it reads and the pages it makes; `affordances`: its inspector fields and insert-menu entry), and `#camera`, the live picture of a camera (`camera` module; #2248; in PPTX PowerPoint's own, `DeckPicture::camera` in `folio-ooxml`, placed by `Placer::camera` in `folio`'s `pptx::place`)
 - embeds (SPEC §10.5): `RuntimeBehaviour::embed`, `Event::Embed` and `FallbackPiece::Picture` in `folio-component`; the picture lowered in `folio-core`'s `eval::runtime`; `folio::live::Dynamic::embed`, the JSON both hosts send their windows, with the corners of the element's picture
-- `EmbedLayer` (`packages/viewer/src/embeds.ts`), which places the embeds of a slide, and the players' messages (`video.ts`), used by `folio present`'s `runtime.js` and by `<folio-slide>`; stand-ins for the players in tests (`packages/test/players.mjs`)
+- `EmbedLayer` (`packages/viewer/src/embeds.ts`), which places the embeds of a slide, the players' messages (`video.ts`) and a camera's picture and the choice of camera (`camera.ts`), used by `folio present`'s `runtime.js` and by `<folio-slide>`; stand-ins for the players in tests (`packages/test/players.mjs`)
 
 ## `folio-component-multicol`
 

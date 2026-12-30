@@ -144,6 +144,7 @@ fn a_hidden_answer_in_an_svg_picture_is_caught() {
             alt: "A diagram".into(),
             provenance: shown,
             clip: None,
+            camera: false,
         };
         let frame = folio_ooxml::deck::Frame {
             x: 0,

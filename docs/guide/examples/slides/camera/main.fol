@@ -1,0 +1,7 @@
+#doc(title: [Water waves])
+
+#slide[
+  = What happens at the gap?
+
+  #camera(device: "document camera", alt: "The ripple tank from above")
+]

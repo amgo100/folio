@@ -156,19 +156,38 @@ export function isPlayerRequest(url: string, resourceType: string, frame: Asking
   return protocol === "https:";
 }
 
-/**
- * Whether a renderer has a permission: only to put text on the clipboard,
- * as a copy does whose text the pages show a moment later than the keys,
- * and to fill the screen, as a video's player does.
- */
-export function isAllowedPermission(permission: string): boolean {
-  return permission === "clipboard-sanitized-write" || permission === "fullscreen";
+/** What asks for a permission: the page, and for `media` what it would use. */
+export interface PermissionAsker {
+  url: string | undefined;
+  media: readonly (string | undefined)[];
 }
 
-/** Denies every other permission and every request off the app's scheme in a session, but a video's player's. */
-export function hardenSession(session: Session): void {
-  session.setPermissionRequestHandler((_contents, permission, callback) => callback(isAllowedPermission(permission)));
-  session.setPermissionCheckHandler((_contents, permission) => isAllowedPermission(permission));
+/**
+ * Whether a renderer has a permission: to put text on the clipboard, as a
+ * copy does whose text the pages show a moment later than the keys, to fill
+ * the screen, as a video's player does, and in a presentation's windows to
+ * show a camera's picture, never to listen.
+ */
+export function isAllowedPermission(permission: string, asker?: PermissionAsker): boolean {
+  if (permission === "clipboard-sanitized-write" || permission === "fullscreen") return true;
+  if (permission !== "media" || !asker?.url || !isAppUrl(asker.url)) return false;
+  return new URL(asker.url).pathname === "/present.html"
+    && asker.media.length > 0 && asker.media.every((kind) => kind === "video");
+}
+
+/**
+ * Denies every other permission and every request off the app's scheme in a
+ * session, but a video's player's. `systemAllowsCamera` asks the system for a camera it guards itself.
+ */
+export function hardenSession(session: Session, systemAllowsCamera: () => Promise<boolean>): void {
+  session.setPermissionRequestHandler((_contents, permission, callback, details) => {
+    const media = "mediaTypes" in details ? details.mediaTypes ?? [] : [];
+    const allowed = isAllowedPermission(permission, { url: details.requestingUrl, media });
+    if (!allowed || permission !== "media") callback(allowed);
+    else void systemAllowsCamera().then(callback, () => callback(false));
+  });
+  session.setPermissionCheckHandler((_contents, permission, _origin, details) =>
+    isAllowedPermission(permission, { url: details.requestingUrl, media: [details.mediaType] }));
   session.setDevicePermissionHandler(() => false);
   session.webRequest.onBeforeRequest((details, callback) => {
     callback({

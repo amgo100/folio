@@ -764,6 +764,9 @@ pub enum FallbackPiece {
         /// The address that the picture opens when clicked; `None` for
         /// none.
         link: Option<EcoString>,
+        /// Whether the picture stands for a camera's live one, in whose
+        /// place PowerPoint shows its own (SPEC §13.10).
+        camera: bool,
     },
 }
 

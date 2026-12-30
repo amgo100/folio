@@ -10,7 +10,7 @@ use folio_component::{
 };
 
 use crate::source::Source;
-use crate::{VIDEO, name};
+use crate::{VIDEO, name, string};
 
 /// The behaviour of a video.
 ///
@@ -48,13 +48,6 @@ pub(crate) fn schema() -> ElementSchema {
     // (SPEC §10.5).
     schema.body = Body::Content(ContentKind::Inline);
     schema
-}
-
-fn string<'a>(fields: &'a Instance, field: &str) -> Option<&'a EcoString> {
-    match fields.field(field) {
-        Some(Value::Str(text)) if !text.trim().is_empty() => Some(text),
-        _ => None,
-    }
 }
 
 fn source(fields: &Instance) -> Option<Source> {
@@ -97,6 +90,7 @@ impl RuntimeBehaviour for Video {
             file: name("poster"),
             alt: string(fields, "alt").cloned().unwrap_or(url),
             link,
+            camera: false,
         }])
     }
 

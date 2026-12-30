@@ -55,10 +55,12 @@ fn sheet_2(_b: &mut Builder<'_>) {
 
 // The default stylesheet of the component `media`.
 #[rustfmt::skip]
-const TEXT_3: &str = "// The default look of an online video (SPEC §13.10): as wide as its text,\n// in the shape of most videos, a poster of another shape cut to it.\n// Without a poster it is a dark box with its description.\nvideo image { width: 100%; aspect-ratio: 16/9; object-fit: cover; }\nvideo image > placeholder {\n  aspect-ratio: 16/9; border: none; background: #202428; color: #ffffff;\n}\n";
+const TEXT_3: &str = "// The default look of an online video and of a camera's picture (SPEC\n// §13.10): as wide as its text, in the shape of most videos, a poster of another shape cut to it.\n// Without a poster each is a dark box with its description.\nvideo image, camera image { width: 100%; aspect-ratio: 16/9; object-fit: cover; }\nvideo image > placeholder, camera image > placeholder {\n  aspect-ratio: 16/9; border: none; background: #202428; color: #ffffff;\n}\n";
 
 #[rustfmt::skip]
 fn sheet_3(b: &mut Builder<'_>) {
     b.rule(1, sel(vec![(None, compound(qel("media", "video"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("image"), &[], None, vec![], vec![]))]), vec![("width", val(ratio(1.0))), ("aspect-ratio", val(float(1.7777777777777777))), ("object-fit", kw("cover"))]);
+    b.rule(1, sel(vec![(None, compound(qel("media", "camera"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("image"), &[], None, vec![], vec![]))]), vec![("width", val(ratio(1.0))), ("aspect-ratio", val(float(1.7777777777777777))), ("object-fit", kw("cover"))]);
     b.rule(2, sel(vec![(None, compound(qel("media", "video"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("image"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(part("placeholder"), &[], None, vec![], vec![]))]), vec![("aspect-ratio", val(float(1.7777777777777777))), ("border", val(eval::Value::None)), ("background", val(rgba(32, 36, 40, 255))), ("color", val(rgba(255, 255, 255, 255)))]);
+    b.rule(2, sel(vec![(None, compound(qel("media", "camera"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("image"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(part("placeholder"), &[], None, vec![], vec![]))]), vec![("aspect-ratio", val(float(1.7777777777777777))), ("border", val(eval::Value::None)), ("background", val(rgba(32, 36, 40, 255))), ("color", val(rgba(255, 255, 255, 255)))]);
 }

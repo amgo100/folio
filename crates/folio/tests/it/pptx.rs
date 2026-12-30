@@ -3882,3 +3882,56 @@ fn a_header_s_drawing_is_a_shape() {
         matches!(&item.item, folio::ReportItem::Unsupported { property, .. } if property == "drawing")
     }));
 }
+
+/// A slide's first camera is PowerPoint's own live one, in the shape and
+/// place of its picture, and any other is its picture or box (SPEC §13.10).
+#[test]
+fn a_slides_first_camera_is_powerpoints_own() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.slides]\ntargets = [\"pptx\"]\n\n[components]\nmedia = {}\n";
+    // Of another shape than the box, which cuts it.
+    let poster = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"90\">\
+                  <rect width=\"120\" height=\"90\" fill=\"#246\"/></svg>";
+    let named = "#camera(alt: \"Bench\")";
+    let pictured = "#camera(alt: \"Tank\", poster: \"tank.svg\")";
+    // One that a picture placeholder would hold were it an image.
+    let figure = "#figure[#camera(alt: \"Tank\", poster: \"tank.svg\")]";
+    for mode in [folio::OfficeMode::MatchPdf, folio::OfficeMode::Editable] {
+        for (first, second, alt) in [
+            (named, pictured, "Bench"),
+            (pictured, named, "Tank"),
+            (named, figure, "Bench"),
+            (figure, named, "Tank"),
+        ] {
+            let mut world = World::new(manifest).unwrap();
+            world.set_office_mode(mode);
+            world
+                .set_source(
+                    "styles/main.fsty",
+                    &format!("{MASTER}\ncamera image {{ width: 30%; border-radius: 6pt; }}"),
+                )
+                .unwrap();
+            world
+                .set_file("tank.svg", poster.as_bytes().to_vec())
+                .unwrap();
+            let source = format!("#slide[\n== Waves\n\n{first}\n\n{second}\n]\n");
+            world.set_source("main.fol", &source).unwrap();
+            let (parts, messages) = compile(&world);
+            assert!(messages.is_empty(), "{messages:?}");
+            let slide = part(&parts, "ppt/slides/slide1.xml");
+            assert_eq!(slide.matches("<alf:liveFeedProps").count(), 1, "{slide}");
+            let camera = (slide.split("<p:pic>"))
+                .find(|pic| pic.contains("<alf:liveFeedProps"))
+                .unwrap();
+            assert!(camera.contains(&format!("descr=\"{alt}\"")), "{camera}");
+            assert!(camera.contains("prst=\"roundRect\""), "{camera}");
+            assert!(!camera.contains("<p:ph"), "{camera}");
+            assert!(!camera.contains("srcRect"), "{camera}");
+            for alt in ["Bench", "Tank"] {
+                let shown = slide.matches(&format!("descr=\"{alt}\"")).count();
+                assert_eq!(shown, 1, "{alt}: {slide}");
+            }
+        }
+    }
+}

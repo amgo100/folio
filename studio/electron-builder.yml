@@ -93,5 +93,8 @@ mac:
   # the addon, so it is off until the app is signed and notarised.
   identity: "-"
   hardenedRuntime: false
+  # What macOS says when a presentation first shows a `#camera`.
+  extendInfo:
+    NSCameraUsageDescription: A presentation shows this camera's picture on a slide.
   files:
     - "!node_modules/@folio/node/folio-node.{linux,win32}-*.node"

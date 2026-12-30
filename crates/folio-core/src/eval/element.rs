@@ -759,6 +759,10 @@ impl Vm<'_> {
 /// a placeholder stands for it (SPEC §7.2, #1341): `true`.
 pub const MISSING: &str = "missing";
 
+/// The field evaluation gives the `image` that stands for a camera's live
+/// picture (SPEC §13.10): `true`.
+pub const CAMERA: &str = "camera";
+
 /// The code of the diagnostic for an image whose file does not exist
 /// (`docs/diagnostics-json.md`).
 pub const MISSING_IMAGE: &str = "missing-image";

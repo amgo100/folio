@@ -1,0 +1,3 @@
+1f71a2b25dd540eac6a2b74de329f3a582fbca0d48c4ef86dfb25033b0d4a954  camera-slides.docx
+352d973d023248a11d5e6d7ea89cfba14f9ff9c30ecc765386be9a2c5097fdfb  camera-slides.pdf
+f742e9d457bf2fa343d77bd9ba573c9c6127ad426594a23ca5e9f00fc1dfc57d  camera-slides.pptx

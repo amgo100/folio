@@ -193,6 +193,7 @@ impl Collector<'_> {
                 Some(eval::Value::Str(alt)) => Some(alt.clone()),
                 _ => None,
             },
+            camera: element.field(eval::CAMERA).is_some(),
             fit: [
                 builtin_id!("aspect-ratio"),
                 builtin_id!("object-fit"),

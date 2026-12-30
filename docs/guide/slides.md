@@ -880,6 +880,37 @@ the video for the audience; in `folio present`, give the video
 
 [This project](examples/slides/video) holds both videos.
 
+## Live cameras
+
+The same component shows the picture of a webcam or a document camera
+connected to the computer you present on:
+
+```fol
+#camera(device: "document camera", alt: "The ripple tank from above")
+```
+
+`device` is a part of the camera's name, as your computer lists it. Leave it
+out to show the camera you chose last, or the first one. The browser asks
+whether the page may use the camera; Folio Studio does not ask.
+
+- Rest the mouse on the picture to choose another camera.
+- If the camera you named is not connected, the slide says so. It does not
+  show another one until you choose it.
+- The camera is on only while the slide shows it, and off while the screen is
+  blank. There is no sound, and nothing is recorded or sent.
+- `mirror: true` swaps left and right. `crop: true` fills the box and cuts
+  what is over.
+- A camera is as wide as the text and 16:9. Rules on `camera image` change
+  that, as on `video image`.
+
+A PDF and a Word document show a dark box with the `alt` text, or the picture
+that `poster` names. So does the presenter view. In a PowerPoint deck the
+camera is PowerPoint's own, called *Cameo*, which fills its box. PowerPoint
+asks for the camera there, and does not know the one you named. A slide has
+one: a second `#camera` on it is the box or the picture.
+
+[This project](examples/slides/camera) holds the camera.
+
 ## Pictures and graphics
 
 Images, drawings and plots work on slides as on a page (see

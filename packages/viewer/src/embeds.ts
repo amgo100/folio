@@ -1,9 +1,11 @@
 // What a live presentation's audience window shows in an element's box in
-// place of its drawing (SPEC §10.5, "Embeds"): an online video's player.
+// place of its drawing (SPEC §10.5, "Embeds"): an online video's player, or
+// a camera's picture.
 // The element, its states and its still picture are the core's; the window
 // shows the embed over the picture, brings it to the element's states, and
 // reports what becomes of it.
 
+import { cameraEmbed } from "./camera.js";
 import { videoEmbed } from "./video.js";
 
 /** An embed's fields, by name. */
@@ -43,7 +45,7 @@ export interface EmbedView {
 export type EmbedFactory = (fields: EmbedFields, report: (word: string) => void) => EmbedView | null;
 
 /** The kinds of embeds a window can show. It shows the still picture of any other. */
-export const EMBEDS: Readonly<Record<string, EmbedFactory>> = { video: videoEmbed };
+export const EMBEDS: Readonly<Record<string, EmbedFactory>> = { video: videoEmbed, camera: cameraEmbed };
 
 /** The place a window shows: the slide's size in points and its elements. */
 export interface EmbedPlace {

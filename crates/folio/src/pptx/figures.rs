@@ -6,7 +6,7 @@ use ecow::eco_format;
 use folio_component::{Abs, ImageFormat, Location, Mapping, Value};
 use folio_core::db::Db;
 use folio_core::diag::{self, Diagnostic};
-use folio_core::text::{Collected, CollectedParagraph, TableRole, TextBlock, TextFlow};
+use folio_core::text::{Collected, CollectedParagraph, TableRole, TextBlock, TextFlow, TextObject};
 use folio_ooxml::deck::{DeckPicture, DeckSlide, Frame, Shape, TextBody, TextStyle};
 use folio_ooxml::media::Image;
 use folio_syntax::Span;
@@ -16,7 +16,7 @@ use super::cx::Cx;
 use super::extents::has_words;
 use super::fit::{Fitting, INSET_X, INSET_Y, MIN_SCALE, Overflow, WARN_SCALE, shrinking};
 use super::lines::{SINGLE, stretches};
-use super::place::Free;
+use super::place::{Free, FreeKind};
 use super::styles::ThemeFonts;
 use crate::office_shapes::emu;
 
@@ -30,6 +30,12 @@ pub(super) fn holds_text(block: &TextBlock, collected: &Collected) -> bool {
             .any(|c| !c.is_whitespace() && c != '\u{FFFC}'),
         TextFlow::Block(child) => holds_text(child, collected),
     })
+}
+
+/// Whether an object's image goes in no picture placeholder: the box of a
+/// missing one, and a camera, which PowerPoint shows live.
+fn in_no_placeholder(object: &TextObject) -> bool {
+    object.placeholder.is_some() || object.image.as_ref().is_some_and(|image| image.camera)
 }
 
 /// Whether a block holds text or formulas.
@@ -329,19 +335,19 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// The missing images of a block among those at `at`.
+    /// The missing images and cameras of a block among those at `at`.
     pub(super) fn missing_in(
         &self,
         block: &TextBlock,
         at: &HashSet<Location>,
-    ) -> Vec<&'a folio_core::text::TextObject> {
+    ) -> Vec<&'a TextObject> {
         let mut out = Vec::new();
         for child in &block.children {
             match child {
                 TextFlow::Paragraph(index) => {
                     let objects = self.collected.paragraphs[*index].objects.iter();
                     out.extend(
-                        objects.filter(|o| o.placeholder.is_some() && at.contains(&o.location)),
+                        objects.filter(|o| in_no_placeholder(o) && at.contains(&o.location)),
                     );
                 }
                 TextFlow::Block(child) => out.extend(self.missing_in(child, at)),
@@ -390,10 +396,11 @@ impl<'a> Cx<'a> {
                 let marks = |at: usize| notes.iter().any(|n| n.range.contains(&at));
                 let mut text = paragraph.paragraph.text.char_indices();
                 text.any(|(at, c)| !c.is_whitespace() && c != folio_text::OBJECT && !marks(at))
-                    // The box of a missing image, which no placeholder of a
-                    // layout holds, stands with the text (#1341).
+                    // The box of a missing image or a camera, which no
+                    // placeholder of a layout holds, stands with the text
+                    // (#1341).
                     || (paragraph.objects.iter())
-                        .any(|o| o.image.is_none() || o.placeholder.is_some())
+                        .any(|o| o.image.is_none() || in_no_placeholder(o))
                     || (notes.iter())
                         .any(|n| self.collected.notes.get(n.note).is_some_and(|n| n.margin))
             }
@@ -532,7 +539,7 @@ impl<'a> Cx<'a> {
                     let paragraph = &self.collected.paragraphs[*index];
                     for object in &paragraph.objects {
                         if let Some(image) = &object.image
-                            && object.placeholder.is_none()
+                            && !in_no_placeholder(object)
                             && let Some(picture) = self.picture(object.span, object.location, image)
                         {
                             out.push((object.location, picture));
@@ -542,6 +549,22 @@ impl<'a> Cx<'a> {
                 TextFlow::Block(child) => self.images(child, out),
             }
         }
+    }
+
+    /// What an object's image is on a slide: a picture, or the box of a
+    /// missing one.
+    pub(super) fn free_image(
+        &mut self,
+        object: &TextObject,
+        fonts: &ThemeFonts,
+    ) -> Option<FreeKind> {
+        if object.placeholder.is_some() {
+            let missing = self.missing(object, fonts)?;
+            return Some(FreeKind::Native(Box::new(missing)));
+        }
+        let image = object.image.as_ref()?;
+        let picture = self.picture(object.span, object.location, image)?;
+        Some(FreeKind::Picture(picture, Some(Box::new(image.clone()))))
     }
 
     pub(super) fn picture(
@@ -586,6 +609,7 @@ impl<'a> Cx<'a> {
             alt: image.alt.as_deref().unwrap_or("").to_owned(),
             provenance: id,
             clip,
+            camera: image.camera,
         })
     }
 

@@ -69,6 +69,7 @@ fn picture(id: u32) -> DeckPicture {
         alt: "A blue bar".into(),
         provenance: ProvenanceId(id),
         clip: None,
+        camera: false,
     }
 }
 

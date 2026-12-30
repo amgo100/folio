@@ -1,0 +1,25 @@
+#doc(title: [Ripples in a tank])
+
+#slide[
+  = Water waves
+
+  #camera(device: "fake_device_1", alt: "The ripple tank from above", class: "small")
+
+  What happens at the gap?
+]
+
+#slide[
+  = The same, seen from here
+
+  #pause
+
+  #camera(alt: "The bench", mirror: true, crop: true, class: "small")
+]
+
+#slide[
+  = Two views at once
+
+  #camera(alt: "From above", class: "tiny")
+
+  #camera(alt: "From the side", class: "tiny")
+]

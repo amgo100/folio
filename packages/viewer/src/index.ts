@@ -15,6 +15,7 @@ export * from "./draw.js";
 export * from "./overlay.js";
 export * from "./page.js";
 export * from "./effects.js";
+export * from "./camera.js";
 export * from "./port.js";
 export * from "./video.js";
 export * from "./embeds.js";

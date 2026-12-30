@@ -74,4 +74,6 @@ pub mod ns {
     pub const PRESENTATIONML: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";
     /// Office 2016's SVG images (`asvg:`).
     pub const SVG_BLIP: &str = "http://schemas.microsoft.com/office/drawing/2016/SVG/main";
+    /// PowerPoint's live camera.
+    pub const LIVE_FEED: &str = "http://schemas.microsoft.com/office/drawing/2021/livefeed";
 }

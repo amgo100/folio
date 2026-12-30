@@ -7,8 +7,8 @@ use ecow::EcoString;
 use folio_component::{Abs, ExportInline, Location, Value};
 use folio_core::style::ComputedStyle;
 use folio_core::text::{
-    CollectedParagraph, SegmentStyle, TextBlock, TextDrawing, TextFlow, TextImage, TextMath,
-    TextObject, TextSource,
+    CollectedParagraph, SegmentStyle, TextBlock, TextDrawing, TextFlow, TextMath, TextObject,
+    TextSource,
 };
 use folio_ooxml::deck::{Color, DeckRun, InlineMath, MarkerLook, TextStyle};
 use folio_ooxml::provenance::ProvenanceId;
@@ -300,8 +300,8 @@ impl<'p> RunWriter<'_, '_, 'p> {
         }
         if let Some(spacer) = object.spacer {
             self.spacer(object, spacer.width, spacer.height, style, shown);
-        } else if let Some(image) = &object.image {
-            if self.image(object, image, in_text, &shown)
+        } else if object.image.is_some() {
+            if self.image(object, in_text, &shown)
                 && let Some(width) = in_text
             {
                 self.icon(object, width, style, shown);
@@ -357,22 +357,12 @@ impl<'p> RunWriter<'_, '_, 'p> {
     /// Places an image beside the text, and whether it is on the slide or
     /// keeps its place there. One already on the slide, in a placeholder or
     /// over a table's cell, only keeps its room.
-    fn image(
-        &mut self,
-        object: &TextObject,
-        image: &TextImage,
-        in_text: Option<Abs>,
-        shown: &Shown,
-    ) -> bool {
+    fn image(&mut self, object: &TextObject, in_text: Option<Abs>, shown: &Shown) -> bool {
         let drawn = self.cx.matched.drawn.contains(&object.location);
         let kind = if *shown == Shown::Hidden || drawn {
             None
-        } else if object.placeholder.is_some() {
-            let missing = self.cx.missing(object, self.fonts);
-            missing.map(|missing| FreeKind::Native(Box::new(missing)))
         } else {
-            let picture = self.cx.picture(object.span, object.location, image);
-            picture.map(|picture| FreeKind::Picture(picture, Some(Box::new(image.clone()))))
+            self.cx.free_image(object, self.fonts)
         };
         let placed = drawn || kind.is_some();
         // The cell's text stands clear of it.

@@ -1,8 +1,13 @@
 //! The media component of Folio (SPEC §13.10): what a live slide shows
 //! from outside the project. `#video` is an online video, which plays on
-//! the slide in a live presentation.
+//! the slide in a live presentation, and `#camera` the live picture of a
+//! camera of the presenting computer.
 //!
-//! Its static half is its schema, a lint of its address, and its static
+//! A camera is a schema, a static fallback (its poster, or a box with its
+//! description) and an embed with what its window needs to choose the
+//! camera and show it. Which cameras there are only the window knows.
+//!
+//! A video's static half is its schema, a lint of its address, and its static
 //! fallback: its poster, or a box with its description, as a picture that
 //! opens the video's page. PDF, DOCX and PPTX show that, and so does an
 //! editor's page.
@@ -18,21 +23,25 @@
 #![forbid(unsafe_code)]
 
 pub mod affordances;
+mod camera;
 pub mod source;
 mod video;
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
-    Component, ComponentManifest, ComponentName, Declarations, ElementSchema, InstanceTree,
-    LintDiagnostic, Name, RuntimeBehaviour, RuntimeDecl, StateDecl, Target,
+    Component, ComponentManifest, ComponentName, Declarations, ElementSchema, Instance,
+    InstanceTree, LintDiagnostic, Name, RuntimeBehaviour, RuntimeDecl, StateDecl, Target, Value,
 };
 
+pub use self::camera::Camera;
 pub use self::video::Video;
 
 /// The component's name, which is also its namespace.
 pub const NAME: &str = "media";
 /// An online video.
 pub const VIDEO: &str = "video";
+/// The picture of a camera.
+pub const CAMERA: &str = "camera";
 
 /// The default stylesheet.
 const SHEET: &str = include_str!("media.fsty");
@@ -65,7 +74,10 @@ impl Component for Media {
         let mut declarations = Declarations::new();
         declarations.elements = schemas();
         declarations.stylesheet = Some(EcoString::from(SHEET));
-        declarations.runtime = EcoVec::from([RuntimeDecl::new(name(VIDEO))]);
+        declarations.runtime = EcoVec::from([
+            RuntimeDecl::new(name(VIDEO)),
+            RuntimeDecl::new(name(CAMERA)),
+        ]);
         declarations.states = EcoVec::from([StateDecl::new(name(VIDEO), video::states())]);
         declarations.affordances = affordances::declarations();
         declarations.insert_entries = affordances::insert_entries();
@@ -78,6 +90,7 @@ impl Component for Media {
     fn runtime(&self, element: &str) -> Option<&dyn RuntimeBehaviour> {
         match element {
             VIDEO => Some(&Video),
+            CAMERA => Some(&Camera),
             _ => None,
         }
     }
@@ -92,10 +105,18 @@ impl Component for Media {
 
 /// The schemas of the component's elements.
 pub fn schemas() -> EcoVec<ElementSchema> {
-    EcoVec::from([video::schema()])
+    EcoVec::from([video::schema(), camera::schema()])
 }
 
 /// A name of the component's own.
 fn name(text: &str) -> Name {
     Name::new(text).expect("the component's names are identifiers")
+}
+
+/// The text of a field that holds some.
+fn string<'a>(fields: &'a Instance, field: &str) -> Option<&'a EcoString> {
+    match fields.field(field) {
+        Some(Value::Str(text)) if !text.trim().is_empty() => Some(text),
+        _ => None,
+    }
 }

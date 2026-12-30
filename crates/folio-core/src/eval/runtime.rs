@@ -181,12 +181,17 @@ impl Vm<'_> {
                     let lang = self.project.manifest(self.db).project.lang.v.language();
                     pieces.extend(text(fallback_word(*word, &lang), span));
                 }
-                FallbackPiece::Picture { file, alt, link } => {
+                FallbackPiece::Picture {
+                    file,
+                    alt,
+                    link,
+                    camera,
+                } => {
                     pieces.extend(self.fallback_picture(
                         element,
                         file,
                         alt,
-                        link.as_ref(),
+                        (link.as_ref(), *camera),
                         span,
                     )?);
                 }
@@ -221,17 +226,17 @@ impl Vm<'_> {
     /// The picture of a fallback: an `image` of the file that the field
     /// `file` names, or the box of a missing image where it names none,
     /// which is no fault and so reports nothing; in a `link` where the
-    /// picture opens an address.
+    /// picture opens an address, and marked where it stands for a camera's.
     fn fallback_picture(
         &mut self,
         element: &Element,
         file: &Name,
         alt: &EcoString,
-        link: Option<&EcoString>,
+        (link, camera): (Option<&EcoString>, bool),
         span: Span,
     ) -> EvalResult<Content> {
         let alt = ("alt", Value::Str(alt.clone()));
-        let image = match element.field(file.as_str()) {
+        let mut image = match element.field(file.as_str()) {
             Some(Value::Str(path)) => {
                 self.builtin("image", [("path", Value::Str(path.clone())), alt], span)?
             }
@@ -252,6 +257,9 @@ impl Vm<'_> {
                 origin: Origin::default(),
             })),
         };
+        if camera {
+            image = mark_camera(image);
+        }
         match link {
             Some(dest) => self.builtin(
                 "link",
@@ -263,6 +271,20 @@ impl Vm<'_> {
             ),
             None => Ok(image),
         }
+    }
+}
+
+/// The content of an `image` marked as a camera's ([`super::CAMERA`]).
+fn mark_camera(image: Content) -> Content {
+    match image.nodes() {
+        [Node::Element(element)] => {
+            let mut element = element.clone();
+            element
+                .fields
+                .insert(super::CAMERA.into(), Value::Bool(true));
+            Content::node(Node::Element(element))
+        }
+        _ => image,
     }
 }
 

@@ -67,12 +67,23 @@ test("only a player in a presentation's page reaches the web", () => {
   assert.equal(isPlayerRequest(`${PLAYERS[0]}/embed/x`, "subFrame", null), false);
 });
 
-test("a renderer may write text to the clipboard, fill the screen, and has no other permission", () => {
+test("a renderer may write text to the clipboard, fill the screen, and has no other permission by itself", () => {
   assert.equal(isAllowedPermission("fullscreen"), true);
   assert.equal(isAllowedPermission("clipboard-sanitized-write"), true);
   for (const other of ["clipboard-read", "media", "geolocation", "notifications", "openExternal"]) {
     assert.equal(isAllowedPermission(other), false, other);
   }
+});
+
+test("only a presentation's windows may use a camera, and none the microphone", () => {
+  const ask = (page, ...media) => isAllowedPermission("media", { url: `${ORIGIN}/${page}`, media });
+  assert.equal(ask("present.html?role=audience", "video"), true);
+  assert.equal(ask("present.html?role=audience", "audio"), false);
+  assert.equal(ask("present.html?role=audience", "video", "audio"), false);
+  assert.equal(ask("present.html"), false);
+  assert.equal(ask("index.html", "video"), false);
+  assert.equal(isAllowedPermission("media", { url: "https://example.com/present.html", media: ["video"] }), false);
+  assert.equal(isAllowedPermission("media", { url: undefined, media: ["video"] }), false);
 });
 
 test("only the app's scheme, blobs and data reach the network stack", () => {

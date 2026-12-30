@@ -648,6 +648,10 @@ pub struct DeckPicture {
     pub provenance: ProvenanceId,
     /// How it is cropped and its corners rounded, if it is (#1633).
     pub clip: Option<crate::content::PictureClip>,
+    /// Whether PowerPoint shows its live camera (Cameo) in the picture's
+    /// place, and the picture until it is on (SPEC §13.10). Only a slide's
+    /// first is one, and it fills no placeholder.
+    pub camera: bool,
 }
 
 /// A cell of a table.
@@ -1017,6 +1021,16 @@ pub struct FurnitureBox {
 }
 
 impl DeckSlide {
+    /// Whether it has a live camera ([`DeckPicture::camera`]).
+    pub fn has_camera(&self) -> bool {
+        let placed = self.shapes.iter().filter_map(|shape| match shape {
+            Shape::Picture { picture, .. } => Some(picture),
+            _ => None,
+        });
+        let pictures = self.pictures.iter().map(|(picture, _)| picture);
+        pictures.chain(placed).any(|picture| picture.camera)
+    }
+
     /// An empty slide of a layout.
     pub fn new(layout: usize) -> Self {
         Self {
@@ -2608,6 +2622,7 @@ impl Deck {
                 part,
                 master: self.master_of(slide),
                 media: &mut media,
+                camera: false,
                 log: Log {
                     log: &mut log,
                     part: name.clone(),
@@ -4076,18 +4091,29 @@ impl Deck {
     ) -> Result<(), Error> {
         let parts = cx.media.add(cx.pkg, &picture.image)?;
         let ids = parts.relate(cx.pkg, cx.part);
+        let camera = picture.camera && !std::mem::replace(&mut cx.camera, true);
+        let placeholder = placeholder.filter(|_| !camera);
+        let kind = if camera { "Camera" } else { "Picture" };
         w.start("p:pic", &[]);
         w.start("p:nvPicPr", &[]);
         w.empty(
             "p:cNvPr",
             &[
                 ("id", &id.to_string()),
-                ("name", &format!("Picture {}", id - 1)),
+                ("name", &format!("{kind} {}", id - 1)),
                 ("descr", &picture.alt),
             ],
         );
         w.start("p:cNvPicPr", &[]);
         w.empty("a:picLocks", &[("noGrp", "1"), ("noChangeAspect", "1")]);
+        if camera {
+            // As PowerPoint writes its own.
+            w.start("a:extLst", &[]);
+            w.start("a:ext", &[("uri", LIVE_FEED_EXT)]);
+            w.empty("alf:liveFeedProps", &[("xmlns:alf", ns::LIVE_FEED)]);
+            w.end("a:ext");
+            w.end("a:extLst");
+        }
         w.end("p:cNvPicPr");
         match placeholder {
             Some(idx) => {
@@ -4104,7 +4130,9 @@ impl Deck {
         w.end("p:nvPicPr");
         w.start("p:blipFill", &[]);
         write_blip(w, &ids);
-        crate::content::write_src_rect(w, picture.clip.as_ref());
+        // PowerPoint would cut the live picture as the one in its place.
+        let cut = picture.clip.as_ref().filter(|_| !camera);
+        crate::content::write_src_rect(w, cut);
         w.start("a:stretch", &[]);
         w.empty("a:fillRect", &[]);
         w.end("a:stretch");
@@ -4278,8 +4306,13 @@ struct SlideCx<'a> {
     /// The slide's master.
     master: &'a Master,
     media: &'a mut Media,
+    /// Whether the slide has its live camera.
+    camera: bool,
     log: Log<'a>,
 }
+
+/// The extension that makes a picture PowerPoint's live camera.
+const LIVE_FEED_EXT: &str = "{51228E76-BA90-4043-B771-695A4F85340A}";
 
 /// Whether two steps of a slide have the same layout in PowerPoint's sense
 /// (SPEC §10.4): every box present in both, by its key, has the same
@@ -4778,6 +4811,7 @@ mod tests {
             alt: String::new(),
             provenance: ProvenanceId(0),
             clip: None,
+            camera: false,
         };
         let area = Frame {
             x: 0,

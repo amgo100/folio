@@ -165,6 +165,7 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                     width: Value::Auto,
                     alt: Some(alt.clone()),
                     fit: std::array::from_fn(|_| Value::Auto),
+                    camera: false,
                 };
                 let provenance = cx.id(owner.span, owner.location);
                 let (start, end) = cx.place.sides(false);
