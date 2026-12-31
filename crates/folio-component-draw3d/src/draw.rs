@@ -658,14 +658,28 @@ impl<'a> Picture<'a> {
                 }
             }
             let [seen, behind, hidden] = cut.rows;
-            drawn.push(![&seen, &behind, &hidden].iter().all(|rows| rows.is_empty()));
-            // A line seen end on is a point, which has no way for a head.
-            let long = line.rows.iter().any(|row| {
-                let row: Vec<P2> = row.iter().map(|p| self.eye.see(*p).flat()).collect();
-                let (lo, hi) = bounds(&row);
-                (hi.x - lo.x).max(hi.y - lo.y) > 1e-6 * self.size
-            });
-            let headed = line.ends && long;
+            // How long some rows of points are on the page.
+            let long = |rows: &mut dyn Iterator<Item = &[P2]>| -> f64 {
+                rows.flat_map(|row| row.windows(2))
+                    .map(|w| {
+                        let (x, y) = (w[1].x - w[0].x, w[1].y - w[0].y);
+                        (x * x + y * y).sqrt()
+                    })
+                    .sum()
+            };
+            let whole: Vec<Vec<P2>> = line
+                .rows
+                .iter()
+                .map(|row| row.iter().map(|p| self.eye.see(*p).flat()).collect())
+                .collect();
+            let whole = long(&mut whole.iter().map(Vec::as_slice));
+            let pieces = [&seen, &behind, &hidden].into_iter().flatten();
+            let shown = long(&mut pieces.map(|row| row.points.as_slice()));
+            // One seen end on is a point, with no way for a head; and one that
+            // goes into a body shows a trace where it does ([`Cover::skin`]).
+            let point = whole <= 1e-6 * self.size;
+            drawn.push(!point && shown > 0.02 * whole);
+            let headed = line.ends && !point;
             for (rows, order, class) in [
                 (behind, BEHIND, None),
                 (seen, LINES, None),

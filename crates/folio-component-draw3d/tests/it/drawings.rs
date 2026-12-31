@@ -305,17 +305,27 @@ fn a_label_goes_with_what_it_names() {
         texts.into_iter().map(|(text, _)| text).collect::<Vec<_>>()
     };
     assert_eq!(names(""), ["W"], "some of it is seen");
+    // One that goes into the solid from its surface leaves only a trace.
+    let into = "#draw3d(elevation: 60, alt: \"A\")[
+        #cuboid((0, 0, 0), (1, 1, 1))
+        #cylinder((3, 0, 0), (3, 0, 1), 0.5)
+        #vector((0.5, 0.5, 1), (0.5, 0.5, 0.2), label: [F])
+        #vector((3, 0, 1), (3, 0, 0.2), label: [G])
+    ]";
+    assert_eq!(drawn("", into).texts, []);
     let dashed = "spot, vector { hidden-lines: dashed; }";
     assert_eq!(names(dashed), ["P", "V", "W"]);
 }
 
 #[test]
-fn a_vector_seen_end_on_has_no_head() {
+fn a_vector_seen_end_on_has_no_head_and_no_label() {
     let text = |to: &str| {
         format!(
-            "#draw3d(azimuth: 0, elevation: 0, alt: \"A\")[#vector((0, 0, 0), {to})#spot((0, 1, 0))]"
+            "#draw3d(azimuth: 0, elevation: 0, alt: \"A\")[#vector((0, 0, 0), {to}, label: [F])#spot((0, 1, 0))]"
         )
     };
-    let across = drawn("", &text("(0, 0, 1)")).fills();
-    assert_eq!(drawn("", &text("(1, 0, 0)")).fills(), across - 1);
+    let across = drawn("", &text("(0, 0, 1)"));
+    let end_on = drawn("", &text("(1, 0, 0)"));
+    assert_eq!(end_on.fills(), across.fills() - 1);
+    assert_eq!((across.texts.len(), end_on.texts.len()), (1, 0));
 }
