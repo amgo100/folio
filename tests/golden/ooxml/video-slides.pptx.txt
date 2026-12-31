@@ -1226,7 +1226,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
   <Relationship Id="rId2" Target="../media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId3" Target="https://player.vimeo.com/video/76979871#t=65s" TargetMode="External" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/video"/>
+  <Relationship Id="rId3" Target="https://player.vimeo.com/video/22439234#t=30s" TargetMode="External" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/video"/>
 </Relationships>
 == ppt/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 5055 bytes, sha256 ddbcda077de2977f4e734b8904c607d6b63714fe29d9187d3e2c15abdc410019

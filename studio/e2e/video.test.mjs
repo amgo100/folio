@@ -46,13 +46,20 @@ test("the audience's window plays a slide's video", { skip }, async () => {
   await presenter.mouse.click(slide.x + (rect[0] + rect[2] / 2) * scale, slide.y + (rect[1] + rect[3] / 2) * scale);
   await youtube.until(true);
   await states(presenter, "playing");
+  // K pauses it and plays it on, in either window.
+  await presenter.keyboard.press("k");
+  await youtube.until(false);
+  await states(presenter, "paused");
+  await audience.keyboard.press("k");
+  await youtube.until(true);
+  await states(presenter, "playing");
   // A press in the player pauses it, which the presenter's window hears.
   await frame.click();
   await states(presenter, "paused");
   // The keys stay with the deck.
   await audience.keyboard.press("ArrowRight");
   await audience.waitForFunction(() => window.folioPresent.window.state.state.place.slide === 1);
-  const vimeo = player("76979871");
+  const vimeo = player("22439234");
   await audience.waitForFunction(() =>
     document.getElementById("slide").shadowRoot.querySelector("iframe")?.src.includes("vimeo"));
   assert.equal(youtube.there, false);

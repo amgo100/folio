@@ -852,7 +852,7 @@ video, and it stops when you leave the slide.
 plays, and `start` plays it on a step instead of on a click:
 
 ```fol
-#video("https://vimeo.com/76979871", alt: "A ball in free fall", poster: "poster.svg", from: 65s, to: 90s, start: on-step(2))
+#video("https://vimeo.com/22439234", alt: "A ball in free fall", poster: "poster.svg", from: 30s, to: 36s, start: on-step(2))
 ```
 
 A video is as wide as the text and 16:9. Rules on its picture change that:
@@ -876,9 +876,6 @@ PowerPoint treats it as it does an online video you insert there yourself:
   open the file.
 - A YouTube video starts at `from` but does not stop at `to`: PowerPoint has
   no end time for online videos. Click the video to pause it.
-- Try a Vimeo video on the computer you present on. In a test in PowerPoint
-  on Windows it did not get past its loading ring, whether Folio or
-  PowerPoint had put it there.
 - Rounded corners show on the poster only, not on the player.
 
 The presenter view shows the poster too. In Folio Studio, a click on it plays
@@ -890,7 +887,9 @@ the video for the audience; in `folio present`, give the video
 - In `folio present`, press a key or click once in the audience's window, as
   F for full screen does, before a step or the presenter view starts a video:
   browsers keep sound off until then. Folio Studio needs no press.
-- Some videos may not be shown outside their site. The player says so.
+- Some videos may not be shown outside their site, and copy-protected ones
+  cannot play on a slide at all. The player may say so (*Rights issue*), or
+  only show its loading ring, so try each video before a lesson.
 - Only YouTube and Vimeo work, not the address of a video file.
 
 [This project](examples/slides/video) holds both videos.
