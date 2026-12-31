@@ -808,7 +808,8 @@ impl Vm<'_> {
             .components()
             .find(|c| &c.manifest.namespace() == namespace)?
             .runtime(element.name.name.as_str())?;
-        Some(behaviour.signature(&super::instance_view(element)))
+        let view = super::instance_view(element);
+        behaviour.runs(&view).then(|| behaviour.signature(&view))
     }
 
     /// Gives each input that a sample sets its caption at that sample,

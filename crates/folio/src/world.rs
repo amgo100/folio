@@ -260,8 +260,9 @@ impl WorldBuilder {
     /// order their default stylesheets apply: the plot
     /// (`folio-component-plot`), the inputs (`folio-component-inputs`), multicol (`folio-component-multicol`),
     /// physics (`folio-component-physics`), citations
-    /// (`folio-component-citations`), units (`folio-component-units`) and
-    /// media (`folio-component-media`).
+    /// (`folio-component-citations`), units (`folio-component-units`),
+    /// media (`folio-component-media`) and 3D drawings
+    /// (`folio-component-draw3d`).
     /// A project uses each of them only where its `[components]` declares
     /// it (`units = {}`,
     /// SPEC §3.6). Their default stylesheets, compiled ahead of time, are
@@ -299,6 +300,7 @@ impl WorldBuilder {
         );
         add(&mut registry, but, folio_component_units::Units::new());
         add(&mut registry, but, folio_component_media::Media::new());
+        add(&mut registry, but, folio_component_draw3d::Draw3d::new());
         registry
     }
 

@@ -174,6 +174,7 @@ use ecow::{EcoString, EcoVec};
 use crate::draw::Color;
 use crate::geom::{Abs, Size};
 use crate::names::{Name, QualifiedName};
+use crate::runtime::View;
 use crate::value::Value;
 
 /// An element whose instances the component draws (SPEC §3.2).
@@ -234,6 +235,35 @@ pub trait GraphicCx {
     /// where the field holds no function of one number to one number, or
     /// the call fails.
     fn sample(&mut self, child: usize, field: &str, x: f64) -> Option<f64>;
+
+    /// Whether field `field` of the instance's child `child` holds a
+    /// function, which the view of the child leaves out. `false` by default.
+    fn has_function(&self, child: usize, field: &str) -> bool {
+        let _ = (child, field);
+        false
+    }
+
+    /// The numbers that the function in field `field` of the instance's
+    /// child `child` gives at `at`, one argument for each number of `at`:
+    /// one number for a function to a number, such as a surface's height
+    /// over `(x, y)`, and those of the array for a function to a point, such
+    /// as a curve's `(x, y, z)` at `t`. `None` as for [`GraphicCx::sample`],
+    /// which counts its samples with these, and by default.
+    fn sample_at(&mut self, child: usize, field: &str, at: &[f64]) -> Option<EcoVec<f64>> {
+        let _ = (child, field, at);
+        None
+    }
+
+    /// The view the instance is drawn for, where it is a dynamic element
+    /// (SPEC §10.5) that a live presentation draws again as its state
+    /// changes. `None` as it is laid out, and by default: the instance is
+    /// drawn as it starts. A drawing for a view takes the place of the one
+    /// laid out only where it has the same primitives in the same order; it
+    /// may move, order ([`GraphicItem::order`]) and shade
+    /// ([`GraphicItem::tone`]) them, and leave the geometry of some empty.
+    fn view(&self) -> Option<&View> {
+        None
+    }
 
     /// The size of `text` set on one line at `size` in the computed font
     /// of the instance, for a generator that makes room for labels; `None`
@@ -296,6 +326,11 @@ pub struct Graphic {
     /// The height, in its coordinates, that stands on the baseline of its
     /// line (SPEC §7.1). `None`, the default: its foot.
     pub baseline: Option<f64>,
+    /// Two opposite corners of a rectangle, in its coordinates, that its box
+    /// holds whatever its primitives reach, and that `width` and `height`
+    /// size with them, such as the room a drawing takes as it turns.
+    /// `None`, the default, for the box of its primitives alone.
+    pub extent: Option<(GraphicPoint, GraphicPoint)>,
 }
 
 impl Graphic {
@@ -323,6 +358,11 @@ impl Graphic {
     /// Gives it a baseline of its own at the height `y`.
     pub fn set_baseline(&mut self, y: f64) {
         self.baseline = Some(y);
+    }
+
+    /// Keeps room for the rectangle between two opposite corners.
+    pub fn set_extent(&mut self, from: GraphicPoint, to: GraphicPoint) {
+        self.extent = Some((from, to));
     }
 
     /// Reports a problem at child `within`, or at the instance.
@@ -395,6 +435,27 @@ pub struct GraphicItem {
     /// the document, by which selectors count (`:nth`), stays.
     /// For a group, all it holds is on top. `false` by default.
     pub on_top: bool,
+    /// Its place in the order the drawing's primitives are drawn in,
+    /// wherever they stand in the document: those of a lower order first,
+    /// and those of one order as they stand. It orders the primitives on
+    /// top ([`Self::on_top`]) among themselves, and the others. 0 by default.
+    /// A group's own has no effect: each primitive it holds has its own.
+    pub order: f64,
+    /// For text at a point ([`Primitive::Text`], [`Primitive::Label`]), the
+    /// way from the point that it stands, `y` up: its box clears the point by
+    /// `label-gap`, wherever around it that is, as the name of a vector
+    /// stands beyond its tip. A `label-side` a rule sets wins over it.
+    /// `None`, the default, for [`Self::side`].
+    pub towards: Option<GraphicPoint>,
+    /// How much lighter (above 0, white at 1) or darker (below 0, black at
+    /// -1) its fill is than its style's, as a face turned to or from the
+    /// light. 0, the style's own colour, by default.
+    pub tone: f64,
+    /// Whether it draws nothing in this view, as the name of a point that
+    /// something hides. It keeps its place among the drawing's primitives and
+    /// its room, so that another view may show it. A group's own has no
+    /// effect. `false` by default.
+    pub held_back: bool,
     /// The primitive.
     pub primitive: Primitive,
 }
@@ -412,6 +473,10 @@ impl GraphicItem {
             side: None,
             legend: false,
             on_top: false,
+            order: 0.0,
+            towards: None,
+            tone: 0.0,
+            held_back: false,
             primitive,
         }
     }
@@ -432,6 +497,30 @@ impl GraphicItem {
     /// The same, drawn over the drawing's other primitives.
     pub fn on_top(mut self) -> Self {
         self.on_top = true;
+        self
+    }
+
+    /// The same, drawn in the place `order` gives it.
+    pub fn order(mut self, order: f64) -> Self {
+        self.order = order;
+        self
+    }
+
+    /// The same, text that stands `way` from its point.
+    pub fn towards(mut self, way: GraphicPoint) -> Self {
+        self.towards = Some(way);
+        self
+    }
+
+    /// The same, its fill lighter or darker than its style's.
+    pub fn tone(mut self, tone: f64) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    /// The same, drawing nothing in this view where `held_back`.
+    pub fn held_back(mut self, held_back: bool) -> Self {
+        self.held_back = held_back;
         self
     }
 
@@ -581,6 +670,22 @@ pub enum Primitive {
         /// The text.
         text: LabelText,
     },
+    /// Straight lines through several rows of points, as one primitive
+    /// (`path`): the pieces of a line that something in front interrupts, or
+    /// of a face that something in front covers in part. It may have no
+    /// row, and then draws nothing.
+    Contours {
+        /// The rows of points, each a line of its own.
+        contours: EcoVec<EcoVec<GraphicPoint>>,
+        /// Whether each returns to its first point: together they are then
+        /// filled, and their outlines are not drawn, as they are where the
+        /// face is cut. Otherwise they are lines, which are not filled.
+        closed: bool,
+        /// Whether the first row starts where the whole line does, and so
+        /// has its `tail`, and whether the last ends where it ends, and so
+        /// has its `head`.
+        ends: (bool, bool),
+    },
     /// Graph paper between two opposite corners (`grid-paper`), its lines
     /// counted from the first: the levels of its `grid-levels`, at their
     /// printed size ([`GridLevel`]). It fills the box between them, its far
@@ -728,6 +833,12 @@ impl LabelText {
         Self::default()
     }
 
+    /// The same, followed by a piece.
+    pub fn piece(mut self, piece: LabelPiece) -> Self {
+        self.pieces.push(piece);
+        self
+    }
+
     /// The same, followed by plain text.
     pub fn text(mut self, text: impl Into<EcoString>) -> Self {
         self.pieces.push(LabelPiece::Text(text.into()));
@@ -778,6 +889,14 @@ pub enum LabelPiece {
         value: f64,
         /// The unit; `None` for a number alone.
         unit: Option<EcoString>,
+    },
+    /// The content of a field of one of the instance's children, such as
+    /// the `label` written in a vector: nothing where it holds none.
+    Field {
+        /// The child, by its place among the instance's children.
+        child: usize,
+        /// The field.
+        field: Name,
     },
 }
 

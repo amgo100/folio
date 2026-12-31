@@ -1,0 +1,21 @@
+#doc(title: [Fields and forces])
+
+#slide[
+  = The force on a wire
+
+  #draw3d(rotate: true, azimuth: 35, elevation: 25, alt: "A wire along x, a magnetic field along y, and the force on the wire along z.")[
+    #axes(x: (-1, 3), y: 3, z: 3)
+    #cylinder((-1, 0, 0), (2, 0, 0), 0.15)
+    #vector((0.5, 0, 0), (0.5, 2, 0), label: [$bold(B)$], class: "field")
+    #vector((0.5, 0, 0), (0.5, 0, 2), label: [$bold(F)$], class: "force")
+  ]
+]
+
+#slide[
+  = The diagonal of a box
+
+  #draw3d(alt: "A box seen through, with its space diagonal d.")[
+    #cuboid((0, 0, 0), (2, 3, 1.5), class: "wire")
+    #vector((0, 0, 0), (2, 3, 1.5), label: [$d$], label-at: 50%)
+  ]
+]

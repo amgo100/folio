@@ -1,0 +1,3 @@
+0f9a4a046554241efcb2faaf270021a3377cd7dd744ce0cbca60744dc2d4c6cf  solids-slides.docx
+9772d8426d22b6be57eda90f939ce11377ebb04b450776c3af0cff69cb854ae5  solids-slides.pdf
+015d41d3abae5b304890e771b2c4c033fdaf56b557e899857f71871da146751a  solids-slides.pptx

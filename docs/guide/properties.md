@@ -347,6 +347,20 @@ plot { axis-style: box; axis-title-form: parentheses; }
 | `plot.axis-style` | Where a plot's axes stand: `left-bottom` (at the left and the foot), `box` (there, with the plot closed at its top and right) or `crossing` (through the origin where the ranges hold it) | `left-bottom` | no | yes |
 | `plot.axis-title-form` | How an axis title joins its quantity and unit: `slash` (`v / m s⁻¹`) or `parentheses` (`v (m s⁻¹)`) | `slash` | no | yes |
 
+## 3D drawings
+
+The `draw3d` component draws its lines and solids with the properties of [Graphics](#graphics): a rule on a `vector`, `curve`, `face`, `cuboid`, `sphere`, `cylinder`, `cone`, `surface`, `spot` or `axes` styles what it draws, and `path.hidden` the dashed parts of hidden lines. It adds two properties of its own. See [Drawings in three dimensions](slides.md#drawings-in-three-dimensions).
+
+```
+cuboid { fill: #f0d9b5; shading: 0.6; }
+curve { hidden-lines: dashed; }
+```
+
+| Property | Values | Initial | Inherited | At present |
+| --- | --- | --- | --- | --- |
+| `draw3d.hidden-lines` | Which hidden parts of lines are drawn, dashed: `auto` (the edges that a solid seen through hides of itself), `dashed` (all) or `none` | `auto` | yes | yes |
+| `draw3d.shading` | How much light shades a solid, from 0 to 1 | `0.4` | yes | yes |
+
 ## Citations
 
 The citations component sets `#cite` and `#bibliography` (see [Markup](markup.md#citations)) in a style of the archive it bundles, which its one property names on `doc`.

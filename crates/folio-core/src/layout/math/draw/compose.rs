@@ -54,6 +54,17 @@ pub(super) fn resolve_in(
     let placed = placing.finish();
     warn_of_overlaps(&labels, &placed, &mut problems);
 
+    // The room a generator keeps for what it draws in other views.
+    let kept = drawing.extent.map(|(a, b)| {
+        folio_draw::Rect::from_points(
+            frame.point(a.0.get(), a.1.get()),
+            frame.point(b.0.get(), b.1.get()),
+        )
+    });
+    let within = match (within, kept) {
+        (Some(a), Some(b)) => Some(a.union(b)),
+        (a, b) => a.or(b),
+    };
     let bounds = bounds_of(drawing, &worked, &legends, &placed, within);
     let unit = [
         folio_component::Scalar::new(frame.unit_x),
@@ -321,7 +332,11 @@ fn warn_of_overlaps(
     placed: &[folio_draw::Placed],
     problems: &mut Vec<Diagnostic>,
 ) {
-    for (label, _) in labels.iter().zip(placed).filter(|(_, place)| !place.free) {
+    for (label, _) in labels
+        .iter()
+        .zip(placed)
+        .filter(|(label, place)| !place.free && !label.told)
+    {
         problems.push(
             Diagnostic::warning(
                 label.span,
@@ -539,7 +554,9 @@ impl Shift {
             worked
                 .marks
                 .iter()
-                .filter_map(|(mark, _, role)| Some((lower(mark, self.dx, self.dy)?, *role)))
+                .filter_map(|(mark, _, role)| {
+                    Some((lower(mark, worked.rule, self.dx, self.dy)?, *role))
+                })
                 .unzip()
         };
         ResolvedItem {

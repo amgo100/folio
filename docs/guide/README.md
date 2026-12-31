@@ -29,7 +29,7 @@ shows is what Folio does today.
    spacing, numbering and the look of each variant.
 7. [Slides](slides.md): a lesson's slides, presented live, as PDF step
    pages and as a PowerPoint deck: masters and layouts, steps, speaker notes, timers and
-   controls, live regions and the handout.
+   controls, live regions, drawings in three dimensions and the handout.
 8. [The command line](cli.md): every `folio` command and its options.
 9. [Folio Studio](studio.md): the editor: open or start a project, edit it
    on its pages, make its PDFs, present it live and export it.

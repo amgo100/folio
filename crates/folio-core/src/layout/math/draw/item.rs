@@ -14,6 +14,9 @@ pub(super) struct Worked {
     pub(super) kind: Kind,
     pub(super) style: ResolvedStyle,
     pub(super) marks: Vec<WorkedMark>,
+    /// How its outlines are filled: rows of points together, so that where two
+    /// overlap is filled, and others as hatching fills them.
+    pub(super) rule: FillRule,
 }
 
 /// What a primitive is, with its geometry on the page.
@@ -61,6 +64,9 @@ pub(super) struct Pending {
     pub(super) item: usize,
     pub(super) tick: Option<usize>,
     pub(super) paragraph: usize,
+    /// Whether its generator says which way it stands from its point, over
+    /// whatever is there: it is not warned of.
+    pub(super) told: bool,
 }
 
 /// A primitive drawn: what its label is placed along, and what it is.
@@ -83,6 +89,7 @@ pub(super) fn draw_item(
 ) -> Worked {
     let mut pen = Pen {
         look: &item.look,
+        tone: item.tone.get(),
         line: line_of(&item.look),
         frame,
         span: item.span,
@@ -108,6 +115,12 @@ pub(super) fn draw_item(
             closed,
             smooth,
         } => pen.path(points, *closed, *smooth),
+        DrawKind::Contours {
+            points,
+            rows,
+            closed,
+            ends,
+        } => pen.contours(points, rows, *closed, *ends),
         DrawKind::Arrow { points } => pen.arrow(points),
         DrawKind::Label { at } => pen.label(*at),
         DrawKind::Axis {
@@ -149,19 +162,44 @@ pub(super) fn draw_item(
         && let Some(alone) = label(own.paragraph)
     {
         labels.push(Pending {
-            request: own_request(&item.kind, own, &drawn, &alone),
+            request: own_request(item, own, &drawn, &alone),
             alone,
             span: item.span,
             item: index,
             tick: None,
             paragraph: own.paragraph,
+            told: item.towards.is_some() && own.side.is_none(),
         });
     }
-    pen.finish(drawn.kind)
+    let mut worked = pen.finish(drawn.kind);
+    if matches!(item.kind, DrawKind::Contours { .. }) {
+        worked.rule = FillRule::NonZero;
+    }
+    worked
+}
+
+/// A fill made lighter, up to white at a tone of 1, or darker, down to
+/// black at -1.
+fn toned(fill: Color, tone: f64) -> Color {
+    if tone == 0.0 {
+        return fill;
+    }
+    let to = if tone > 0.0 { 255.0 } else { 0.0 };
+    let part = |channel: u8| {
+        let from = f64::from(channel);
+        (from + (to - from) * tone.abs()).round() as u8
+    };
+    Color {
+        r: part(fill.r),
+        g: part(fill.g),
+        b: part(fill.b),
+        a: fill.a,
+    }
 }
 
 /// Where a primitive's own label may stand.
-fn own_request(kind: &DrawKind, own: &DrawLabel, drawn: &Drawn, alone: &Alone) -> LabelRequest {
+fn own_request(item: &DrawItem, own: &DrawLabel, drawn: &Drawn, alone: &Alone) -> LabelRequest {
+    let kind = &item.kind;
     let point = |(p, d): (folio_draw::Point, Vec2)| (folio_draw::Rect::from_points(p, p), d);
     let along = match own.position {
         LabelAt::Along(t) => Some(t.get()),
@@ -172,13 +210,39 @@ fn own_request(kind: &DrawKind, own: &DrawLabel, drawn: &Drawn, alone: &Alone) -
         // A shape's label stands in its middle, or beside it.
         None => (kurbo_bounds(&drawn.outline), Vec2::new(1.0, 0.0)),
     };
+    // Its box just clear of the point, the way its generator gives.
+    if let (None, Some((x, y))) = (own.side, item.towards) {
+        let (dx, dy) = (x.get(), -y.get());
+        let long = (dx * dx + dy * dy).sqrt();
+        if long > 1e-12 {
+            let (dx, dy) = (dx / long, dy / long);
+            let size = size_of(alone);
+            let reach = |half: f64, d: f64| {
+                if d.abs() > 1e-9 {
+                    half / d.abs()
+                } else {
+                    f64::INFINITY
+                }
+            };
+            let by =
+                own.gap.to_pt() + reach(size.width / 2.0, dx).min(reach(size.height / 2.0, dy));
+            return LabelRequest {
+                anchor: anchor + Vec2::new(dx * by, dy * by),
+                size,
+                sides: vec![Side::Center],
+                gap: 0.0,
+            };
+        }
+    }
     let preferred = own.side.unwrap_or_else(|| match kind {
         DrawKind::Label { .. } | DrawKind::Shape { .. } | DrawKind::GridPaper { .. } => {
             Side::Center
         }
         // An axis's label stands beyond its end.
         DrawKind::Axis { .. } => beyond(direction),
-        DrawKind::Path { .. } | DrawKind::Arrow { .. } => beside(direction),
+        DrawKind::Path { .. } | DrawKind::Contours { .. } | DrawKind::Arrow { .. } => {
+            beside(direction)
+        }
     });
     LabelRequest {
         anchor,
@@ -197,6 +261,8 @@ fn size_of(alone: &Alone) -> Size {
 /// Draws one primitive: gathers its marks and resolved style.
 struct Pen<'a> {
     look: &'a Look,
+    /// How much lighter or darker its fill is than its look's.
+    tone: f64,
     /// The line its look draws, if any.
     line: Option<Line>,
     frame: &'a Frame,
@@ -247,6 +313,94 @@ impl Pen<'_> {
                 closed,
                 smooth,
             },
+        }
+    }
+
+    /// Rows of points: closed ones filled together, open ones lines, with
+    /// the line's tail and head at the ends `ends` says are its own. A row of
+    /// one point is a symbol there.
+    fn contours(
+        &mut self,
+        points: &[DrawPoint],
+        rows: &[usize],
+        closed: bool,
+        ends: (bool, bool),
+    ) -> Drawn {
+        let mut rest = points;
+        let mut lines = Vec::with_capacity(rows.len());
+        for &row in rows {
+            let (own, after) = rest.split_at(row.min(rest.len()));
+            rest = after;
+            lines.push(own);
+        }
+        let mut outline = BezPath::new();
+        for row in &lines {
+            for (i, p) in self.on_page(&to_points(row)).into_iter().enumerate() {
+                if i == 0 {
+                    outline.move_to(p);
+                } else {
+                    outline.line_to(p);
+                }
+            }
+            if closed && !row.is_empty() {
+                outline.close_path();
+            }
+        }
+        if closed {
+            if !outline.elements().is_empty() {
+                self.fill(&outline);
+                self.hatch(&outline);
+            }
+        } else if let Some(line) = self.line.clone() {
+            let last = lines.len().saturating_sub(1);
+            let mut path = BezPath::new();
+            let mut heads = Vec::new();
+            for (i, row) in lines.iter().enumerate().filter(|(_, row)| row.len() > 1) {
+                let head = self.head_of(self.look.head).filter(|_| ends.1 && i == last);
+                let tail = self.head_of(self.look.tail).filter(|_| ends.0 && i == 0);
+                let roles = [head.map(|_| MarkRole::Head), tail.map(|_| MarkRole::Tail)];
+                let row = self.outline(row);
+                let (row, marks) = folio_draw::arrow_heads(&row, &line, head, tail);
+                path.extend(row.elements().iter().copied());
+                heads.extend(roles.into_iter().flatten().zip(marks));
+            }
+            if !path.elements().is_empty() {
+                let mark = Mark {
+                    path,
+                    fill: None,
+                    line: Some(line),
+                };
+                self.push(MarkRole::Line, mark, true);
+            }
+            for (role, mark) in heads {
+                self.push(role, mark, true);
+            }
+        }
+        if !closed {
+            for row in lines.iter().filter(|row| row.len() == 1) {
+                self.symbols(row);
+            }
+        }
+        Drawn {
+            outline,
+            label_at: Some(1.0),
+            kind: Kind::Path {
+                points: self.on_page(&to_points(points)),
+                closed,
+                smooth: false,
+            },
+        }
+    }
+
+    /// The head a look asks for by its kind, at its size on this line.
+    fn head_of(&self, spec: HeadSpec) -> Option<Head> {
+        let line = self.line.as_ref()?;
+        match spec {
+            HeadSpec::Auto(_) | HeadSpec::None => None,
+            HeadSpec::Kind(kind, size) => Some(Head {
+                kind,
+                size: size.map_or(4.0 + 1.5 * line.width, |s| s.to_pt()),
+            }),
         }
     }
 
@@ -392,6 +546,7 @@ impl Pen<'_> {
         let Some(fill) = self.look.fill else {
             return;
         };
+        let fill = toned(fill, self.tone);
         self.style.fill = Some(fill);
         self.push(
             MarkRole::Fill,
@@ -558,6 +713,7 @@ impl Pen<'_> {
             kind,
             style: self.style,
             marks,
+            rule: FillRule::EvenOdd,
         }
     }
 }
@@ -650,6 +806,7 @@ impl AxisScale {
                     item: index,
                     tick: Some(tick),
                     paragraph,
+                    told: false,
                 });
             }
         }
@@ -827,7 +984,7 @@ fn color(rgba: Rgba) -> Color {
 
 /// A mark as a fragment's shape, moved by `(dx, dy)`; `None` for one that
 /// draws nothing.
-pub(super) fn lower(mark: &Mark, dx: f64, dy: f64) -> Option<Shape> {
+pub(super) fn lower(mark: &Mark, fill_rule: FillRule, dx: f64, dy: f64) -> Option<Shape> {
     if mark.path.elements().is_empty() || (mark.fill.is_none() && mark.line.is_none()) {
         return None;
     }
@@ -879,8 +1036,7 @@ pub(super) fn lower(mark: &Mark, dx: f64, dy: f64) -> Option<Shape> {
     Some(Shape {
         path,
         fill: mark.fill.map(|c| Paint::Solid(color(c))),
-        // As hatching fills: by the even-odd rule.
-        fill_rule: FillRule::EvenOdd,
+        fill_rule,
         stroke,
     })
 }

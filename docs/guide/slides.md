@@ -925,6 +925,57 @@ one: a second `#camera` on it is the box or the picture.
 
 [This project](examples/slides/camera) holds the camera.
 
+## Drawings in three dimensions
+
+The `draw3d` component draws what stands in space: write `draw3d = {}`
+under `[components]` in `folio.toml`. With `rotate: true` you can turn the
+drawing on a live slide by dragging it:
+
+```fol
+#draw3d(rotate: true, azimuth: 35, elevation: 25, alt: "A wire along x, a magnetic field along y, and the force on the wire along z.")[
+  #axes(x: (-1, 3), y: 3, z: 3)
+  #cylinder((-1, 0, 0), (2, 0, 0), 0.15)
+  #vector((0.5, 0, 0), (0.5, 2, 0), label: [$bold(B)$], class: "field")
+  #vector((0.5, 0, 0), (0.5, 0, 2), label: [$bold(F)$], class: "force")
+]
+```
+
+Points are written `(x, y, z)`, with `z` upwards. `azimuth` and `elevation`
+say where you look from, in degrees: round the upright axis, from `x`
+towards `y`, and above the horizontal. A drawing holds:
+
+| Element | What it draws |
+| --- | --- |
+| `#vector(from, to)` | An arrow |
+| `#curve((p, q, ..))` | A line through points. `closed: true` joins its ends. `#curve(fn: t => (x, y, z), domain: (0, 6.28))` draws the path of a function |
+| `#face((p, q, r, ..))` | A flat piece with these corners, such as a plane, that you can see through |
+| `#cuboid(from, to)` | A box between two opposite corners, along the axes |
+| `#sphere(center, radius)` | A sphere |
+| `#cylinder(from, to, radius)`, `#cone(from, to, radius)` | A cylinder or a cone round the line between two points; a cone's tip is at `to` |
+| `#surface((x, y) => z, x: (-1, 1), y: (-1, 1))` | The graph of a function of `x` and `y`, in 20 squares along each side, or as many as `squares:` says |
+| `#spot(at)` | A dot |
+| `#axes(x: 3, y: 3, z: 3)` | The axes, each as long as you say or between two values. `labels: ("a", "b", "c")` names them, `none` leaves the names out |
+
+- A `label` on a vector, a curve or a spot stands beyond its end, or
+  `label-at: 50%` of the way along it.
+- What is in front hides what is behind. The edges at the back of a solid
+  with `fill: none`, or with a fill that you can see through, are dashed.
+  `hidden-lines: dashed` on a line dashes it wherever a solid hides it, and
+  `none` leaves every hidden part out. A label is left out with what it names.
+- Rules style the parts as those of any drawing: `cuboid { fill: #f0d9b5; }`.
+  `shading` is how much light shades a solid, from 0 to 1.
+- A drawing is 8 cm wide. Set its `width`, or give the length of a unit:
+  `#draw3d(unit: 1cm)`. One that turns keeps room for every side of it.
+- While you present, drag the drawing to turn it. Or press Tab to reach it,
+  the arrow keys to turn it and Home to turn it back. A drawing without
+  `rotate: true` stays still, and a click on it goes to the next step.
+
+A PDF, a Word document and a PowerPoint deck show the drawing from where it
+starts. Solids that pass through each other are drawn one over the other,
+without the line where they meet.
+
+[This project](examples/slides/solids) holds two such drawings.
+
 ## Pictures and graphics
 
 Images, drawings and plots work on slides as on a page (see

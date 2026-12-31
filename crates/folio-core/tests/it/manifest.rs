@@ -681,7 +681,7 @@ fn invalid_components() {
         errors("\n[components]\ndisable = [\"plot\"]\n"),
         "`disable` is not needed: a project uses only the components it declares @ disable\n  \
          hint: remove `disable`, and declare each first-party component the project uses, such \
-         as `exam = {}`; they are `exam`, `multicol`, `plot`, `inputs`, `physics`, `citations`, `media` or `units`\n"
+         as `exam = {}`; they are `exam`, `multicol`, `plot`, `inputs`, `physics`, `citations`, `draw3d`, `media` or `units`\n"
     );
     assert_eq!(
         errors("\n[components]\nc = { path = \"../c\", version = \"1\" }\n"),

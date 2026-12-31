@@ -683,6 +683,7 @@ dependencies = [
  "flate2",
  "folio-component",
  "folio-component-citations",
+ "folio-component-draw3d",
  "folio-component-inputs",
  "folio-component-media",
  "folio-component-multicol",
@@ -755,6 +756,19 @@ dependencies = [
  "hayagriva",
  "semver",
  "serde_json",
+]
+
+[[package]]
+name = "folio-component-draw3d"
+version = "0.1.0-alpha.8"
+dependencies = [
+ "ecow",
+ "folio",
+ "folio-component",
+ "folio-runtime",
+ "folio-testkit",
+ "libm",
+ "semver",
 ]
 
 [[package]]
@@ -834,6 +848,7 @@ dependencies = [
  "ecow",
  "foldhash",
  "folio-component",
+ "folio-component-draw3d",
  "folio-component-inputs",
  "folio-component-media",
  "folio-component-multicol",

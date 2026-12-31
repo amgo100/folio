@@ -1,0 +1,15 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.1.0-alpha.8"
+lang = "en-GB"
+styles = ["styles/solids.fsty"]
+
+# Drawings in three dimensions (SPEC §13.11): solids that hide what is
+# behind them, the dashed edges of those that are seen through, a surface,
+# and a drawing that a drag turns in a live presentation.
+[components]
+draw3d = {}
+
+[variants.slides]
+targets = ["pdf", "pptx", "docx"]

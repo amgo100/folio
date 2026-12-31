@@ -947,6 +947,12 @@ pub(super) fn coerce(ty: &FieldType, value: Value, span: Span) -> StrResult<Valu
         }
         // Any plain value, which the element's component checks.
         (FieldType::Any, v) if super::generate::is_plain(v) => value,
+        // A component has no font size to read it at.
+        (FieldType::Any, Value::Length(_)) => {
+            return Err(
+                "a length here depends on no font size; write it in `pt`, `mm` or `cm`".into(),
+            );
+        }
         // Paths of data files, which the call resolves.
         (FieldType::Files, Value::Array(items)) => {
             if let Some(i) = items.iter().position(|v| !matches!(v, Value::Str(_))) {

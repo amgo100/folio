@@ -1,0 +1,38 @@
+slide-master "Lesson" {
+  slide-size: 16:9;
+  title {
+    font-size: 28pt;
+  }
+  body {
+    font-size: 15pt;
+  }
+}
+
+heading {
+  slide-role: title;
+}
+
+draw3d {
+  width: 9cm;
+  font-size: 12pt;
+}
+
+.wire {
+  fill: none;
+}
+
+.glass {
+  fill: #c8785066;
+}
+
+.field {
+  stroke: 1.6pt #1f6fb2;
+}
+
+.force {
+  stroke: 1.6pt #c0392b;
+}
+
+.behind {
+  hidden-lines: dashed;
+}

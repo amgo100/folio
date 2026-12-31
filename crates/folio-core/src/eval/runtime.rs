@@ -131,6 +131,13 @@ impl Vm<'_> {
         let Some(behaviour) = component.runtime(element.name.name.as_str()) else {
             return Ok(element);
         };
+        // One that its component draws shows its drawing on every target, and
+        // keeps the content it is drawn from.
+        if host.generates(&element.name)
+            && !crate::package::is_package(self.db, self.project, component)
+        {
+            return Ok(element);
+        }
         let span = element.span;
         if let Some(Value::Content(body)) = element.fields.get(BODY)
             && !body.is_empty()

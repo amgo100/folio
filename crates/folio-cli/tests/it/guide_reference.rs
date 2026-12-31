@@ -342,7 +342,7 @@ fn component_properties_are_documented() {
         world
             .set_manifest(&format!(
                 "[components]\ncitations = {{}}\nexam = {{}}\ninputs = {{}}\n\
-                 multicol = {{}}\nplot = {{}}\nunits = {{}}\n\n{manifest}"
+                 multicol = {{}}\nplot = {{}}\nunits = {{}}\ndraw3d = {{}}\n\n{manifest}"
             ))
             .unwrap();
         let variant = world.manifest().variants.first().map(|v| v.name.v.clone());
