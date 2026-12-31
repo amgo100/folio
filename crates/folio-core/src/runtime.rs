@@ -637,7 +637,8 @@ impl Cx<'_> {
             .components()
             .find(|c| &c.manifest.namespace() == namespace)?;
         let behaviour = component.runtime(element.name.name.as_str())?;
-        Some(behaviour.signature(&crate::eval::instance_view(element)))
+        let view = crate::eval::instance_view(element);
+        behaviour.runs(&view).then(|| behaviour.signature(&view))
     }
 }
 

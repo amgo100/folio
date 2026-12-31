@@ -184,7 +184,9 @@ pub fn schemas() -> EcoVec<ElementSchema> {
                 // The point it turns about; its middle by default.
                 optional("center", numbers()),
                 // How long a unit is on the page; `width` sizes it otherwise.
-                optional("unit", FieldType::Length).with_layout_data(true),
+                // Any plain value, which a length that depends on a font is
+                // not: a generator has no font size to read it at.
+                optional("unit", FieldType::Any),
                 optional("alt", FieldType::Str),
             ],
         ),

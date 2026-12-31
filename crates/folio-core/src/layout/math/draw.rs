@@ -1599,6 +1599,7 @@ fn legends(
                             symbol: None,
                         },
                         marks: Vec::new(),
+                        rule: FillRule::EvenOdd,
                     });
                 }
                 if !hidden {
@@ -1627,6 +1628,7 @@ fn legends(
                         symbol: None,
                     },
                     marks: Vec::new(),
+                    rule: FillRule::EvenOdd,
                 });
             }
         }

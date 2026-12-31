@@ -2,7 +2,7 @@
 //! that are dashed, the room a drawing takes, and its problems.
 
 use folio::{FragmentItem, Target, World};
-use folio_component::{Fragment, Point, Shape};
+use folio_component::{FillRule, Fragment, Point, Shape};
 
 pub(super) fn world(styles: &str, text: &str) -> World {
     let mut world = World::new(
@@ -176,6 +176,7 @@ fn what_is_wrong_with_a_child_is_said_at_the_child() {
             "in one plane",
         ),
         ("#curve()", "a curve has `points`"),
+        ("#curve(domain: (0, 1))", "a curve has `points`"),
         (
             "#surface((x, y) => (x, y), x: (0, 1), y: (0, 1))",
             "to its height",
@@ -188,6 +189,77 @@ fn what_is_wrong_with_a_child_is_said_at_the_child() {
         let found = said(child);
         assert!(found.contains(part), "{child}: {found}");
     }
+}
+
+#[test]
+fn what_is_wrong_with_the_drawing_is_said_at_it() {
+    for (field, part) in [
+        ("elevation: 120", "from `-90deg` to `90deg`"),
+        ("azimuth: \"left\"", "`azimuth` is an angle"),
+        ("unit: 2em", "depends on no font size"),
+        ("unit: 0pt", "`unit` is a length above 0"),
+        ("center: (0, 1)", "`center` is a point"),
+    ] {
+        let text = format!("#draw3d({field}, alt: \"A\")[#spot((0, 0, 0))]");
+        let found = problems("", &text).join("\n");
+        assert!(found.contains(part), "{field}: {found}");
+    }
+}
+
+#[test]
+fn a_solid_that_is_seen_through_stands_behind_a_face() {
+    let text = "#draw3d(azimuth: 0, elevation: 0, alt: \"A\")[
+        #cuboid((0, 0, 0), (1, 1, 1), class: \"glass\")
+        #face(((5, -2, -2), (5, 3, -2), (5, 3, 3), (5, -2, 3)), class: \"wall\")
+    ]";
+    let styles = ".glass { fill: #0000ff80; } .wall { fill: #ff0000; }";
+    assert_eq!(drawn(styles, text).fills(), 1);
+    // And over what is behind it.
+    assert_eq!(drawn(styles, &text.replace("5,", "-5,")).fills(), 2);
+}
+
+#[test]
+fn a_piece_that_folds_over_itself_is_filled_where_it_does() {
+    let text = "#draw3d(azimuth: -90, elevation: 10, alt: \"A\")[
+        #surface((x, y) => if x + y == 0 { 1 } else { 0 }, x: (0, 1), y: (0, 1), squares: 1)
+    ]";
+    let drawing = drawn("", text);
+    let filled = drawing.shapes.iter().find(|(_, s)| s.fill.is_some());
+    assert_eq!(filled.unwrap().1.fill_rule, FillRule::NonZero);
+}
+
+#[test]
+fn a_solid_of_one_variant_keeps_its_look_and_hides_nothing() {
+    let mut world = world("", "");
+    world
+        .set_manifest(
+            "[components]\ndraw3d = {}\n\n[project]\nentry = \"main.fol\"\n\
+             edition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\n\n\
+             [variants.a]\ntargets = [\"pdf\"]\n\n[variants.b]\ntargets = [\"pdf\"]\n\n\
+             [numbering-groups.all]\nvariants = [\"a\", \"b\"]\nshared-counters = []\n",
+        )
+        .unwrap();
+    let text = "#draw3d(azimuth: 0, elevation: 5, alt: \"A\")[
+        #in-variant(\"b\")[#cuboid((0, 0, 0), (1, 1, 1))]
+        #curve(((-1, -1, 0.5), (-1, 2, 0.5)))
+    ]";
+    world.set_source("main.fol", text).unwrap();
+    let lines = |variant: &str| {
+        let variant = folio::Name::new(variant).unwrap();
+        let pages = folio::pages(&world, Target::Pdf, Some(&variant));
+        Drawn::of(&pages.unwrap().unwrap().pages[0].fragment).lines()
+    };
+    // The curve is whole in both, under the cuboid's fill in one.
+    assert_eq!(lines("a").1, 0);
+    assert_eq!(lines("b").1, 0);
+}
+
+#[test]
+fn an_axis_is_named_by_a_letter_or_a_word() {
+    let text = "#draw3d(alt: \"A\")[#axes(labels: (\"Re\", \"Im\", \"t\"))]";
+    let texts = drawn("", text).texts;
+    let words: Vec<&str> = texts.iter().map(|(text, _)| text.as_str()).collect();
+    assert_eq!(words, ["Re", "Im", "\u{1d461}"]);
 }
 
 #[test]

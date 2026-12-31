@@ -236,6 +236,13 @@ pub trait GraphicCx {
     /// the call fails.
     fn sample(&mut self, child: usize, field: &str, x: f64) -> Option<f64>;
 
+    /// Whether field `field` of the instance's child `child` holds a
+    /// function, which the view of the child leaves out. `false` by default.
+    fn has_function(&self, child: usize, field: &str) -> bool {
+        let _ = (child, field);
+        false
+    }
+
     /// The numbers that the function in field `field` of the instance's
     /// child `child` gives at `at`, one argument for each number of `at`:
     /// one number for a function to a number, such as a surface's height

@@ -1298,6 +1298,11 @@ impl GraphicCx for Cx<'_, '_> {
         }
     }
 
+    fn has_function(&self, child: usize, field: &str) -> bool {
+        let child = self.children.get(child);
+        child.is_some_and(|child| matches!(child.field(field), Some(Value::Func(_))))
+    }
+
     fn sample_at(&mut self, child: usize, field: &str, at: &[f64]) -> Option<EcoVec<f64>> {
         let value = self.called(child, field, at)?;
         let numbers: Option<EcoVec<f64>> = match &value {

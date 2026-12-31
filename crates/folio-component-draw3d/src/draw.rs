@@ -47,10 +47,11 @@ pub(crate) fn draw(instance: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
             reach.center
         }),
     };
-    for field in ["azimuth", "elevation"] {
-        if start(instance, field).is_none() {
-            out.problem(None, format!("`{field}` is an angle, such as `30deg`"));
-        }
+    if start(instance, "azimuth").is_none() {
+        out.problem(None, "`azimuth` is an angle, such as `30deg`");
+    }
+    if start(instance, "elevation").is_none() {
+        out.problem(None, "`elevation` is an angle from `-90deg` to `90deg`");
     }
     let turn = cx.view().and_then(turned).unwrap_or(Turn {
         azimuth: start(instance, "azimuth").unwrap_or(crate::AZIMUTH),
@@ -73,8 +74,10 @@ pub(crate) fn draw(instance: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     picture.lines(&mut out);
     picture.dots(&mut out);
     picture.labels(&mut out);
-    if let Some(Value::Length(unit)) = instance.field("unit") {
-        out.set_unit(*unit, *unit);
+    match instance.field("unit") {
+        None | Some(Value::None) => {}
+        Some(Value::Length(unit)) if unit.to_pt() > 0.0 => out.set_unit(*unit, *unit),
+        _ => out.problem(None, "`unit` is a length above 0, such as `1cm`"),
     }
     out
 }
@@ -531,9 +534,11 @@ impl<'a> Picture<'a> {
                     .iter()
                     .flat_map(|piece| {
                         let mut out = without(piece, &cover.outline, least);
-                        let still = shared(piece, &behind);
-                        if area(&still) > least {
-                            out.push(still);
+                        if area(&behind) > least {
+                            let still = shared(piece, &behind);
+                            if area(&still) > least {
+                                out.push(still);
+                            }
                         }
                         out
                     })
@@ -550,8 +555,8 @@ impl<'a> Picture<'a> {
 
     /// The filled parts of the bodies.
     fn bodies(&self, out: &mut Graphic) {
-        let solid = self.order(|body| body.opaque);
-        let through = self.order(|body| body.filled && !body.opaque);
+        let solid = self.order(|body| body.hides);
+        let through = self.order(|body| body.filled && !body.hides);
         let mut order = vec![None; self.seen.len()];
         let mut drawn: Vec<Option<Vec<Part>>> = vec![None; self.seen.len()];
         for (list, at) in [(&solid, 1.0), (&through, THROUGH)] {
@@ -654,7 +659,7 @@ impl<'a> Picture<'a> {
             let of = line.of == Some(i);
             if of && !own {
                 0
-            } else if body.opaque {
+            } else if body.hides || (of && body.opaque) {
                 HIDES
             } else if of && !self.seen[i].flat() {
                 OWN
@@ -722,7 +727,7 @@ impl<'a> Picture<'a> {
             let mut covers = self
                 .seen
                 .iter()
-                .filter(|seen| seen.body.opaque)
+                .filter(|seen| seen.body.hides)
                 .flat_map(|seen| &seen.covers);
             let shown = dot.hidden == Hidden::Dashed || !covers.any(|cover| cover.hides_point(at));
             let row = EcoVec::from([(at.x, at.y)]);
@@ -763,7 +768,17 @@ impl<'a> Picture<'a> {
                     child: label.child,
                     field: name("label"),
                 }),
-                Text::Symbol(symbol) => LabelText::new().math(symbol.clone()),
+                // A letter is a symbol, and a word is a word.
+                Text::Symbol(name) => {
+                    let mut letters = name.chars();
+                    let word = letters.next().is_some_and(char::is_alphabetic)
+                        && letters.next().is_some_and(char::is_alphabetic);
+                    if word {
+                        LabelText::new().text(name.clone())
+                    } else {
+                        LabelText::new().math(name.clone())
+                    }
+                }
             };
             out.push(
                 GraphicItem::new(Primitive::Text {

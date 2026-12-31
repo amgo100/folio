@@ -170,6 +170,25 @@ fn a_turned_drawing_is_what_a_build_draws_from_there() {
 }
 
 #[test]
+fn a_drawing_that_does_not_turn_publishes_nothing() {
+    let errors = |rotate: bool| {
+        let text = format!(
+            "#slide[
+              #draw3d(rotate: {rotate}, alt: \"A\")[#cuboid((0, 0, 0), (1, 1, 1))] <box>
+              #live(bind: (a: <box>.azimuth), (a) => [At #a])
+            ]\n"
+        );
+        let world = world("doc { presentation: deck; }", &text);
+        let compiled = folio::compile(&world, folio::Target::Pdf, None).unwrap();
+        let messages = compiled.diagnostics.iter();
+        messages.map(|d| d.message.to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(errors(true), Vec::<String>::new());
+    let found = errors(false).join("\n");
+    assert!(found.contains("publishes no values"), "{found}");
+}
+
+#[test]
 fn a_drawing_that_does_not_turn_takes_no_input() {
     let world = slides("rotate: false");
     assert_eq!(live(&world).elements().len(), 0);

@@ -14,6 +14,9 @@ pub(super) struct Worked {
     pub(super) kind: Kind,
     pub(super) style: ResolvedStyle,
     pub(super) marks: Vec<WorkedMark>,
+    /// How its outlines are filled: rows of points together, so that where two
+    /// overlap is filled, and others as hatching fills them.
+    pub(super) rule: FillRule,
 }
 
 /// What a primitive is, with its geometry on the page.
@@ -168,7 +171,11 @@ pub(super) fn draw_item(
             told: item.towards.is_some() && own.side.is_none(),
         });
     }
-    pen.finish(drawn.kind)
+    let mut worked = pen.finish(drawn.kind);
+    if matches!(item.kind, DrawKind::Contours { .. }) {
+        worked.rule = FillRule::NonZero;
+    }
+    worked
 }
 
 /// A fill made lighter, up to white at a tone of 1, or darker, down to
@@ -706,6 +713,7 @@ impl Pen<'_> {
             kind,
             style: self.style,
             marks,
+            rule: FillRule::EvenOdd,
         }
     }
 }
@@ -976,7 +984,7 @@ fn color(rgba: Rgba) -> Color {
 
 /// A mark as a fragment's shape, moved by `(dx, dy)`; `None` for one that
 /// draws nothing.
-pub(super) fn lower(mark: &Mark, dx: f64, dy: f64) -> Option<Shape> {
+pub(super) fn lower(mark: &Mark, fill_rule: FillRule, dx: f64, dy: f64) -> Option<Shape> {
     if mark.path.elements().is_empty() || (mark.fill.is_none() && mark.line.is_none()) {
         return None;
     }
@@ -1028,8 +1036,7 @@ pub(super) fn lower(mark: &Mark, dx: f64, dy: f64) -> Option<Shape> {
     Some(Shape {
         path,
         fill: mark.fill.map(|c| Paint::Solid(color(c))),
-        // As hatching fills: by the even-odd rule.
-        fill_rule: FillRule::EvenOdd,
+        fill_rule,
         stroke,
     })
 }

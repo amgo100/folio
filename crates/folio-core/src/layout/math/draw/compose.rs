@@ -554,7 +554,9 @@ impl Shift {
             worked
                 .marks
                 .iter()
-                .filter_map(|(mark, _, role)| Some((lower(mark, self.dx, self.dy)?, *role)))
+                .filter_map(|(mark, _, role)| {
+                    Some((lower(mark, worked.rule, self.dx, self.dy)?, *role))
+                })
                 .unzip()
         };
         ResolvedItem {

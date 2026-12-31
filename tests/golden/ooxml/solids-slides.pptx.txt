@@ -801,7 +801,7 @@
 == ppt/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 66083 bytes, sha256 99ef27ba6c1e3f3b664815fd180d9bc08167427335d10106977cd083d3759d52
 == ppt/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-11815 bytes, sha256 03b9cb4ba1215784c2337cca104af01faa5d077901e31e94ce2e41f450b86175
+10975 bytes, sha256 ad8cbcce9d483a92a2b93ca84471d834dfd4fb98cafa63c771a48f6dc6347bde
 == ppt/slides/slide2.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -887,9 +887,9 @@
   <Relationship Id="rId3" Target="../media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-81941 bytes, sha256 0cf7eec7f7062a5a90ced96163c07532e01c88d464205421b3c6bd8c0e98a910
+81869 bytes, sha256 d05a3549accf88127c1a4c4e494ab4d8e073e1be03dd80473f82ce402f7bd967
 == ppt/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-52758 bytes, sha256 20913b4569906298f8769078048a2091ea70aa3d1e245aeb0636237ef96d31ee
+50758 bytes, sha256 ae219229bc9f560682d144406c5d8d0e83ab4c567a82498f516f1718a35edb45
 == ppt/slides/slide3.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -1009,11 +1009,11 @@
 == ppt/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 12626 bytes, sha256 129e3d5ee7794a23953c3997b7e5d5f2860ec4b633e6fd05ac5049f023ed1d4a
 == ppt/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-2358 bytes, sha256 31c7677698752373fa1ecb73325beab8112426e9d760e2d134090536bc9efbcd
+2318 bytes, sha256 db3eee6e7a84fa46302d763f485b17b0f57823c414db371d7390a47c6f7b9c9e
 == ppt/media/image4.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 40812 bytes, sha256 10def48b28bb5286b869eaaf5fa299e51dc62c78b1876666bf16bbdaa4fa71bf
 == ppt/media/image4.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-21615 bytes, sha256 9fc4578f64dc5b585bf6d1fec04d19aca696c9807986e6330290939d6b80295f
+21175 bytes, sha256 8803094993a1e424b0b9b64c4130bac3e680a074d622e7cab04373c0ecd6aede
 == ppt/slides/slide4.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -1133,11 +1133,11 @@
 == ppt/media/image5.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 28947 bytes, sha256 488179f05d6eb1ac047f580fd09faf6a3bf15c8e9e8629ad30c65de6ed9f76b7
 == ppt/media/image5.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-10711 bytes, sha256 ffec5c9bd67b0d1ee64d2f0965888af3e3628cb27e326e8ad60b9026b41132ff
+9971 bytes, sha256 38b05fb5056ec249c67e2268d504cf99ee4254cf0942835d5cf3f3619898e831
 == ppt/media/image6.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 152092 bytes, sha256 8a8a078946e8cf14d2cc3351d453a358f383e81dc77adb8c9214793b6016c6c6
 == ppt/media/image6.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-77154 bytes, sha256 d0e66b82bf6c64099ed4c2a9cfd973148bad408215aebd006cd844ea130a0bc1
+69154 bytes, sha256 e6e2c1581cd89831e83a27294c4762833deb9472130df539be27e7c8f218fbf2
 == ppt/tableStyles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>

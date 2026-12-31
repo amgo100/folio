@@ -31,9 +31,11 @@ pub(crate) struct Scene {
 pub(crate) struct Body {
     pub child: usize,
     pub form: Form,
-    /// Its colour lets nothing through, and every variant shows it, so that it
-    /// hides what is behind it.
+    /// Its colour lets nothing through.
     pub opaque: bool,
+    /// It is opaque, and every variant shows it, so that it hides what is
+    /// behind it.
+    pub hides: bool,
     /// It is filled at all.
     pub filled: bool,
     /// How much light shades it, from 0 to 1.
@@ -232,7 +234,8 @@ impl Reader<'_> {
         self.scene.bodies.push(Body {
             child: self.i,
             form,
-            opaque: opaque && !self.cx.in_some_variants(self.i),
+            opaque,
+            hides: opaque && !self.cx.in_some_variants(self.i),
             filled,
             shading: shading.clamp(0.0, 1.0),
         });
@@ -297,12 +300,11 @@ impl Reader<'_> {
         let written = self.points("points")?;
         let mut rows: Vec<Vec<P3>> = Vec::new();
         if written.is_empty() {
-            let (from, to) = self.range("domain").map_err(|_| {
-                EcoString::from(
-                    "a curve has `points`, or a function `fn` of a number to a point and the \
-                     `domain` of that number, such as `(0, 6.28)`",
-                )
-            })?;
+            let given = self.cx.has_function(self.i, "fn");
+            let (from, to) = self.range("domain").ok().filter(|_| given).ok_or(
+                "a curve has `points`, or a function `fn` of a number to a point and the \
+                 `domain` of that number, such as `(0, 6.28)`",
+            )?;
             let mut row = Vec::new();
             let mut fails = true;
             for n in 0..=CURVE_PIECES {
@@ -486,7 +488,7 @@ impl Reader<'_> {
                 _ => None,
             });
         }
-        if fails && !matches!(self.child.field("fn"), None | Some(Value::None)) {
+        if fails && self.cx.has_function(self.i, "fn") {
             return Ok(());
         }
         if heights.iter().all(Option::is_none) {

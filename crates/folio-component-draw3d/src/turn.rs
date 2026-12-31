@@ -30,9 +30,10 @@ pub(crate) fn turns(fields: &Instance) -> bool {
 }
 
 /// The angle a field gives, in degrees: the default where it is not given,
-/// and `None` where it holds something else.
+/// and `None` where it holds something else, or an elevation past straight
+/// above or below.
 pub(crate) fn start(fields: &Instance, field: &str) -> Option<f64> {
-    match fields.field(field) {
+    let angle = match fields.field(field) {
         None | Some(Value::None) => Some(if field == "azimuth" {
             AZIMUTH
         } else {
@@ -43,7 +44,8 @@ pub(crate) fn start(fields: &Instance, field: &str) -> Option<f64> {
             Some((radians.get().to_degrees() * 1e9).round() / 1e9).filter(|a| a.is_finite())
         }
         Some(value) => number(value),
-    }
+    };
+    angle.filter(|angle| field == "azimuth" || angle.abs() <= 90.0)
 }
 
 /// How a view of a drawing turns it.
