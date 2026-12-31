@@ -867,8 +867,19 @@ video image {
 A PDF and a Word document show the poster, or a dark box with the `alt`
 text, and a click on it opens the video's page (in Word, with Ctrl held). In
 PowerPoint the video plays on the slide, on a click or on its step.
-PowerPoint asks the site for the part from `from` to `to`; Vimeo has no end
-to ask for, so there the video goes on.
+
+PowerPoint treats it as it does an online video you insert there yourself:
+
+- A bar at the top says *References to external media objects have been
+  blocked* when you open the file. Press **Enable Content** before you
+  present, or the videos do not play. The bar can come back the next time you
+  open the file.
+- A YouTube video starts at `from` but does not stop at `to`: PowerPoint has
+  no end time for online videos. Click the video to pause it.
+- Try a Vimeo video on the computer you present on. In a test in PowerPoint
+  on Windows it did not get past its loading ring, whether Folio or
+  PowerPoint had put it there.
+- Rounded corners show on the poster only, not on the player.
 
 The presenter view shows the poster too. In Folio Studio, a click on it plays
 the video for the audience; in `folio present`, give the video
