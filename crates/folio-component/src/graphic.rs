@@ -451,6 +451,11 @@ pub struct GraphicItem {
     /// -1) its fill is than its style's, as a face turned to or from the
     /// light. 0, the style's own colour, by default.
     pub tone: f64,
+    /// Whether it draws nothing in this view, as the name of a point that
+    /// something hides. It keeps its place among the drawing's primitives and
+    /// its room, so that another view may show it. A group's own has no
+    /// effect. `false` by default.
+    pub held_back: bool,
     /// The primitive.
     pub primitive: Primitive,
 }
@@ -471,6 +476,7 @@ impl GraphicItem {
             order: 0.0,
             towards: None,
             tone: 0.0,
+            held_back: false,
             primitive,
         }
     }
@@ -509,6 +515,12 @@ impl GraphicItem {
     /// The same, its fill lighter or darker than its style's.
     pub fn tone(mut self, tone: f64) -> Self {
         self.tone = tone;
+        self
+    }
+
+    /// The same, drawing nothing in this view where `held_back`.
+    pub fn held_back(mut self, held_back: bool) -> Self {
+        self.held_back = held_back;
         self
     }
 

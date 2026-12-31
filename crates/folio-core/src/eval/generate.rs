@@ -222,8 +222,9 @@ pub(crate) const DRAWN_FROM: &str = "drawn-from";
 /// core's own, as [`DRAWN_FROM`] is.
 pub(crate) const SHOWN_IN: &str = "shown-in";
 
-/// The field that says whether a primitive with [`SHOWN_IN`] is left out of
-/// the view it was drawn for. The core's own, as [`DRAWN_FROM`] is.
+/// The field that says whether a primitive with [`SHOWN_IN`], or one its
+/// generator holds back (`GraphicItem::held_back`), is left out of the view
+/// it was drawn for. The core's own, as [`DRAWN_FROM`] is.
 pub(crate) const HELD_BACK: &str = "held-back";
 
 /// The names a field of the core's own lists.
@@ -800,6 +801,9 @@ impl Vm<'_> {
         {
             if let Some(way) = item.towards.filter(|(x, y)| x.is_finite() && y.is_finite()) {
                 element.fields.insert(DRAWN_TOWARDS.into(), point(way));
+            }
+            if item.held_back {
+                element.fields.insert(HELD_BACK.into(), Value::Bool(true));
             }
             for (field, value) in [(DRAWN_ORDER, item.order), (DRAWN_TONE, item.tone)] {
                 if value != 0.0 && value.is_finite() {

@@ -962,7 +962,7 @@ towards `y`, and above the horizontal. A drawing holds:
 - What is in front hides what is behind. The edges at the back of a solid
   with `fill: none`, or with a fill that you can see through, are dashed.
   `hidden-lines: dashed` on a line dashes it wherever a solid hides it, and
-  `none` leaves every hidden part out.
+  `none` leaves every hidden part out. A label is left out with what it names.
 - Rules style the parts as those of any drawing: `cuboid { fill: #f0d9b5; }`.
   `shading` is how much light shades a solid, from 0 to 1.
 - A drawing is 8 cm wide. Set its `width`, or give the length of a unit:

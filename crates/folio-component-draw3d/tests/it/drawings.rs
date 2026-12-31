@@ -267,3 +267,55 @@ fn a_function_that_fails_is_reported_once() {
     let text = "#draw3d(alt: \"A\")[#curve(fn: t => nothing(t), domain: (0, 1))]";
     assert_eq!(problems("", text).len(), 1, "{:?}", problems("", text));
 }
+
+#[test]
+fn a_line_is_hidden_where_the_pieces_of_a_body_meet() {
+    // Under a flat surface seen from above: along its grid, across it, and
+    // along the diagonals of its squares. Its own lines stay.
+    let surface = "#surface((x, y) => 0, x: (-2, 2), y: (-2, 2), squares: 4)";
+    let text = |more: &str| format!("#draw3d(elevation: 60, alt: \"A\")[{surface}{more}]");
+    let alone = drawn("", &text(""));
+    for (from, to) in [
+        // Straight under a line of the grid as it is seen from there.
+        ("(-1.5, 0.3, -0.5)", "(1.5, 0.3, -0.5)"),
+        ("(-1.2, -1.2, -0.3)", "(1.2, 1.1, -0.3)"),
+        ("(0, -1.5, -0.001)", "(0, 1.5, -0.001)"),
+        ("(-1.5, -1.5, -0.001)", "(1.5, 1.5, -0.001)"),
+    ] {
+        let under = drawn("", &text(&format!("#curve(({from}, {to}))")));
+        assert_eq!(under.lines(), alone.lines(), "{from} to {to}");
+    }
+    // Seen from straight above, the lines are exactly under the seams.
+    let above = |more: &str| text(more).replace("60", "90");
+    let alone = drawn("", &above(""));
+    let along = "#curve(((0, -1.5, -1), (0, 1.5, -1)))#curve(((-1, -1, -1), (1, 1, -1)))";
+    assert_eq!(drawn("", &above(along)).lines(), alone.lines());
+}
+
+#[test]
+fn a_label_goes_with_what_it_names() {
+    let text = "#draw3d(azimuth: 0, elevation: 0, alt: \"A\")[
+        #cuboid((0, 0, 0), (1, 1, 1))
+        #spot((-1, 0.5, 0.5), label: [P])
+        #vector((-1, 0.2, 0.5), (-1, 0.8, 0.5), label: [V])
+        #vector((-1, 0.5, 0.2), (-1, 0.5, 2), label: [W], label-at: 0.1)
+    ]";
+    let names = |styles: &str| {
+        let texts = drawn(styles, text).texts;
+        texts.into_iter().map(|(text, _)| text).collect::<Vec<_>>()
+    };
+    assert_eq!(names(""), ["W"], "some of it is seen");
+    let dashed = "spot, vector { hidden-lines: dashed; }";
+    assert_eq!(names(dashed), ["P", "V", "W"]);
+}
+
+#[test]
+fn a_vector_seen_end_on_has_no_head() {
+    let text = |to: &str| {
+        format!(
+            "#draw3d(azimuth: 0, elevation: 0, alt: \"A\")[#vector((0, 0, 0), {to})#spot((0, 1, 0))]"
+        )
+    };
+    let across = drawn("", &text("(0, 0, 1)")).fills();
+    assert_eq!(drawn("", &text("(1, 0, 0)")).fills(), across - 1);
+}

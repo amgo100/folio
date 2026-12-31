@@ -63,6 +63,10 @@ pub(crate) struct Cover {
     /// How far under its surface something must be to be hidden by it, so
     /// that what is drawn on it is not.
     pub skin: f64,
+    /// Which sides of its outline another body goes on from, each from the
+    /// point of its place to the next: nothing is seen between the two.
+    /// Empty for none.
+    pub seams: Vec<bool>,
     /// The corners of the box around its outline.
     pub bounds: (P2, P2),
 }
@@ -74,6 +78,7 @@ impl Cover {
             outline,
             front,
             skin,
+            seams: Vec::new(),
             bounds,
         }
     }
@@ -107,7 +112,13 @@ impl Cover {
                 for i in 0..n {
                     let (a, b) = (self.outline[i], self.outline[(i + 1) % n]);
                     let long = ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).sqrt();
-                    let inside = |s: P3| side(a, b, s.flat()) - self.skin * long;
+                    // At a seam a little over it, so that a line along it is
+                    // hidden too.
+                    let inset = match self.seams.get(i) {
+                        Some(true) => -1e-3 * self.skin,
+                        _ => self.skin,
+                    };
+                    let inside = |s: P3| side(a, b, s.flat()) - inset * long;
                     span = narrowed(span, inside(p), inside(q))?;
                 }
                 for plane in planes {

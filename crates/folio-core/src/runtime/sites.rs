@@ -600,6 +600,16 @@ pub fn paint(
     let styled = state_styles_of(db, build, step, views);
     // What generators drew of the elements, drawn again for their views.
     let mut again = HashSet::new();
+    // What is drawn again is drawn whole, so without what the step hides once
+    // more.
+    let hides = std::cell::OnceCell::new();
+    let left = |location, items| {
+        let hides = hides.get_or_init(|| crate::layout::StepHides::of(db, build, slide, step));
+        match hides {
+            Some(hides) => hides.leave_out(location, items),
+            None => items,
+        }
+    };
     for (site, view) in views {
         for (written, generated) in &site.drawings {
             again.insert(generated.location);
@@ -607,26 +617,18 @@ pub fn paint(
                 && let Some(drawn) = super::animate::replace(
                     out.as_ref().unwrap_or(fragment),
                     generated.location,
-                    &drawn.items(),
+                    &left(generated.location, drawn.items()),
                 )
             {
                 out = Some(drawn);
             }
         }
     }
-    let relooked = relooked(db, stepped, &styled, &again);
-    if !relooked.is_empty() {
-        // Drawn whole, so without what the step hides once more.
-        let hides = crate::layout::StepHides::of(db, build, slide, step);
-        for (location, items) in relooked {
-            let items = match &hides {
-                Some(hides) => hides.leave_out(location, items),
-                None => items,
-            };
-            let base = out.as_ref().unwrap_or(fragment);
-            if let Some(drawn) = super::animate::replace(base, location, &items) {
-                out = Some(drawn);
-            }
+    for (location, items) in relooked(db, stepped, &styled, &again) {
+        let items = left(location, items);
+        let base = out.as_ref().unwrap_or(fragment);
+        if let Some(drawn) = super::animate::replace(base, location, &items) {
+            out = Some(drawn);
         }
     }
     for (group, style) in &styled {
@@ -945,9 +947,7 @@ pub(super) fn drawn_for(
             }
             item.placed_as(element);
             let held_back = element.field(crate::eval::HELD_BACK);
-            if held_back.is_some() || !item.states.is_empty() {
-                item.held_back = matches!(held_back, Some(Value::Bool(true)));
-            }
+            item.held_back = matches!(held_back, Some(Value::Bool(true)));
             if let Some(style) = style_in(states, item.location) {
                 item.look = crate::text::look(props, style, item.nth, &mut |_| {});
             }

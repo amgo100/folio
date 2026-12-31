@@ -127,10 +127,15 @@ fn live(world: &folio::World) -> Dynamics {
 
 /// What the slide shows in a session.
 fn shown(world: &folio::World, dynamics: &Dynamics, session: &Session) -> Drawn {
+    shown_at(world, dynamics, session, 1)
+}
+
+/// What the slide shows in a session at a step.
+fn shown_at(world: &folio::World, dynamics: &Dynamics, session: &Session, step: u32) -> Drawn {
     let slide = folio::live::slide(world, None, 0).unwrap().unwrap();
-    let page = &slide.at(1).pages[0];
+    let page = &slide.at(step).pages[0];
     let painted = dynamics
-        .paint(world, page, 0, 1, |id| session.runtime().view(id))
+        .paint(world, page, 0, step, |id| session.runtime().view(id))
         .unwrap();
     Drawn::of(painted.as_ref().map_or(&page.fragment, |p| &p.fragment))
 }
@@ -192,4 +197,65 @@ fn a_drawing_that_does_not_turn_publishes_nothing() {
 fn a_drawing_that_does_not_turn_takes_no_input() {
     let world = slides("rotate: false");
     assert_eq!(live(&world).elements().len(), 0);
+}
+
+#[test]
+fn what_a_step_uncovers_stays_covered_as_it_turns() {
+    let world = world(
+        "doc { presentation: deck; }",
+        "#slide[#draw3d(rotate: true, alt: \"A\")[
+          #cuboid((0, 0, 0), (1, 1, 1))
+          #uncover(\"2-\")[#vector((2, 0, 0), (2, 0, 2), label: [Later])]
+        ]]\n",
+    );
+    let dynamics = live(&world);
+    let mut session = dynamics.session();
+    session.start();
+    let names = |session: &Session, step| {
+        let shown = shown_at(&world, &dynamics, session, step);
+        let texts = shown.texts.into_iter().map(|(text, _)| text);
+        (texts.collect::<Vec<_>>().concat(), shown.shapes.len())
+    };
+    let first = names(&session, 1);
+    assert_eq!(first.0, "");
+    let second = names(&session, 2);
+    assert_eq!(second.0, "Later");
+    assert!(second.1 > first.1);
+    session.tab(false);
+    session.key(Key::Right);
+    assert_eq!(names(&session, 1), first);
+    assert_eq!(names(&session, 2), second);
+}
+
+#[test]
+fn a_label_comes_and_goes_as_what_it_names_does() {
+    let text = |azimuth: u32| {
+        format!(
+            "#slide[#draw3d(rotate: true, azimuth: {azimuth}, elevation: 0, alt: \"A\")[
+              #cuboid((0, -1, -1), (1, 1, 1))
+              #spot((-0.5, 0, 0), label: [P])
+            ]]\n"
+        )
+    };
+    let world_at = |azimuth| world("doc { presentation: deck; }", &text(azimuth));
+    let world = world_at(0);
+    let dynamics = live(&world);
+    let mut session = dynamics.session();
+    session.start();
+    session.tab(false);
+    assert_eq!(shown(&world, &dynamics, &session).texts, []);
+    for _ in 0..36 {
+        session.key(Key::Left);
+    }
+    // Half way round it is before the cuboid, where a build has it.
+    let behind = shown(&world, &dynamics, &session);
+    let fresh = world_at(180);
+    let dynamics_there = live(&fresh);
+    let built = shown(&fresh, &dynamics_there, &dynamics_there.session());
+    assert_eq!(built.texts.len(), 1);
+    assert_eq!(behind.texts, built.texts);
+    for _ in 0..36 {
+        session.key(Key::Left);
+    }
+    assert_eq!(shown(&world, &dynamics, &session).texts, []);
 }

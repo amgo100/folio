@@ -7,7 +7,7 @@
 //! room and the style of the one laid out ([`GraphicCx::view`]): a view
 //! changes their geometry, which may be empty, their order and their tone.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ecow::EcoVec;
 use folio_component::{
@@ -16,7 +16,7 @@ use folio_component::{
 
 use crate::cover::{Cover, Front, Plane, ROUND, bounds, ring};
 use crate::name;
-use crate::scene::{Body, Form, Hidden, Line, Scene, Text, point, scene};
+use crate::scene::{Body, Form, Hidden, Line, Named, Scene, Text, point, scene};
 use crate::space::{
     Eye, P2, P3, Turn, area, counterclockwise, hull, hull_of, middle, shared, without,
 };
@@ -71,9 +71,9 @@ pub(crate) fn draw(instance: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     }
     let picture = Picture::new(&scene, Eye::new(turn, center), reach.size);
     picture.bodies(&mut out);
-    picture.lines(&mut out);
-    picture.dots(&mut out);
-    picture.labels(&mut out);
+    let lines = picture.lines(&mut out);
+    let dots = picture.dots(&mut out);
+    picture.labels(&mut out, &lines, &dots);
     match instance.field("unit") {
         None | Some(Value::None) => {}
         Some(Value::Length(unit)) if unit.to_pt() > 0.0 => out.set_unit(*unit, *unit),
@@ -132,6 +132,8 @@ struct Part {
 struct Seen<'a> {
     body: &'a Body,
     covers: Vec<Cover>,
+    /// The points of the outlines of a flat one's covers.
+    corners: Vec<Vec<P3>>,
     /// The plane of a flat one.
     plane: Option<Plane>,
     /// Its parts, always as many for one body, in the order they are drawn.
@@ -169,6 +171,7 @@ fn see<'a>(body: &'a Body, eye: &Eye) -> Seen<'a> {
     let mut seen = Seen {
         body,
         covers: Vec::new(),
+        corners: Vec::new(),
         plane: None,
         parts: Vec::new(),
         outline: Vec::new(),
@@ -194,7 +197,7 @@ fn see<'a>(body: &'a Body, eye: &Eye) -> Seen<'a> {
                 tone: tone(normal, body.shading),
             };
             for piece in pieces {
-                let corners: Vec<P3> = piece.iter().map(|i| points[*i]).collect();
+                let mut corners: Vec<P3> = piece.iter().map(|i| points[*i]).collect();
                 let across = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
                 // A piece of a surface has a slope of its own.
                 let own = if pieces.len() == 2 && points.len() == 4 {
@@ -202,13 +205,17 @@ fn see<'a>(body: &'a Body, eye: &Eye) -> Seen<'a> {
                 } else {
                     normal
                 };
-                let outline = counterclockwise(corners.iter().map(|p| p.flat()).collect());
+                if area(&flat(&corners)) < 0.0 {
+                    corners.reverse();
+                }
+                let outline = flat(&corners);
                 let Some(plane) = Plane::new(corners[0], own) else {
                     continue;
                 };
                 part.pieces.push(outline.clone());
                 let front = Front::Planes(vec![plane]);
                 seen.covers.push(Cover::new(outline, front, 1e-4 * size));
+                seen.corners.push(corners);
             }
             seen.parts.push(part);
         }
@@ -417,6 +424,34 @@ fn depth(points: &[P3]) -> f64 {
     points.iter().map(|p| p.z).sum::<f64>() / points.len().max(1) as f64
 }
 
+/// Finds the sides that two flat pieces share ([`Cover::seams`]): pieces of
+/// one child, or of two that both hide what is behind them.
+fn seams(seen: &mut [Seen<'_>]) {
+    type Side = (Option<usize>, [[u64; 3]; 2]);
+    let side = |seen: &Seen<'_>, corners: &[P3], i: usize| -> Side {
+        // The bits of a point, 0 and -0 alike.
+        let bits = |p: P3| [p.x, p.y, p.z].map(|v| (v + 0.0).to_bits());
+        let (a, b) = (bits(corners[i]), bits(corners[(i + 1) % corners.len()]));
+        let of = (!seen.body.hides).then_some(seen.body.child);
+        (of, [a.min(b), a.max(b)])
+    };
+    let mut count: BTreeMap<Side, usize> = BTreeMap::new();
+    for seen in seen.iter() {
+        for corners in &seen.corners {
+            for i in 0..corners.len() {
+                *count.entry(side(seen, corners, i)).or_default() += 1;
+            }
+        }
+    }
+    for seen in seen {
+        for n in 0..seen.corners.len() {
+            let corners = &seen.corners[n];
+            let shared = |i: usize| count.get(&side(seen, corners, i)).is_some_and(|n| *n > 1);
+            seen.covers[n].seams = (0..corners.len()).map(shared).collect();
+        }
+    }
+}
+
 /// A scene as it is seen.
 struct Picture<'a> {
     scene: &'a Scene,
@@ -428,10 +463,12 @@ struct Picture<'a> {
 
 impl<'a> Picture<'a> {
     fn new(scene: &'a Scene, eye: Eye, size: f64) -> Self {
+        let mut seen: Vec<Seen<'a>> = scene.bodies.iter().map(|body| see(body, &eye)).collect();
+        seams(&mut seen);
         Self {
             scene,
             eye,
-            seen: scene.bodies.iter().map(|body| see(body, &eye)).collect(),
+            seen,
             size,
         }
     }
@@ -606,7 +643,9 @@ impl<'a> Picture<'a> {
 
     /// The lines, each in three primitives: what is seen of it, what is seen
     /// through a body, and what a body hides, dashed where it is drawn.
-    fn lines(&self, out: &mut Graphic) {
+    /// Whether some of each is drawn.
+    fn lines(&self, out: &mut Graphic) -> Vec<bool> {
+        let mut drawn = Vec::with_capacity(self.scene.lines.len());
         for line in &self.scene.lines {
             let mut cut = Cut::default();
             for row in &line.rows {
@@ -619,6 +658,14 @@ impl<'a> Picture<'a> {
                 }
             }
             let [seen, behind, hidden] = cut.rows;
+            drawn.push(![&seen, &behind, &hidden].iter().all(|rows| rows.is_empty()));
+            // A line seen end on is a point, which has no way for a head.
+            let long = line.rows.iter().any(|row| {
+                let row: Vec<P2> = row.iter().map(|p| self.eye.see(*p).flat()).collect();
+                let (lo, hi) = bounds(&row);
+                (hi.x - lo.x).max(hi.y - lo.y) > 1e-6 * self.size
+            });
+            let headed = line.ends && long;
             for (rows, order, class) in [
                 (behind, BEHIND, None),
                 (seen, LINES, None),
@@ -626,8 +673,8 @@ impl<'a> Picture<'a> {
             ] {
                 // Its own ends, where these are the pieces that hold them.
                 let ends = (
-                    line.ends && rows.first().is_some_and(|row| row.starts),
-                    line.ends && rows.last().is_some_and(|row| row.ends),
+                    headed && rows.first().is_some_and(|row| row.starts),
+                    headed && rows.last().is_some_and(|row| row.ends),
                 );
                 let mut item = GraphicItem::new(Primitive::Contours {
                     contours: rows
@@ -645,6 +692,7 @@ impl<'a> Picture<'a> {
                 out.push(item);
             }
         }
+        drawn
     }
 
     /// Cuts a row of points where what hides it changes. `own` says that the
@@ -721,7 +769,9 @@ impl<'a> Picture<'a> {
     }
 
     /// The dots, which keep their place in the drawing where they are hidden.
-    fn dots(&self, out: &mut Graphic) {
+    /// Whether each is drawn.
+    fn dots(&self, out: &mut Graphic) -> Vec<bool> {
+        let mut drawn = Vec::with_capacity(self.scene.dots.len());
         for dot in &self.scene.dots {
             let at = self.eye.see(dot.at);
             let mut covers = self
@@ -730,6 +780,7 @@ impl<'a> Picture<'a> {
                 .filter(|seen| seen.body.hides)
                 .flat_map(|seen| &seen.covers);
             let shown = dot.hidden == Hidden::Dashed || !covers.any(|cover| cover.hides_point(at));
+            drawn.push(shown);
             let row = EcoVec::from([(at.x, at.y)]);
             out.push(
                 GraphicItem::new(Primitive::Contours {
@@ -741,9 +792,11 @@ impl<'a> Picture<'a> {
                 .order(DOTS),
             );
         }
+        drawn
     }
 
-    fn labels(&self, out: &mut Graphic) {
+    /// The labels, each held back where nothing of what it names is drawn.
+    fn labels(&self, out: &mut Graphic, lines: &[bool], dots: &[bool]) {
         for label in &self.scene.labels {
             let at = self.eye.see(label.at);
             let along = label
@@ -751,6 +804,11 @@ impl<'a> Picture<'a> {
                 .map(|along| self.eye.see(label.at + along) - at)
                 .map(|along| (along.x, along.y))
                 .filter(|(x, y)| x * x + y * y > 1e-12 * self.size * self.size);
+            let shown = match label.of {
+                Named::Line(i) => lines.get(i),
+                Named::Dot(i) => dots.get(i),
+            };
+            let shown = shown.copied().unwrap_or(true);
             let way = match along {
                 // Beside a line, on its upper side.
                 Some((x, y)) if label.beside => {
@@ -787,6 +845,7 @@ impl<'a> Picture<'a> {
                 })
                 .within(label.child)
                 .towards(way)
+                .held_back(!shown)
                 .on_top(),
             );
         }

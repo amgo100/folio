@@ -173,9 +173,7 @@ impl TextDrawing {
     /// Whether some of its primitives are shown in some of the states of a
     /// dynamic element only (SPEC §10.5).
     pub(crate) fn follows_states(&self) -> bool {
-        self.items
-            .iter()
-            .any(|item| item.held_back || !item.states.is_empty())
+        self.items.iter().any(|item| !item.states.is_empty())
     }
 }
 
@@ -278,8 +276,8 @@ pub struct DrawItem {
     /// The states of its dynamic element it is shown in (SPEC §10.5), by
     /// name, those of a view as one name; empty for all of them.
     pub states: EcoVec<EcoString>,
-    /// Whether the state the drawing shows is none of [`Self::states`]: it
-    /// draws nothing, but the drawing has room for it and its label, so
+    /// Whether the state the drawing shows is none of [`Self::states`], or
+    /// its generator holds it back (`GraphicItem::held_back`): it draws nothing, but the drawing has room for it and its label, so
     /// that a change of state moves nothing.
     pub held_back: bool,
     /// Its place in the palette (`:nth`), if it takes a colour of it.

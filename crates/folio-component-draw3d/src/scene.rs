@@ -122,7 +122,16 @@ pub(crate) struct Label {
     pub along: Option<P3>,
     /// Beside a line that runs `along`, rather than beyond its end.
     pub beside: bool,
+    /// What it names, with which it is hidden.
+    pub of: Named,
     pub text: Text,
+}
+
+/// What a label names: a line or a dot of the scene, by its place there.
+#[derive(Debug, Copy, Clone)]
+pub(crate) enum Named {
+    Line(usize),
+    Dot(usize),
 }
 
 /// What a label says.
@@ -277,6 +286,8 @@ impl Reader<'_> {
                     at: w[0].towards(w[1], t),
                     along: Some((w[1] - w[0]) * if along == 0.0 { -1.0 } else { 1.0 }),
                     beside: along > 0.0 && along < 1.0,
+                    // The child's line, which is read next.
+                    of: Named::Line(self.scene.lines.len()),
                     text: Text::Own,
                 });
                 return Ok(());
@@ -543,6 +554,7 @@ impl Reader<'_> {
             at,
             along: None,
             beside: false,
+            of: Named::Dot(self.scene.dots.len() - 1),
             text: Text::Own,
         });
         Ok(())
@@ -585,6 +597,7 @@ impl Reader<'_> {
                     at: way * to,
                     along: Some(way * (to - from)),
                     beside: false,
+                    of: Named::Line(self.scene.lines.len() - 1),
                     text: Text::Symbol(name.clone()),
                 });
             }
