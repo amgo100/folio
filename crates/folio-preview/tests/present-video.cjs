@@ -16,7 +16,7 @@ const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 
 const YOUTUBE = 'aqz-KE-bpKQ';
-const VIMEO = '76979871';
+const VIMEO = '22439234';
 
 async function main() {
   const [url, presenterUrl] = process.argv.slice(2);
@@ -95,7 +95,7 @@ async function main() {
     await states('');
     await vimeo.until(false);
     assert.equal(await vimeo.shown(), false);
-    assert.equal((await vimeo.state()).time, 65);
+    assert.equal((await vimeo.state()).time, 30);
     // A press on the poster plays it, and does not move the deck.
     const poster = await page.locator('#runtime .dynamic').boundingBox();
     assert.ok(Math.abs(poster.width - box.width) < 2, `a poster ${poster.width} wide`);

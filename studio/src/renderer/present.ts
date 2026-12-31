@@ -180,6 +180,8 @@ export class PresentView {
         return;
       case "s": case "S":
         return send({ type: "start" });
+      case "k": case "K":
+        return send({ type: "pause" });
       case "Home":
         return send({ type: "goTo", slide: 0, step: 1 });
       case "End": {

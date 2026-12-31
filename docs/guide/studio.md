@@ -71,7 +71,8 @@ presenter view: the current and the next step, your notes and the time.
 - A slide longer than its page is shown page by page, the rest of it on the
   next press.
 - Countdowns, sliders and other controls run on the slides: click or drag
-  them. S starts a countdown that waits for you.
+  them. S starts a countdown that waits for you, and K pauses the countdowns
+  and videos on the slide and plays them on.
 - B blanks the screen. *Pointer* in the presenter view shows a pointer on
   the slide.
 - *Escape* ends the presentation. After you click a control, the first

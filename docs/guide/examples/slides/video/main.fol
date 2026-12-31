@@ -9,7 +9,7 @@
 #slide[
   = Free fall
 
-  #video("https://vimeo.com/76979871", alt: "A ball in free fall", poster: "poster.svg", from: 65s, to: 90s, start: on-step(2))
+  #video("https://vimeo.com/22439234", alt: "A ball in free fall", poster: "poster.svg", from: 30s, to: 36s, start: on-step(2))
 
   #pause
 
