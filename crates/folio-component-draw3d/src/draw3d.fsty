@@ -1,0 +1,18 @@
+// The default look of drawings in three dimensions (SPEC §13.11): lines in
+// ink, bodies in a light grey-blue that hides what is behind them, faces in
+// one that is seen through. A line's hidden part, where it is drawn, is
+// thinner and dashed.
+draw3d { font-size: 9pt; }
+vector { stroke-width: 1.1pt; head: stealth; }
+curve  { stroke-width: 0.8pt; line-join: round; }
+axes   { stroke: 0.6pt #1a1a1a; head: stealth; head-size: 5pt; }
+spot   { symbol: circle 3pt; }
+cuboid, sphere, cylinder, cone {
+  fill: #c9d6e6;
+  stroke: 0.7pt #1a1a1a;
+  line-cap: round;
+  line-join: round;
+}
+face    { fill: #7fa6d080; stroke: 0.6pt #1a1a1a; line-cap: round; line-join: round; }
+surface { fill: #a9c4e4; stroke: 0.25pt #40566e; line-cap: round; line-join: round; }
+draw3d path.hidden { stroke-width: 0.5pt; dash: 2pt 1.5pt; line-cap: butt; }

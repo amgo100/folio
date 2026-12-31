@@ -230,7 +230,7 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
         let mut rendered = HashSet::new();
         walk(root, &mut |element, _| {
             let builtin = element.name.namespace.is_none();
-            if dynamic(element).is_some()
+            if (dynamic(element).is_some() && is_dynamic(db, project, element))
                 || (builtin && matches!(element.name.name.as_str(), "live" | "animate"))
             {
                 live.push(element);
@@ -974,7 +974,8 @@ pub(crate) fn is_dynamic(db: &dyn Db, project: Project, element: &Element) -> bo
     component_host(db, project).as_ref().is_some_and(|host| {
         host.components()
             .find(|c| &c.manifest.namespace() == namespace)
-            .is_some_and(|c| c.runtime(element.name.name.as_str()).is_some())
+            .and_then(|c| c.runtime(element.name.name.as_str()))
+            .is_some_and(|behaviour| behaviour.runs(&crate::eval::instance_view(element)))
     })
 }
 

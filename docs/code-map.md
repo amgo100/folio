@@ -201,6 +201,12 @@ moves or renames what a section describes corrects that section.
 - at runtime (#136), `folio present` renders a live region again as its inputs change, through the compiler's own queries in a detached world whose only changing input is the regions' values (`World::detached`, `World::set_live_values`)
 - on its slide alone in a world scoped to it, with the deck evaluated once and its resolution frozen (`live::RegionScope`, `Project::live_scope`; the whole deck rendering what that world cannot; #1396), composing the region's box into the page (`folio::live::compose`), with 256 renderings cached per region by values and step (`folio_runtime::LiveRegionSet`), input changes rendered at most once a frame and bound values ten times a second, seeded by the region's seed and its bound presses (`folio_runtime::region_seed`), and a rendering taller than its box clipped (`folio_core::layout::clip_below`, by glyph outlines) and warned of in the presenter view (#1308)
 
+## `folio-component-draw3d`
+
+- `folio-component-draw3d` draws in three dimensions (SPEC §13.11, #2262): `#draw3d` and what it holds. `scene` reads the children into bodies, lines, dots and labels in space; `space` holds points, the turned view and the geometry of convex outlines; `cover` says what a body hides of a line or a plane behind it; `draw` puts the seen scene into primitives, always as many and in one order for every view; `turn` is the behaviour of a drawing that a drag turns
+- in the interface (`folio_component::graphic`): `Primitive::Contours`, `GraphicItem::order`, `tone` and `towards`, `LabelPiece::Field`, `Graphic::extent`, `GraphicCx::sample_at` and `view`; `RuntimeBehaviour::runs`
+- in `folio-core`: `eval::generate` lowers them to primitives with fields of the core's own (`DRAWN_ROWS`, `DRAWN_ORDER`, ..), `text::draw` reads them, `layout::math::draw` draws them and sorts a drawing again for a view, `runtime::sites` leaves out an element that does not run
+
 ## `folio-component-media`
 
 - `folio-component-media` is what a live slide shows from outside the project (SPEC §13.10, #2249): `#video`, a YouTube or Vimeo video (`video` module: schema, states, static picture, embed and the lints of its address and times; `source`: what addresses it reads and the pages it makes; `affordances`: its inspector fields and insert-menu entry), and `#camera`, the live picture of a camera (`camera` module; #2248; in PPTX PowerPoint's own, `DeckPicture::camera` in `folio-ooxml`, placed by `Placer::camera` in `folio`'s `pptx::place`)

@@ -264,6 +264,28 @@ pub(crate) const DRAWN_FILL: &str = "drawn-fill";
 /// [`DRAWN_FROM`] is.
 pub(crate) const DRAWN_ON_TOP: &str = "drawn-on-top";
 
+/// The field of a generated `path` of several rows of points
+/// (`Primitive::Contours`): whether its first row has the line's tail and
+/// its last the line's head, then how many of its points each row has. It
+/// is the core's own, as [`DRAWN_FROM`] is.
+pub(crate) const DRAWN_ROWS: &str = "drawn-rows";
+
+/// The fields of a generated primitive with a place of its own in the
+/// drawing's order and a tone of its own (`GraphicItem::order`,
+/// `GraphicItem::tone`). They are the core's own, as [`DRAWN_FROM`] is.
+pub(crate) const DRAWN_ORDER: &str = "drawn-order";
+pub(crate) const DRAWN_TONE: &str = "drawn-tone";
+
+/// The field of generated text that stands some way from its point
+/// (`GraphicItem::towards`): the way. It is the core's own, as
+/// [`DRAWN_FROM`] is.
+pub(crate) const DRAWN_TOWARDS: &str = "drawn-towards";
+
+/// The field the core gives a generated instance whose drawing keeps room
+/// for a rectangle (`Graphic::extent`): two opposite corners of it. It is
+/// the core's own, as [`DRAWN_FROM`] is.
+pub(crate) const DRAWN_EXTENT: &str = "drawn-extent";
+
 /// Whether a field is one the core keeps on a drawn element for itself, which
 /// lists of an element's fields leave out.
 pub fn is_core_field(name: &str) -> bool {
@@ -275,6 +297,11 @@ pub fn is_core_field(name: &str) -> bool {
             | DRAWN_BASELINE
             | DRAWN_FILL
             | DRAWN_ON_TOP
+            | DRAWN_ROWS
+            | DRAWN_ORDER
+            | DRAWN_TONE
+            | DRAWN_TOWARDS
+            | DRAWN_EXTENT
             | SHOWN_IN
             | HELD_BACK
             | super::dynamic::SUBJECT
@@ -386,6 +413,7 @@ impl Vm<'_> {
                 fonts: &fonts,
                 cases: &cases,
                 span,
+                shown,
                 samples: vec![0; children.len()],
                 fatal: None,
                 failed: Vec::new(),
@@ -434,7 +462,7 @@ impl Vm<'_> {
                 .within
                 .and_then(|i| children.get(i))
                 .map_or(span, |c| c.span);
-            let content = self.primitive(item, &namespace, at, &seen, None, 0)?;
+            let content = self.primitive(item, &namespace, at, &seen, None, 0, &children)?;
             match item.within.and_then(|i| held.get(i)) {
                 Some((i, _, _)) => theirs[*i].extend(content),
                 None => own.extend(content),
@@ -481,11 +509,28 @@ impl Vm<'_> {
         if let Some(y) = graphic.baseline.filter(|y| y.is_finite()) {
             of.push((DRAWN_BASELINE.into(), Value::Float(Scalar::new(y))));
         }
+        if let Some((a, b)) = graphic
+            .extent
+            .filter(|(a, b)| [a.0, a.1, b.0, b.1].iter().all(|v| v.is_finite()))
+        {
+            let corner = |(x, y): (f64, f64)| {
+                let xy = [x, y].map(|v| Value::Float(Scalar::new(v)));
+                Value::Array(xy.into_iter().collect())
+            };
+            let corners = [corner(a), corner(b)];
+            of.push((
+                DRAWN_EXTENT.into(),
+                Value::Array(corners.into_iter().collect()),
+            ));
+        }
         Ok(Some((drawn, of)))
     }
 
     /// A primitive a generator drew, as a built-in primitive element,
     /// wrapped in the component's element where the item asks for one.
+    /// `holders` are the children the generator sees, whose fields a label may
+    /// show.
+    #[allow(clippy::too_many_arguments)]
     fn primitive(
         &mut self,
         item: &GraphicItem,
@@ -494,6 +539,7 @@ impl Vm<'_> {
         children: &[(Location, Span)],
         from: Option<Location>,
         depth: usize,
+        holders: &[Element],
     ) -> EvalResult<Content> {
         let point = |(x, y): (f64, f64)| -> Value {
             Value::Array(
@@ -568,7 +614,12 @@ impl Vm<'_> {
             }
             Primitive::Text { at, text } => {
                 fields.push(("at", point(*at)));
-                let body = self.label_text(text, span)?;
+                let body = self.label_text(text, span, holders)?;
+                // A child without the content its label shows has no label.
+                let shows = |piece: &LabelPiece| matches!(piece, LabelPiece::Field { .. });
+                if body.is_empty() && !text.pieces.is_empty() && text.pieces.iter().all(shows) {
+                    return Ok(Content::new());
+                }
                 fields.push(("body", Value::Content(body)));
                 "label"
             }
@@ -607,6 +658,16 @@ impl Vm<'_> {
                 fields.push(("points", points(at)));
                 "arrow"
             }
+            Primitive::Contours { contours, .. } => {
+                let all: Vec<(f64, f64)> = contours.iter().flatten().copied().collect();
+                // The element takes no path without points, which this one
+                // may be: they are taken from it again below.
+                fields.push((
+                    "points",
+                    points(if all.is_empty() { &[(0.0, 0.0)] } else { &all }),
+                ));
+                "path"
+            }
             Primitive::GridPaper { from, to } => {
                 fields.push(("points", points(&[*from, *to])));
                 "grid-paper"
@@ -644,6 +705,7 @@ impl Vm<'_> {
                         children,
                         inner_from,
                         depth + 1,
+                        holders,
                     )?);
                 }
                 fields.push(("body", Value::Content(body)));
@@ -694,7 +756,7 @@ impl Vm<'_> {
         if let Some(label) = &item.label
             && !matches!(name, "label" | "group")
         {
-            let content = self.label_text(label, span)?;
+            let content = self.label_text(label, span, holders)?;
             fields.push(("label", Value::Content(content)));
         }
         if let Some(class) = &item.class {
@@ -713,6 +775,39 @@ impl Vm<'_> {
             && let Some(element) = content.last_element_mut()
         {
             element.fields.insert(DRAWN_FROM.into(), drawn_from(from));
+        }
+        if let Primitive::Contours {
+            contours,
+            closed,
+            ends,
+        } = &item.primitive
+            && let Some(element) = content.last_element_mut()
+        {
+            let rows = [ends.0, ends.1]
+                .into_iter()
+                .map(Value::Bool)
+                .chain(contours.iter().map(|row| Value::Int(row.len() as i64)));
+            element
+                .fields
+                .insert(DRAWN_ROWS.into(), Value::Array(rows.collect()));
+            element.fields.insert("closed".into(), Value::Bool(*closed));
+            if contours.iter().all(|row| row.is_empty()) {
+                element.fields.insert("points".into(), points(&[]));
+            }
+        }
+        if name != "group"
+            && let Some(element) = content.last_element_mut()
+        {
+            if let Some(way) = item.towards.filter(|(x, y)| x.is_finite() && y.is_finite()) {
+                element.fields.insert(DRAWN_TOWARDS.into(), point(way));
+            }
+            for (field, value) in [(DRAWN_ORDER, item.order), (DRAWN_TONE, item.tone)] {
+                if value != 0.0 && value.is_finite() {
+                    element
+                        .fields
+                        .insert(field.into(), Value::Float(value.into()));
+                }
+            }
         }
         if name == "grid-paper"
             && let Some(element) = content.last_element_mut()
@@ -749,7 +844,12 @@ impl Vm<'_> {
     /// Text a generator draws as content (SPEC §9.3): its words as text,
     /// its maths as inline formulas and its quantities as `qty(..)` sets
     /// them.
-    fn label_text(&mut self, text: &LabelText, span: Span) -> EvalResult<Content> {
+    fn label_text(
+        &mut self,
+        text: &LabelText,
+        span: Span,
+        holders: &[Element],
+    ) -> EvalResult<Content> {
         let mut content = Content::new();
         for piece in &text.pieces {
             match piece {
@@ -787,6 +887,18 @@ impl Vm<'_> {
                             eco_format!("a label's quantity is left out: {}", error.message),
                         )),
                         Err(stop) => return Err(stop),
+                    }
+                }
+                LabelPiece::Field { child, field } => {
+                    match holders.get(*child).and_then(|c| c.field(field.as_str())) {
+                        // What it holds is made here too, so it is told apart
+                        // from what the child's field holds.
+                        Some(Value::Content(written)) => content.extend(made_again(written)),
+                        Some(Value::Str(text)) => content.extend(Content::node(Node::Text {
+                            text: text.clone(),
+                            span,
+                        })),
+                        _ => {}
                     }
                 }
                 _ => {}
@@ -901,6 +1013,32 @@ fn locate(mut body: Content, instance: Location, origin: crate::locate::Origin) 
     let mut next = 0;
     walk(&mut body, instance, origin, &mut next);
     body
+}
+
+/// Content written elsewhere, made once more: its elements have no location
+/// yet, so that [`locate`] gives them their own.
+fn made_again(content: &Content) -> Content {
+    fn walk(content: &mut Content) {
+        for element in content.elements_mut() {
+            element.location = Location::DETACHED;
+            let keys: Vec<EcoString> = element
+                .fields
+                .iter()
+                .filter(|(_, v)| matches!(v, Value::Content(_)))
+                .map(|(k, _)| k.clone())
+                .collect();
+            for key in keys {
+                element.fields.update(&key, false, |value| {
+                    if let Value::Content(inner) = value {
+                        walk(inner);
+                    }
+                });
+            }
+        }
+    }
+    let mut out = content.clone();
+    walk(&mut out);
+    out
 }
 
 /// The children of an instance that a generator reads: the elements of its
@@ -1028,6 +1166,7 @@ pub(crate) fn plain(value: &Value) -> Option<Plain> {
         Value::Str(s) | Value::Label(s) => Plain::Str(s.clone()),
         Value::Length(length) if length.is_absolute() => Plain::Length(length.abs),
         Value::Ratio(ratio) => Plain::Ratio(*ratio),
+        Value::Angle(angle) => Plain::Angle(angle.0),
         Value::Color(color) => Plain::Color(*color),
         Value::Duration(duration) => Plain::Duration(Scalar::new(duration.seconds())),
         Value::Array(items) => {
@@ -1065,6 +1204,8 @@ struct Cx<'a, 'v> {
     /// each child's.
     cases: &'a [&'a (folio_text::Case, Option<folio_text::Lang>)],
     span: Span,
+    /// The view of a dynamic element it is drawn for.
+    shown: Option<&'a View>,
     /// The samples taken of each child's function.
     samples: Vec<usize>,
     /// What stopped evaluation while sampling, which `drawing` passes on.
@@ -1080,37 +1221,40 @@ impl Drop for Cx<'_, '_> {
     }
 }
 
-impl GraphicCx for Cx<'_, '_> {
-    fn sample(&mut self, child: usize, field: &str, x: f64) -> Option<f64> {
+impl Cx<'_, '_> {
+    /// Keeps the first error of a child's function.
+    fn fail(&mut self, child: usize, message: EcoString) {
+        if !self.failed.iter().any(|(c, _)| *c == child) {
+            self.failed.push((child, message));
+        }
+    }
+
+    /// What the function in a field of a child gives at some numbers.
+    fn called(&mut self, child: usize, field: &str, at: &[f64]) -> Option<Value> {
         let Some(Value::Func(func)) = self.children.get(child)?.field(field) else {
             return None;
         };
         let taken = self.samples.get_mut(child)?;
-        if *taken >= MAX_SAMPLES || !x.is_finite() {
+        if *taken >= MAX_SAMPLES || !at.iter().all(|x| x.is_finite()) {
             return None;
         }
         *taken += 1;
         let func: Func = func.clone();
         let args = Args::new(
             self.span,
-            [Arg {
-                span: self.span,
-                name: None,
-                scope: None,
-                value: Value::Float(x.into()),
-                spelling: None,
-            }]
-            .into_iter()
-            .collect(),
+            at.iter()
+                .map(|x| Arg {
+                    span: self.span,
+                    name: None,
+                    scope: None,
+                    value: Value::Float((*x).into()),
+                    spelling: None,
+                })
+                .collect(),
         );
         if self.fatal.is_some() {
             return None;
         }
-        let fail = |this: &mut Self, message: EcoString| {
-            if !this.failed.iter().any(|(c, _)| *c == child) {
-                this.failed.push((child, message));
-            }
-        };
         // Unmemoised: the sample points move with every edit of the plot
         // (#901).
         // Only a closure, bound or not, is called so; a native's own
@@ -1124,17 +1268,9 @@ impl GraphicCx for Cx<'_, '_> {
         let called = self.vm.call(func, args, self.span);
         self.vm.unmemoised = unmemoised;
         match called {
-            Ok(Value::Int(n)) => Some(n as f64),
-            Ok(Value::Float(f)) => Some(f.get()).filter(|f| f.is_finite()),
-            Ok(other) => {
-                fail(
-                    self,
-                    eco_format!("it gives {} where a number is needed", other.type_name()),
-                );
-                None
-            }
+            Ok(value) => Some(value),
             Err(Stop::Error(error)) if !self.vm.exhausted() => {
-                fail(self, error.message.clone());
+                self.fail(child, error.message.clone());
                 None
             }
             Err(Stop::Reported) => None,
@@ -1143,6 +1279,44 @@ impl GraphicCx for Cx<'_, '_> {
                 None
             }
         }
+    }
+}
+
+impl GraphicCx for Cx<'_, '_> {
+    fn sample(&mut self, child: usize, field: &str, x: f64) -> Option<f64> {
+        match self.called(child, field, &[x])? {
+            Value::Int(n) => Some(n as f64),
+            Value::Float(f) => Some(f.get()).filter(|f| f.is_finite()),
+            other => {
+                let gives = other.type_name();
+                self.fail(
+                    child,
+                    eco_format!("it gives {gives} where a number is needed"),
+                );
+                None
+            }
+        }
+    }
+
+    fn sample_at(&mut self, child: usize, field: &str, at: &[f64]) -> Option<EcoVec<f64>> {
+        let value = self.called(child, field, at)?;
+        let numbers: Option<EcoVec<f64>> = match &value {
+            Value::Array(items) => items.as_slice().iter().map(super::graphic_number).collect(),
+            one => super::graphic_number(one).map(|n| EcoVec::from([n])),
+        };
+        let Some(numbers) = numbers else {
+            let gives = value.type_name();
+            self.fail(
+                child,
+                eco_format!("it gives {gives} where a number or an array of numbers is needed"),
+            );
+            return None;
+        };
+        numbers.iter().all(|n| n.is_finite()).then_some(numbers)
+    }
+
+    fn view(&self) -> Option<&View> {
+        self.shown
     }
 
     fn measure(&mut self, text: &str, size: Abs) -> Option<Size> {

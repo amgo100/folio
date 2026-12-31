@@ -36,6 +36,9 @@ fn registry() -> Registry {
         .register(folio_component_media::Media::new())
         .unwrap();
     registry
+        .register(folio_component_draw3d::Draw3d::new())
+        .unwrap();
+    registry
 }
 
 /// A rule as the cascade compares it, sources aside.

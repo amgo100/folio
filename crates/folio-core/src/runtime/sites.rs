@@ -181,6 +181,9 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
             return;
         };
         let fields = crate::eval::instance_view(element);
+        if !behaviour.runs(&fields) {
+            return;
+        }
         let mut held = EcoVec::new();
         let mut corners = Default::default();
         let mut pictures = EcoVec::new();
@@ -940,6 +943,7 @@ pub(super) fn drawn_for(
             if let Some(kind) = crate::text::primitive_kind(element) {
                 item.kind = kind;
             }
+            item.placed_as(element);
             let held_back = element.field(crate::eval::HELD_BACK);
             if held_back.is_some() || !item.states.is_empty() {
                 item.held_back = matches!(held_back, Some(Value::Bool(true)));

@@ -16,6 +16,7 @@ pub const FIRST_PARTY_COMPONENTS: &[&str] = &[
     "inputs",
     "physics",
     "citations",
+    "draw3d",
     "media",
     "units",
 ];

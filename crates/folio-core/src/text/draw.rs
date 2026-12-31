@@ -140,6 +140,9 @@ pub struct TextDrawing {
     pub fraction: Option<LineFraction>,
     /// The ratio of its `y` unit to its `x` unit: `aspect`, 1 by default.
     pub aspect: Scalar,
+    /// Two opposite corners of a rectangle its box holds and `width` and
+    /// `height` size with its geometry (`Graphic::extent`, SPEC §3.2).
+    pub extent: Option<(DrawPoint, DrawPoint)>,
     /// Its primitives, in the order they are drawn: document order, with
     /// those a generator drew on top ([`DrawItem::on_top`]) after the
     /// others and those of legends ([`DrawItem::legend`]) last. Groups are
@@ -284,6 +287,48 @@ pub struct DrawItem {
     /// Whether its generator draws it over the drawing's other primitives
     /// (`GraphicItem::on_top`, SPEC §3.2).
     pub on_top: bool,
+    /// Its place in the order the generator draws its primitives in
+    /// (`GraphicItem::order`), 0 where it gives none.
+    pub order: Scalar,
+    /// How much lighter or darker its fill is than its look's
+    /// (`GraphicItem::tone`), from -1 to 1.
+    pub tone: Scalar,
+    /// The way its label stands from its point (`GraphicItem::towards`), `y`
+    /// up.
+    pub towards: Option<DrawPoint>,
+}
+
+impl DrawItem {
+    /// Takes the order and the tone that a generated primitive's element
+    /// has.
+    pub(crate) fn placed_as(&mut self, element: &Element) {
+        let number = |field| element.field(field).and_then(eval_number).unwrap_or(0.0);
+        self.order = Scalar::new(number(eval::DRAWN_ORDER));
+        self.tone = Scalar::new(number(eval::DRAWN_TONE).clamp(-1.0, 1.0));
+        self.towards = match element.field(eval::DRAWN_TOWARDS) {
+            Some(eval::Value::Array(way)) => match way.as_slice() {
+                [x, y] => eval_number(x)
+                    .zip(eval_number(y))
+                    .map(|(x, y)| (Scalar::new(x), Scalar::new(y))),
+                _ => None,
+            },
+            _ => None,
+        };
+    }
+}
+
+/// Sorts a drawing's primitives into the order they are drawn in: what the
+/// generator draws on top after the rest, and legends over both, so that no
+/// line or point crosses a legend's text where it has to stand on them;
+/// each in the order its generator gives it, else as written.
+pub(crate) fn in_drawing_order(items: &mut [DrawItem]) {
+    items.sort_by(|a, b| {
+        let layer = |item: &DrawItem| (item.legend.is_some(), item.on_top);
+        let order = |item: &DrawItem| item.order.get();
+        layer(a)
+            .cmp(&layer(b))
+            .then_with(|| order(a).total_cmp(&order(b)))
+    });
 }
 
 /// A primitive's place in a legend.
@@ -352,6 +397,19 @@ pub enum DrawKind {
         closed: bool,
         /// Whether it is smooth.
         smooth: bool,
+    },
+    /// Straight lines through several rows of points
+    /// (`Primitive::Contours`, SPEC §3.2).
+    Contours {
+        /// The points of every row, one row after another.
+        points: EcoVec<DrawPoint>,
+        /// How many points each row has.
+        rows: EcoVec<usize>,
+        /// Whether the rows are closed outlines, filled together, rather
+        /// than lines.
+        closed: bool,
+        /// Whether the first row has the line's tail and the last its head.
+        ends: (bool, bool),
     },
     /// An arrow through points.
     Arrow {
@@ -700,10 +758,7 @@ impl Collector<'_> {
             if within.is_some() && !drawn.items.is_empty() {
                 items = self.drawn_from_children(items, drawn);
             }
-            // What the generator draws on top after the rest, and legends
-            // over both, so that no line or point crosses a legend's text
-            // where it has to stand on them; each in the order written.
-            items.sort_by_key(|item| (item.legend.is_some(), item.on_top));
+            in_drawing_order(&mut items);
         }
         let style = &node.style;
         let unit = match element.field("unit") {
@@ -768,7 +823,10 @@ impl Collector<'_> {
             of_line,
             height: (generated && !to_scale && height.is_none()).then(|| Scalar::new(2.0 / 3.0)),
         });
-        let width = if generated && fraction.is_none() {
+        let width = if to_scale && fraction.is_none() && width.is_none() && height.is_some() {
+            // `height` alone sizes one that keeps its shape.
+            None
+        } else if generated && fraction.is_none() {
             let width = width.unwrap_or(Abs::cm(GENERATED_WIDTH_CM));
             if !to_scale {
                 height = Some(height.unwrap_or(width * (2.0 / 3.0)));
@@ -803,19 +861,28 @@ impl Collector<'_> {
             Some((x, y)) => (x, None, None, None, Scalar::new(y.to_pt() / x.to_pt())),
             None => (unit, width, height, fraction, aspect),
         };
+        let extent = match points(element, eval::DRAWN_EXTENT).as_slice() {
+            [a, b] => Some((*a, *b)),
+            _ => None,
+        };
+        // A line in pieces is no shape of Office's.
+        let whole = !items
+            .iter()
+            .any(|item| matches!(item.kind, DrawKind::Contours { .. }));
         TextDrawing {
             unit,
             width,
             height,
             fraction,
             aspect,
+            extent,
             items: items.into_iter().collect(),
             alt: match element.field("alt") {
                 Some(eval::Value::Str(alt)) => Some(alt.clone()),
                 _ => None,
             },
             decorative: false,
-            native: self.native(style),
+            native: self.native(style) && whole,
             states: EcoVec::new(),
             start: None,
         }
@@ -916,6 +983,7 @@ impl Collector<'_> {
             height: None,
             fraction: None,
             aspect: Scalar::new(1.0),
+            extent: None,
             items: items.into_iter().collect(),
             alt: None,
             decorative: true,
@@ -1566,7 +1634,7 @@ impl Collector<'_> {
             Some(eval::Value::Str(names)) => names.split_whitespace().map(Into::into).collect(),
             _ => EcoVec::new(),
         };
-        Some(DrawItem {
+        let mut item = DrawItem {
             kind,
             look,
             label,
@@ -1584,7 +1652,12 @@ impl Collector<'_> {
             ),
             nth,
             on_top: element.field(eval::DRAWN_ON_TOP).is_some(),
-        })
+            order: Scalar::ZERO,
+            tone: Scalar::ZERO,
+            towards: None,
+        };
+        item.placed_as(element);
+        Some(item)
     }
 
     /// The values of an axis's ticks: those `ticks` lists, or every `step`
@@ -2039,6 +2112,25 @@ pub(crate) fn primitive_kind(element: &Element) -> Option<DrawKind> {
                 geometry,
                 points: points(element, "points"),
                 radii,
+            }
+        }
+        "path" if element.field(eval::DRAWN_ROWS).is_some() => {
+            let Some(eval::Value::Array(rows)) = element.field(eval::DRAWN_ROWS) else {
+                return None;
+            };
+            let end = |i: usize| matches!(rows.as_slice().get(i), Some(eval::Value::Bool(true)));
+            DrawKind::Contours {
+                points: points(element, "points"),
+                rows: rows
+                    .as_slice()
+                    .iter()
+                    .filter_map(|row| match row {
+                        eval::Value::Int(n) => usize::try_from(*n).ok(),
+                        _ => None,
+                    })
+                    .collect(),
+                closed: flag("closed"),
+                ends: (end(0), end(1)),
             }
         }
         "path" => DrawKind::Path {

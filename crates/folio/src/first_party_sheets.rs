@@ -14,6 +14,7 @@ pub(crate) const SHEETS: &[Precompiled] = &[
     Precompiled { component: "inputs", text: TEXT_1, items: 0, rules: sheet_1 },
     Precompiled { component: "multicol", text: TEXT_2, items: 0, rules: sheet_2 },
     Precompiled { component: "media", text: TEXT_3, items: 2, rules: sheet_3 },
+    Precompiled { component: "draw3d", text: TEXT_4, items: 9, rules: sheet_4 },
 ];
 
 // The default stylesheet of the component `plot`.
@@ -63,4 +64,24 @@ fn sheet_3(b: &mut Builder<'_>) {
     b.rule(1, sel(vec![(None, compound(qel("media", "camera"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("image"), &[], None, vec![], vec![]))]), vec![("width", val(ratio(1.0))), ("aspect-ratio", val(float(1.7777777777777777))), ("object-fit", kw("cover"))]);
     b.rule(2, sel(vec![(None, compound(qel("media", "video"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("image"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(part("placeholder"), &[], None, vec![], vec![]))]), vec![("aspect-ratio", val(float(1.7777777777777777))), ("border", val(eval::Value::None)), ("background", val(rgba(32, 36, 40, 255))), ("color", val(rgba(255, 255, 255, 255)))]);
     b.rule(2, sel(vec![(None, compound(qel("media", "camera"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("image"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(part("placeholder"), &[], None, vec![], vec![]))]), vec![("aspect-ratio", val(float(1.7777777777777777))), ("border", val(eval::Value::None)), ("background", val(rgba(32, 36, 40, 255))), ("color", val(rgba(255, 255, 255, 255)))]);
+}
+
+// The default stylesheet of the component `draw3d`.
+#[rustfmt::skip]
+const TEXT_4: &str = "// The default look of drawings in three dimensions (SPEC §13.11): lines in\n// ink, bodies in a light grey-blue that hides what is behind them, faces in\n// one that is seen through. A line's hidden part, where it is drawn, is\n// thinner and dashed.\ndraw3d { font-size: 9pt; }\nvector { stroke-width: 1.1pt; head: stealth; }\ncurve  { stroke-width: 0.8pt; line-join: round; }\naxes   { stroke: 0.6pt #1a1a1a; head: stealth; head-size: 5pt; }\nspot   { symbol: circle 3pt; }\ncuboid, sphere, cylinder, cone {\n  fill: #c9d6e6;\n  stroke: 0.7pt #1a1a1a;\n  line-cap: round;\n  line-join: round;\n}\nface    { fill: #7fa6d080; stroke: 0.6pt #1a1a1a; line-cap: round; line-join: round; }\nsurface { fill: #a9c4e4; stroke: 0.25pt #40566e; line-cap: round; line-join: round; }\ndraw3d path.hidden { stroke-width: 0.5pt; dash: 2pt 1.5pt; line-cap: butt; }\n";
+
+#[rustfmt::skip]
+fn sheet_4(b: &mut Builder<'_>) {
+    b.rule(1, sel(vec![(None, compound(qel("draw3d", "draw3d"), &[], None, vec![], vec![]))]), vec![("font-size", val(len(9.0, 0.0)))]);
+    b.rule(2, sel(vec![(None, compound(qel("draw3d", "vector"), &[], None, vec![], vec![]))]), vec![("stroke-width", val(len(1.1, 0.0))), ("head", kw("stealth"))]);
+    b.rule(3, sel(vec![(None, compound(qel("draw3d", "curve"), &[], None, vec![], vec![]))]), vec![("stroke-width", val(len(0.8, 0.0))), ("line-join", kw("round"))]);
+    b.rule(4, sel(vec![(None, compound(qel("draw3d", "axes"), &[], None, vec![], vec![]))]), vec![("stroke", list(vec![val(len(0.6, 0.0)), val(rgba(26, 26, 26, 255))])), ("head", kw("stealth")), ("head-size", val(len(5.0, 0.0)))]);
+    b.rule(5, sel(vec![(None, compound(qel("draw3d", "spot"), &[], None, vec![], vec![]))]), vec![("symbol", list(vec![kw("circle"), val(len(3.0, 0.0))]))]);
+    b.rule(6, sel(vec![(None, compound(qel("draw3d", "cuboid"), &[], None, vec![], vec![]))]), vec![("fill", val(rgba(201, 214, 230, 255))), ("stroke", list(vec![val(len(0.7, 0.0)), val(rgba(26, 26, 26, 255))])), ("line-cap", kw("round")), ("line-join", kw("round"))]);
+    b.rule(6, sel(vec![(None, compound(qel("draw3d", "sphere"), &[], None, vec![], vec![]))]), vec![("fill", val(rgba(201, 214, 230, 255))), ("stroke", list(vec![val(len(0.7, 0.0)), val(rgba(26, 26, 26, 255))])), ("line-cap", kw("round")), ("line-join", kw("round"))]);
+    b.rule(6, sel(vec![(None, compound(qel("draw3d", "cylinder"), &[], None, vec![], vec![]))]), vec![("fill", val(rgba(201, 214, 230, 255))), ("stroke", list(vec![val(len(0.7, 0.0)), val(rgba(26, 26, 26, 255))])), ("line-cap", kw("round")), ("line-join", kw("round"))]);
+    b.rule(6, sel(vec![(None, compound(qel("draw3d", "cone"), &[], None, vec![], vec![]))]), vec![("fill", val(rgba(201, 214, 230, 255))), ("stroke", list(vec![val(len(0.7, 0.0)), val(rgba(26, 26, 26, 255))])), ("line-cap", kw("round")), ("line-join", kw("round"))]);
+    b.rule(7, sel(vec![(None, compound(qel("draw3d", "face"), &[], None, vec![], vec![]))]), vec![("fill", val(rgba(127, 166, 208, 128))), ("stroke", list(vec![val(len(0.6, 0.0)), val(rgba(26, 26, 26, 255))])), ("line-cap", kw("round")), ("line-join", kw("round"))]);
+    b.rule(8, sel(vec![(None, compound(qel("draw3d", "surface"), &[], None, vec![], vec![]))]), vec![("fill", val(rgba(169, 196, 228, 255))), ("stroke", list(vec![val(len(0.25, 0.0)), val(rgba(64, 86, 110, 255))])), ("line-cap", kw("round")), ("line-join", kw("round"))]);
+    b.rule(9, sel(vec![(None, compound(qel("draw3d", "draw3d"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("path"), &["hidden"], None, vec![], vec![]))]), vec![("stroke-width", val(len(0.5, 0.0))), ("dash", list(vec![val(len(2.0, 0.0)), val(len(1.5, 0.0))])), ("line-cap", kw("butt"))]);
 }

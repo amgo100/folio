@@ -333,7 +333,9 @@ pub(in crate::layout) fn resolve_placed<'i>(
     let within = |kind: &DrawKind| {
         let (points, (rx, ry)) = match kind {
             DrawKind::Shape { points, radii, .. } => (points, (radii.0.get(), radii.1.get())),
-            DrawKind::Path { points, .. } | DrawKind::Arrow { points } => (points, (0.0, 0.0)),
+            DrawKind::Path { points, .. }
+            | DrawKind::Contours { points, .. }
+            | DrawKind::Arrow { points } => (points, (0.0, 0.0)),
             _ => return true,
         };
         points.iter().all(|(x, y)| {
@@ -381,6 +383,9 @@ pub(in crate::layout) fn resolve_placed<'i>(
                 held_back: false,
                 nth: None,
                 on_top: false,
+                order: folio_component::Scalar::ZERO,
+                tone: folio_component::Scalar::ZERO,
+                towards: None,
             })
         })
         .collect();
@@ -394,6 +399,7 @@ pub(in crate::layout) fn resolve_placed<'i>(
         height: None,
         fraction: None,
         aspect: folio_component::Scalar::new(1.0),
+        extent: None,
         items,
         alt: None,
         decorative: true,
@@ -1089,6 +1095,10 @@ fn resolve_changed(
     for item in frame.items.make_mut() {
         change(item);
     }
+    // What a view turns may be drawn in another order.
+    if frame.items.iter().any(|item| item.order.get() != 0.0) {
+        crate::text::in_drawing_order(frame.items.make_mut());
+    }
     let set: HashMap<usize, Alone> = resolved
         .labels
         .iter()
@@ -1468,6 +1478,9 @@ fn legends(
             held_back: of.held_back,
             nth: None,
             on_top: of.on_top,
+            order: of.order,
+            tone: of.tone,
+            towards: of.towards,
         };
         let pt = |x: f64, y: f64| {
             (
@@ -1709,6 +1722,7 @@ fn page_height(drawing: &TextDrawing, ux: f64, uy: f64) -> f64 {
                 }
             }
             DrawKind::Path { points, .. }
+            | DrawKind::Contours { points, .. }
             | DrawKind::Arrow { points }
             | DrawKind::Axis { points, .. }
             | DrawKind::GridPaper { points, .. } => {
@@ -1718,6 +1732,10 @@ fn page_height(drawing: &TextDrawing, ux: f64, uy: f64) -> f64 {
             }
             DrawKind::Label { at } => see(at.1.get(), 0.0),
         }
+    }
+    if let Some((a, b)) = drawing.extent {
+        see(a.1.get(), 0.0);
+        see(b.1.get(), 0.0);
     }
     if top < bottom { 0.0 } else { top - bottom }
 }
@@ -1758,6 +1776,7 @@ fn extent(drawing: &TextDrawing, ratio: f64) -> (f64, f64) {
                 }
             }
             DrawKind::Path { points, .. }
+            | DrawKind::Contours { points, .. }
             | DrawKind::Arrow { points }
             | DrawKind::Axis { points, .. }
             | DrawKind::GridPaper { points, .. } => {
@@ -1767,6 +1786,10 @@ fn extent(drawing: &TextDrawing, ratio: f64) -> (f64, f64) {
             }
             DrawKind::Label { at } => see(at.0.get(), at.1.get()),
         }
+    }
+    if let Some((a, b)) = drawing.extent {
+        see(a.0.get(), a.1.get());
+        see(b.0.get(), b.1.get());
     }
     if x0 > x1 {
         return (0.0, 0.0);
@@ -1818,6 +1841,9 @@ mod tests {
             held_back: false,
             nth: None,
             on_top: false,
+            order: Scalar::ZERO,
+            tone: Scalar::ZERO,
+            towards: None,
         }
     }
 
@@ -1829,6 +1855,7 @@ mod tests {
             height: None,
             fraction: None,
             aspect: Scalar::new(1.0),
+            extent: None,
             items: EcoVec::from([item(DrawKind::Arrow {
                 points: EcoVec::from([p(0.0, 0.0), p(3.0, 0.0)]),
             })]),
@@ -1891,6 +1918,7 @@ mod tests {
             height: None,
             fraction: None,
             aspect: Scalar::new(1.0),
+            extent: None,
             items: EcoVec::from([
                 item(DrawKind::Path {
                     points: EcoVec::from([p(0.0, 0.0), p(1.0, 0.0)]),
@@ -1927,6 +1955,7 @@ mod tests {
             height: None,
             fraction: None,
             aspect: Scalar::new(1.0),
+            extent: None,
             items: EcoVec::from([
                 item(DrawKind::Shape {
                     geometry: "rect".into(),
@@ -1960,6 +1989,7 @@ mod tests {
             height: Some(Abs::pt(100.0)),
             fraction: None,
             aspect: Scalar::new(1.0),
+            extent: None,
             items: EcoVec::from([
                 item(DrawKind::Shape {
                     geometry: "circle".into(),
@@ -1994,6 +2024,7 @@ mod tests {
     #[test]
     fn width_scales_the_unit() {
         let drawing = TextDrawing {
+            extent: None,
             unit: Abs::cm(1.0),
             width: Some(Abs::pt(100.0)),
             height: None,

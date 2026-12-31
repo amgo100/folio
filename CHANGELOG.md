@@ -84,6 +84,11 @@ warning that offers to move its pin.
   `#only`, `#uncover`, `#alert` or `#styled` appears on the steps that
   show it, in the same colour on every step. In PowerPoint each plot is
   a picture, as drawings are, with no warning.
+- **Draw in three dimensions** with the draw3d component: `#draw3d[..]`
+  holds vectors, curves, planes, solids, surfaces and axes, given by points
+  `(x, y, z)`. What is in front hides what is behind, and the edges at the
+  back of a solid that is seen through are dashed. With `rotate: true` you
+  turn the drawing on a live slide by dragging it, or with the arrow keys.
 - **Countdowns and controls on slides** with the timer and inputs
   components: `#countdown(5min, start: on-step(2))` and
   `#slider("angle", label: [Launch angle], min: 10, max: 80, value: 45,

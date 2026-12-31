@@ -77,6 +77,15 @@ pub trait RuntimeBehaviour: Send + Sync + Debug {
     /// the presenter's `Control` (pause and resume).
     fn signature(&self, fields: &Instance) -> RuntimeSignature;
 
+    /// Whether this instance runs in a live presentation. `false` makes it
+    /// an ordinary element, which takes no pointer and no keys and publishes
+    /// nothing, such as a drawing that is not asked to turn. By default
+    /// every instance runs.
+    fn runs(&self, fields: &Instance) -> bool {
+        let _ = fields;
+        true
+    }
+
     /// What the element shows on a static target (PDF, DOCX, PPTX): its
     /// published values at their defaults, as text. A stylesheet's
     /// `fallback` property takes precedence over it (SPEC §10.5).
