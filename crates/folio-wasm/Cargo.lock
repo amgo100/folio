@@ -455,7 +455,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "folio"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "codespan-reporting",
  "ecow",
@@ -497,7 +497,7 @@ dependencies = [
 
 [[package]]
 name = "folio-component"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "ecow",
  "semver",
@@ -506,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "folio-component-citations"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "ecow",
  "folio-component",
@@ -517,7 +517,7 @@ dependencies = [
 
 [[package]]
 name = "folio-component-draw3d"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "ecow",
  "folio-component",
@@ -527,7 +527,7 @@ dependencies = [
 
 [[package]]
 name = "folio-component-inputs"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "ecow",
  "folio-component",
@@ -536,7 +536,7 @@ dependencies = [
 
 [[package]]
 name = "folio-component-media"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "ecow",
  "folio-component",
@@ -545,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "folio-component-multicol"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "ecow",
  "folio-component",
@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "folio-component-physics"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "folio-component",
  "semver",
@@ -562,7 +562,7 @@ dependencies = [
 
 [[package]]
 name = "folio-component-plot"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "ecow",
  "folio-component",
@@ -572,7 +572,7 @@ dependencies = [
 
 [[package]]
 name = "folio-component-units"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "ecow",
  "folio-component",
@@ -581,7 +581,7 @@ dependencies = [
 
 [[package]]
 name = "folio-core"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "ecow",
  "foldhash",
@@ -613,7 +613,7 @@ dependencies = [
 
 [[package]]
 name = "folio-draw"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "kurbo",
  "libm",
@@ -621,7 +621,7 @@ dependencies = [
 
 [[package]]
 name = "folio-edit"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "ecow",
  "folio-component",
@@ -630,7 +630,7 @@ dependencies = [
 
 [[package]]
 name = "folio-fonts"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "ecow",
  "fontdb 0.24.0",
@@ -642,7 +642,7 @@ dependencies = [
 
 [[package]]
 name = "folio-math"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "ecow",
  "folio-component",
@@ -654,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "folio-node"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "folio",
  "folio-component",
@@ -670,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "folio-ooxml"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "flate2",
  "folio-component",
@@ -681,7 +681,7 @@ dependencies = [
 
 [[package]]
 name = "folio-pdf"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "ecow",
  "folio-component",
@@ -699,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "folio-render"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "ecow",
  "folio-component",
@@ -716,7 +716,7 @@ dependencies = [
 
 [[package]]
 name = "folio-runtime"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "ecow",
  "folio-component",
@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "folio-spell"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "flate2",
  "foldhash",
@@ -734,7 +734,7 @@ dependencies = [
 
 [[package]]
 name = "folio-syntax"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "ecow",
  "rustc-hash",
@@ -747,7 +747,7 @@ dependencies = [
 
 [[package]]
 name = "folio-text"
-version = "0.1.0-alpha.9"
+version = "0.1.0-alpha.10"
 dependencies = [
  "ecow",
  "foldhash",
