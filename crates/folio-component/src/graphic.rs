@@ -447,6 +447,11 @@ pub struct GraphicItem {
     /// stands beyond its tip. A `label-side` a rule sets wins over it.
     /// `None`, the default, for [`Self::side`].
     pub towards: Option<GraphicPoint>,
+    /// For text that stands some way from its point ([`Self::towards`]),
+    /// whether the point is marked with a symbol that another primitive
+    /// draws there: its box clears a circle as wide as its own style's
+    /// `symbol-size`, and then `label-gap`. `false` by default.
+    pub marked: bool,
     /// How much lighter (above 0, white at 1) or darker (below 0, black at
     /// -1) its fill is than its style's, as a face turned to or from the
     /// light. 0, the style's own colour, by default.
@@ -475,6 +480,7 @@ impl GraphicItem {
             on_top: false,
             order: 0.0,
             towards: None,
+            marked: false,
             tone: 0.0,
             held_back: false,
             primitive,
@@ -509,6 +515,13 @@ impl GraphicItem {
     /// The same, text that stands `way` from its point.
     pub fn towards(mut self, way: GraphicPoint) -> Self {
         self.towards = Some(way);
+        self
+    }
+
+    /// The same, text that clears the symbol that marks its point where
+    /// `marked`.
+    pub fn marked(mut self, marked: bool) -> Self {
+        self.marked = marked;
         self
     }
 

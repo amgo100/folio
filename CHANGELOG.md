@@ -88,7 +88,9 @@ warning that offers to move its pin.
   holds vectors, curves, planes, solids, surfaces and axes, given by points
   `(x, y, z)`. What is in front hides what is behind, and the edges at the
   back of a solid that is seen through are dashed. With `rotate: true` you
-  turn the drawing on a live slide by dragging it, or with the arrow keys.
+  turn the drawing on a live slide by dragging it, or with the arrow keys,
+  and `views:` turns it smoothly to views you name, on a step or a press of
+  a button. A vector seen end on is a circle with a dot or a cross.
 - **Countdowns and controls on slides** with the timer and inputs
   components: `#countdown(5min, start: on-step(2))` and
   `#slider("angle", label: [Launch angle], min: 10, max: 80, value: 45,

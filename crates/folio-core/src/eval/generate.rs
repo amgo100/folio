@@ -282,6 +282,10 @@ pub(crate) const DRAWN_TONE: &str = "drawn-tone";
 /// [`DRAWN_FROM`] is.
 pub(crate) const DRAWN_TOWARDS: &str = "drawn-towards";
 
+/// The field of generated text whose point is marked with a symbol
+/// (`GraphicItem::marked`). It is the core's own, as [`DRAWN_FROM`] is.
+pub(crate) const DRAWN_MARKED: &str = "drawn-marked";
+
 /// The field the core gives a generated instance whose drawing keeps room
 /// for a rectangle (`Graphic::extent`): two opposite corners of it. It is
 /// the core's own, as [`DRAWN_FROM`] is.
@@ -302,6 +306,7 @@ pub fn is_core_field(name: &str) -> bool {
             | DRAWN_ORDER
             | DRAWN_TONE
             | DRAWN_TOWARDS
+            | DRAWN_MARKED
             | DRAWN_EXTENT
             | SHOWN_IN
             | HELD_BACK
@@ -801,6 +806,11 @@ impl Vm<'_> {
         {
             if let Some(way) = item.towards.filter(|(x, y)| x.is_finite() && y.is_finite()) {
                 element.fields.insert(DRAWN_TOWARDS.into(), point(way));
+            }
+            if item.marked {
+                element
+                    .fields
+                    .insert(DRAWN_MARKED.into(), Value::Bool(true));
             }
             if item.held_back {
                 element.fields.insert(HELD_BACK.into(), Value::Bool(true));

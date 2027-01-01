@@ -4,7 +4,8 @@
 //!
 //! It adds, in the namespace `draw3d`:
 //!
-//! - **Elements** ([`schemas`]): `draw3d(azimuth:, elevation:, rotate:)`,
+//! - **Elements** ([`schemas`]): `draw3d(azimuth:, elevation:, rotate:,
+//!   views:)`,
 //!   and what it holds, given by points `(x, y, z)`, `z` upwards: the lines
 //!   `vector`, `curve` and `axes`; the bodies `face`, `cuboid`, `sphere`,
 //!   `cylinder`, `cone` and `surface`; and `spot`, a dot with a label.
@@ -13,7 +14,8 @@
 //!   where a body hides it. All of it is lines and fills, so that it is as
 //!   sharp as any drawing and stylesheet rules style it.
 //! - **A behaviour** ([`Turning`]): with `rotate: true`, a drag turns it in a
-//!   live presentation, and so do the arrow keys once Tab has reached it.
+//!   live presentation, and so do the arrow keys once Tab has reached it
+//!   and the steps and buttons of the `views` it names.
 //!   Without it, the drawing takes no pointer and no keys.
 //! - **A default stylesheet** (`src/draw3d.fsty`).
 //!
@@ -70,6 +72,11 @@ pub const HIDDEN_LINES: &str = "hidden-lines";
 /// The property that says how much light shades bodies, from 0 to 1.
 pub const SHADING: &str = "shading";
 
+/// The property that says what a line with one direction, such as a vector,
+/// shows where it is seen end on: `none`, nothing; `sign`, a circle with a
+/// dot where it points at the reader and with a cross where it points away.
+pub const END_ON: &str = "end-on";
+
 /// The direction it is seen from unless it says otherwise, in degrees.
 const AZIMUTH: f64 = 30.0;
 const ELEVATION: f64 = 20.0;
@@ -115,6 +122,15 @@ impl Component for Draw3d {
             )
             .with_inherited(true),
             PropertyDecl::new(
+                name(END_ON),
+                PropertyType::AnyOf(EcoVec::from([
+                    PropertyType::None,
+                    PropertyType::Keyword(EcoVec::from([name("sign")])),
+                ])),
+                Value::None,
+            )
+            .with_inherited(true),
+            PropertyDecl::new(
                 name(SHADING),
                 PropertyType::Number,
                 Value::Number(0.4.into()),
@@ -123,7 +139,7 @@ impl Component for Draw3d {
         ]);
         declarations.generators =
             EcoVec::from([GeneratorDecl::new(name(DRAW3D)).to_scale().reading(
-                [HIDDEN_LINES, SHADING, "fill", "opacity"]
+                [HIDDEN_LINES, END_ON, SHADING, "fill", "opacity"]
                     .map(|p| QualifiedName::new(p).expect("a property name")),
             )]);
         declarations.runtime = EcoVec::from([RuntimeDecl::new(name(DRAW3D))]);
@@ -181,6 +197,10 @@ pub fn schemas() -> EcoVec<ElementSchema> {
                 optional("elevation", FieldType::Any),
                 // Whether it can be turned in a live presentation.
                 FieldDecl::with_default(name("rotate"), FieldType::Bool, Value::Bool(false)),
+                // The views it turns to there, by name: `(side: (azimuth:,
+                // elevation:, start:))`, where the start is a step or a
+                // press of a button, and an angle left out is its own.
+                optional("views", FieldType::Any),
                 // The point it turns about; its middle by default.
                 optional("center", numbers()),
                 // How long a unit is on the page; `width` sizes it otherwise.

@@ -113,10 +113,10 @@ mod error;
 mod generate;
 pub use self::generate::is_core_field;
 pub(crate) use self::generate::{
-    DRAWN_BASELINE, DRAWN_CENTER, DRAWN_EXTENT, DRAWN_FILL, DRAWN_FROM, DRAWN_ON_TOP, DRAWN_ORDER,
-    DRAWN_ROWS, DRAWN_TONE, DRAWN_TOWARDS, DRAWN_UNIT, DrawInputs, DrawKey, Drawn, HELD_BACK,
-    SHOWN_IN, Shown, drawing, drawing_at_once, drawn_from, instance_children, is_wrapper, plain,
-    state_drawing, state_names,
+    DRAWN_BASELINE, DRAWN_CENTER, DRAWN_EXTENT, DRAWN_FILL, DRAWN_FROM, DRAWN_MARKED, DRAWN_ON_TOP,
+    DRAWN_ORDER, DRAWN_ROWS, DRAWN_TONE, DRAWN_TOWARDS, DRAWN_UNIT, DrawInputs, DrawKey, Drawn,
+    HELD_BACK, SHOWN_IN, Shown, drawing, drawing_at_once, drawn_from, instance_children,
+    is_wrapper, plain, state_drawing, state_names,
 };
 mod graphic;
 mod grid;

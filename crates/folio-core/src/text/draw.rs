@@ -294,6 +294,9 @@ pub struct DrawItem {
     /// The way its label stands from its point (`GraphicItem::towards`), `y`
     /// up.
     pub towards: Option<DrawPoint>,
+    /// Whether that point is marked with a symbol as large as its look's,
+    /// which the label clears (`GraphicItem::marked`).
+    pub marked: bool,
 }
 
 impl DrawItem {
@@ -303,6 +306,7 @@ impl DrawItem {
         let number = |field| element.field(field).and_then(eval_number).unwrap_or(0.0);
         self.order = Scalar::new(number(eval::DRAWN_ORDER));
         self.tone = Scalar::new(number(eval::DRAWN_TONE).clamp(-1.0, 1.0));
+        self.marked = element.field(eval::DRAWN_MARKED).is_some();
         self.towards = match element.field(eval::DRAWN_TOWARDS) {
             Some(eval::Value::Array(way)) => match way.as_slice() {
                 [x, y] => eval_number(x)
@@ -1653,6 +1657,7 @@ impl Collector<'_> {
             order: Scalar::ZERO,
             tone: Scalar::ZERO,
             towards: None,
+            marked: false,
         };
         item.placed_as(element);
         Some(item)

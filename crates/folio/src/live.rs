@@ -272,6 +272,11 @@ fn slide_places(
         start(site.start.as_ref(), &|page| {
             folio_core::runtime::area(&page.fragment, site).is_some()
         });
+        for &step in &site.steps {
+            start(Some(&folio_core::runtime::StartSite::Step(step)), &|page| {
+                folio_core::runtime::area(&page.fragment, site).is_some()
+            });
+        }
     }
     for animation in &animations {
         start(Some(&animation.start), &|page| {

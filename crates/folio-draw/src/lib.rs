@@ -30,7 +30,7 @@ pub use self::head::{Head, HeadKind, arrow_heads};
 pub use self::label::{LabelRequest, Placed, Side, crossings, place_labels};
 pub use self::outline::{Geometry, point_at, smooth};
 pub use self::rounded::{Radii, border_paths, fit_radii, is_square, rounded_rect};
-pub use self::symbol::{SymbolKind, symbol};
+pub use self::symbol::{SymbolKind, sign, symbol};
 
 pub use kurbo::{BezPath, PathEl, Point, Rect, Size, Vec2};
 

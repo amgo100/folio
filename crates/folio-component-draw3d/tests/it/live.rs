@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use folio::live::Dynamics;
 use folio_component::{
-    Abs, Instance, Key, Location, Name, Point, PointerKind, QualifiedName, Rect, Scalar, Size,
-    Value,
+    Abs, Instance, Key, Location, Name, Point, PointerKind, QualifiedName, Rect, Scalar,
+    SessionTime, Size, Value,
 };
 use folio_component_draw3d::{DRAW3D, Draw3d};
 use folio_runtime::{Behaviour, ElementId, Placement, Session, Slide};
@@ -258,4 +258,284 @@ fn a_label_comes_and_goes_as_what_it_names_does() {
         session.key(Key::Left);
     }
     assert_eq!(shown(&world, &dynamics, &session).texts, []);
+}
+
+#[test]
+fn a_vector_turned_end_on_becomes_its_sign_and_an_arrow_again() {
+    let text = |azimuth: u32| {
+        format!(
+            "#slide[#draw3d(rotate: true, azimuth: {azimuth}, elevation: 0, alt: \"A\")[
+              #vector((0, 0, 0), (2, 0, 0), label: [I])
+              #vector((0, 0, 0), (0, 0, 2), label: [F])
+            ]]\n"
+        )
+    };
+    let world_at = |azimuth| world("doc { presentation: deck; }", &text(azimuth));
+    let world = world_at(30);
+    let dynamics = live(&world);
+    let mut session = dynamics.session();
+    session.start();
+    session.tab(false);
+    let arrow = shown(&world, &dynamics, &session);
+    // Each way round to where it points at the reader, and away.
+    for (turns, azimuth) in [(6, 0), (36, 180), (30, 30)] {
+        for _ in 0..turns {
+            session.key(Key::Right);
+        }
+        let turned = shown(&world, &dynamics, &session);
+        let fresh = world_at(azimuth);
+        let there = live(&fresh);
+        let built = shown(&fresh, &there, &there.session());
+        assert_eq!(turned.shapes, built.shapes, "{azimuth}");
+        assert_eq!(turned.texts, built.texts, "{azimuth}");
+        assert_eq!(turned.texts.len(), 2);
+        assert_eq!(turned == arrow, azimuth == 30);
+    }
+}
+
+#[test]
+fn a_drawing_turns_about_its_middle_which_stays_where_it_is() {
+    // Lopsided, with labels that reach out of its room on one side.
+    let world = world(
+        "doc { presentation: deck; } .middle { stroke-color: #ff0000; symbol: circle 4pt; }",
+        "#slide[#draw3d(rotate: true, azimuth: 35, elevation: 25, alt: \"A\")[
+          #axes(x: (-1, 3), y: 3, z: 3)
+          #vector((0.5, 0, 0), (0.5, 2, 0), label: [A long name])
+          #spot((1, 1.5, 1.5), class: \"middle\")
+        ]]\n",
+    );
+    let dynamics = live(&world);
+    let mut session = dynamics.session();
+    session.start();
+    session.tab(false);
+    let red = folio_component::Paint::Solid(folio_component::Color::rgba(255, 0, 0, 255));
+    let middle = |session: &Session| {
+        let shown = shown(&world, &dynamics, session);
+        let (at, shape) = shown
+            .shapes
+            .iter()
+            .find(|(_, shape)| shape.fill == Some(red.clone()))
+            .expect("the spot");
+        let folio_component::PathItem::MoveTo(p) = shape.path.0[0] else {
+            panic!("{shape:?}");
+        };
+        ((at.x + p.x).to_pt(), (at.y + p.y).to_pt())
+    };
+    let start = middle(&session);
+    for key in [Key::Left, Key::Up, Key::Right, Key::Right, Key::Down] {
+        for _ in 0..9 {
+            session.key(key);
+        }
+        let now = middle(&session);
+        let off = (now.0 - start.0).abs().max((now.1 - start.1).abs());
+        assert!(off < 1e-6, "{start:?} to {now:?}");
+    }
+}
+
+/// A slide with a drawing that turns to a view on step 2, to another on
+/// step 4 and to a third as a button is pressed.
+const VIEWS: &str = "#slide[
+  #draw3d(rotate: true, azimuth: 350, elevation: 20, alt: \"A\", views: (
+    along: (azimuth: 30deg, start: on-step(2)),
+    above: (elevation: 90, start: on-step(4)),
+    pressed: (azimuth: 100, elevation: -10, start: on(<turn>)),
+  ))[#cuboid((0, 0, 0), (1, 2, 3))]
+  #button(\"turn\", label: [Turn]) <turn>
+]
+
+#slide[After]
+";
+
+/// The session of [`VIEWS`], the drawing's number and the button's.
+fn views() -> (Dynamics, Session, ElementId, ElementId) {
+    let world = world("doc { presentation: deck; }", VIEWS);
+    let dynamics = live(&world);
+    assert_eq!(dynamics.slides()[0], Slide::new(4), "its steps count");
+    let mut session = dynamics.session();
+    session.start();
+    let button = dynamics.labelled("turn").unwrap();
+    let drawing = dynamics.elements().iter().find(|d| d.id != button);
+    let drawing = drawing.unwrap().id;
+    (dynamics, session, drawing, button)
+}
+
+fn angles(session: &Session, id: ElementId) -> (f64, f64) {
+    let view = session.runtime().view(id).unwrap();
+    let at = |field: &str| match view.get(field) {
+        Some(Value::Number(n)) => n.get(),
+        other => panic!("{other:?}"),
+    };
+    (at("azimuth"), at("elevation"))
+}
+
+/// Lets a session run for some milliseconds, frame by frame.
+fn run(session: &mut Session, clock: &mut u64, millis: u64) {
+    for _ in 0..millis / 10 {
+        *clock += 10;
+        session.advance_to(SessionTime::from_millis(*clock));
+    }
+}
+
+#[test]
+fn a_step_turns_it_smoothly_to_its_view_and_back() {
+    let (_, mut s, drawing, _) = views();
+    let mut clock = 0;
+    assert_eq!(angles(&s, drawing), (350., 20.));
+    s.forward();
+    assert_eq!(angles(&s, drawing), (350., 20.), "it starts where it is");
+    run(&mut s, &mut clock, 420);
+    let (half, _) = angles(&s, drawing);
+    assert!(half > 0. && half < 30., "the shorter way: {half}");
+    run(&mut s, &mut clock, 600);
+    assert_eq!(angles(&s, drawing), (30., 20.));
+    assert_eq!(s.runtime().tick_rate(drawing), None, "it is still");
+    // Step 3 has no view of its own, so that it stays, dragged or not.
+    s.tab(false);
+    s.key(Key::Right);
+    s.forward();
+    run(&mut s, &mut clock, 1000);
+    assert_eq!(angles(&s, drawing), (25., 20.));
+    s.forward();
+    run(&mut s, &mut clock, 1000);
+    assert_eq!(angles(&s, drawing), (350., 90.));
+    for _ in 0..3 {
+        s.back();
+    }
+    run(&mut s, &mut clock, 1000);
+    assert_eq!(angles(&s, drawing), (350., 20.), "its own before the first");
+}
+
+#[test]
+fn a_press_turns_it_and_a_drag_takes_over() {
+    let (dynamics, mut s, drawing, button) = views();
+    let mut clock = 0;
+    let press = |s: &mut Session| {
+        while s.focus() != Some(button) {
+            s.tab(false);
+        }
+        s.key(Key::Enter);
+    };
+    press(&mut s);
+    run(&mut s, &mut clock, 1000);
+    assert_eq!(angles(&s, drawing), (100., -10.));
+    // Turned away by hand, and back by another press.
+    while s.focus() != Some(drawing) {
+        s.tab(false);
+    }
+    s.key(Key::Home);
+    assert_eq!(angles(&s, drawing), (350., 20.));
+    press(&mut s);
+    run(&mut s, &mut clock, 300);
+    let box_ = dynamics.get(drawing).unwrap().placement.rect;
+    let at = |x: f64| Point::new(box_.origin.x + Abs::pt(x), box_.origin.y + Abs::pt(20.));
+    s.pointer(PointerKind::Down, at(20.));
+    let held = angles(&s, drawing);
+    assert_ne!(held, (350., 20.));
+    run(&mut s, &mut clock, 1000);
+    assert_eq!(angles(&s, drawing), held, "a drag stops it");
+    s.pointer(PointerKind::Move, at(30.));
+    let (azimuth, _) = angles(&s, drawing);
+    assert!(((held.0 - azimuth).rem_euclid(360.) - 6.).abs() < 1e-9);
+}
+
+#[test]
+fn a_slide_comes_in_at_the_view_of_its_step() {
+    let (_, mut s, drawing, _) = views();
+    s.go_to(1, 1);
+    s.back();
+    assert_eq!(angles(&s, drawing), (350., 90.), "step 4, at once");
+    assert_eq!(s.runtime().tick_rate(drawing), None);
+}
+
+#[test]
+fn a_view_that_cannot_be_read_is_an_error() {
+    let problem = |arguments: &str| {
+        let text =
+            format!("#slide[#draw3d({arguments}, alt: \"A\")[#cuboid((0, 0, 0), (1, 1, 1))]]\n");
+        let world = world("doc { presentation: deck; }", &text);
+        let compiled = folio::compile(&world, folio::Target::Pdf, None).unwrap();
+        let messages = compiled.diagnostics.iter();
+        messages
+            .map(|d| d.message.to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    for (arguments, says) in [
+        (
+            "views: (a: (start: on-step(2)))",
+            "only with `rotate: true`",
+        ),
+        ("rotate: true, views: 3", "`views` names views"),
+        ("rotate: true, views: (a: 3)", "`a` is a dictionary"),
+        (
+            "rotate: true, views: (a: (azimuth: 3))",
+            "what turns the drawing",
+        ),
+        (
+            "rotate: true, views: (a: (start: on-click))",
+            "what turns the drawing",
+        ),
+        (
+            "rotate: true, views: (a: (azimut: 3, start: on-step(2)))",
+            "no `azimut`",
+        ),
+        (
+            "rotate: true, views: (a: (elevation: 91, start: on-step(2)))",
+            "from `-90deg`",
+        ),
+        ("rotate: true, views: (a: (start: on(<none>)))", "none"),
+        (
+            "rotate: true, views: (\"a b\": (start: on-step(2)))",
+            "keys must be names",
+        ),
+    ] {
+        let found = problem(arguments);
+        assert!(found.contains(says), "{arguments}: {found}");
+    }
+    assert_eq!(problem("rotate: true, views: ()"), "");
+    assert_eq!(problem("rotate: true, views: (a: (start: on-step(2)))"), "");
+}
+
+#[test]
+fn a_step_turns_it_back_to_a_view_it_was_turned_from_by_hand() {
+    let text = VIEWS
+        .replace("azimuth: 30deg, start", "start")
+        .replace("elevation: 90, start", "start");
+    let world = world("doc { presentation: deck; }", &text);
+    let dynamics = live(&world);
+    let mut s = dynamics.session();
+    s.start();
+    let drawing = dynamics.elements()[0].id;
+    let mut clock = 0;
+    for _ in 0..3 {
+        s.tab(false);
+        s.key(Key::Right);
+        assert_eq!(angles(&s, drawing), (345., 20.));
+        // Steps 2 and 4 name the drawing's own view, and 3 none.
+        s.forward();
+        run(&mut s, &mut clock, 1000);
+        if s.current() == Some((0, 3)) {
+            assert_eq!(angles(&s, drawing), (345., 20.));
+            s.forward();
+            run(&mut s, &mut clock, 1000);
+            break;
+        }
+        assert_eq!(angles(&s, drawing), (350., 20.));
+        while s.focus().is_some() {
+            s.blur();
+        }
+    }
+    assert_eq!(angles(&s, drawing), (350., 20.));
+}
+
+#[test]
+fn a_step_with_a_view_shows_the_page_of_the_drawing() {
+    // The slide takes two pages, and the drawing stands on the first.
+    let filler = "Filler\n\n".repeat(40);
+    let text = VIEWS.replacen("\n]\n", &format!("\n\n{filler}]\n"), 1);
+    let world = world("doc { presentation: deck; }", &text);
+    let slide = folio::live::slide(&world, None, 0).unwrap().unwrap();
+    for step in [2, 4] {
+        assert!(slide.places.contains(&(step, 0)), "{:?}", slide.places);
+    }
 }

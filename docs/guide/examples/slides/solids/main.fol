@@ -19,3 +19,21 @@
     #vector((0, 0, 0), (2, 3, 1.5), label: [$d$], label-at: 50%)
   ]
 ]
+
+#slide[
+  = Two views
+
+  #draw3d(
+    rotate: true, azimuth: 35, elevation: 25, unit: 1.5cm,
+    alt: "The field and the force on a wire.",
+    views: (
+      along-the-field: (azimuth: 90, elevation: 0, start: on-step(2)),
+      from-above: (elevation: 90, start: on(<above>)),
+    ),
+  )[
+    #vector((0, 0, 0), (0, 2, 0), label: [$bold(B)$], class: "field")
+    #vector((0, 0, 0), (0, 0, 2), label: [$bold(F)$], class: "force")
+  ]
+
+  #button("above", label: [From above]) <above>
+]
