@@ -1711,6 +1711,16 @@ impl Numbering<'_> {
             self.record(s, node, ControlKind::Pause, steps_from(step));
             return;
         }
+        // A step that a field of a component's element names, such as a
+        // view that a 3D drawing turns to, is one of its slide (D-2269-1).
+        if let Some(element) = element {
+            let counter = &mut self.counters[s];
+            crate::runtime::nested_starts(element, &mut |_, start| {
+                if let crate::runtime::StartSite::Step(step) = start {
+                    counter.highest = counter.highest.max(step);
+                }
+            });
+        }
         // What follows a pause on its slide, outermost first.
         let paused = self.counters[s].paused;
         if paused > from {

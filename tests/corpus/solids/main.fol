@@ -39,6 +39,16 @@
 ]
 
 #slide[
+  = Seen end on
+
+  #draw3d(rotate: true, azimuth: 90, elevation: 0, unit: 1.2cm, alt: "A wire whose current points at the reader, a field that points away, and the force between them, with the drawing turning to a side view on step 2.", views: (side: (azimuth: 40, elevation: 25, start: on-step(2))))[
+    #vector((0, 0, 0), (0, 2, 0), label: [$I$])
+    #vector((1.5, 2, 0), (1.5, 0, 0), label: [$bold(B)$], class: "field")
+    #vector((0, 0, 0), (0, 0, 2), label: [$bold(F)$], class: "force")
+  ]
+]
+
+#slide[
   = A curve and a surface
 
   #draw3d(unit: 9mm, alt: "A helix round a cylinder, dashed where it passes behind.")[

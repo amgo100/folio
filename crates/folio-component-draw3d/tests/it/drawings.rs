@@ -6,7 +6,7 @@ use folio_component::{FillRule, Fragment, Point, Shape};
 
 pub(super) fn world(styles: &str, text: &str) -> World {
     let mut world = World::new(
-        "[components]\ndraw3d = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+        "[components]\ndraw3d = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
          compiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"s.fsty\"]\n",
     )
     .unwrap();
@@ -233,7 +233,7 @@ fn a_solid_of_one_variant_keeps_its_look_and_hides_nothing() {
     let mut world = world("", "");
     world
         .set_manifest(
-            "[components]\ndraw3d = {}\n\n[project]\nentry = \"main.fol\"\n\
+            "[components]\ndraw3d = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\n\
              edition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\n\n\
              [variants.a]\ntargets = [\"pdf\"]\n\n[variants.b]\ntargets = [\"pdf\"]\n\n\
              [numbering-groups.all]\nvariants = [\"a\", \"b\"]\nshared-counters = []\n",
@@ -317,15 +317,76 @@ fn a_label_goes_with_what_it_names() {
     assert_eq!(names(dashed), ["P", "V", "W"]);
 }
 
+/// A vector from the origin, seen along `x` from a few degrees aside, and a
+/// spot that gives the drawing its scale.
+fn towards(azimuth: u32, to: &str, more: &str) -> String {
+    format!(
+        "#draw3d(azimuth: {azimuth}, elevation: 0, alt: \"A\")[
+            #vector((0, 0, 0), {to}, label: [F]){more}#spot((0, 1, 0))]"
+    )
+}
+
 #[test]
-fn a_vector_seen_end_on_has_no_head_and_no_label() {
-    let text = |to: &str| {
-        format!(
-            "#draw3d(azimuth: 0, elevation: 0, alt: \"A\")[#vector((0, 0, 0), {to}, label: [F])#spot((0, 1, 0))]"
-        )
+fn a_vector_seen_end_on_shows_the_sign_for_its_direction() {
+    // The circle alone, and the dot in it or the cross.
+    let signs = |drawing: &Drawn| {
+        let strokes = drawing.shapes.iter().filter(|(_, s)| s.stroke.is_some());
+        (strokes.count(), drawing.fills(), drawing.texts.len())
     };
-    let across = drawn("", &text("(0, 0, 1)"));
-    let end_on = drawn("", &text("(1, 0, 0)"));
-    assert_eq!(end_on.fills(), across.fills() - 1);
-    assert_eq!((across.texts.len(), end_on.texts.len()), (1, 0));
+    let across = drawn("", &towards(0, "(0, 0, 1)", ""));
+    assert_eq!(signs(&across), (1, 2, 1), "its line, its head and the spot");
+    for azimuth in [0, 5] {
+        let near = drawn("", &towards(azimuth, "(1, 0, 0)", ""));
+        assert_eq!(signs(&near), (1, 2, 1), "a circle and a dot, and the spot");
+        let away = drawn("", &towards(azimuth, "(-1, 0, 0)", ""));
+        assert_eq!(signs(&away), (2, 1, 1), "a circle and a cross");
+    }
+    // An arrow again a few degrees on.
+    let aside = drawn("", &towards(7, "(-1, 0, 0)", ""));
+    assert_eq!(signs(&aside), (1, 2, 1));
+}
+
+#[test]
+fn a_sign_takes_the_colour_of_its_vector_and_its_label_stands_clear_of_it() {
+    let styles = "vector { stroke-color: #c00000; symbol-size: 20pt; }";
+    let drawing = drawn(styles, &towards(0, "(1, 0, 0)", ""));
+    let red = folio_component::Paint::Solid(folio_component::Color::rgba(0xc0, 0, 0, 255));
+    let circle = drawing.shapes.iter().find_map(|(at, shape)| {
+        let stroke = shape.stroke.as_ref()?;
+        (stroke.paint == red).then(|| (*at, shape.path.clone()))
+    });
+    let (at, path) = circle.expect("a red circle");
+    let right =
+        path.0
+            .iter()
+            .filter_map(|item| match item {
+                folio_component::PathItem::MoveTo(p)
+                | folio_component::PathItem::CubicTo(.., p) => Some(p.x + at.x),
+                _ => None,
+            })
+            .fold(f64::NEG_INFINITY, |most, x| most.max(x.to_pt()));
+    // Its label up to the right, outside the circle of 10pt.
+    let middle = right - 10.0;
+    let (_, label) = &drawing.texts[0];
+    assert!(label.x.to_pt() > middle + 10.0 * 0.7, "{label:?}, {middle}");
+}
+
+#[test]
+fn a_sign_is_hidden_with_its_vector_or_by_a_rule() {
+    let signs = |styles: &str, text: &str| {
+        let drawing = drawn(styles, text);
+        (drawing.lines().0, drawing.texts.len())
+    };
+    // Behind a body, whose outline is a line; before it; and off.
+    let behind = towards(0, "(-1, 0, 0)", "#cuboid((1, -1, -1), (2, 2, 1))");
+    assert_eq!(signs("", &behind), (1, 0));
+    let before = towards(0, "(-1, 0, 0)", "#cuboid((-3, -1, -1), (-2, 2, 1))");
+    assert_eq!(signs("", &before), (3, 1));
+    let off = "vector { end-on: none; }";
+    let hidden = signs(off, &towards(0, "(1, 0, 0)", ""));
+    assert_eq!(hidden, (1, 0), "a line of no length");
+    // An axis has none unless a rule gives it one.
+    let axes = "#draw3d(azimuth: 0, elevation: 0, alt: \"A\")[#axes()]";
+    assert_eq!(signs("", axes), (3, 2), "one of no length");
+    assert_eq!(signs("axes { end-on: sign; }", axes), (3, 3));
 }

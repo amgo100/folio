@@ -12,7 +12,7 @@ use folio_component::{
 };
 use folio_draw::{
     BezPath, Frame, Geometry, Head, HeadKind, LabelRequest, Line, Mark, PathEl, Rgba, Side, Size,
-    Vec2,
+    SymbolKind, Vec2,
 };
 
 mod compose;
@@ -386,6 +386,7 @@ pub(in crate::layout) fn resolve_placed<'i>(
                 order: folio_component::Scalar::ZERO,
                 tone: folio_component::Scalar::ZERO,
                 towards: None,
+                marked: false,
             })
         })
         .collect();
@@ -1481,6 +1482,7 @@ fn legends(
             order: of.order,
             tone: of.tone,
             towards: of.towards,
+            marked: of.marked,
         };
         let pt = |x: f64, y: f64| {
             (
@@ -1846,6 +1848,7 @@ mod tests {
             order: Scalar::ZERO,
             tone: Scalar::ZERO,
             towards: None,
+            marked: false,
         }
     }
 

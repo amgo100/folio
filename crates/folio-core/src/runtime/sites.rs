@@ -84,9 +84,14 @@ pub struct Site {
     /// Its start condition: its `start:` field, or `on-click` where its
     /// schema has that field and it leaves it out.
     pub start: Option<StartSite>,
+    /// The steps that start conditions in its other fields name, such as
+    /// those on which a 3D drawing turns to a view (`nested_starts`).
+    pub steps: EcoVec<u32>,
     /// Whether a repeated trigger is ignored (`retrigger: ignore`).
     pub ignore_retrigger: bool,
-    /// The values it binds with `bind:`.
+    /// The values it binds with `bind:`, and the press counts of the
+    /// elements that start conditions in its other fields name, each by the
+    /// names that lead there (`nested_starts`).
     pub bind: EcoVec<BindSite>,
     /// Its name in the accessible mirror (SPEC §10.6): the plain text of
     /// its `label` field, or else its `name` or its `alt`.
@@ -200,6 +205,17 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
         } else {
             held.push(element.location);
         }
+        let mut bind = element.field("bind").map(bind_sites).unwrap_or_default();
+        let mut steps = EcoVec::new();
+        nested_starts(element, &mut |path, start| match start {
+            StartSite::On(label) => bind.push(BindSite {
+                name: path.into(),
+                label,
+                value: "presses".into(),
+            }),
+            StartSite::Step(step) => steps.push(step),
+            _ => {}
+        });
         out.push(Site {
             slide,
             pictures,
@@ -242,7 +258,8 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
                 element.field("retrigger"),
                 Some(Value::Str(s)) if s.as_str() == "ignore"
             ),
-            bind: element.field("bind").map(bind_sites).unwrap_or_default(),
+            bind,
+            steps,
             accessible_name: accessible_name(db, build, element),
         });
     });
@@ -391,6 +408,36 @@ pub(super) fn start_site(value: &Value) -> Option<StartSite> {
             _ => None,
         },
         _ => None,
+    }
+}
+
+/// Calls `f` on every start condition inside the dictionaries that an
+/// element of a component holds in its own fields (D-2269-1), such as
+/// `views: (side: (start: on-step(2)))` of a 3D drawing, with the names that
+/// lead to it joined by hyphens (`views-side-start`). The fields `start` and
+/// `bind` are the core's. An array holds none: it may be a long list of data.
+pub(crate) fn nested_starts(element: &Element, f: &mut impl FnMut(&str, StartSite)) {
+    fn inner(path: &str, value: &Value, f: &mut impl FnMut(&str, StartSite)) {
+        let Value::Dict(dict) = value else {
+            return;
+        };
+        if let Some(start) = start_site(value) {
+            f(path, start);
+            return;
+        }
+        for (key, value) in dict.iter() {
+            if matches!(value, Value::Dict(_)) {
+                inner(&format!("{path}-{key}"), value, f);
+            }
+        }
+    }
+    if element.name.namespace.is_none() {
+        return;
+    }
+    for (key, value) in element.fields.iter() {
+        if !matches!(key.as_str(), "start" | "bind") {
+            inner(key, value, f);
+        }
     }
 }
 

@@ -94,6 +94,8 @@ pub(crate) struct Line {
     pub ends: bool,
     /// What the style says of its hidden parts.
     pub hidden: Hidden,
+    /// Whether it shows the sign for its direction where it is seen end on.
+    pub sign: bool,
 }
 
 /// Which hidden parts of lines are drawn (`hidden-lines`).
@@ -252,7 +254,13 @@ impl Reader<'_> {
     }
 
     fn line(&mut self, rows: Vec<Vec<P3>>, of: Option<usize>, ends: bool) {
+        let sign = self.cx.property(Some(self.i), crate::END_ON);
+        // A curve has no one direction.
+        let straight = matches!(rows.as_slice(), [row] if row.len() == 2);
         self.scene.lines.push(Line {
+            sign: ends
+                && straight
+                && matches!(sign, Some(Value::Keyword(k)) if k.as_str() == "sign"),
             child: self.i,
             class: None,
             rows,

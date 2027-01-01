@@ -251,6 +251,66 @@
         <w:pStyle w:val="Heading1"/>
       </w:pPr>
       <w:r>
+        <w:t xml:space="preserve">Seen end on</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:sectPr>
+          <w:type w:val="nextPage"/>
+          <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
+          <w:pgMar w:bottom="540" w:footer="90" w:gutter="0" w:header="90" w:left="960" w:right="960" w:top="540"/>
+        </w:sectPr>
+      </w:pPr>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="1101600" cy="1410736"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="A wire whose current points at the reader, a field that points away, and the force between them, with the drawing turning to a side view on step 2." id="5" name="Picture 5"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="A wire whose current points at the reader, a field that points away, and the force between them, with the drawing turning to a side view on step 2." id="5" name="Picture 5"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId12">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId13"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="1101600" cy="1410736"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1"/>
+      </w:pPr>
+      <w:r>
         <w:t xml:space="preserve">A curve and a surface</w:t>
       </w:r>
     </w:p>
@@ -260,7 +320,7 @@
           <wp:inline distB="0" distL="0" distR="0" distT="0">
             <wp:extent cx="658154" cy="1109009"/>
             <wp:effectExtent b="0" l="0" r="0" t="0"/>
-            <wp:docPr descr="A helix round a cylinder, dashed where it passes behind." id="5" name="Picture 5"/>
+            <wp:docPr descr="A helix round a cylinder, dashed where it passes behind." id="6" name="Picture 6"/>
             <wp:cNvGraphicFramePr>
               <a:graphicFrameLocks noChangeAspect="1"/>
             </wp:cNvGraphicFramePr>
@@ -268,14 +328,14 @@
               <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
                 <pic:pic>
                   <pic:nvPicPr>
-                    <pic:cNvPr descr="A helix round a cylinder, dashed where it passes behind." id="5" name="Picture 5"/>
+                    <pic:cNvPr descr="A helix round a cylinder, dashed where it passes behind." id="6" name="Picture 6"/>
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId12">
+                    <a:blip r:embed="rId14">
                       <a:extLst>
                         <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId13"/>
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId15"/>
                         </a:ext>
                       </a:extLst>
                     </a:blip>
@@ -305,7 +365,7 @@
           <wp:inline distB="0" distL="0" distR="0" distT="0">
             <wp:extent cx="1576836" cy="1433593"/>
             <wp:effectExtent b="0" l="0" r="0" t="0"/>
-            <wp:docPr descr="A saddle." id="6" name="Picture 6"/>
+            <wp:docPr descr="A saddle." id="7" name="Picture 7"/>
             <wp:cNvGraphicFramePr>
               <a:graphicFrameLocks noChangeAspect="1"/>
             </wp:cNvGraphicFramePr>
@@ -313,14 +373,14 @@
               <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
                 <pic:pic>
                   <pic:nvPicPr>
-                    <pic:cNvPr descr="A saddle." id="6" name="Picture 6"/>
+                    <pic:cNvPr descr="A saddle." id="7" name="Picture 7"/>
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId14">
+                    <a:blip r:embed="rId16">
                       <a:extLst>
                         <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId15"/>
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId17"/>
                         </a:ext>
                       </a:extLst>
                     </a:blip>
@@ -369,6 +429,8 @@
   <Relationship Id="rId13" Target="media/image5.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId14" Target="media/image6.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId15" Target="media/image6.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId16" Target="media/image7.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId17" Target="media/image7.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -565,10 +627,14 @@
 == word/media/image4.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 21148 bytes, sha256 4927de248ce46357418e2bce0ec48035f34fb964e0954c8b9ffb1d8be7af2c43
 == word/media/image5.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-19664 bytes, sha256 d4f59f00d334e8451e3db2adcd137af6cdb4b136b1f39e3fd8232317779e000d
+3107 bytes, sha256 8890bde08c4b42ef914bda06810cc2035681695c1f23b0812b067503dbfdd013
 == word/media/image5.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-9892 bytes, sha256 a09a63178d6d1e73c2710f01a527a1e993515b7d3c873b6fb144f9d943088dcc
+2598 bytes, sha256 24d2bd69dd30d9409fe37971c73e343ced2f9df334289698162fb49952caf432
 == word/media/image6.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-125859 bytes, sha256 3f2741f2162b0ecc34a1928185287df319e87b6ab8697d1e64b9c898bcc45b76
+19664 bytes, sha256 d4f59f00d334e8451e3db2adcd137af6cdb4b136b1f39e3fd8232317779e000d
 == word/media/image6.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+9892 bytes, sha256 a09a63178d6d1e73c2710f01a527a1e993515b7d3c873b6fb144f9d943088dcc
+== word/media/image7.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+125859 bytes, sha256 3f2741f2162b0ecc34a1928185287df319e87b6ab8697d1e64b9c898bcc45b76
+== word/media/image7.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 56433 bytes, sha256 d1018517c827dcca5198502f7b17ce384c9feb800dee75231f53195e2d586373

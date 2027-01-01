@@ -20,7 +20,7 @@ use crate::scene::{Body, Form, Hidden, Line, Named, Scene, Text, point, scene};
 use crate::space::{
     Eye, P2, P3, Turn, area, counterclockwise, hull, hull_of, middle, shared, without,
 };
-use crate::turn::{start, turned, turns};
+use crate::turn::{start, turned, turns, views};
 
 /// The bands of light on a sphere, and the strips of a round side.
 const BANDS: usize = 18;
@@ -34,6 +34,10 @@ const THROUGH: f64 = 2e6;
 const LINES: f64 = 3e6;
 const HIDDEN: f64 = 4e6;
 const DOTS: f64 = 5e6;
+
+/// The sine of the angle to the reader's line of sight, 6 degrees, within
+/// which a line shows the sign for its direction.
+const END_ON: f64 = 0.104_528_463_267_653_47;
 
 /// Draws an instance of the drawing.
 pub(crate) fn draw(instance: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
@@ -52,6 +56,9 @@ pub(crate) fn draw(instance: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     }
     if start(instance, "elevation").is_none() {
         out.problem(None, "`elevation` is an angle from `-90deg` to `90deg`");
+    }
+    if let Err(problem) = views(instance) {
+        out.problem(None, problem);
     }
     let turn = cx.view().and_then(turned).unwrap_or(Turn {
         azimuth: start(instance, "azimuth").unwrap_or(crate::AZIMUTH),
@@ -641,14 +648,37 @@ impl<'a> Picture<'a> {
         }
     }
 
+    /// Whether a body that hides what is behind it covers a point.
+    fn covered(&self, at: P3) -> bool {
+        self.seen
+            .iter()
+            .filter(|seen| seen.body.hides)
+            .flat_map(|seen| &seen.covers)
+            .any(|cover| cover.hides_point(at))
+    }
+
+    /// The end a line starts from where it shows the sign for its direction,
+    /// being seen nearly end on, and whether it points at the reader.
+    fn end_on(&self, line: &Line) -> Option<(P3, bool)> {
+        let [row] = line.rows.as_slice() else {
+            return None;
+        };
+        let (from, to) = (self.eye.see(*row.first()?), self.eye.see(*row.last()?));
+        let way = (to - from).unit();
+        let aside = (way.x * way.x + way.y * way.y).sqrt();
+        (line.sign && aside < END_ON).then_some((from, way.z > 0.0))
+    }
+
     /// The lines, each in three primitives: what is seen of it, what is seen
-    /// through a body, and what a body hides, dashed where it is drawn.
-    /// Whether some of each is drawn.
-    fn lines(&self, out: &mut Graphic) -> Vec<bool> {
+    /// through a body, and what a body hides, dashed where it is drawn; and
+    /// in two more where it may show the sign for its direction. What of
+    /// each is drawn.
+    fn lines(&self, out: &mut Graphic) -> Vec<Shown> {
         let mut drawn = Vec::with_capacity(self.scene.lines.len());
         for line in &self.scene.lines {
+            let end_on = self.end_on(line);
             let mut cut = Cut::default();
-            for row in &line.rows {
+            for row in line.rows.iter().filter(|_| end_on.is_none()) {
                 let row: Vec<P3> = row.iter().map(|p| self.eye.see(*p)).collect();
                 self.cut(line, &row, true, &mut cut);
             }
@@ -678,7 +708,16 @@ impl<'a> Picture<'a> {
             // One seen end on is a point, with no way for a head; and one that
             // goes into a body shows a trace where it does ([`Cover::skin`]).
             let point = whole <= 1e-6 * self.size;
-            drawn.push(!point && shown > 0.02 * whole);
+            drawn.push(match end_on {
+                None => Shown::Line(!point && shown > 0.02 * whole),
+                Some((from, towards)) => {
+                    // As much of it as is seen is its nearer end.
+                    let row = &line.rows[0];
+                    let near = self.eye.see(if towards { row[1] } else { row[0] });
+                    let seen = line.hidden == Hidden::Dashed || !self.covered(near);
+                    Shown::Sign(seen.then_some((from, towards)))
+                }
+            });
             let headed = line.ends && !point;
             for (rows, order, class) in [
                 (behind, BEHIND, None),
@@ -704,6 +743,26 @@ impl<'a> Picture<'a> {
                     item = item.class(class);
                 }
                 out.push(item);
+            }
+            if line.sign {
+                let sign = match drawn.last() {
+                    Some(Shown::Sign(sign)) => *sign,
+                    _ => None,
+                };
+                for (class, way) in [("towards", true), ("away", false)] {
+                    let at = sign.filter(|(_, towards)| *towards == way);
+                    let row = at.map(|(at, _)| EcoVec::from([(at.x, at.y)]));
+                    out.push(
+                        GraphicItem::new(Primitive::Contours {
+                            contours: row.into_iter().collect(),
+                            closed: false,
+                            ends: (false, false),
+                        })
+                        .within(line.child)
+                        .class(class)
+                        .order(DOTS),
+                    );
+                }
             }
         }
         drawn
@@ -788,12 +847,7 @@ impl<'a> Picture<'a> {
         let mut drawn = Vec::with_capacity(self.scene.dots.len());
         for dot in &self.scene.dots {
             let at = self.eye.see(dot.at);
-            let mut covers = self
-                .seen
-                .iter()
-                .filter(|seen| seen.body.hides)
-                .flat_map(|seen| &seen.covers);
-            let shown = dot.hidden == Hidden::Dashed || !covers.any(|cover| cover.hides_point(at));
+            let shown = dot.hidden == Hidden::Dashed || !self.covered(at);
             drawn.push(shown);
             let row = EcoVec::from([(at.x, at.y)]);
             out.push(
@@ -810,19 +864,30 @@ impl<'a> Picture<'a> {
     }
 
     /// The labels, each held back where nothing of what it names is drawn.
-    fn labels(&self, out: &mut Graphic, lines: &[bool], dots: &[bool]) {
+    fn labels(&self, out: &mut Graphic, lines: &[Shown], dots: &[bool]) {
         for label in &self.scene.labels {
-            let at = self.eye.see(label.at);
+            let line = match label.of {
+                Named::Line(i) => lines.get(i).copied(),
+                Named::Dot(_) => None,
+            };
+            // Beside the sign of a line that shows one.
+            let sign = match line {
+                Some(Shown::Sign(sign)) => sign.map(|(at, _)| at),
+                _ => None,
+            };
+            let at = sign.unwrap_or_else(|| self.eye.see(label.at));
             let along = label
                 .along
+                .filter(|_| sign.is_none())
                 .map(|along| self.eye.see(label.at + along) - at)
                 .map(|along| (along.x, along.y))
                 .filter(|(x, y)| x * x + y * y > 1e-12 * self.size * self.size);
-            let shown = match label.of {
-                Named::Line(i) => lines.get(i),
-                Named::Dot(i) => dots.get(i),
+            let shown = match (line, label.of) {
+                (Some(Shown::Line(shown)), _) => shown,
+                (Some(Shown::Sign(sign)), _) => sign.is_some(),
+                (None, Named::Dot(i)) => dots.get(i).copied().unwrap_or(true),
+                (None, Named::Line(_)) => true,
             };
-            let shown = shown.copied().unwrap_or(true);
             let way = match along {
                 // Beside a line, on its upper side.
                 Some((x, y)) if label.beside => {
@@ -859,11 +924,22 @@ impl<'a> Picture<'a> {
                 })
                 .within(label.child)
                 .towards(way)
+                .marked(sign.is_some())
                 .held_back(!shown)
                 .on_top(),
             );
         }
     }
+}
+
+/// What is drawn of a line.
+#[derive(Debug, Copy, Clone)]
+enum Shown {
+    /// Its parts that are seen: whether there is enough of them to name.
+    Line(bool),
+    /// The sign for its direction, where it is seen: the place, and whether
+    /// the line points at the reader.
+    Sign(Option<(P3, bool)>),
 }
 
 /// A line's pieces: those seen, those seen through a body, and those hidden.

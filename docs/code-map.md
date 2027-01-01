@@ -203,8 +203,8 @@ moves or renames what a section describes corrects that section.
 
 ## `folio-component-draw3d`
 
-- `folio-component-draw3d` draws in three dimensions (SPEC §13.11, #2262): `#draw3d` and what it holds. `scene` reads the children into bodies, lines, dots and labels in space; `space` holds points, the turned view and the geometry of convex outlines; `cover` says what a body hides of a line or a plane behind it; `draw` puts the seen scene into primitives, always as many and in one order for every view; `turn` is the behaviour of a drawing that a drag turns
-- in the interface (`folio_component::graphic`): `Primitive::Contours`, `GraphicItem::order`, `tone` and `towards`, `LabelPiece::Field`, `Graphic::extent`, `GraphicCx::sample_at` and `view`; `RuntimeBehaviour::runs`
+- `folio-component-draw3d` draws in three dimensions (SPEC §13.11, #2262): `#draw3d` and what it holds. `scene` reads the children into bodies, lines, dots and labels in space; `space` holds points, the turned view and the geometry of convex outlines; `cover` says what a body hides of a line or a plane behind it; `draw` puts the seen scene into primitives, always as many and in one order for every view; `turn` is the behaviour of a drawing that a drag and its `views` turn (the core sends the presses of their buttons: `nested_starts` in `folio-core`'s `runtime/sites.rs`)
+- in the interface (`folio_component::graphic`): `Primitive::Contours`, `GraphicItem::order`, `tone`, `towards` and `marked`, `LabelPiece::Field`, `Graphic::extent`, `GraphicCx::sample_at` and `view`; `RuntimeBehaviour::runs`
 - in `folio-core`: `eval::generate` lowers them to primitives with fields of the core's own (`DRAWN_ROWS`, `DRAWN_ORDER`, ..), `text::draw` reads them, `layout::math::draw` draws them and sorts a drawing again for a view, `runtime::sites` leaves out an element that does not run
 
 ## `folio-component-media`

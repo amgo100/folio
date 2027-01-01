@@ -224,10 +224,22 @@ fn own_request(item: &DrawItem, own: &DrawLabel, drawn: &Drawn, alone: &Alone) -
                     f64::INFINITY
                 }
             };
-            let by =
-                own.gap.to_pt() + reach(size.width / 2.0, dx).min(reach(size.height / 2.0, dy));
+            let gap = own.gap.to_pt();
+            let by = if item.marked {
+                // Clear of the symbol too, at whose edge its nearest corner
+                // or the middle of its nearest side stands.
+                let out = gap + item.look.symbol_size.to_pt() / 2.0;
+                let side = |d: f64| (d * std::f64::consts::SQRT_2).clamp(-1.0, 1.0) / 2.0;
+                Vec2::new(
+                    dx * out + side(dx) * size.width,
+                    dy * out + side(dy) * size.height,
+                )
+            } else {
+                let by = gap + reach(size.width / 2.0, dx).min(reach(size.height / 2.0, dy));
+                Vec2::new(dx * by, dy * by)
+            };
             return LabelRequest {
-                anchor: anchor + Vec2::new(dx * by, dy * by),
+                anchor: anchor + by,
                 size,
                 sides: vec![Side::Center],
                 gap: 0.0,
@@ -893,9 +905,12 @@ pub(super) fn symbols(
     let Some(kind) = look.symbol else {
         return;
     };
+    // What fills a circle with a sign in it is behind the sign, so it gives
+    // the sign no colour.
+    let signed = matches!(kind, SymbolKind::CircledDot | SymbolKind::CircledCross);
     let color = line
         .map(|l| l.color)
-        .or(look.fill.map(rgba))
+        .or(look.fill.filter(|_| !signed).map(rgba))
         .unwrap_or(rgba(look.color));
     style.symbol = Some(ResolvedSymbol {
         kind,
@@ -927,7 +942,27 @@ pub(super) fn symbols(
                 line: Some(Line::solid(color, line.map_or(0.6, |l| l.width))),
             }
         };
+        // A circle with a sign in it may be filled behind the sign.
+        let sign = folio_draw::sign(kind, at, look.symbol_size.to_pt()).map(|path| Mark {
+            path,
+            ..match kind {
+                SymbolKind::CircledDot => Mark {
+                    fill: Some(color),
+                    line: None,
+                    ..mark.clone()
+                },
+                _ => mark.clone(),
+            }
+        });
+        let mark = match &sign {
+            Some(_) => Mark {
+                fill: look.fill.map(rgba),
+                ..mark
+            },
+            None => mark,
+        };
         marks.push((mark, true, MarkRole::Symbol));
+        marks.extend(sign.map(|sign| (sign, true, MarkRole::Symbol)));
     }
 }
 

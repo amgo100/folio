@@ -19,7 +19,7 @@
 use std::collections::{HashMap, HashSet};
 
 use ecow::{EcoString, eco_format};
-use folio_component::{Abs, BODY, QualifiedName, Registered, RuntimeSignature};
+use folio_component::{Abs, BODY, Name, QualifiedName, Registered, RuntimeSignature};
 use folio_syntax::Span;
 
 use crate::component::ComponentHost;
@@ -40,6 +40,7 @@ pub use self::animate::{Animation, Frame, animations, frame, frame_area, paint_f
 pub use self::scenes::{
     Scene, SceneDrawing, Schedule, clicks, drawn, hidden_at_start, scene, schedule,
 };
+pub(crate) use self::sites::nested_starts;
 pub use self::sites::{
     BindSite, EmbedPicture, Site, StartSite, area, embed_pictures, paint, sites,
 };
@@ -131,6 +132,20 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
                 out.extend(cx.check(r, element.span))
             });
         }
+        // A component reads a dictionary by keys that are names, so one
+        // that isn't would leave its start condition out without a word.
+        nested_starts(element, &mut |path, _| {
+            if Name::new(path).is_none() {
+                out.push(
+                    Diagnostic::error(
+                        element.span,
+                        eco_format!("`{path}` holds a start condition, and its keys must be names"),
+                    )
+                    .with_code(CODE)
+                    .with_hint("write a name of letters, digits and hyphens, such as `from-above`"),
+                );
+            }
+        });
     });
     // Inputs and their scopes.
     let mut scopes: HashMap<usize, Vec<(EcoString, Span)>> = HashMap::new();
@@ -1011,7 +1026,7 @@ pub(crate) fn renderings(
     let signature = behaviour.signature(&view);
     // The values each published value is tried at: its default and the
     // ends of its range, both booleans, every option.
-    let choices: Vec<(folio_component::Name, Vec<Plain>)> = signature
+    let choices: Vec<(Name, Vec<Plain>)> = signature
         .values
         .iter()
         .map(|value| {
@@ -1033,7 +1048,7 @@ pub(crate) fn renderings(
             (value.name.clone(), at)
         })
         .collect();
-    let defaults: Vec<(folio_component::Name, Plain)> = choices
+    let defaults: Vec<(Name, Plain)> = choices
         .iter()
         .map(|(name, at)| (name.clone(), at[0].clone()))
         .collect();
@@ -1041,7 +1056,7 @@ pub(crate) fn renderings(
         .iter()
         .try_fold(1usize, |n, (_, at)| n.checked_mul(at.len()))
         .filter(|&n| n <= MAX_RENDERINGS);
-    let mut combinations: Vec<Vec<(folio_component::Name, Plain)>> = Vec::new();
+    let mut combinations: Vec<Vec<(Name, Plain)>> = Vec::new();
     if product.is_some() {
         combinations.push(Vec::new());
         for (name, at) in &choices {

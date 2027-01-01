@@ -958,6 +958,10 @@ towards `y`, and above the horizontal. A drawing holds:
 
 - A `label` on a vector, a curve or a spot stands beyond its end, or
   `label-at: 50%` of the way along it.
+- A vector that points straight at you is a circle with a dot, and one that
+  points straight away a circle with a cross, in the vector's colour and with
+  its label beside it. `symbol-size` sizes them, and `end-on: none` leaves
+  them out.
 - What is in front hides what is behind. The edges at the back of a solid
   with `fill: none`, or with a fill that you can see through, are dashed.
   `hidden-lines: dashed` on a line dashes it wherever a solid hides it, and
@@ -970,11 +974,35 @@ towards `y`, and above the horizontal. A drawing holds:
   the arrow keys to turn it and Home to turn it back. A drawing without
   `rotate: true` stays still, and a click on it goes to the next step.
 
+Name the views you want to show, and the drawing turns to each by itself,
+on a step or when you press a button:
+
+```fol
+#draw3d(
+  rotate: true, azimuth: 35, elevation: 25, unit: 1.5cm,
+  alt: "The field and the force on a wire.",
+  views: (
+    along-the-field: (azimuth: 90, elevation: 0, start: on-step(2)),
+    from-above: (elevation: 90, start: on(<above>)),
+  ),
+)[
+  #vector((0, 0, 0), (0, 2, 0), label: [$bold(B)$], class: "field")
+  #vector((0, 0, 0), (0, 0, 2), label: [$bold(F)$], class: "force")
+]
+
+#button("above", label: [From above]) <above>
+```
+
+An angle you leave out is the drawing's own. You can drag the drawing at any
+time, while it turns too; it stays as you leave it until the next view.
+Stepping back turns it back. Buttons come with the `inputs` component
+(`inputs = {}`).
+
 A PDF, a Word document and a PowerPoint deck show the drawing from where it
 starts. Solids that pass through each other are drawn one over the other,
 without the line where they meet.
 
-[This project](examples/slides/solids) holds two such drawings.
+[This project](examples/slides/solids) holds these drawings.
 
 ## Pictures and graphics
 
