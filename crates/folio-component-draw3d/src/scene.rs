@@ -307,9 +307,8 @@ impl Reader<'_> {
 
     fn vector(&mut self) -> Read<()> {
         let points = vec![self.point("from")?, self.point("to")?];
-        if points[0] == points[1] {
-            return Err("a vector ends somewhere else than it starts".into());
-        }
+        // One of no length draws nothing, and keeps its place among what the
+        // others draw: a field that grows from zero is one drawing.
         self.label_along(&points)?;
         self.line(vec![points], None, true);
         Ok(())

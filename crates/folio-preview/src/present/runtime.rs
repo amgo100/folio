@@ -331,6 +331,9 @@ struct Seen {
     views: Vec<(ElementId, View)>,
     /// Where the timelines of the slide's animations stand.
     runs: Vec<(ElementId, TimelineRun)>,
+    /// The animations painted here, with the time each was painted at
+    /// ([`Runner::painted_animations`]).
+    animated: Vec<(ElementId, Duration)>,
     /// What each live region shown was rendered at, and whether it was
     /// rendered: a rendering that failed and is tried again repaints
     /// once it renders.
@@ -453,11 +456,31 @@ impl Runner {
         }
     }
 
-    /// Whether an element wants ticks. The animations do not: the
-    /// windows run their clocks (#1306).
+    /// Whether an element wants ticks, or an animation painted here runs.
+    /// The other animations want none: the windows run their clocks (#1306).
     fn ticking(&self) -> bool {
         let runtime = self.session.runtime();
         runtime.ids().any(|id| runtime.tick_rate(id).is_some())
+            || self.last.as_ref().is_some_and(|last| {
+                last.animated.iter().any(|(id, time)| {
+                    let run = last.runs.iter().find(|(run, _)| run == id);
+                    let animated = self.animations.items().iter().find(|a| a.id == *id);
+                    matches!(run, Some((_, TimelineRun::Running { .. })))
+                        && animated.is_some_and(|a| *time != a.timeline.to)
+                })
+            })
+    }
+
+    /// The animations of a slide that hold a 3D drawing which has been
+    /// turned, with the time each shows now: the windows' tables have it as
+    /// it starts, so these are painted here (#2267).
+    fn painted_animations(&self, slide: usize) -> Vec<(ElementId, Duration)> {
+        let runtime = self.session.runtime();
+        self.animations
+            .viewed(&self.dynamics, slide, |id| runtime.view(id))
+            .into_iter()
+            .filter_map(|id| Some((id, self.session.timeline_time(id)?)))
+            .collect()
     }
 
     /// The time the presentation has run.
@@ -524,6 +547,7 @@ impl Runner {
             .filter_map(|d| Some((d.id, runtime.view(d.id)?)))
             .collect();
         let runs = animate::runs(&self.session, &self.animations, slide);
+        let animated = self.painted_animations(slide);
         // The live regions shown, rendered at what they read now.
         let now = self.now();
         let rendered = match &mut self.regions {
@@ -548,6 +572,7 @@ impl Runner {
             && last.place == place
             && last.views == views
             && last.runs == runs
+            && last.animated == animated
             && last.regions == regions
             && last.focus == focus
             && last.mirror == mirror
@@ -584,14 +609,25 @@ impl Runner {
         }
         // The page is painted anew only where a view or a region changed.
         let (page, fragment) = match &self.last {
-            Some(last) if last.place == place && last.views == views && last.regions == regions => {
+            Some(last)
+                if last.place == place
+                    && last.views == views
+                    && last.animated == animated
+                    && last.regions == regions =>
+            {
                 (last.page.clone(), last.shown.clone())
             }
             _ => {
-                let renderings: Vec<_> = rendered
-                    .into_iter()
-                    .filter_map(|(id, _, rendering)| Some((id, rendering?)))
-                    .collect();
+                let mut renderings = Vec::new();
+                for (id, key, rendering) in rendered {
+                    let Some(rendering) = rendering else { continue };
+                    // With the drawings in it as they have been turned.
+                    let viewed = self.regions.as_mut().and_then(|(regions, set)| {
+                        let view = |id| self.session.runtime().view(id);
+                        regions.viewed(set, &self.dynamics, id, &key, view)
+                    });
+                    renderings.push((id, viewed.unwrap_or(rendering)));
+                }
                 self.clipped = renderings
                     .iter()
                     .filter(|(_, r)| r.warns())
@@ -604,7 +640,7 @@ impl Runner {
                     regions.any(|region| !region.2 && !last.regions.contains(region))
                 });
                 let before = here.map(|last| (last.page.clone(), last.shown.clone()));
-                let painted = self.paint(place, &views, &renderings);
+                let painted = self.paint(place, &views, &animated, &renderings);
                 if before.is_some() {
                     let rendering = (painted.is_ok() && !failed).then_some(());
                     let at = self.session.runtime().now();
@@ -640,7 +676,8 @@ impl Runner {
         let now = self.session.runtime().now();
         message.clock = now.as_micros();
         message.missed = self.frames.missed_count();
-        message.animations = animate::run_messages(&self.animations, &runs, fragment.as_ref(), now);
+        message.animations =
+            animate::run_messages(&self.animations, &runs, &animated, fragment.as_ref(), now);
         *shown.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Shown {
             json: serde_json::to_string(&message).unwrap_or_default(),
             acks: self.acks.clone(),
@@ -652,6 +689,7 @@ impl Runner {
             place,
             views,
             runs,
+            animated,
             regions,
             focus,
             mirror,
@@ -686,6 +724,7 @@ impl Runner {
         &mut self,
         Position { slide, step, part }: Position,
         views: &[(ElementId, View)],
+        animated: &[(ElementId, Duration)],
         renderings: &[(RegionId, Arc<live::Rendering>)],
     ) -> Result<Option<Painted>, folio::Failed> {
         let Some(laid) = self.laid(slide) else {
@@ -694,12 +733,11 @@ impl Runner {
         let Some(page) = laid.at(step).pages.get(part) else {
             return Ok(None);
         };
-        let viewed = self.dynamics.paint(&self.world, page, slide, step, |id| {
-            views
-                .iter()
-                .find(|(v, _)| *v == id)
-                .map(|(_, view)| view.clone())
-        })?;
+        let view = |id| {
+            let mut views = views.iter();
+            views.find(|(v, _)| *v == id).map(|(_, view)| view.clone())
+        };
+        let viewed = self.dynamics.paint(&self.world, page, slide, step, view)?;
         let composed = self.regions.as_ref().and_then(|(regions, _)| {
             let placed: Vec<_> = renderings
                 .iter()
@@ -707,7 +745,27 @@ impl Runner {
                 .collect();
             live::compose(viewed.as_ref().unwrap_or(page), part, &placed)
         });
-        let Some(painted) = composed.or(viewed) else {
+        let composed = composed.or(viewed);
+        // Over the regions, which an animation may stand in.
+        let painted = match animated {
+            [] => composed,
+            _ => self
+                .animations
+                .paint_viewed(
+                    &self.world,
+                    &self.dynamics,
+                    composed.as_ref().unwrap_or(page),
+                    slide,
+                    step,
+                    |id| {
+                        let mut animated = animated.iter();
+                        animated.find(|(a, _)| *a == id).map(|(_, time)| *time)
+                    },
+                    view,
+                )?
+                .or(composed),
+        };
+        let Some(painted) = painted else {
             return Ok(Some((None, page.fragment.clone())));
         };
         let list = DisplayList::from_fragment(&painted.fragment);
@@ -953,28 +1011,20 @@ fn format_number(value: f64) -> String {
 mod tests {
     use super::*;
 
-    /// A runner of a deck with a slider and a live region that reads it,
-    /// then an empty slide, which shows the first slide.
-    fn runner() -> Runner {
+    /// A runner of a deck of `text`, which shows its first slide.
+    fn runner_of(text: &str) -> Runner {
         let mut world = World::new(&format!(
-            "[components]\ninputs = {{}}\n\n[project]\nentry = \"main.fol\"\n\
+            "[components]\ninputs = {{}}\ndraw3d = {{}}\n\n[project]\nentry = \"main.fol\"\n\
              edition = \"2027\"\ncompiler = \"{}\"\nlang = \"en-GB\"\n",
             folio::VERSION
         ))
         .unwrap();
-        world
-            .set_source(
-                "main.fol",
-                "#slide[\n  #slider(\"n\", label: [N], min: 1, max: 9, step: 1, value: 5)\n\n  \
-                 #live((n) => [Now #n.])\n]\n\n#slide[Next.]\n",
-            )
-            .unwrap();
+        world.set_source("main.fol", text).unwrap();
         let slide = |i| Ok(live::slide(&world, None, i)?.map(Arc::new));
         let dynamics = Dynamics::new(&world, None, slide).unwrap();
         assert_eq!(dynamics.elements().len(), 1);
         let animations = Animations::new(&world, None, &dynamics, slide).unwrap();
         let regions = Regions::new(&world, None, &dynamics, slide).unwrap();
-        assert_eq!(regions.regions().len(), 1);
         let set = regions.set(&world);
         let mut runner = Runner::new(
             world,
@@ -985,6 +1035,18 @@ mod tests {
             Arc::default(),
         );
         runner.session.start();
+        runner
+    }
+
+    /// A runner of a deck with a slider and a live region that reads it,
+    /// then an empty slide, which shows the first slide.
+    fn runner() -> Runner {
+        let runner = runner_of(
+            "#slide[\n  #slider(\"n\", label: [N], min: 1, max: 9, step: 1, value: 5)\n\n  \
+             #live((n) => [Now #n.])\n]\n\n#slide[Next.]\n",
+        );
+        let regions = runner.regions.as_ref().map(|(regions, _)| regions);
+        assert_eq!(regions.unwrap().regions().len(), 1);
         runner
     }
 
@@ -1027,6 +1089,37 @@ mod tests {
         // Nothing of it all is kept.
         assert!(runner.session.deliveries().is_empty());
         assert!(runner.session.log().inputs.is_empty());
+    }
+
+    #[test]
+    fn an_animation_with_a_turned_drawing_is_painted_here_while_it_runs() {
+        let mut runner = runner_of(
+            "#slide[#animate(from: 0s, to: 2s, duration: 2s, start: manual, t => [
+              #draw3d(rotate: true, alt: \"A\")[#spot((t / 1s, 0, 0)) #spot((2, 2, 2))]])]\n",
+        );
+        let advance = |runner: &mut Runner, millis| {
+            runner.session.advance_to(SessionTime::from_millis(millis));
+        };
+        let first = publish(&mut runner, Instant::now());
+        assert!(first["animations"][0]["places"][0].is_array());
+        runner.session.start_key();
+        // The windows draw it by themselves, until it is turned.
+        let running = publish(&mut runner, Instant::now());
+        assert_eq!(running["animations"][0]["run"], "running");
+        assert!(!runner.ticking());
+        runner.session.tab(false);
+        runner.session.key(Key::Right);
+        let turned = publish(&mut runner, Instant::now());
+        assert!(turned["animations"][0]["places"][0].is_null());
+        assert!(runner.ticking());
+        advance(&mut runner, 1000);
+        let later = publish(&mut runner, Instant::now());
+        assert_eq!(later["painted"], turned["painted"].as_u64().unwrap() + 1);
+        // It rests once it has ended, as it was turned.
+        advance(&mut runner, 2500);
+        let ended = publish(&mut runner, Instant::now());
+        assert_eq!(ended["painted"], later["painted"].as_u64().unwrap() + 1);
+        assert!(!runner.ticking());
     }
 
     #[test]

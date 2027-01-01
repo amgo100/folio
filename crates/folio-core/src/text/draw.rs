@@ -299,23 +299,50 @@ pub struct DrawItem {
     pub marked: bool,
 }
 
-impl DrawItem {
-    /// Takes the order and the tone that a generated primitive's element
-    /// has.
-    pub(crate) fn placed_as(&mut self, element: &Element) {
+/// How a generated primitive is placed among the others, as its element says
+/// it: what a view or a time of an animation changes beside its geometry.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct Placing {
+    order: Scalar,
+    tone: Scalar,
+    marked: bool,
+    towards: Option<(Scalar, Scalar)>,
+    held_back: bool,
+}
+
+impl Placing {
+    /// That of a primitive's element.
+    pub(crate) fn of(element: &Element) -> Self {
         let number = |field| element.field(field).and_then(eval_number).unwrap_or(0.0);
-        self.order = Scalar::new(number(eval::DRAWN_ORDER));
-        self.tone = Scalar::new(number(eval::DRAWN_TONE).clamp(-1.0, 1.0));
-        self.marked = element.field(eval::DRAWN_MARKED).is_some();
-        self.towards = match element.field(eval::DRAWN_TOWARDS) {
-            Some(eval::Value::Array(way)) => match way.as_slice() {
-                [x, y] => eval_number(x)
-                    .zip(eval_number(y))
-                    .map(|(x, y)| (Scalar::new(x), Scalar::new(y))),
+        Self {
+            order: Scalar::new(number(eval::DRAWN_ORDER)),
+            tone: Scalar::new(number(eval::DRAWN_TONE).clamp(-1.0, 1.0)),
+            marked: element.field(eval::DRAWN_MARKED).is_some(),
+            towards: match element.field(eval::DRAWN_TOWARDS) {
+                Some(eval::Value::Array(way)) => match way.as_slice() {
+                    [x, y] => eval_number(x)
+                        .zip(eval_number(y))
+                        .map(|(x, y)| (Scalar::new(x), Scalar::new(y))),
+                    _ => None,
+                },
                 _ => None,
             },
-            _ => None,
-        };
+            held_back: matches!(
+                element.field(eval::HELD_BACK),
+                Some(eval::Value::Bool(true))
+            ),
+        }
+    }
+}
+
+impl DrawItem {
+    /// Places a generated primitive as its element says it.
+    pub(crate) fn place(&mut self, placing: Placing) {
+        self.order = placing.order;
+        self.tone = placing.tone;
+        self.marked = placing.marked;
+        self.towards = placing.towards;
+        self.held_back = placing.held_back;
     }
 }
 
@@ -1659,7 +1686,7 @@ impl Collector<'_> {
             towards: None,
             marked: false,
         };
-        item.placed_as(element);
+        item.place(Placing::of(element));
         Some(item)
     }
 

@@ -614,21 +614,27 @@ impl Session {
         standing.at(step, rect).is_some() && standing.on(step, part, rect).is_none()
     }
 
-    /// The `on-click` start of the element under a click, or, where no
-    /// dynamic element is under it, of the last timeline of the current
+    /// The `on-click` start of the element under a click, and, where no
+    /// dynamic element that takes it is under it, of the last timeline of the current
     /// slide that starts `on-click` and whose box holds the point.
     pub(super) fn click_triggers(
         &self,
         hit: Option<ElementId>,
         pos: Point,
+        dragged: bool,
         events: &mut VecDeque<(ElementId, Event)>,
     ) {
         let Some((slide, step)) = self.current else {
             return;
         };
-        // A dynamic element over a timeline takes the click.
+        // A dynamic element over a timeline takes the click, but for one
+        // that only a drag is for.
+        let passes = |id| {
+            let signature = self.runtime.signature(id);
+            !dragged && signature.is_some_and(|signature| signature.passes_clicks)
+        };
         let timeline = hit
-            .is_none()
+            .is_none_or(passes)
             .then(|| {
                 self.triggers
                     .timeline_order

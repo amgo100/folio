@@ -376,7 +376,8 @@ pub(crate) struct RunMessage {
     run: &'static str,
     elapsed: u64,
     /// Where each of its drawings stands in the list the step shows: its
-    /// layout or the page painted for its dynamic elements.
+    /// layout or the page painted for its dynamic elements. A window leaves
+    /// what has no place as the list has it.
     places: Vec<Option<Place>>,
 }
 
@@ -396,10 +397,12 @@ pub(crate) fn runs(
 
 /// The `views` message's entries for the timelines of a slide, at session
 /// time `now`, with their drawings' places on `page`, the page the step
-/// shows.
+/// shows. Those of `painted` are on that page as they are, and have no
+/// places.
 pub(crate) fn run_messages(
     animations: &Animations,
     runs: &[(ElementId, TimelineRun)],
+    painted: &[(ElementId, Duration)],
     page: Option<&Fragment>,
     now: SessionTime,
 ) -> Vec<RunMessage> {
@@ -423,8 +426,10 @@ pub(crate) fn run_messages(
                 run: name,
                 elapsed: micros(elapsed),
                 places: match &list {
-                    Some((page, list)) => places_in(page, list, animated.draws()),
-                    None => vec![None; animated.draws().len()],
+                    Some((page, list)) if !painted.iter().any(|(p, _)| p == id) => {
+                        places_in(page, list, animated.draws())
+                    }
+                    _ => vec![None; animated.draws().len()],
                 },
             })
         })

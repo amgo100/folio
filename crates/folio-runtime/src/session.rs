@@ -20,6 +20,10 @@ pub use self::mirror::MirrorItem;
 use self::triggers::Triggers;
 pub use self::triggers::{PAUSED, Retrigger, Start, Timeline, TimelineRun};
 
+/// How far the pointer moves between its press and its click, in points,
+/// before the press is a drag.
+const DRAG: f64 = 3.0;
+
 /// The most events one report of the host (a move, pointer input, a key,
 /// the clock moving on, an element added) may deliver, those it sets off
 /// through bound values included: a value that an element publishes in
@@ -339,6 +343,8 @@ pub struct Session {
     /// What the last `Down` was over, an element or none, until the click
     /// that ends the press; `None` where no press waits for its click.
     pressed: Option<Option<ElementId>>,
+    /// Where the last `Down` was, and whether the pointer was dragged since.
+    dragged: Option<(Point, bool)>,
     ticks: BTreeMap<ElementId, (SessionTime, Duration)>,
     published: BTreeMap<ElementId, EcoVec<(Name, Value)>>,
     seen: BTreeMap<ElementId, EcoVec<(Name, Value)>>,
@@ -369,6 +375,7 @@ impl Session {
             focus: None,
             capture: None,
             pressed: None,
+            dragged: None,
             ticks: BTreeMap::new(),
             published: BTreeMap::new(),
             seen: BTreeMap::new(),
@@ -943,12 +950,19 @@ impl Session {
             PointerKind::Down => {
                 self.capture = hit;
                 self.pressed = Some(hit);
+                self.dragged = Some((pos, false));
                 if hit.is_some() {
                     self.move_focus(self.pressable(hit), &mut events);
                 }
                 hit
             }
-            PointerKind::Move => self.capture.or(hit),
+            PointerKind::Move => {
+                if let Some((from, dragged)) = &mut self.dragged {
+                    let (x, y) = ((pos.x - from.x).to_pt(), (pos.y - from.y).to_pt());
+                    *dragged |= x.abs().max(y.abs()) > DRAG;
+                }
+                self.capture.or(hit)
+            }
             PointerKind::Up => self.capture.take().or(hit),
             PointerKind::Click => {
                 let pressed = self.pressed.take().unwrap_or(hit);
@@ -969,7 +983,8 @@ impl Session {
             events.push_back((id, Event::Pointer { kind, pos: local }));
         }
         if clicks {
-            self.click_triggers(hit, pos, &mut events);
+            let dragged = self.dragged.take().is_some_and(|(_, dragged)| dragged);
+            self.click_triggers(hit, pos, dragged, &mut events);
         }
         self.cascade(events);
     }

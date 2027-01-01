@@ -92,10 +92,24 @@ pub(crate) struct Eye {
     up: P3,
     near: P3,
     center: P3,
+    /// Where the centre is seen.
+    at: P2,
 }
 
 impl Eye {
-    pub(crate) fn new(turn: Turn, center: P3) -> Self {
+    /// The eye of a drawing turned by `turn` about `center`, which stands
+    /// where the drawing shows it as it starts, turned by `start`: so what
+    /// does not turn stands where it is whatever the centre, which the time
+    /// of an animation may move.
+    pub(crate) fn new(turn: Turn, start: Turn, center: P3) -> Self {
+        let origin = Self::about(start, P3::new(0.0, 0.0, 0.0));
+        Self {
+            at: origin.see(center).flat(),
+            ..Self::about(turn, center)
+        }
+    }
+
+    fn about(turn: Turn, center: P3) -> Self {
         let (sa, ca) = sin_cos(turn.azimuth);
         let (se, ce) = sin_cos(turn.elevation);
         Self {
@@ -103,13 +117,23 @@ impl Eye {
             up: P3::new(-se * ca, -se * sa, ce),
             near: P3::new(ce * ca, ce * sa, se),
             center,
+            at: P2::default(),
         }
     }
 
-    /// Where a point is seen, from the drawing's centre.
+    /// Where a point is seen, its `z` how near it is from the centre.
     pub(crate) fn see(&self, p: P3) -> P3 {
         let p = p - self.center;
-        P3::new(p.dot(self.right), p.dot(self.up), p.dot(self.near))
+        P3::new(
+            self.at.x + p.dot(self.right),
+            self.at.y + p.dot(self.up),
+            p.dot(self.near),
+        )
+    }
+
+    /// Where the centre is seen.
+    pub(crate) fn middle(&self) -> P2 {
+        self.at
     }
 }
 
@@ -352,7 +376,7 @@ mod tests {
 
     #[test]
     fn it_is_seen_from_its_azimuth_and_elevation() {
-        let front = Eye::new(
+        let front = Eye::about(
             Turn {
                 azimuth: 0.0,
                 elevation: 0.0,
@@ -361,7 +385,7 @@ mod tests {
         );
         // From along `x`: `y` to the right, `z` up, `x` towards the reader.
         assert_eq!(front.see(P3::new(1.0, 2.0, 3.0)), P3::new(2.0, 3.0, 1.0));
-        let above = Eye::new(
+        let above = Eye::about(
             Turn {
                 azimuth: -90.0,
                 elevation: 90.0,

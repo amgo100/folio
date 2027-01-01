@@ -508,6 +508,9 @@ pub struct RuntimeSignature {
     /// Whether only Tab gives it the focus, and a press on it does not, so
     /// that the keys go on moving the deck after a click on it (a video).
     pub focus_by_tab: bool,
+    /// Whether a drag is all it takes of the pointer, so that a click on it
+    /// is a click on the animation it stands in too (a 3D drawing).
+    pub passes_clicks: bool,
 }
 
 impl RuntimeSignature {
@@ -544,6 +547,12 @@ impl RuntimeSignature {
     /// The same, taking the focus only by Tab or also by a press.
     pub fn focus_by_tab(mut self, only: bool) -> Self {
         self.focus_by_tab = only;
+        self
+    }
+
+    /// The same, passing a click on to the animation it stands in or not.
+    pub fn passes_clicks(mut self, passes: bool) -> Self {
+        self.passes_clicks = passes;
         self
     }
 

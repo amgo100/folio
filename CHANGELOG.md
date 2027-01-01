@@ -90,7 +90,10 @@ warning that offers to move its pin.
   back of a solid that is seen through are dashed. With `rotate: true` you
   turn the drawing on a live slide by dragging it, or with the arrow keys,
   and `views:` turns it smoothly to views you name, on a step or a press of
-  a button. A vector seen end on is a circle with a dot or a cross.
+  a button. A vector seen end on is a circle with a dot or a cross. In an
+  `#animate` the drawing plays, and you can turn it meanwhile; one that
+  cannot play is warned of. In a live region it keeps its view when a
+  control changes what it shows.
 - **Countdowns and controls on slides** with the timer and inputs
   components: `#countdown(5min, start: on-step(2))` and
   `#slider("angle", label: [Launch angle], min: 10, max: 80, value: 45,

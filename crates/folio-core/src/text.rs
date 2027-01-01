@@ -97,7 +97,7 @@ use self::image::is_image;
 use self::paragraph::Settings;
 use self::role::is_builtin;
 
-pub(crate) use self::draw::{GENERATED_WIDTH_CM, in_drawing_order, look, primitive_kind};
+pub(crate) use self::draw::{GENERATED_WIDTH_CM, Placing, in_drawing_order, look, primitive_kind};
 pub(crate) use self::page_backdrop::{PageBackdropKey, text_page_backdrop};
 pub(crate) use self::paragraph::case_of;
 pub(crate) use self::role::{LayoutRole, is_inline, layout_role};

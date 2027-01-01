@@ -2,7 +2,7 @@
 //! that are dashed, the room a drawing takes, and its problems.
 
 use folio::{FragmentItem, Target, World};
-use folio_component::{FillRule, Fragment, Point, Shape};
+use folio_component::{Abs, FillRule, Fragment, PathItem, Point, Shape};
 
 pub(super) fn world(styles: &str, text: &str) -> World {
     let mut world = World::new(
@@ -17,13 +17,67 @@ pub(super) fn world(styles: &str, text: &str) -> World {
 
 /// What a page draws: its text and its shapes, each with its place, in the
 /// order they are painted.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct Drawn {
     pub(super) texts: Vec<(String, Point)>,
     pub(super) shapes: Vec<(Point, Shape)>,
 }
 
+fn close(a: Point, b: Point) -> bool {
+    (a.x - b.x).to_pt().abs() + (a.y - b.y).to_pt().abs() < 1e-6
+}
+
+/// The corners of the box that a shape's points fill on the page, and the
+/// area its path goes round.
+fn measured((at, shape): &(Point, Shape)) -> (Point, Point, f64) {
+    let (mut low, mut high) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+    let (mut area, mut start, mut last) = (0.0, (0.0, 0.0), (0.0, 0.0));
+    let cross = |a: (f64, f64), b: (f64, f64)| (a.0 * b.1 - a.1 * b.0) / 2.0;
+    for item in &shape.path.0 {
+        let here = match item {
+            PathItem::MoveTo(p) | PathItem::LineTo(p) => vec![p],
+            PathItem::CubicTo(a, b, c) => vec![a, b, c],
+            PathItem::ClosePath => {
+                area += cross(last, start);
+                continue;
+            }
+        };
+        for p in here {
+            let p = ((at.x + p.x).to_pt(), (at.y + p.y).to_pt());
+            low = (low.0.min(p.0), low.1.min(p.1));
+            high = (high.0.max(p.0), high.1.max(p.1));
+            match item {
+                PathItem::MoveTo(_) => start = p,
+                _ => area += cross(last, p),
+            }
+            last = p;
+        }
+    }
+    let point = |(x, y)| Point::new(Abs::pt(x), Abs::pt(y));
+    (point(low), point(high), area)
+}
+
 impl Drawn {
+    /// Asserts that another draws the same, but for rounding in where its
+    /// points stand, and for where a straight edge of a region is cut, which
+    /// rounding decides.
+    pub(super) fn assert_same(&self, other: &Self, what: &str) {
+        assert_eq!(self.texts.len(), other.texts.len(), "{what}");
+        for ((a, here), (b, there)) in self.texts.iter().zip(&other.texts) {
+            assert_eq!(a, b, "{what}");
+            assert!(close(*here, *there), "{what}: {a} at {here:?}, {there:?}");
+        }
+        assert_eq!(self.shapes.len(), other.shapes.len(), "{what}");
+        for (i, (a, b)) in self.shapes.iter().zip(&other.shapes).enumerate() {
+            let (here, there) = (measured(a), measured(b));
+            let same =
+                close(here.0, there.0) && close(here.1, there.1) && (here.2 - there.2).abs() < 1e-3;
+            assert!(same, "{what}: shape {i}: {here:?} and {there:?}");
+            let (a, b) = (&a.1, &b.1);
+            assert_eq!((&a.fill, &a.stroke), (&b.fill, &b.stroke), "{what}: {i}");
+        }
+    }
+
     pub(super) fn of(fragment: &Fragment) -> Self {
         let mut out = Self::default();
         out.collect(fragment, Point::default());
@@ -164,7 +218,6 @@ fn what_is_wrong_with_a_child_is_said_at_the_child() {
     };
     for (child, part) in [
         ("#vector((0, 0), (1, 1, 1))", "`from` is a point in space"),
-        ("#vector((1, 1, 1), (1, 1, 1))", "ends somewhere else"),
         ("#sphere((0, 0, 0), -1)", "`radius` is a number above 0"),
         ("#cuboid((0, 0, 0), (1, 1, 0))", "two opposite corners"),
         (
@@ -356,15 +409,14 @@ fn a_sign_takes_the_colour_of_its_vector_and_its_label_stands_clear_of_it() {
         (stroke.paint == red).then(|| (*at, shape.path.clone()))
     });
     let (at, path) = circle.expect("a red circle");
-    let right =
-        path.0
-            .iter()
-            .filter_map(|item| match item {
-                folio_component::PathItem::MoveTo(p)
-                | folio_component::PathItem::CubicTo(.., p) => Some(p.x + at.x),
-                _ => None,
-            })
-            .fold(f64::NEG_INFINITY, |most, x| most.max(x.to_pt()));
+    let right = path
+        .0
+        .iter()
+        .filter_map(|item| match item {
+            PathItem::MoveTo(p) | PathItem::CubicTo(.., p) => Some(p.x + at.x),
+            _ => None,
+        })
+        .fold(f64::NEG_INFINITY, |most, x| most.max(x.to_pt()));
     // Its label up to the right, outside the circle of 10pt.
     let middle = right - 10.0;
     let (_, label) = &drawing.texts[0];

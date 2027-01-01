@@ -205,6 +205,9 @@ function animationTick(now) {
     animationKick();
     return;
   }
+  // A painted page is on its way, which draws what stands until then.
+  const awaited = typeof runtime !== "undefined" && runtime && runtime.page && !runtime.list;
+  if (awaited && samePlace(runtime, at) && shownPage.list) return;
   const base = listAt(at);
   if (!base) return;
   const list = animatedList(base, at);

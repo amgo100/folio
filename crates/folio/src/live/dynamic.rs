@@ -63,6 +63,24 @@ impl Dynamic {
         self.site.element.label.as_ref()
     }
 
+    /// Where the build has it.
+    pub(super) fn site(&self) -> &folio_core::runtime::Site {
+        &self.site
+    }
+
+    /// Whether it is a drawing in the live region at a location.
+    pub(super) fn is_drawn_in(&self, region: Location) -> bool {
+        self.site.region == Some(region) && self.site.is_drawn()
+    }
+
+    /// Whether a view publishes what the element publishes as it starts.
+    pub(super) fn at_start(&self, view: &View) -> bool {
+        let signature = self.behaviour.get().signature(&self.site.fields);
+        let own = &signature.values;
+        (view.values.iter())
+            .all(|(name, value)| own.iter().any(|v| v.name == *name && v.default == *value))
+    }
+
     /// What a window shows in its box in place of its drawing (SPEC §10.5,
     /// "Embeds"), as both hosts of a live deck send it to their windows:
     /// `{"kind": k, "radii": [..], "fields": {..}}`, the radii of the box's

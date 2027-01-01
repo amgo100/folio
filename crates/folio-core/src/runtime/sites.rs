@@ -79,6 +79,8 @@ pub struct Site {
     /// The blocks of its own component that its fallback made, such as a
     /// timer's panel.
     parts: EcoVec<Location>,
+    /// The live region it stands in, if any (SPEC §10.6).
+    pub region: Option<Location>,
     /// Whether it is an input (SPEC §10.6).
     pub input: bool,
     /// Its start condition: its `start:` field, or `on-click` where its
@@ -109,6 +111,11 @@ pub struct Site {
 }
 
 impl Site {
+    /// Whether a component draws it, so that a view draws it again.
+    pub fn is_drawn(&self) -> bool {
+        !self.drawings.is_empty()
+    }
+
     /// The radii of the corners of its box, of a size, in points, clockwise
     /// from the top left: those of the picture it shows, which a window
     /// gives what it shows in its place (SPEC §10.5, "Embeds").
@@ -243,6 +250,7 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
                 .flatten(),
             fields,
             held,
+            region: None,
             input: decl.input,
             // A start condition is a value of the field `start`; an element
             // whose schema has one and that leaves it out starts on a click
@@ -263,6 +271,19 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
             accessible_name: accessible_name(db, build, element),
         });
     });
+    if !out.is_empty() {
+        collect(root, None, &slide_of, &mut |region, _| {
+            if region.name.namespace.is_some() || region.name.name.as_str() != "live" {
+                return;
+            }
+            collect(region, None, &slide_of, &mut |element, _| {
+                let mut sites = out.iter_mut();
+                if let Some(site) = sites.find(|s| s.element.location == element.location) {
+                    site.region = Some(region.location);
+                }
+            });
+        });
+    }
     out
 }
 
@@ -748,7 +769,7 @@ fn in_states<'v>(views: &[(&Site, &'v View)]) -> HashMap<Location, &'v [Name]> {
 
 /// The groups of elements that the rules on some views' states restyle, at a
 /// step of their slide.
-fn state_styles_of<'db>(
+pub(super) fn state_styles_of<'db>(
     db: &'db dyn Db,
     build: Build<'db>,
     step: u32,
@@ -775,7 +796,10 @@ fn state_styles_of<'db>(
 
 /// The style some groups' states give an element, if they change it: an
 /// element is in one group.
-fn style_in<'a>(styled: &[StyledGroup<'a>], location: Location) -> Option<&'a ComputedStyle> {
+pub(super) fn style_in<'a>(
+    styled: &[StyledGroup<'a>],
+    location: Location,
+) -> Option<&'a ComputedStyle> {
     styled.iter().find_map(|(_, style)| style.style(location))
 }
 
@@ -935,6 +959,7 @@ pub(super) fn drawn_for(
             written,
             &generated.inputs,
             Some(view),
+            None,
         )?,
     };
     let mut now: HashMap<Location, &Element> = HashMap::new();
@@ -992,9 +1017,7 @@ pub(super) fn drawn_for(
             if let Some(kind) = crate::text::primitive_kind(element) {
                 item.kind = kind;
             }
-            item.placed_as(element);
-            let held_back = element.field(crate::eval::HELD_BACK);
-            item.held_back = matches!(held_back, Some(Value::Bool(true)));
+            item.place(crate::text::Placing::of(element));
             if let Some(style) = style_in(states, item.location) {
                 item.look = crate::text::look(props, style, item.nth, &mut |_| {});
             }

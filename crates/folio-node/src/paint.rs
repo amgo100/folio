@@ -108,21 +108,31 @@ impl Painter {
             .map_err(failed)?;
         let animated = self
             .animations
-            .paint(world, viewed.as_ref().unwrap_or(page), slide, step, |id| {
-                session.timeline_time(id)
-            })
+            .paint_viewed(
+                world,
+                dynamics,
+                viewed.as_ref().unwrap_or(page),
+                slide,
+                step,
+                |id| session.timeline_time(id),
+                |id| runtime.view(id),
+            )
             .map_err(failed)?;
         let base = animated.or(viewed);
         let composed = match &mut self.regions {
             Some((regions, set)) => {
                 let shown = set.shown(session, runtime.now());
                 self.due = shown.next;
-                let placed: Vec<_> = shown
-                    .regions
+                let mut renderings = Vec::new();
+                for (id, key, rendering) in shown.regions {
+                    let Some(rendering) = rendering else { continue };
+                    // With the drawings in it as they have been turned.
+                    let viewed = regions.viewed(set, dynamics, id, &key, |id| runtime.view(id));
+                    renderings.push((id, viewed.unwrap_or(rendering)));
+                }
+                let placed: Vec<_> = renderings
                     .iter()
-                    .filter_map(|(id, _, rendering)| {
-                        Some((regions.get(*id)?, &**rendering.as_ref()?))
-                    })
+                    .filter_map(|(id, rendering)| Some((regions.get(*id)?, &**rendering)))
                     .collect();
                 live::compose(base.as_ref().unwrap_or(page), part, &placed)
             }
@@ -163,7 +173,7 @@ impl Painter {
     /// The page of a step with animation `id` drawn at each of `times`,
     /// microseconds of its time parameter, each encoded: the page as laid
     /// out where the animation draws its final state at that time, or it is
-    /// not on the page.
+    /// not on the page. A 3D drawing in it is as it starts, not as turned.
     pub(crate) fn frames(
         &self,
         world: &World,

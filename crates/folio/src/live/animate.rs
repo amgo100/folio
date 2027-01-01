@@ -20,10 +20,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use folio_component::{Fragment, FragmentItem, Location, Name, Target};
+use folio_component::{Fragment, FragmentItem, Location, Name, Target, View};
 use folio_runtime::{ElementId, Retrigger, Start, Timeline};
 
-use super::{Dynamics, LiveSlide};
+use super::{Dynamic, Dynamics, LiveSlide};
 use crate::{Failed, Page, World, stage};
 
 /// An `#animate` of a deck, as a timeline of the runtime.
@@ -187,7 +187,71 @@ impl Animations {
         page: &Page,
         slide: usize,
         step: u32,
+        time: impl FnMut(ElementId) -> Option<Duration>,
+    ) -> Result<Option<Page>, Failed> {
+        self.paint_at(world, page, slide, step, time, &[], &|_| None)
+    }
+
+    /// [`Animations::paint`] on a page that `dynamics` painted for the views
+    /// of its elements ([`Dynamics::paint`]), which `view` gives: a 3D
+    /// drawing in an animation that has been turned is drawn as it is turned,
+    /// at the animation's time.
+    #[expect(clippy::too_many_arguments, reason = "`paint` and the views")]
+    pub fn paint_viewed(
+        &self,
+        world: &World,
+        dynamics: &Dynamics,
+        page: &Page,
+        slide: usize,
+        step: u32,
+        time: impl FnMut(ElementId) -> Option<Duration>,
+        view: impl Fn(ElementId) -> Option<View>,
+    ) -> Result<Option<Page>, Failed> {
+        let changed = changed_views(dynamics, slide, &view);
+        let views: Vec<(&Dynamic, View)> = dynamics
+            .on_slide(slide)
+            .filter(|d| !d.placement.is_hidden_on(step))
+            .filter_map(|d| Some((d, view(d.id)?)))
+            .collect();
+        let states: Vec<_> = views.iter().map(|(d, view)| (d.site(), view)).collect();
+        self.paint_at(world, page, slide, step, time, &states, &|location| {
+            let mut changed = changed.iter();
+            let found = changed.find(|(at, _)| *at == location);
+            found.map(|(_, view)| view.clone())
+        })
+    }
+
+    /// The animations of a slide that hold an element which draws something
+    /// other than it does as it starts, such as a 3D drawing that has been
+    /// turned: a table of frames ([`Animations::sample`]) does not show them
+    /// as they are, and [`Animations::paint_viewed`] does.
+    pub fn viewed(
+        &self,
+        dynamics: &Dynamics,
+        slide: usize,
+        view: impl Fn(ElementId) -> Option<View>,
+    ) -> Vec<ElementId> {
+        let views = changed_views(dynamics, slide, view);
+        self.on_slide(slide)
+            .filter(|a| !a.is_still())
+            .filter(|a| {
+                let mut drawings = a.animation.generated();
+                drawings.any(|own| views.iter().any(|(at, _)| *at == own))
+            })
+            .map(|a| a.id)
+            .collect()
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "`paint` and the views")]
+    fn paint_at(
+        &self,
+        world: &World,
+        page: &Page,
+        slide: usize,
+        step: u32,
         mut time: impl FnMut(ElementId) -> Option<Duration>,
+        states: &[(&folio_core::runtime::Site, &View)],
+        view: &dyn Fn(Location) -> Option<View>,
     ) -> Result<Option<Page>, Failed> {
         let at: Vec<(&Animated, Duration)> = self
             .on_slide(slide)
@@ -205,20 +269,36 @@ impl Animations {
             let frames: Vec<(&Animated, folio_core::runtime::Frame)> = at
                 .iter()
                 .filter_map(|(a, t)| {
-                    Some((*a, folio_core::runtime::frame(db, build, &a.animation, *t)?))
+                    Some((
+                        *a,
+                        folio_core::runtime::frame(db, build, &a.animation, *t, view)?,
+                    ))
                 })
                 .collect();
             let frames: Vec<(&folio_core::runtime::Animation, &folio_core::runtime::Frame)> =
                 frames.iter().map(|(a, f)| (&a.animation, f)).collect();
             let stepped = build.base(db).with_step(db, step.max(1));
-            folio_core::runtime::paint_frames(db, stepped, &page.fragment, &frames).map(
-                |fragment| Page {
-                    fragment,
-                    ..page.clone()
-                },
-            )
+            let painted =
+                folio_core::runtime::paint_frames(db, stepped, &page.fragment, &frames, states);
+            painted.map(|fragment| Page {
+                fragment,
+                ..page.clone()
+            })
         })
     }
+}
+
+/// The views of the elements of a slide that publish something other than
+/// they do as they start, by their instances.
+fn changed_views(
+    dynamics: &Dynamics,
+    slide: usize,
+    view: impl Fn(ElementId) -> Option<View>,
+) -> Vec<(Location, View)> {
+    dynamics
+        .on_slide(slide)
+        .filter_map(|d| Some((d.location, view(d.id).filter(|v| !d.at_start(v))?)))
+        .collect()
 }
 
 impl Animations {
@@ -272,7 +352,7 @@ pub(crate) fn sample_frames(
             if animation.still || t == animation.to {
                 return none();
             }
-            let Some(frame) = folio_core::runtime::frame(db, build, animation, t) else {
+            let Some(frame) = folio_core::runtime::frame(db, build, animation, t, &|_| None) else {
                 return none();
             };
             let Some(painted) = folio_core::runtime::paint_frames(
@@ -280,6 +360,7 @@ pub(crate) fn sample_frames(
                 stepped,
                 &page.fragment,
                 &[(animation, &frame)],
+                &[],
             ) else {
                 return none();
             };

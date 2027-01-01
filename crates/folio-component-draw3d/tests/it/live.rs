@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use folio::live::Dynamics;
+use folio::live::{Dynamics, Regions};
 use folio_component::{
     Abs, Instance, Key, Location, Name, Point, PointerKind, QualifiedName, Rect, Scalar,
     SessionTime, Size, Value,
@@ -166,11 +166,7 @@ fn a_turned_drawing_is_what_a_build_draws_from_there() {
         ));
         let dynamics = live(&fresh);
         let built = shown(&fresh, &dynamics, &dynamics.session());
-        assert_eq!(turned.texts, built.texts);
-        assert_eq!(turned.shapes.len(), built.shapes.len());
-        for (turned, built) in turned.shapes.iter().zip(&built.shapes) {
-            assert_eq!(turned, built);
-        }
+        turned.assert_same(&built, &format!("{turns:?}"));
     }
 }
 
@@ -286,8 +282,7 @@ fn a_vector_turned_end_on_becomes_its_sign_and_an_arrow_again() {
         let fresh = world_at(azimuth);
         let there = live(&fresh);
         let built = shown(&fresh, &there, &there.session());
-        assert_eq!(turned.shapes, built.shapes, "{azimuth}");
-        assert_eq!(turned.texts, built.texts, "{azimuth}");
+        turned.assert_same(&built, &azimuth.to_string());
         assert_eq!(turned.texts.len(), 2);
         assert_eq!(turned == arrow, azimuth == 30);
     }
@@ -538,4 +533,81 @@ fn a_step_with_a_view_shows_the_page_of_the_drawing() {
     for step in [2, 4] {
         assert!(slide.places.contains(&(step, 0)), "{:?}", slide.places);
     }
+}
+
+#[test]
+fn a_drawing_in_a_live_region_keeps_its_view_as_an_input_changes_it() {
+    let deck = |n: u32, azimuth: u32| {
+        let text = format!(
+            "#slide[
+              #slider(\"n\", label: [N], min: 1, max: 9, step: 1, value: {n})
+              #live((n) => [#draw3d(rotate: true, unit: 2mm, azimuth: {azimuth}, center: (0, 0, 0),
+                alt: \"A\")[
+                #cuboid((0, 0, 0), (1, 1, 1))
+                #vector((0, 0, 0), (n, 1, 0), label: [B])
+                #curve(((-9, -9, -9), (9, 9, 9)))
+              ]])
+            ]\n"
+        );
+        world("doc { presentation: deck; }", &text)
+    };
+    let world = deck(2, 30);
+    let dynamics = live(&world);
+    let slide = |i| Ok(folio::live::slide(&world, None, i)?.map(Into::into));
+    let regions = Regions::new(&world, None, &dynamics, slide).unwrap();
+    let mut set = regions.set(&world);
+    let mut session = dynamics.session();
+    session.start();
+    let mut shown = |session: &Session| {
+        let view = |id| session.runtime().view(id);
+        let now = session.runtime().now();
+        let (id, key, rendering) = set.shown(session, now).regions.remove(0);
+        let viewed = regions.viewed(&mut set, &dynamics, id, &key, view);
+        let rendering = viewed.or(rendering).unwrap();
+        let laid = folio::live::slide(&world, None, 0).unwrap().unwrap();
+        let page = &laid.at(1).pages[0];
+        let region = regions.get(id).unwrap();
+        let page = folio::live::compose(page, 0, &[(region, &rendering)]).unwrap_or(page.clone());
+        Drawn::of(&page.fragment)
+    };
+    // Without the slider's own, which shows another number.
+    let drawing = |mut drawn: Drawn| {
+        drawn.texts.retain(|(text, _)| text == "B");
+        drawn
+    };
+    let built = |n, azimuth| {
+        let world = deck(n, azimuth);
+        let dynamics = live(&world);
+        drawing(self::shown(
+            &world,
+            &dynamics,
+            &Session::new([Slide::new(1)]),
+        ))
+    };
+    // The drawing turned by the keys, then the slider moved, then the
+    // drawing turned on.
+    session.tab(false);
+    session.tab(false);
+    for _ in 0..4 {
+        session.key(Key::Right);
+    }
+    let view = |session: &Session| {
+        let view = session.runtime().view(dynamics.elements()[1].id).unwrap();
+        match view.get("azimuth") {
+            Some(Value::Number(n)) => n.get().round() as u32,
+            other => panic!("{other:?}"),
+        }
+    };
+    let azimuth = view(&session);
+    assert_ne!(azimuth, 30);
+    drawing(shown(&session)).assert_same(&built(2, azimuth), "turned");
+    session.tab(true);
+    session.key(Key::Right);
+    session.advance_to(SessionTime::from_millis(500));
+    assert_eq!(view(&session), azimuth);
+    drawing(shown(&session)).assert_same(&built(3, azimuth), "the slider moved");
+    session.tab(false);
+    session.key(Key::Home);
+    session.advance_to(SessionTime::from_millis(1000));
+    drawing(shown(&session)).assert_same(&built(3, 30), "turned back");
 }
