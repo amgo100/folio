@@ -377,7 +377,7 @@ const EXTRA: &str = "#let v = [$u$]\n\nPeace is שלום in Hebrew, and *water* 
 
 fn extra() -> Host {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                    compiler = \"0.1.0-alpha.9\"\nlang = \"en-GB\"\nstyles = [\"main.fsty\"]\n";
+                    compiler = \"0.1.0-alpha.10\"\nlang = \"en-GB\"\nstyles = [\"main.fsty\"]\n";
     let mut host = Host::new(manifest, None).unwrap();
     // Three copies of the formula on three pages.
     host.set_source(
