@@ -998,6 +998,45 @@ time, while it turns too; it stays as you leave it until the next view.
 Stepping back turns it back. Buttons come with the `inputs` component
 (`inputs = {}`).
 
+Put the drawing in an `#animate` to make it move, and give what it holds
+points that depend on the time. You can turn it while it plays and after it
+ends. This electron draws its path as it goes:
+
+```fol
+#animate(from: 0s, to: 4s, duration: 4s, start: on-step(1), t => [
+  #draw3d(rotate: true, azimuth: -60, elevation: 20, alt: "An electron on a spiral.")[
+    #axes(x: 7, y: 2, z: 2)
+    #curve(fn: u => (0.25 * u, calc.cos(u), calc.sin(u)), domain: (0, 0.01 + 6.28 * t / 1s))
+    #spot((1.57 * t / 1s, calc.cos(6.28 * t / 1s), calc.sin(6.28 * t / 1s)))
+  ]
+])
+```
+
+The time moves things, and does not add or remove them: keep the same
+elements, classes and labels at every time, and the drawing's own fields,
+such as `azimuth`, as they are. Otherwise the drawing shows its last state
+instead, and Folio warns you. A vector of no length draws nothing, so one can
+grow from zero. The drawing has the room of its last state,
+so give it a `center` or longer axes where things start outside that.
+An animation that starts on a click starts when you click the drawing, and a
+drag only turns it.
+
+A drawing in a live region keeps its view when a control changes what it
+shows, so you can turn it, move a slider, and turn it on. Give it a `unit`
+and a `center`, so that it stays the same size and in the same place. Once you turn it, it keeps the angles you gave it,
+also where a control sets its `azimuth` or `elevation`:
+
+```fol
+#slider("n", label: [Turns], min: 1, max: 6, step: 1, value: 3)
+
+#live((n) => [
+  #draw3d(rotate: true, unit: 1cm, center: (0, 0, 0), alt: "A coil of #n turns.")[
+    #curve(fn: u => (0.1 * u - 0.314 * n, calc.cos(u), calc.sin(u)), domain: (0, 6.28 * n))
+    #curve(((-3, 0, 0), (3, 0, 0)))
+  ]
+])
+```
+
 A PDF, a Word document and a PowerPoint deck show the drawing from where it
 starts. Solids that pass through each other are drawn one over the other,
 without the line where they meet.

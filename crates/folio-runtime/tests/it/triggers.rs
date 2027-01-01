@@ -85,6 +85,20 @@ impl RuntimeBehaviour for Button {
     }
 }
 
+/// What a drag moves, which passes a click on.
+#[derive(Debug)]
+struct Handle;
+
+impl RuntimeBehaviour for Handle {
+    fn signature(&self, _: &Instance) -> RuntimeSignature {
+        RuntimeSignature::new().passes_clicks(true)
+    }
+
+    fn fallback(&self, _: &Instance, _: Target) -> StaticFallback {
+        StaticFallback::default()
+    }
+}
+
 struct Rig;
 
 impl Component for Rig {
@@ -104,6 +118,7 @@ impl Component for Rig {
         match element {
             "run" => Some(&Run),
             "button" => Some(&Button),
+            "handle" => Some(&Handle),
             _ => None,
         }
     }
@@ -1091,4 +1106,41 @@ fn an_animation_that_has_ended_leaves_nothing_to_pause() {
     session.advance_to(ms(2500));
     assert_eq!(session.next_end(0), None);
     assert!(!session.is_pausable(0) && !session.is_held(0));
+}
+
+#[test]
+fn a_click_on_an_element_for_drags_starts_the_animation_under_it() {
+    let mut session = Session::new([Slide::new(1)]);
+    add(&mut session, 1, "handle", at(0, 0.));
+    let timeline = Timeline::new(
+        0,
+        rect(0., 0., 50., 20.),
+        Duration::ZERO,
+        Duration::from_secs(2),
+        Duration::from_secs(2),
+        Start::Click,
+    );
+    session.set_timelines([(ElementId(7), timeline)]);
+    session.start();
+    // A drag turns the element, and its click starts nothing.
+    for (kind, x) in [
+        (PointerKind::Down, 10.),
+        (PointerKind::Move, 40.),
+        (PointerKind::Move, 10.),
+        (PointerKind::Up, 10.),
+        (PointerKind::Click, 10.),
+    ] {
+        session.pointer(kind, pt(x, 10.));
+    }
+    assert_eq!(triggers(&mut session), []);
+    for (kind, x) in [
+        (PointerKind::Down, 10.),
+        (PointerKind::Move, 11.),
+        (PointerKind::Up, 11.),
+        (PointerKind::Click, 11.),
+    ] {
+        session.pointer(kind, pt(x, 10.));
+    }
+    let click = Event::Triggered(Trigger::Click);
+    assert_eq!(triggers(&mut session), [(7, click)]);
 }

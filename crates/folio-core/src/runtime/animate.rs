@@ -21,13 +21,16 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use ecow::{EcoString, EcoVec};
-use folio_component::{Abs, BODY, Fragment, FragmentItem, Location, Point, QualifiedName, Rect};
+use ecow::{EcoString, EcoVec, eco_format};
+use folio_component::{
+    Abs, BODY, Fragment, FragmentItem, Location, Point, QualifiedName, Rect, View,
+};
 
-use super::sites::{StartSite, collect, slide_of, start_site};
+use super::sites::{Site, StartSite, collect, slide_of, start_site, state_styles_of, style_in};
 use crate::db::{Build, Db, path_of};
+use crate::diag::Diagnostic;
 use crate::eval::{Content, Element, Node, Value};
-use crate::text::DrawKind;
+use crate::text::{DrawKind, Placing};
 
 /// The built-in element of an animation.
 const ANIMATE: &str = "animate";
@@ -75,6 +78,14 @@ pub struct Animation {
     /// written in the document and as its generator drew it, which a frame
     /// draws again where the time changes them ([`redrawn`]).
     generated: EcoVec<(Element, crate::style::GeneratedDrawing)>,
+}
+
+impl Animation {
+    /// The instances of its final state that a component draws, such as 3D
+    /// drawings.
+    pub fn generated(&self) -> impl Iterator<Item = Location> {
+        self.generated.iter().map(|(written, _)| written.location)
+    }
 }
 
 /// The animations that a build's variant shows on its slides, in document
@@ -248,15 +259,31 @@ fn is_builtin(element: &Element, name: &str) -> bool {
 /// timeline ([`frame`]): the geometry of each that the time moves.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Frame {
-    /// Each primitive's geometry at the time, by its instance in the final
-    /// state.
-    moved: HashMap<Location, DrawKind>,
+    /// Each primitive at the time, by its instance in the final state.
+    moved: HashMap<Location, Moved>,
+    /// The instances a component draws that the time changes in more than
+    /// where primitives stand, which keep their final state.
+    unmoved: Vec<Location>,
+}
+
+/// A primitive that a time moves.
+#[derive(Debug, Clone, PartialEq)]
+struct Moved {
+    /// Its geometry at the time.
+    kind: DrawKind,
+    /// How it is placed among the others then, where a generator drew it.
+    placing: Option<Placing>,
 }
 
 impl Frame {
     /// Whether the frame moves nothing: it is the final state's drawing.
     pub fn is_final(&self) -> bool {
         self.moved.is_empty()
+    }
+
+    /// The instances a component draws that could not be drawn at the time.
+    pub fn unmoved(&self) -> &[Location] {
+        &self.unmoved
     }
 }
 
@@ -272,8 +299,17 @@ impl Frame {
 /// be (its own fields change, or what it draws differs from the final
 /// state's drawing in more than where primitives stand) it alone keeps its
 /// final state (SPEC §13.3). An animation that nothing in its
-/// function moves ([`Animation::still`]) is not called.
-pub fn frame(db: &dyn Db, build: Build<'_>, animation: &Animation, t: Duration) -> Option<Frame> {
+/// function moves ([`Animation::still`]) is not called. `view` gives the view
+/// that an instance which is a dynamic element is in, such as a 3D drawing
+/// that has been turned, where not the one it starts in: its generator draws
+/// it for that view and the time.
+pub fn frame(
+    db: &dyn Db,
+    build: Build<'_>,
+    animation: &Animation,
+    t: Duration,
+    view: &dyn Fn(Location) -> Option<View>,
+) -> Option<Frame> {
     if animation.still {
         return Some(Frame::default());
     }
@@ -310,27 +346,81 @@ pub fn frame(db: &dyn Db, build: Build<'_>, animation: &Animation, t: Duration) 
         generated,
         ..
     } = cx;
+    let mut unmoved = Vec::new();
     for (last, now) in generated {
         // A generated instance that cannot be drawn again at the time keeps
         // its final state, and the rest of the animation moves.
-        if let Some((written, site)) = animation
+        let Some((written, site)) = animation
             .generated
             .iter()
             .find(|(written, _)| written.location == last.location)
-            && let Some(more) = redrawn(db, build, written, site, last, now)
-        {
-            moved.extend(more);
+        else {
+            continue;
+        };
+        let view = view(last.location);
+        match redrawn(db, build, written, site, last, now, view.as_ref()) {
+            Some(more) => moved.extend(more),
+            None => unmoved.push(last.location),
         }
     }
-    Some(Frame { moved })
+    Some(Frame { moved, unmoved })
+}
+
+/// How many times of an animation [`unplayed`] looks at.
+const UNPLAYED_LOOKS: u32 = 4;
+
+/// The warnings of the drawings a component draws in the animations of a live
+/// build, such as 3D drawings, that do not play throughout: a state differs
+/// from the last in more than where things stand, and so shows the last
+/// ([`frame`]).
+pub(super) fn unplayed(db: &dyn Db, build: Build<'_>) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    for animation in animations(db, build) {
+        if animation.still || animation.generated.is_empty() || animation.from == animation.to {
+            continue;
+        }
+        // At its start and a few times on the way, as the leak check looks.
+        let long = animation.to - animation.from;
+        let frames: Vec<Option<Frame>> = (0..UNPLAYED_LOOKS)
+            .map(|n| animation.from + long * n / UNPLAYED_LOOKS)
+            .map(|t| frame(db, build, &animation, t, &|_| None))
+            .collect();
+        for (drawing, _) in &animation.generated {
+            let plays = |frame: &Option<Frame>| {
+                let frame = frame.as_ref();
+                frame.is_some_and(|f| !f.unmoved.contains(&drawing.location))
+            };
+            if frames.iter().all(plays) {
+                continue;
+            }
+            let when = match frames.iter().any(plays) {
+                true => "for part of the animation",
+                false => "while the animation runs",
+            };
+            out.push(
+                Diagnostic::warning(
+                    drawing.span,
+                    eco_format!(
+                        "this `{}` does not play: it shows its last state {when}",
+                        drawing.name
+                    ),
+                )
+                .with_code(super::CODE)
+                .with_hint(
+                    "an animation moves what is in a drawing: keep the same elements, classes and \
+                     text at every time, and the drawing's own fields as they are",
+                ),
+            );
+        }
+    }
+    out
 }
 
 /// What [`same_content`] finds of a state at a time against the final
 /// state.
 struct Compare<'a> {
-    /// The geometry of each primitive the time moves, by its instance in
-    /// the final state.
-    moved: HashMap<Location, DrawKind>,
+    /// Each primitive the time moves, by its instance in the final state.
+    moved: HashMap<Location, Moved>,
     /// The instances a component draws whose fields or children the time
     /// changes, as in the final state and at the time: their generators
     /// draw them again ([`redrawn`]).
@@ -352,7 +442,8 @@ struct Compare<'a> {
 /// in the new one. `None` where the instance's own fields change, its
 /// elements are not those written, the generator draws nothing, or the new
 /// drawing differs from the final state's in more than where primitives
-/// stand: the instance then keeps its final state.
+/// stand: the instance then keeps its final state. For a `view`, it is drawn
+/// whether or not the time changes it.
 fn redrawn(
     db: &dyn Db,
     build: Build<'_>,
@@ -360,7 +451,8 @@ fn redrawn(
     site: &crate::style::GeneratedDrawing,
     last: &Element,
     mut now: Element,
-) -> Option<HashMap<Location, DrawKind>> {
+    view: Option<&View>,
+) -> Option<HashMap<Location, Moved>> {
     let generates = |_: &QualifiedName| false;
     let mut own = Compare {
         moved: HashMap::new(),
@@ -385,12 +477,21 @@ fn redrawn(
             changed = true;
         }
     }
-    if !changed {
+    if !changed && view.is_none() {
         return Some(HashMap::new());
     }
     // At the time, the instance and its children stand where they stand as
     // written, as the generator was given them for the final state.
     relocate(&mut now, written).then_some(())?;
+    let kept = match last.field(crate::eval::DRAWN_KEPT) {
+        Some(Value::Array(numbers)) => {
+            let numbers = numbers.as_slice().iter();
+            numbers
+                .map(crate::eval::graphic_number)
+                .collect::<Option<Vec<f64>>>()
+        }
+        _ => None,
+    };
     // For the build's variant and version, whether or not the final state
     // read them: the state at the time may, and the call is not memoised.
     let body = crate::eval::drawing_at_once(
@@ -400,7 +501,8 @@ fn redrawn(
         Some((build.variant(db).clone(), build.version(db).clone())),
         &now,
         &site.inputs,
-        None,
+        view,
+        kept.as_deref(),
     )?;
     let Some(Value::Content(drawn)) = last.field(BODY) else {
         return None;
@@ -547,12 +649,16 @@ fn same_element<'a>(last: &'a Element, now: &Element, cx: &mut Compare<'a>) -> b
         cx.generated.push((last, now.clone()));
         return true;
     }
-    if last.fields.len() != now.fields.len() {
-        return false;
-    }
     let read = cx.within && last.name.namespace.is_some();
     let primitive = is_primitive(&last.name);
-    for ((name, a), (other, b)) in last.fields.iter().zip(now.fields.iter()) {
+    // How a generator places a primitive among the others may change as
+    // where it stands does.
+    let placed = cx.within && primitive;
+    let (theirs, ours) = (compared(last, placed), compared(now, placed));
+    if theirs.len() != ours.len() {
+        return false;
+    }
+    for ((name, a), (other, b)) in theirs.into_iter().zip(ours) {
         if name != other {
             return false;
         }
@@ -568,13 +674,24 @@ fn same_element<'a>(last: &'a Element, now: &Element, cx: &mut Compare<'a>) -> b
     }
     // Only a primitive whose geometry the time changes moves: a frame that
     // moves none is the final state's drawing.
-    if primitive
-        && let Some(kind) = crate::text::primitive_kind(now)
-        && crate::text::primitive_kind(last).as_ref() != Some(&kind)
-    {
-        cx.moved.insert(last.location, kind);
+    if primitive && let Some(kind) = crate::text::primitive_kind(now) {
+        let placing = placed.then(|| Placing::of(now));
+        if crate::text::primitive_kind(last).as_ref() != Some(&kind)
+            || placing != placed.then(|| Placing::of(last))
+        {
+            cx.moved.insert(last.location, Moved { kind, placing });
+        }
     }
     true
+}
+
+/// The fields of an element that [`same_element`] compares: all, but for how a
+/// generator placed it where it is such a primitive (`placed`).
+fn compared(element: &Element, placed: bool) -> Vec<(&EcoString, &Value)> {
+    let fields = element.fields.iter();
+    fields
+        .filter(|(name, _)| !(placed && crate::eval::is_placing(name)))
+        .collect()
 }
 
 /// Whether a value is content or holds some, in its arrays and
@@ -618,17 +735,23 @@ fn same_value<'a>(a: &'a Value, b: &Value, cx: &mut Compare<'a>) -> bool {
 /// animations at the frames given (SPEC §10.3): each of their drawings on
 /// the page drawn where the frame puts its primitives, in place of its
 /// final state, which layout drew; nothing else is laid out. `None` where
-/// no drawing on the page changes.
+/// no drawing on the page changes. What the step hides
+/// stays hidden, and the primitives have the looks that the states of the
+/// page's elements give them, which are in `views`.
 pub fn paint_frames(
     db: &dyn Db,
     build: Build<'_>,
     page: &Fragment,
     frames: &[(&Animation, &Frame)],
+    views: &[(&Site, &View)],
 ) -> Option<Fragment> {
     if frames.iter().all(|(_, frame)| frame.is_final()) {
         return None;
     }
     let collected = crate::text::collect_text(db, build).as_ref()?;
+    let styled = crate::pipeline::step_styled(db, build)?;
+    let step = build.step(db).unwrap_or(1);
+    let states = state_styles_of(db, build.base(db), step, views);
     let mut out: Option<Fragment> = None;
     for (animation, frame) in frames {
         if frame.is_final() {
@@ -652,11 +775,23 @@ pub fn paint_frames(
                 resolved,
                 &mut |item| {
                     if let Some(moved) = frame.moved.get(&item.location) {
-                        item.kind = moved.clone();
+                        item.kind = moved.kind.clone();
+                        if let Some(placing) = moved.placing {
+                            item.place(placing);
+                        }
+                    }
+                    if let Some(style) = style_in(&states, item.location) {
+                        item.look =
+                            crate::text::look(&styled.properties, style, item.nth, &mut |_| {});
                     }
                 },
                 &HashMap::new(),
             );
+            // Drawn whole, so without what the step hides once more.
+            let items = match crate::layout::StepHides::of(db, build, animation.slide, step) {
+                Some(hides) => hides.leave_out(draw, items),
+                None => items,
+            };
             let base = out.as_ref().unwrap_or(page);
             if let Some(drawn) = replace(base, draw, &items) {
                 out = Some(drawn);

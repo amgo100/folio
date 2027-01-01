@@ -265,6 +265,14 @@ pub trait GraphicCx {
         None
     }
 
+    /// What the drawing laid out kept ([`Graphic::keep`]), where the
+    /// instance is drawn again in its place for a time of an animation
+    /// (SPEC §10.3), when its children may differ. `None`, the default, as
+    /// it is laid out.
+    fn kept(&self) -> Option<&[f64]> {
+        None
+    }
+
     /// The size of `text` set on one line at `size` in the computed font
     /// of the instance, for a generator that makes room for labels; `None`
     /// where the font cannot set it. Measuring counts as reading the
@@ -331,6 +339,10 @@ pub struct Graphic {
     /// size with them, such as the room a drawing takes as it turns.
     /// `None`, the default, for the box of its primitives alone.
     pub extent: Option<(GraphicPoint, GraphicPoint)>,
+    /// Numbers that a drawing made in its place at another time of an
+    /// animation reads again ([`GraphicCx::kept`]), such as the point a
+    /// turned drawing turns about. Empty by default.
+    pub kept: EcoVec<f64>,
 }
 
 impl Graphic {
@@ -363,6 +375,12 @@ impl Graphic {
     /// Keeps room for the rectangle between two opposite corners.
     pub fn set_extent(&mut self, from: GraphicPoint, to: GraphicPoint) {
         self.extent = Some((from, to));
+    }
+
+    /// Keeps numbers for the drawings made in its place at other times of an
+    /// animation.
+    pub fn keep(&mut self, numbers: &[f64]) {
+        self.kept = numbers.into();
     }
 
     /// Reports a problem at child `within`, or at the instance.

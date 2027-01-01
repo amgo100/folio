@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use ecow::EcoString;
 use folio_component::{
-    Abs, Fragment, FragmentItem, Location, Name, Point, Rect, Size, Target, Value,
+    Abs, Fragment, FragmentItem, Location, Name, Point, Rect, Size, Target, Value, View,
 };
 use folio_core::live::{ParamSource, RegionScope, RegionSite, RuntimeValues};
 use folio_core::resolve::Resolution;
@@ -331,6 +331,42 @@ impl Regions {
         }
     }
 
+    /// A region of `set` rendered at `key`, as it is shown, with the drawings
+    /// in it in the views that `view` gives, such as a 3D drawing that has
+    /// been turned (#2268): its view stays as an input changes the rest.
+    /// `None` where each is as it starts, and where the region cannot be
+    /// rendered: what the set shows stands.
+    pub fn viewed(
+        &self,
+        set: &mut LiveRegionSet<RegionRenderer>,
+        dynamics: &Dynamics,
+        region: RegionId,
+        key: &RenderKey,
+        view: impl Fn(ElementId) -> Option<View>,
+    ) -> Option<Arc<Rendering>> {
+        let LiveRegion {
+            location,
+            region: Region { slide, .. },
+            ..
+        } = self.get(region)?;
+        let views: Vec<(Location, View)> = dynamics
+            .on_slide(*slide)
+            .filter(|d| d.is_drawn_in(*location))
+            .filter_map(|d| Some((d.location, view(d.id).filter(|v| !d.at_start(v))?)))
+            // No state restyles what a region shows.
+            .map(|(at, mut view)| {
+                view.states = Default::default();
+                (at, view)
+            })
+            .collect();
+        if views.is_empty() {
+            return None;
+        }
+        let renderer = set.pipeline_mut();
+        let rendering = renderer.rendering_in(region, key.step, &key.values, key.seed, &views);
+        rendering.map(Arc::new)
+    }
+
     /// The runtime's set of these regions, rendered through their
     /// sub-pipeline ([`Regions::renderer`]), with the default render cache.
     pub fn set(&self, world: &World) -> LiveRegionSet<RegionRenderer> {
@@ -478,9 +514,9 @@ impl RegionRenderer {
             .min_by_key(|(slide, _)| *slide);
         if let Some((slide, start)) = first {
             if self.scope_to(start) {
-                let _ = self.scoped_pages(start.0, 1);
+                let _ = self.scoped_pages(start.0, 1, &[]);
             } else {
-                let _ = self.whole_pages(slide, 1);
+                let _ = self.whole_pages(slide, 1, &[]);
             }
         }
     }
@@ -512,7 +548,12 @@ impl RegionRenderer {
     /// `start`, laid out alone in the world scoped to it, with the regions'
     /// values now; `Ok(None)` where it cannot be laid out at them, as where
     /// a region's function fails.
-    fn scoped_pages(&mut self, start: Location, step: u32) -> Result<Option<Vec<Page>>, Fallback> {
+    fn scoped_pages(
+        &mut self,
+        start: Location,
+        step: u32,
+        views: &[(Location, View)],
+    ) -> Result<Option<Vec<Page>>, Fallback> {
         self.world.set_live_values(Some(self.values.clone()));
         let world = &self.world;
         stage(world, || {
@@ -529,21 +570,28 @@ impl RegionRenderer {
             if !*folio_core::live::resolves_alone(db, build) {
                 return Err(Fallback::Once);
             }
-            Ok(folio_core::layout::slide_step_pages(db, build, index, step))
+            let pages = folio_core::layout::slide_step_pages(db, build, index, step);
+            Ok(pages.map(|pages| painted(db, build, index, step, pages, views)))
         })
         .unwrap_or(Ok(None))
     }
 
     /// The pages of step `step` of the deck's slide `slide`, laid out in the
     /// whole deck with the regions' values now.
-    fn whole_pages(&mut self, slide: usize, step: u32) -> Option<Vec<Page>> {
+    fn whole_pages(
+        &mut self,
+        slide: usize,
+        step: u32,
+        views: &[(Location, View)],
+    ) -> Option<Vec<Page>> {
         self.whole.set_live_values(Some(self.values.clone()));
         let world = &self.whole;
         stage(world, || {
             let db = world.db();
             let build =
                 folio_core::db::Build::new(db, world.project(), Target::Live, self.variant.clone());
-            folio_core::layout::slide_step_pages(db, build, slide, step)
+            let pages = folio_core::layout::slide_step_pages(db, build, slide, step)?;
+            Some(painted(db, build, slide, step, pages, views))
         })
         .ok()?
     }
@@ -558,6 +606,19 @@ impl RegionRenderer {
         step: u32,
         values: &[(Name, Value)],
         seed: u64,
+    ) -> Option<Rendering> {
+        self.rendering_in(region, step, values, seed, &[])
+    }
+
+    /// [`RegionRenderer::rendering`] with the drawings at some instances in
+    /// views of their own ([`Regions::viewed`]).
+    fn rendering_in(
+        &mut self,
+        region: RegionId,
+        step: u32,
+        values: &[(Name, Value)],
+        seed: u64,
+        views: &[(Location, View)],
     ) -> Option<Rendering> {
         let placed = self.regions.get(&region)?;
         let (span, slide, start, location, accepts_overflow) = (
@@ -598,7 +659,7 @@ impl RegionRenderer {
         let mut whole = true;
         if self.scope_to(start) {
             whole = false;
-            match self.scoped_pages(start.0, step) {
+            match self.scoped_pages(start.0, step, views) {
                 // The region's function fails at these values, as it would
                 // in the whole deck: the runtime keeps the last rendering.
                 Ok(None) => return None,
@@ -624,7 +685,7 @@ impl RegionRenderer {
             }
         }
         if whole {
-            group = found(self.whole_pages(slide, step));
+            group = found(self.whole_pages(slide, step, views));
             if group.is_none() {
                 self.unscoped.remove(&start.0);
             }
@@ -685,6 +746,35 @@ impl RegionRenderer {
             (group, false)
         }
     }
+}
+
+/// The pages of a step of a slide with the drawings at some instances in
+/// views of their own.
+fn painted(
+    db: &dyn folio_core::db::Db,
+    build: folio_core::db::Build<'_>,
+    slide: usize,
+    step: u32,
+    mut pages: Vec<Page>,
+    views: &[(Location, View)],
+) -> Vec<Page> {
+    if views.is_empty() {
+        return pages;
+    }
+    let sites = folio_core::runtime::sites(db, build);
+    let views: Vec<(&folio_core::runtime::Site, &View)> = views
+        .iter()
+        .filter_map(|(at, view)| {
+            let site = sites.iter().find(|s| s.element.location == *at)?;
+            Some((site, view))
+        })
+        .collect();
+    for page in &mut pages {
+        if let Some(fragment) = folio_core::runtime::paint(db, build, slide, step, page, &views) {
+            page.fragment = fragment;
+        }
+    }
+    pages
 }
 
 /// Why a slide's regions render in the whole deck rather than in the

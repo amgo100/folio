@@ -17,10 +17,8 @@ use folio_component::{
 use crate::cover::{Cover, Front, Plane, ROUND, bounds, ring};
 use crate::name;
 use crate::scene::{Body, Form, Hidden, Line, Named, Scene, Text, point, scene};
-use crate::space::{
-    Eye, P2, P3, Turn, area, counterclockwise, hull, hull_of, middle, shared, without,
-};
-use crate::turn::{start, turned, turns, views};
+use crate::space::{Eye, P2, P3, area, counterclockwise, hull, hull_of, middle, shared, without};
+use crate::turn::{start, start_turn, turned, turns, views};
 
 /// The bands of light on a sphere, and the strips of a round side.
 const BANDS: usize = 18;
@@ -45,7 +43,12 @@ pub(crate) fn draw(instance: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     let scene = scene(instance, cx, &mut out);
     let reach = reach(&scene, cx);
     let center = match instance.field("center") {
-        None | Some(Value::None) => reach.center,
+        // The middle of the scene as it is laid out, at every time of an
+        // animation, so that what stands still does as it is turned.
+        None | Some(Value::None) => match cx.kept() {
+            Some(&[x, y, z]) => P3::new(x, y, z),
+            _ => reach.center,
+        },
         Some(written) => point(written).unwrap_or_else(|| {
             out.problem(None, "`center` is a point in space, such as `(0, 0, 1)`");
             reach.center
@@ -60,10 +63,10 @@ pub(crate) fn draw(instance: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     if let Err(problem) = views(instance) {
         out.problem(None, problem);
     }
-    let turn = cx.view().and_then(turned).unwrap_or(Turn {
-        azimuth: start(instance, "azimuth").unwrap_or(crate::AZIMUTH),
-        elevation: start(instance, "elevation").unwrap_or(crate::ELEVATION),
-    });
+    let at_start = start_turn(instance);
+    let turn = cx.view().and_then(turned).unwrap_or(at_start);
+    let eye = Eye::new(turn, at_start, center);
+    out.keep(&[center.x, center.y, center.z]);
     if turns(instance) {
         // The room it takes however it is turned, with a little for the
         // width of lines and the heads of arrows at its edge.
@@ -74,9 +77,10 @@ pub(crate) fn draw(instance: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
             up = up.max(p.length() + r);
         }
         let (across, up) = (across * 1.02, up * 1.02);
-        out.set_extent((-across, -up), (across, up));
+        let at = eye.middle();
+        out.set_extent((at.x - across, at.y - up), (at.x + across, at.y + up));
     }
-    let picture = Picture::new(&scene, Eye::new(turn, center), reach.size);
+    let picture = Picture::new(&scene, eye, reach.size);
     picture.bodies(&mut out);
     let lines = picture.lines(&mut out);
     let dots = picture.dots(&mut out);
@@ -664,6 +668,10 @@ impl<'a> Picture<'a> {
             return None;
         };
         let (from, to) = (self.eye.see(*row.first()?), self.eye.see(*row.last()?));
+        // One of no length points nowhere.
+        if to == from {
+            return None;
+        }
         let way = (to - from).unit();
         let aside = (way.x * way.x + way.y * way.y).sqrt();
         (line.sign && aside < END_ON).then_some((from, way.z > 0.0))

@@ -258,6 +258,10 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
             }
         });
         out.extend(unseen(db, build, &live));
+        let is = |name: &str| live.iter().any(|e| e.name.name.as_str() == name);
+        if is("animate") {
+            out.extend(animate::unplayed(db, build));
+        }
         out.extend(unpainted(db, build, &rendered));
     }
     for diagnostic in out {

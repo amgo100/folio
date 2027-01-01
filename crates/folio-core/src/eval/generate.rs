@@ -135,7 +135,7 @@ pub(crate) fn drawing<'db>(db: &'db dyn Db, key: DrawKey<'db>) -> Drawn {
         None => Mode::Shared,
     };
     let mut vm = Vm::new(db, project, key.file(db).clone(), mode, 0, Scope::default());
-    let outcome = vm.drawing(element, inputs, None);
+    let outcome = vm.drawing(element, inputs, None, None);
     for error in std::mem::take(&mut vm.recovered) {
         diag::report(db, error.into());
     }
@@ -158,8 +158,9 @@ pub(crate) fn drawing<'db>(db: &'db dyn Db, key: DrawKey<'db>) -> Drawn {
 /// The calls the generator samples are forgotten once it has drawn, as
 /// [`drawing`]'s are. `None` where the component draws nothing or fails,
 /// which the final state's drawing has reported where it fails there.
-/// `view` is the view it is drawn for where it shows a dynamic element of a
-/// package (SPEC §10.5).
+/// `view` is the view it is drawn for where it shows a dynamic element
+/// (SPEC §10.5), and `kept` what the drawing it takes the place of kept.
+#[expect(clippy::too_many_arguments, reason = "what one call is given")]
 pub(crate) fn drawing_at_once(
     db: &dyn Db,
     project: Project,
@@ -168,13 +169,14 @@ pub(crate) fn drawing_at_once(
     element: &Element,
     inputs: &DrawInputs,
     view: Option<&View>,
+    kept: Option<&[f64]>,
 ) -> Option<Content> {
     let mode = match mode {
         Some((variant, version)) => Mode::Variant(variant, version),
         None => Mode::Shared,
     };
     let mut vm = Vm::new(db, project, file, mode, 0, Scope::default());
-    let outcome = vm.drawing(element, inputs, view);
+    let outcome = vm.drawing(element, inputs, view, kept);
     vm.forget_made();
     match outcome {
         Ok(Some((body, _))) => Some(locate(body, element.location, element.origin)),
@@ -208,6 +210,7 @@ pub(crate) fn state_drawing<'db>(
         key.instance(db),
         key.inputs(db),
         Some(&view),
+        None,
     )
 }
 
@@ -291,6 +294,21 @@ pub(crate) const DRAWN_MARKED: &str = "drawn-marked";
 /// the core's own, as [`DRAWN_FROM`] is.
 pub(crate) const DRAWN_EXTENT: &str = "drawn-extent";
 
+/// The field the core gives a generated instance whose drawing keeps
+/// numbers for those made in its place (`Graphic::keep`). It is the core's
+/// own, as [`DRAWN_FROM`] is.
+pub(crate) const DRAWN_KEPT: &str = "drawn-kept";
+
+/// Whether a field is one that says how a generated primitive is placed
+/// among the others, which a drawing made in its place may change as it
+/// changes its geometry.
+pub(crate) fn is_placing(name: &str) -> bool {
+    matches!(
+        name,
+        DRAWN_ROWS | DRAWN_ORDER | DRAWN_TONE | DRAWN_TOWARDS | DRAWN_MARKED | HELD_BACK
+    )
+}
+
 /// Whether a field is one the core keeps on a drawn element for itself, which
 /// lists of an element's fields leave out.
 pub fn is_core_field(name: &str) -> bool {
@@ -308,6 +326,7 @@ pub fn is_core_field(name: &str) -> bool {
             | DRAWN_TOWARDS
             | DRAWN_MARKED
             | DRAWN_EXTENT
+            | DRAWN_KEPT
             | SHOWN_IN
             | HELD_BACK
             | super::dynamic::SUBJECT
@@ -343,13 +362,15 @@ type Made = (Content, EcoVec<(EcoString, Value)>);
 impl Vm<'_> {
     /// The body of `element`, an instance of an element a component draws,
     /// with what the component draws for it, for the view `shown` of a
-    /// dynamic element where one is given, and the scale it gives; `None`
-    /// where it draws nothing.
+    /// dynamic element where one is given, with what the drawing it takes the
+    /// place of kept, if any, and the scale it gives; `None` where it draws
+    /// nothing.
     fn drawing(
         &mut self,
         element: &Element,
         inputs: &DrawInputs,
         shown: Option<&View>,
+        kept: Option<&[f64]>,
     ) -> EvalResult<Option<Made>> {
         let Some(host) = component_host(self.db, self.project) else {
             return Ok(None);
@@ -420,6 +441,7 @@ impl Vm<'_> {
                 cases: &cases,
                 span,
                 shown,
+                kept,
                 samples: vec![0; children.len()],
                 fatal: None,
                 failed: Vec::new(),
@@ -528,6 +550,10 @@ impl Vm<'_> {
                 DRAWN_EXTENT.into(),
                 Value::Array(corners.into_iter().collect()),
             ));
+        }
+        if !graphic.kept.is_empty() && graphic.kept.iter().all(|v| v.is_finite()) {
+            let kept = graphic.kept.iter().map(|v| Value::Float((*v).into()));
+            of.push((DRAWN_KEPT.into(), Value::Array(kept.collect())));
         }
         Ok(Some((drawn, of)))
     }
@@ -1220,6 +1246,8 @@ struct Cx<'a, 'v> {
     span: Span,
     /// The view of a dynamic element it is drawn for.
     shown: Option<&'a View>,
+    /// What the drawing it takes the place of kept.
+    kept: Option<&'a [f64]>,
     /// The samples taken of each child's function.
     samples: Vec<usize>,
     /// What stopped evaluation while sampling, which `drawing` passes on.
@@ -1336,6 +1364,10 @@ impl GraphicCx for Cx<'_, '_> {
 
     fn view(&self) -> Option<&View> {
         self.shown
+    }
+
+    fn kept(&self) -> Option<&[f64]> {
+        self.kept
     }
 
     fn measure(&mut self, text: &str, size: Abs) -> Option<Size> {

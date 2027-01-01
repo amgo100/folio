@@ -37,3 +37,28 @@
 
   #button("above", label: [From above]) <above>
 ]
+
+#slide[
+  = An electron on a spiral
+
+  #animate(from: 0s, to: 4s, duration: 4s, start: on-step(1), t => [
+    #draw3d(rotate: true, azimuth: -60, elevation: 20, alt: "An electron on a spiral.")[
+      #axes(x: 7, y: 2, z: 2)
+      #curve(fn: u => (0.25 * u, calc.cos(u), calc.sin(u)), domain: (0, 0.01 + 6.28 * t / 1s))
+      #spot((1.57 * t / 1s, calc.cos(6.28 * t / 1s), calc.sin(6.28 * t / 1s)))
+    ]
+  ])
+]
+
+#slide[
+  = A coil
+
+  #slider("n", label: [Turns], min: 1, max: 6, step: 1, value: 3)
+
+  #live((n) => [
+    #draw3d(rotate: true, unit: 1cm, center: (0, 0, 0), alt: "A coil of #n turns.")[
+      #curve(fn: u => (0.1 * u - 0.314 * n, calc.cos(u), calc.sin(u)), domain: (0, 6.28 * n))
+      #curve(((-3, 0, 0), (3, 0, 0)))
+    ]
+  ])
+]

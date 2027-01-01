@@ -65,7 +65,7 @@ fn angle(field: &str, value: &Value) -> Option<f64> {
 }
 
 /// How it is turned at the start: from where a static target shows it.
-fn start_turn(fields: &Instance) -> Turn {
+pub(crate) fn start_turn(fields: &Instance) -> Turn {
     settled(Turn {
         azimuth: start(fields, "azimuth").unwrap_or(AZIMUTH),
         elevation: start(fields, "elevation").unwrap_or(ELEVATION),
@@ -454,6 +454,7 @@ impl RuntimeBehaviour for Turning {
             .role(Role::Slider)
             // The arrows go on moving the deck after a drag.
             .focus_by_tab(true)
+            .passes_clicks(true)
     }
 
     fn runs(&self, fields: &Instance) -> bool {
