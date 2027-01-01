@@ -61,6 +61,20 @@ pub struct BindSite {
     pub value: EcoString,
 }
 
+/// A value a dynamic element publishes that is linked with one its live
+/// region reads (D-2272-1): `scale` times that plus `offset`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LinkSite {
+    /// Its name, which is that of the field that gives it.
+    pub name: Name,
+    /// What the region reads.
+    pub source: crate::live::ParamSource,
+    /// How much it changes as the source goes up by one.
+    pub scale: f64,
+    /// What it is where the source is 0.
+    pub offset: f64,
+}
+
 /// A dynamic element that a build's variant shows on one of its slides.
 ///
 /// It is `#[non_exhaustive]`: [`sites`] makes it.
@@ -83,6 +97,9 @@ pub struct Site {
     pub region: Option<Location>,
     /// Whether it is an input (SPEC §10.6).
     pub input: bool,
+    /// The names of its published values that are linked with what sets
+    /// them ([`folio_component::PublishedValue::linked`]).
+    pub(super) linked: EcoVec<Name>,
     /// Its start condition: its `start:` field, or `on-click` where its
     /// schema has that field and it leaves it out.
     pub start: Option<StartSite>,
@@ -95,6 +112,9 @@ pub struct Site {
     /// elements that start conditions in its other fields name, each by the
     /// names that lead there (`nested_starts`).
     pub bind: EcoVec<BindSite>,
+    /// The values it publishes that are linked with what its live region
+    /// reads.
+    pub links: EcoVec<LinkSite>,
     /// Its name in the accessible mirror (SPEC §10.6): the plain text of
     /// its `label` field, or else its `name` or its `alt`.
     pub accessible_name: Option<EcoString>,
@@ -248,6 +268,10 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
                 .input
                 .then(|| Track::of(&behaviour.signature(&fields)))
                 .flatten(),
+            linked: (behaviour.signature(&fields).values.iter())
+                .filter(|value| value.linked)
+                .map(|value| value.name.clone())
+                .collect(),
             fields,
             held,
             region: None,
@@ -267,6 +291,7 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
                 Some(Value::Str(s)) if s.as_str() == "ignore"
             ),
             bind,
+            links: EcoVec::new(),
             steps,
             accessible_name: accessible_name(db, build, element),
         });
@@ -283,6 +308,7 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
                 }
             });
         });
+        super::links::find(db, build, &mut out);
     }
     out
 }

@@ -48,6 +48,6 @@ pub use self::live::{
 };
 pub use self::runtime::{Behaviour, ElementId, Runtime};
 pub use self::session::{
-    Binding, Delivery, Entry, EventLog, HostInput, MAX_CASCADE, MirrorItem, PAUSED, Placement,
-    Retrigger, Session, Slide, Standing, Start, Timeline, TimelineRun,
+    Binding, Delivery, Entry, EventLog, HostInput, Link, MAX_CASCADE, MirrorItem, PAUSED,
+    Placement, Retrigger, Session, Slide, Standing, Start, Timeline, TimelineRun,
 };

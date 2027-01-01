@@ -93,7 +93,8 @@ warning that offers to move its pin.
   a button. A vector seen end on is a circle with a dot or a cross. In an
   `#animate` the drawing plays, and you can turn it meanwhile; one that
   cannot play is warned of. In a live region it keeps its view when a
-  control changes what it shows.
+  control changes what it shows, and a slider that sets its angle follows it
+  as you turn it.
 - **Countdowns and controls on slides** with the timer and inputs
   components: `#countdown(5min, start: on-step(2))` and
   `#slider("angle", label: [Launch angle], min: 10, max: 80, value: 45,

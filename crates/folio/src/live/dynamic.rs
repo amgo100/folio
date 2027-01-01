@@ -22,9 +22,10 @@ use std::sync::{Arc, Mutex};
 
 use ecow::EcoString;
 use folio_component::{Component, Fragment, Location, Name, Rect, Target, Value, View};
+use folio_core::live::ParamSource;
 use folio_runtime::{
-    Behaviour, Binding, ElementId, Entry, Placement, Retrigger, Session, Slide as RuntimeSlide,
-    Standing, Start,
+    Behaviour, Binding, ElementId, Entry, Link, Placement, Retrigger, Session,
+    Slide as RuntimeSlide, Standing, Start,
 };
 
 use super::LiveSlide;
@@ -273,6 +274,10 @@ impl Dynamics {
             .iter()
             .filter_map(|(d, _)| Some((d.site.element.label.clone()?, d.id)))
             .collect();
+        let located: HashMap<Location, (ElementId, Name)> = placed
+            .iter()
+            .filter_map(|(d, _)| Some((d.location, (d.id, d.read_value()?))))
+            .collect();
         // A label that names no placed element, such as one the variant
         // hides, never presses: the trigger watches an id no element has,
         // so it never fires (SPEC §10.5).
@@ -297,6 +302,24 @@ impl Dynamics {
                     continue;
                 };
                 dynamic.placement = dynamic.placement.bind(Binding::new(name, source, value));
+            }
+            for link in dynamic.site.links.clone() {
+                let source = match &link.source {
+                    ParamSource::Input(at) => located.get(at).cloned(),
+                    ParamSource::Bound { label, value } => {
+                        labelled.get(label).copied().zip(Name::new(value))
+                    }
+                    _ => None,
+                };
+                if let Some((source, value)) = source {
+                    dynamic.placement = dynamic.placement.link(Link {
+                        name: link.name,
+                        source,
+                        value,
+                        scale: link.scale,
+                        offset: link.offset,
+                    });
+                }
             }
             elements.push(dynamic);
         }

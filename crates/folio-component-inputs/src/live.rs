@@ -215,6 +215,14 @@ impl Live {
             // Another step ends a drag: one that hides the control takes
             // the pointer from it without an `Up`.
             Event::StepLeave(_) => self.dragging = false,
+            // A disabled one too: the reader cannot move it, and it goes on
+            // showing what it is linked with.
+            Event::Set { name, value } => {
+                if name.as_str() == "value" && matches!(control, Control::Slider | Control::Stepper)
+                {
+                    self.set_number(fields, *value);
+                }
+            }
             _ if disabled(fields) => self.dragging = false,
             Event::Pointer { kind, pos } => self.pointer(control, fields, *kind, pos.x.get()),
             Event::Key(key) => self.key(control, fields, *key),
