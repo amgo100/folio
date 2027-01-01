@@ -319,6 +319,16 @@ pub enum Event {
         /// Its new value.
         value: Value,
     },
+    /// The core sets a value that the element publishes, since one it is
+    /// linked with changed ([`PublishedValue::linked`]): an input goes to
+    /// the value nearest within its range, and one that does not take the
+    /// event keeps its own.
+    Set {
+        /// The published value's name.
+        name: Name,
+        /// What to set it to.
+        value: f64,
+    },
     /// The core triggered the element (its start condition was met), with
     /// the cause.
     Triggered(Trigger),
@@ -426,6 +436,10 @@ pub struct View {
     /// Why the last event could not be answered, for the presenter: a
     /// package's function failed, and the element shows what it did before.
     pub problem: Option<EcoString>,
+    /// Whether it shows what its fields give and nothing has changed that,
+    /// but for what sets its linked values: a live region that draws it at
+    /// its inputs' values then shows it as it is.
+    pub as_given: bool,
 }
 
 impl View {
@@ -446,6 +460,12 @@ impl View {
                 .collect(),
             ..Self::default()
         }
+    }
+
+    /// The same, showing what its fields give or not ([`View::as_given`]).
+    pub fn given(mut self, as_given: bool) -> Self {
+        self.as_given = as_given;
+        self
     }
 
     /// The same, in a state as well; a state it is in already is not
@@ -652,6 +672,12 @@ pub struct PublishedValue {
     /// The value it has before anything happens, which static targets
     /// show.
     pub default: Value,
+    /// Whether it is linked with the input that sets the field of its name
+    /// ([`PublishedValue::linked`]).
+    pub linked: bool,
+    /// How much further round means the same, such as 360 for an angle in
+    /// degrees; `None` for a value that does not come round.
+    pub period: Option<f64>,
 }
 
 impl PublishedValue {
@@ -664,7 +690,24 @@ impl PublishedValue {
             unit: None,
             range: None,
             default,
+            linked: false,
+            period: None,
         }
+    }
+
+    /// The same, linked with the input that sets the field of its name, a
+    /// number or an angle in degrees: where a live region gives the field a
+    /// value in proportion to an input, or to another published value, the
+    /// core keeps the two together by [`Event::Set`], whichever changes.
+    pub fn linked(mut self) -> Self {
+        self.linked = true;
+        self
+    }
+
+    /// The same, for a value that comes round after `period`.
+    pub fn period(mut self, period: f64) -> Self {
+        self.period = Some(period);
+        self
     }
 
     /// The same, with a unit.

@@ -30,6 +30,7 @@ use crate::model::document;
 use crate::project::FormattingMode;
 
 mod animate;
+mod links;
 
 mod scenes;
 mod sites;
@@ -42,7 +43,7 @@ pub use self::scenes::{
 };
 pub(crate) use self::sites::nested_starts;
 pub use self::sites::{
-    BindSite, EmbedPicture, Site, StartSite, area, embed_pictures, paint, sites,
+    BindSite, EmbedPicture, LinkSite, Site, StartSite, area, embed_pictures, paint, sites,
 };
 pub(crate) use self::timed::moments;
 pub use self::timed::{follows, left_still, playable, restyled_by};

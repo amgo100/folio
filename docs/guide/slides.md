@@ -1023,8 +1023,7 @@ drag only turns it.
 
 A drawing in a live region keeps its view when a control changes what it
 shows, so you can turn it, move a slider, and turn it on. Give it a `unit`
-and a `center`, so that it stays the same size and in the same place. Once you turn it, it keeps the angles you gave it,
-also where a control sets its `azimuth` or `elevation`:
+and a `center`, so that it stays the same size and in the same place:
 
 ```fol
 #slider("n", label: [Turns], min: 1, max: 6, step: 1, value: 3)
@@ -1036,6 +1035,14 @@ also where a control sets its `azimuth` or `elevation`:
   ]
 ])
 ```
+
+A slider can set the angle as well: give the region its name, as in
+`#live((a) => [..])`, and write `azimuth: a` or `elevation: a` in the
+drawing. The slider then moves as you turn the drawing, and the drawing
+turns as you move the slider. The slider stops at the end of its range, so
+let an azimuth go from 0 to 360 or from -180 to 180. This works for an angle
+in proportion to the slider's number, such as `90 - a`. With any other
+formula, the drawing keeps the angles you turned it to.
 
 A PDF, a Word document and a PowerPoint deck show the drawing from where it
 starts. Solids that pass through each other are drawn one over the other,

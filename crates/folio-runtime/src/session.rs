@@ -13,9 +13,11 @@ use folio_component::{
 
 use crate::runtime::{Behaviour, ElementId, Runtime};
 
+mod links;
 mod mirror;
 mod triggers;
 
+pub use self::links::Link;
 pub use self::mirror::MirrorItem;
 use self::triggers::Triggers;
 pub use self::triggers::{PAUSED, Retrigger, Start, Timeline, TimelineRun};
@@ -120,6 +122,8 @@ pub struct Placement {
     pub track: Abs,
     /// The values it binds with `bind:`.
     pub bindings: EcoVec<Binding>,
+    /// The values of its own that are linked with another element's.
+    pub links: EcoVec<Link>,
     /// Its start condition, which the session evaluates (SPEC §10.3);
     /// `None` for an element that the core never triggers.
     pub start: Option<Start>,
@@ -150,6 +154,7 @@ impl Placement {
             rect,
             track: Abs::zero(),
             bindings: EcoVec::new(),
+            links: EcoVec::new(),
             start: None,
             retrigger: Retrigger::Restart,
             hidden: EcoVec::new(),
@@ -220,6 +225,12 @@ impl Placement {
     /// The same, binding a value.
     pub fn bind(mut self, binding: Binding) -> Self {
         self.bindings.push(binding);
+        self
+    }
+
+    /// The same, with a value of its own linked with another element's.
+    pub fn link(mut self, link: Link) -> Self {
+        self.links.push(link);
         self
     }
 }
@@ -474,6 +485,7 @@ impl Session {
             .remove(&id)
             .unwrap_or_else(|| self.defaults(id));
         let mut queue = VecDeque::from(events);
+        self.set_given(id, &mut queue);
         self.publish(id, &before, &mut queue);
         self.cascade(queue);
     }
@@ -677,6 +689,9 @@ impl Session {
         }
         self.recompile_triggers(was_shown, shown, &fresh, &starts);
         let mut queue = VecDeque::from(events);
+        for id in self.order.clone() {
+            self.set_given(id, &mut queue);
+        }
         for id in self.order.clone() {
             // A replaced element's binders hold what it published last; a
             // new one's, its defaults.
@@ -902,6 +917,10 @@ impl Session {
         revealed.extend(self.on_slide(slide));
         for id in revealed {
             self.publish_seen(id, &mut events);
+        }
+        // So do those linked with it, which the region shows at the same.
+        for id in self.on_slide(slide) {
+            self.set_given(id, &mut events);
         }
         self.cascade(events);
         true
@@ -1204,6 +1223,7 @@ impl Session {
         self.publish_seen(id, queue);
         self.press_triggers(id, before, &values, queue);
         self.published.insert(id, values);
+        self.follow_links(id, before, queue);
     }
 
     /// Records the values an element's binders see now

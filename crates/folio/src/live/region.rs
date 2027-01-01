@@ -334,7 +334,7 @@ impl Regions {
     /// A region of `set` rendered at `key`, as it is shown, with the drawings
     /// in it in the views that `view` gives, such as a 3D drawing that has
     /// been turned (#2268): its view stays as an input changes the rest.
-    /// `None` where each is as it starts, and where the region cannot be
+    /// `None` where each is as it starts or as the region's values have it, and where the region cannot be
     /// rendered: what the set shows stands.
     pub fn viewed(
         &self,
@@ -352,7 +352,10 @@ impl Regions {
         let views: Vec<(Location, View)> = dynamics
             .on_slide(*slide)
             .filter(|d| d.is_drawn_in(*location))
-            .filter_map(|d| Some((d.location, view(d.id).filter(|v| !d.at_start(v))?)))
+            .filter_map(|d| {
+                let turned = |view: &View| !view.as_given && !d.at_start(view);
+                Some((d.location, view(d.id).filter(turned)?))
+            })
             // No state restyles what a region shows.
             .map(|(at, mut view)| {
                 view.states = Default::default();

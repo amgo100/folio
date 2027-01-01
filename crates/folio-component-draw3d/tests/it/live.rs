@@ -611,3 +611,255 @@ fn a_drawing_in_a_live_region_keeps_its_view_as_an_input_changes_it() {
     session.advance_to(SessionTime::from_millis(1000));
     drawing(shown(&session)).assert_same(&built(3, 30), "turned back");
 }
+
+/// A slide whose drawing stands in a live region of inputs.
+fn region(inputs: &str, arguments: &str) -> (Dynamics, Session) {
+    let text = format!(
+        "#slide[
+          {inputs}
+          #live((a, b) => [#draw3d(rotate: true, unit: 2mm, center: (0, 0, 0), alt: \"A\",
+            {arguments})[#cuboid((0, 0, 0), (1, 1, 1))]])
+        ]\n"
+    );
+    let world = world("doc { presentation: deck; }", &text);
+    let dynamics = live(&world);
+    let mut session = dynamics.recorded_session();
+    session.start();
+    (dynamics, session)
+}
+
+/// What the inputs `a` and `b` are at.
+fn inputs(dynamics: &Dynamics, session: &Session) -> (f64, f64) {
+    let at = |i: usize| {
+        let view = session.runtime().view(dynamics.elements()[i].id).unwrap();
+        match view.get("value") {
+            Some(Value::Number(n)) => n.get(),
+            other => panic!("{other:?}"),
+        }
+    };
+    (at(0), at(1))
+}
+
+const ANGLES: &str = "#slider(\"a\", label: [A], min: -180, max: 180, step: 10, value: 30)
+  #stepper(\"b\", label: [B], min: -90, max: 90, step: 5, value: 20)";
+
+#[test]
+fn the_inputs_that_set_its_angles_follow_it_and_it_follows_them() {
+    let (dynamics, mut s) = region(ANGLES, "azimuth: a, elevation: b * 1deg");
+    let drawing = dynamics.elements()[2].id;
+    let rect = dynamics.elements()[2].placement.rect;
+    let (x, y) = (rect.origin.x.to_pt() + 5., rect.origin.y.to_pt() + 5.);
+    // 24 degrees round and 18 up: each input takes the step nearest, and
+    // the drawing stays where the drag has it.
+    pointer(&mut s, PointerKind::Down, x, y);
+    pointer(&mut s, PointerKind::Move, x - 40., y + 30.);
+    assert_eq!(angles(&s, drawing), (54., 38.));
+    assert_eq!(inputs(&dynamics, &s), (50., 40.));
+    // Past 180 degrees the slider goes on from its other end.
+    pointer(&mut s, PointerKind::Move, x - 290., y + 30.);
+    pointer(&mut s, PointerKind::Up, x - 290., y + 30.);
+    assert_eq!(angles(&s, drawing), (204., 38.));
+    assert_eq!(inputs(&dynamics, &s), (-160., 40.));
+    // A replay of what the host reported does the same.
+    let again = s.log().replay();
+    assert_eq!(angles(&again, drawing), (204., 38.));
+    assert_eq!(inputs(&dynamics, &again), (-160., 40.));
+    // The slider turns it, and leaves the other angle.
+    s.tab(false);
+    s.key(Key::Right);
+    assert_eq!(angles(&s, drawing), (210., 38.));
+    assert_eq!(inputs(&dynamics, &s), (-150., 40.));
+    s.tab(false);
+    s.key(Key::Left);
+    assert_eq!(angles(&s, drawing), (210., 35.));
+    // Home turns it back to where the inputs put it last.
+    s.tab(false);
+    s.key(Key::Right);
+    assert_eq!(angles(&s, drawing), (205., 35.));
+    s.key(Key::Home);
+    assert_eq!(angles(&s, drawing), (210., 35.));
+    assert_eq!(inputs(&dynamics, &s), (-150., 35.));
+}
+
+#[test]
+fn an_input_follows_it_through_a_sum_and_stops_at_its_range() {
+    let inputs_at = "#slider(\"a\", label: [A], min: 0, max: 40, value: 10)
+      #slider(\"b\", label: [B], min: 0, max: 9, value: 3)";
+    let (dynamics, mut s) = region(inputs_at, "azimuth: 90 - 2 * a, elevation: calc.pow(b, 2)");
+    let drawing = dynamics.elements()[2].id;
+    for _ in 0..3 {
+        s.tab(false);
+    }
+    s.key(Key::Left);
+    s.key(Key::Down);
+    assert_eq!(angles(&s, drawing), (75., 14.));
+    // A square is no proportion: that input keeps its value.
+    assert_eq!(inputs(&dynamics, &s), (7.5, 3.));
+    for _ in 0..10 {
+        s.key(Key::Left);
+    }
+    assert_eq!(angles(&s, drawing), (125., 14.));
+    assert_eq!(inputs(&dynamics, &s), (0., 3.));
+}
+
+#[test]
+fn a_view_takes_the_slider_along() {
+    let views = "azimuth: a, views: (side: (azimuth: 90, start: on-step(2)))";
+    let (dynamics, mut s) = region(ANGLES, views);
+    s.forward();
+    let mut clock = 0;
+    run(&mut s, &mut clock, 420);
+    let (half, _) = inputs(&dynamics, &s);
+    assert!(half > 30. && half < 90., "{half}");
+    run(&mut s, &mut clock, 600);
+    assert_eq!(inputs(&dynamics, &s), (90., 20.));
+}
+
+#[test]
+fn an_angle_a_view_leaves_out_stays_where_the_slider_has_it() {
+    let views = "azimuth: a, elevation: b, views: (above: (elevation: 90, start: on-step(2)))";
+    let (dynamics, mut s) = region(ANGLES, views);
+    s.tab(false);
+    s.key(Key::Right);
+    s.forward();
+    run(&mut s, &mut 0, 1000);
+    assert_eq!(angles(&s, dynamics.elements()[2].id), (40., 90.));
+    assert_eq!(inputs(&dynamics, &s), (40., 90.));
+}
+
+#[test]
+fn a_slider_leaves_an_unturned_drawing_to_its_region() {
+    let (dynamics, mut s) = region(ANGLES, "azimuth: a, elevation: calc.abs(b)");
+    let given = |s: &Session| {
+        let view = s.runtime().view(dynamics.elements()[2].id).unwrap();
+        view.as_given
+    };
+    s.tab(false);
+    s.key(Key::Right);
+    assert!(given(&s), "the region draws it, with what else it reads");
+    s.tab(false);
+    s.tab(false);
+    s.key(Key::Left);
+    assert!(!given(&s));
+}
+
+#[test]
+fn two_drawings_that_share_a_slider_turn_each_to_its_view() {
+    let world = world(
+        "doc { presentation: deck; }",
+        "#slide[
+          #slider(\"a\", label: [A], min: 0, max: 360, step: 5, value: 30)
+          #live((a) => [
+            #draw3d(rotate: true, azimuth: a, alt: \"A\",
+              views: (side: (azimuth: 90, start: on-step(2))))[#cuboid((0, 0, 0), (1, 1, 1))]
+            #draw3d(rotate: true, azimuth: a, alt: \"B\",
+              views: (above: (elevation: 90, start: on-step(2))))[#cuboid((0, 0, 0), (1, 1, 1))]
+          ])
+        ]\n",
+    );
+    let dynamics = live(&world);
+    let mut s = dynamics.session();
+    s.start();
+    s.forward();
+    run(&mut s, &mut 0, 1000);
+    assert_eq!(angles(&s, dynamics.elements()[1].id).0, 90.);
+    assert_eq!(angles(&s, dynamics.elements()[2].id), (90., 90.));
+}
+
+#[test]
+fn a_button_that_counts_its_angle_turns_it_on_after_a_drag() {
+    let pressed = "#button(\"a\", label: [Turn])
+      #slider(\"b\", label: [B], min: -90, max: 90, value: 20)";
+    let (dynamics, mut s) = region(pressed, "azimuth: 45 * a, elevation: b");
+    let drawing = dynamics.elements()[2].id;
+    s.tab(true);
+    s.key(Key::Left);
+    assert_eq!(angles(&s, drawing), (5., 20.));
+    s.tab(false);
+    s.key(Key::Enter);
+    assert_eq!(angles(&s, drawing), (45., 20.));
+}
+
+/// Recompiles a session into another deck, and gives its elements.
+fn recompiled(session: &mut Session, text: &str) -> Dynamics {
+    let world = world("doc { presentation: deck; }", text);
+    let dynamics = live(&world);
+    let entries = dynamics.elements().iter().map(|d| d.entry());
+    session.recompile(dynamics.slides(), entries, Some(0));
+    dynamics
+}
+
+#[test]
+fn two_drawings_on_the_same_two_sliders_turn_together() {
+    let drawing = "#draw3d(rotate: true, azimuth: a, elevation: b, alt: \"A\")[
+      #cuboid((0, 0, 0), (1, 1, 1))]";
+    let text = format!("#slide[{ANGLES} #live((a, b) => [{drawing} {drawing}])]\n");
+    let world = world("doc { presentation: deck; }", &text);
+    let dynamics = live(&world);
+    let mut s = dynamics.session();
+    s.start();
+    let rect = dynamics.elements()[2].placement.rect;
+    let (x, y) = (rect.origin.x.to_pt() + 5., rect.origin.y.to_pt() + 5.);
+    pointer(&mut s, PointerKind::Down, x, y);
+    pointer(&mut s, PointerKind::Move, x - 40., y + 30.);
+    assert_eq!(angles(&s, dynamics.elements()[2].id), (54., 38.));
+    assert_eq!(angles(&s, dynamics.elements()[3].id), (50., 40.));
+}
+
+#[test]
+fn an_edit_keeps_a_drawing_with_what_sets_its_angle_then() {
+    let deck = |arguments: &str| {
+        format!(
+            "#slide[{ANGLES} #live((a, b) => [#draw3d(rotate: true, unit: 2mm, alt: \"A\",
+              {arguments})[#cuboid((0, 0, 0), (1, 1, 1))]])]\n"
+        )
+    };
+    let first = world("doc { presentation: deck; }", &deck("azimuth: a"));
+    let dynamics = live(&first);
+    let mut s = dynamics.session();
+    s.start();
+    s.tab(false);
+    s.key(Key::Right);
+    let turned = |s: &Session, d: &Dynamics| angles(s, d.elements()[2].id);
+    assert_eq!(turned(&s, &dynamics), (40., 20.));
+    // Another formula, and then none.
+    let d = recompiled(&mut s, &deck("azimuth: a + 30"));
+    assert_eq!(turned(&s, &d), (70., 20.));
+    assert_eq!(inputs(&d, &s), (40., 20.));
+    let d = recompiled(&mut s, &deck("azimuth: 45"));
+    assert_eq!(turned(&s, &d), (45., 20.));
+    // One turned by hand stays as it is.
+    let d = recompiled(&mut s, &deck("azimuth: a"));
+    s.tab(false);
+    s.tab(false);
+    s.key(Key::Left);
+    s.key(Key::Left);
+    s.key(Key::Left);
+    assert_eq!(turned(&s, &d), (55., 20.));
+    assert_eq!(inputs(&d, &s).0, 60.);
+    let d = recompiled(&mut s, &deck("azimuth: a, center: (0, 0, 0)"));
+    assert_eq!(turned(&s, &d), (55., 20.));
+    assert_eq!(inputs(&d, &s).0, 60.);
+}
+
+#[test]
+fn a_hidden_slider_leaves_the_drawing_as_its_region_shows_it() {
+    let text = "#slide[
+      #uncover(\"1\")[#slider(\"a\", label: [A], min: 0, max: 90, step: 10, value: 30)]
+      #uncover(\"2-\")[Later]
+      #live((a) => [#draw3d(rotate: true, azimuth: a, alt: \"A\")[
+        #cuboid((0, 0, 0), (1, 1, 1))]])
+    ]\n";
+    let world = world("doc { presentation: deck; }", text);
+    let dynamics = live(&world);
+    let drawing = dynamics.elements()[1].id;
+    let mut s = dynamics.session();
+    s.start();
+    s.tab(false);
+    s.key(Key::Right);
+    assert_eq!(angles(&s, drawing).0, 40.);
+    s.forward();
+    assert_eq!(angles(&s, drawing).0, 30.);
+    s.back();
+    assert_eq!(angles(&s, drawing).0, 40.);
+}

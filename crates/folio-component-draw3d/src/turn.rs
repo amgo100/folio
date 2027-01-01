@@ -91,7 +91,9 @@ enum When {
 
 /// The views a drawing names, in the order written, or what is wrong with
 /// the first that cannot be read.
-pub(crate) fn views(fields: &Instance) -> Result<Vec<Named>, EcoString> {
+///
+/// An angle that one leaves out is that of `own`.
+pub(crate) fn views(fields: &Instance, own: Turn) -> Result<Vec<Named>, EcoString> {
     let pairs = match fields.field("views") {
         None | Some(Value::None) => return Ok(Vec::new()),
         Some(Value::Dict(pairs)) => pairs,
@@ -106,7 +108,6 @@ pub(crate) fn views(fields: &Instance) -> Result<Vec<Named>, EcoString> {
     if !turns(fields) {
         return Err("a drawing turns to its `views` only with `rotate: true`".into());
     }
-    let own = start_turn(fields);
     pairs
         .iter()
         .map(|(name, view)| {
@@ -175,7 +176,7 @@ fn when_of(name: &Name, start: &Value) -> Option<When> {
 
 /// The view that the steps up to `step` turn to, with the step that names it:
 /// that of the latest, or the drawing's own before the first, with 0.
-fn on_step(fields: &Instance, views: &[Named], step: u32) -> Option<(i64, Turn)> {
+fn on_step(own: Turn, views: &[Named], step: u32) -> Option<(i64, Turn)> {
     let steps = || {
         views.iter().filter_map(|view| match view.when {
             When::Step(at) => Some((at, view.turn)),
@@ -184,11 +185,7 @@ fn on_step(fields: &Instance, views: &[Named], step: u32) -> Option<(i64, Turn)>
     };
     steps().next()?;
     let passed = steps().filter(|(at, _)| *at <= i64::from(step));
-    Some(
-        passed
-            .max_by_key(|(at, _)| *at)
-            .unwrap_or_else(|| (0, start_turn(fields))),
-    )
+    Some(passed.max_by_key(|(at, _)| *at).unwrap_or((0, own)))
 }
 
 /// How a view of a drawing turns it.
@@ -203,6 +200,11 @@ pub(crate) fn turned(view: &View) -> Option<Turn> {
 #[derive(Debug, Clone, PartialEq)]
 struct Live {
     turn: Turn,
+    /// The angles that inputs linked with the drawing's fields have set
+    /// (D-2272-1), which are its own in place of its fields'.
+    set: [Option<f64>; 2],
+    /// Whether it has been turned from its own angles, by hand or to a view.
+    turned: bool,
     /// Where the pointer that drags it was.
     held: Option<(f64, f64)>,
     focused: bool,
@@ -276,6 +278,8 @@ impl Live {
     fn start(fields: &Instance) -> Self {
         Self {
             turn: start_turn(fields),
+            set: [None; 2],
+            turned: false,
             held: None,
             focused: false,
             going: None,
@@ -292,6 +296,9 @@ impl Live {
             self.going.is_some(),
             since.is_some(),
             self.step.is_some(),
+            self.turned,
+            self.set[0].is_some(),
+            self.set[1].is_some(),
         ];
         let mut bytes =
             vec![(flags.iter().enumerate()).fold(0, |bits, (i, flag)| bits | u8::from(*flag) << i)];
@@ -312,6 +319,9 @@ impl Live {
         }
         if let Some(step) = self.step {
             bytes.extend(step.to_le_bytes());
+        }
+        for angle in self.set.into_iter().flatten() {
+            bytes.extend(angle.to_le_bytes());
         }
         for (button, count) in &self.presses {
             bytes.extend(button.to_le_bytes());
@@ -346,12 +356,20 @@ impl Live {
                 true => Some(i64::from_le_bytes(parts.bytes()?)),
                 false => None,
             };
+            let mut set = [None; 2];
+            for (angle, bit) in set.iter_mut().zip([6, 7]) {
+                if flag(bit) {
+                    *angle = Some(parts.number()?);
+                }
+            }
             let mut presses = Vec::new();
             while let (Some(button), Some(count)) = (parts.bytes(), parts.bytes()) {
                 presses.push((u64::from_le_bytes(button), i64::from_le_bytes(count)));
             }
             Some(Self {
                 turn,
+                set,
+                turned: flag(5),
                 held,
                 focused: flag(1),
                 going,
@@ -362,8 +380,40 @@ impl Live {
         read().unwrap_or_else(|| Self::start(fields))
     }
 
+    /// Its own angles: those its fields give, or that linked inputs set.
+    fn own(&self, fields: &Instance) -> Turn {
+        let start = start_turn(fields);
+        settled(Turn {
+            azimuth: self.set[0].unwrap_or(start.azimuth),
+            elevation: self.set[1].unwrap_or(start.elevation),
+        })
+    }
+
+    /// A linked input sets one of its own angles, to which it goes at once.
+    /// A turn to a view goes on, in the other angle.
+    fn set(&mut self, name: &str, value: f64) {
+        let angle = |turn: &mut Turn| {
+            match name {
+                "azimuth" => turn.azimuth = value,
+                _ => turn.elevation = value,
+            }
+            *turn = settled(*turn);
+        };
+        match name {
+            "azimuth" => self.set[0] = Some(value),
+            "elevation" => self.set[1] = Some(value),
+            _ => return,
+        }
+        angle(&mut self.turn);
+        if let Some(going) = &mut self.going {
+            angle(&mut going.from);
+            angle(&mut going.to);
+        }
+    }
+
     /// Begins to turn to a view, unless it is there.
     fn go(&mut self, to: Turn) {
+        self.turned = true;
         self.going = (self.turn != to).then_some(Going {
             from: self.turn,
             to,
@@ -379,6 +429,7 @@ impl Live {
         self.step = view.map(|(at, _)| at);
         match (view, last) {
             (Some((_, view)), None) => {
+                self.turned = true;
                 self.turn = view;
                 self.going = None;
             }
@@ -409,6 +460,7 @@ impl Live {
 
     /// Turns what is seen `right` and `down` by some degrees.
     fn by(&mut self, right: f64, down: f64) {
+        self.turned = true;
         self.turn = settled(Turn {
             azimuth: self.turn.azimuth - right,
             elevation: self.turn.elevation + down,
@@ -445,11 +497,12 @@ impl RuntimeBehaviour for Turning {
             PublishedValue::new(name(field), ValueKind::Number, Value::Number(at.into()))
                 .unit("deg")
                 .range(least, most)
+                .linked()
         };
         RuntimeSignature::new()
             .state(name(DRAGGING))
             .state(name(FOCUSED))
-            .value(angle("azimuth", turn.azimuth, (0.0, 360.0)))
+            .value(angle("azimuth", turn.azimuth, (0.0, 360.0)).period(360.0))
             .value(angle("elevation", turn.elevation, (-90.0, 90.0)))
             .role(Role::Slider)
             // The arrows go on moving the deck after a drag.
@@ -502,12 +555,14 @@ impl RuntimeBehaviour for Turning {
                     live.by(right, down);
                 } else if *key == Key::Home {
                     live.going = None;
-                    live.turn = start_turn(fields);
+                    live.turned = false;
+                    live.turn = live.own(fields);
                 }
             }
             Event::Focus(focused) => live.focused = *focused,
             Event::StepEnter(step) => {
-                live.step(on_step(fields, &views(fields).unwrap_or_default(), *step));
+                let own = live.own(fields);
+                live.step(on_step(own, &views(fields, own).unwrap_or_default(), *step));
             }
             Event::SlideLeave => {
                 live.held = None;
@@ -519,7 +574,11 @@ impl RuntimeBehaviour for Turning {
             Event::Input {
                 name,
                 value: Value::Int(count),
-            } => live.pressed(&views(fields).unwrap_or_default(), name, *count),
+            } => {
+                let views = views(fields, live.own(fields)).unwrap_or_default();
+                live.pressed(&views, name, *count);
+            }
+            Event::Set { name, value } if value.is_finite() => live.set(name.as_str(), *value),
             Event::Tick(now) => {
                 if let Some(going) = &mut live.going {
                     going.since.get_or_insert(*now);
@@ -540,13 +599,21 @@ impl RuntimeBehaviour for Turning {
         Live::decode(fields, state).going.map(|_| FRAME)
     }
 
+    /// One that was not turned takes the angles its fields give now. What
+    /// inputs set may be linked no more: the core sets it again where it is.
     fn settle(&self, fields: &Instance, state: &mut StateBlob) {
-        *state = Live::decode(fields, state).encode();
+        let mut live = Live::decode(fields, state);
+        live.set = [None; 2];
+        if !live.turned {
+            live.turn = start_turn(fields);
+        }
+        *state = live.encode();
     }
 
     fn view(&self, fields: &Instance, state: &StateBlob) -> View {
         let live = Live::decode(fields, state);
         let mut view = View::new()
+            .given(!live.turned || live.turn == live.own(fields))
             .value(name("azimuth"), Value::Number(live.turn.azimuth.into()))
             .value(name("elevation"), Value::Number(live.turn.elevation.into()));
         if live.held.is_some() {

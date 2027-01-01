@@ -60,7 +60,7 @@ pub(crate) fn draw(instance: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     if start(instance, "elevation").is_none() {
         out.problem(None, "`elevation` is an angle from `-90deg` to `90deg`");
     }
-    if let Err(problem) = views(instance) {
+    if let Err(problem) = views(instance, start_turn(instance)) {
         out.problem(None, problem);
     }
     let at_start = start_turn(instance);
