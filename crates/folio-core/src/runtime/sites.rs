@@ -85,13 +85,13 @@ pub struct Site {
     /// schema has that field and it leaves it out.
     pub start: Option<StartSite>,
     /// The steps that start conditions in its other fields name, such as
-    /// those on which a 3D drawing turns to a view ([`nested_starts`]).
+    /// those on which a 3D drawing turns to a view (`nested_starts`).
     pub steps: EcoVec<u32>,
     /// Whether a repeated trigger is ignored (`retrigger: ignore`).
     pub ignore_retrigger: bool,
     /// The values it binds with `bind:`, and the press counts of the
     /// elements that start conditions in its other fields name, each by the
-    /// names that lead there ([`nested_starts`]).
+    /// names that lead there (`nested_starts`).
     pub bind: EcoVec<BindSite>,
     /// Its name in the accessible mirror (SPEC §10.6): the plain text of
     /// its `label` field, or else its `name` or its `alt`.
