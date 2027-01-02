@@ -652,6 +652,20 @@ impl Model<'_> {
                 ),
             );
         }
+        // `#speaker("Ask why.")`: the text is where the steps go.
+        if super::is_speaker(&element.name)
+            && element.field(BODY).is_none()
+            && let Some(Value::Str(on)) = element.field("on")
+        {
+            diag::report(
+                self.db,
+                Diagnostic::error(
+                    element.span,
+                    eco_format!("this `#speaker` holds no notes: `{on}` stands for its steps"),
+                )
+                .with_hint("write the notes in brackets: `#speaker[..]`, `#speaker(\"2\")[..]`"),
+            );
+        }
         let slide = is_builtin_named(element, "slide");
         self.slides += usize::from(slide);
         let element = self.structure(element);

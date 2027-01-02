@@ -357,17 +357,13 @@ fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>) -> Built {
             planned: native::Planned::default(),
             controls: controls(slide),
             notes,
+            styles: of.step_styles.and_then(|all| all.slides.get(source.index)),
             shrunk: None,
         };
         let mut runs = Vec::new();
-        let styles = of.step_styles.and_then(|all| all.slides.get(source.index));
-        for (n, steps) in segments(slide, last, styles).into_iter().enumerate() {
+        for (n, steps) in segments(slide, last).into_iter().enumerate() {
             if n > 0 {
-                let reason = match stays(slide, *steps.start(), styles) {
-                    true => SplitReason::Still,
-                    false => SplitReason::Moved,
-                };
-                let split = (*steps.start(), reason, None);
+                let split = (*steps.start(), SplitReason::Moved, None);
                 maker.planned.splits.push(split);
             }
             runs.extend(maker.segment(cx, steps));
@@ -443,11 +439,7 @@ fn controls(slide: &Slide) -> Vec<StepControl> {
 
 /// The runs of a slide's steps that one arrangement of it can show: what
 /// leaves makes room for what comes after it on another slide.
-fn segments(
-    slide: &Slide,
-    last: u32,
-    styles: Option<&SlideSteps>,
-) -> Vec<std::ops::RangeInclusive<u32>> {
+fn segments(slide: &Slide, last: u32) -> Vec<std::ops::RangeInclusive<u32>> {
     let gone = |step: u32| -> HashSet<Location> {
         let state = slide.state(step);
         let pauses = state.pauses.into_iter();
@@ -463,7 +455,7 @@ fn segments(
         let now = gone(step);
         left |= now.iter().any(|l| !before.contains(l));
         let comes = left && before.iter().any(|l| !now.contains(l));
-        if comes || stays(slide, step, styles) {
+        if comes {
             out.push(start..=step - 1);
             (start, left) = (step, false);
         }
@@ -471,19 +463,6 @@ fn segments(
     }
     out.push(start..=last);
     out
-}
-
-/// Whether only the speaker notes change at step `step` of a slide: it then
-/// is a slide of its own, as nothing plays on a click into it.
-fn stays(slide: &Slide, step: u32, styles: Option<&SlideSteps>) -> bool {
-    let style = |step: u32| {
-        let steps = &styles?.steps;
-        let own = steps.get(step as usize - 1)?;
-        Some((&own.restyled, &own.parts))
-    };
-    notes::changes_at(slide, step)
-        && slide.state(step) == slide.state(step - 1)
-        && style(step) == style(step - 1)
 }
 
 /// Where layout sets everything of the slides that is not text, from a walk
@@ -999,6 +978,8 @@ struct Maker<'m, 'a, 'b> {
     controls: Vec<StepControl>,
     /// Its speaker notes, with their steps.
     notes: &'m [(Location, Option<StepSet>)],
+    /// What its steps restyle.
+    styles: Option<&'m SlideSteps>,
     /// How far the smallest of its text is shrunk.
     shrunk: Option<Shrink>,
 }
@@ -1352,12 +1333,7 @@ impl<'a> Maker<'_, 'a, '_> {
                 .with_hint("shorten it, or set `slide-overflow: shrink` on the slide (SPEC §11.3)"),
             );
         }
-        let mut out = Vec::new();
-        let mut starts = BTreeSet::new();
-        let mut planned = native::Planned::default();
-        let noted = notes::changes_at(self.source.slide, first);
-        let paged = arranged.pages.len() > 1;
-        for (n, page) in arranged.pages.iter().enumerate() {
+        for page in &arranged.pages {
             for slot in &page.slots {
                 if let What::Text {
                     shrink: Some(own), ..
@@ -1367,35 +1343,73 @@ impl<'a> Maker<'_, 'a, '_> {
                     self.shrunk = Some(*own);
                 }
             }
-            let (mut slides, [first, last], own) =
-                self.page(cx, page, full, &walks, paged.then_some(n));
-            self.note(cx, &mut slides, *steps.end());
-            planned.splits.extend(own.splits);
-            planned.swaps += own.swaps;
-            starts.extend(slides.iter().map(|(_, first)| *first));
-            let slides = slides.into_iter().map(|(slide, _)| slide).collect();
-            out.push(parts::Part {
-                slides,
-                first,
-                last,
-                noted,
-            });
         }
-        starts.insert(first);
+        let mut runs = Vec::new();
+        let mut starts = BTreeSet::from([first]);
+        let mut planned = native::Planned::default();
+        let paged = arranged.pages.len() > 1;
+        // A step that changes only the speaker notes starts other slides of
+        // the same arrangement.
+        let chunks: Vec<_> = walks.chunk_by(|_, (step, _)| !self.stays(*step)).collect();
+        for walks in chunks {
+            let (Some((own, _)), Some((end, _))) = (walks.first(), walks.last()) else {
+                continue;
+            };
+            let noted = notes::changes_at(self.source.slide, *own);
+            if *own != first {
+                planned.splits.push((*own, SplitReason::Still, None));
+            }
+            let mut out = Vec::new();
+            for (n, page) in arranged.pages.iter().enumerate() {
+                let (mut slides, [first, last], joined) =
+                    self.page(cx, page, full, walks, paged.then_some(n));
+                self.note(cx, &mut slides, *end);
+                planned.splits.extend(joined.splits);
+                planned.swaps += joined.swaps;
+                starts.extend(slides.iter().map(|(_, first)| *first));
+                let slides = slides.into_iter().map(|(slide, _)| slide).collect();
+                out.push(parts::Part {
+                    slides,
+                    first,
+                    last,
+                    noted,
+                });
+            }
+            runs.push(out);
+        }
+        starts.retain(|step| *step == first || !self.stays(*step));
         // Steps that take several slides go through them one after the other,
         // not through all of them for each run of steps (D-2128-1).
         if starts.len() > 1 && !single && !paged {
             let starts: Vec<u32> = starts.into_iter().collect();
             let ends = starts.iter().skip(1).map(|s| s - 1).chain([*steps.end()]);
             let parts: Vec<_> = starts.iter().zip(ends).map(|(s, e)| *s..=e).collect();
+            planned
+                .splits
+                .retain(|(_, reason, _)| *reason != SplitReason::Still);
             self.planned.splits.extend(planned.splits);
             return self.apart_joined(cx, parts);
         }
         self.planned.swaps += planned.swaps;
-        if paged {
-            self.planned.splits.extend(planned.splits);
-        }
-        vec![out]
+        planned
+            .splits
+            .retain(|(_, reason, _)| paged || *reason == SplitReason::Still);
+        self.planned.splits.extend(planned.splits);
+        runs
+    }
+
+    /// Whether only the speaker notes change at step `step` of the slide: it
+    /// then is a slide of its own, as nothing plays on a click into it.
+    fn stays(&self, step: u32) -> bool {
+        let slide = self.source.slide;
+        let style = |step: u32| {
+            let own = self.styles?.steps.get(step as usize - 1)?;
+            Some((&own.restyled, &own.parts))
+        };
+        step > 1
+            && notes::changes_at(slide, step)
+            && slide.state(step) == slide.state(step - 1)
+            && style(step) == style(step - 1)
     }
 
     /// Writes the speaker notes of the steps that each of a page's slides
@@ -1422,7 +1436,11 @@ impl<'a> Maker<'_, 'a, '_> {
         parts: Vec<std::ops::RangeInclusive<u32>>,
     ) -> Vec<Vec<parts::Part>> {
         for part in parts.iter().skip(1) {
-            let split = (*part.start(), SplitReason::Partial, None);
+            let reason = match self.stays(*part.start()) {
+                true => SplitReason::Still,
+                false => SplitReason::Partial,
+            };
+            let split = (*part.start(), reason, None);
             self.planned.splits.push(split);
         }
         self.apart_joined(cx, parts)

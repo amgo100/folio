@@ -373,3 +373,86 @@ fn a_long_slide_keeps_the_notes_of_every_step() {
         }
     }
 }
+
+#[test]
+fn a_step_that_only_changes_the_notes_moves_nothing_in_powerpoint() {
+    // The picture of step 3 has its room from the start, with notes of
+    // step 2 or without.
+    let text = |notes: &str| {
+        format!(
+            "#slide[\n  == Balls\n\n  Which lands first?\n\n  {notes}\n\n  \
+             #uncover(\"3-\")[\n    #draw(alt: \"A ball.\")[#shape(circle((0, 0), 2))]\n  ]\n\n  \
+             After the drawing.\n]\n"
+        )
+    };
+    for office in MODES {
+        let slides = |notes: &str| {
+            let world = deck(office, "", &text(notes));
+            let compiled = folio::compile(&world, Target::Pptx, Some(&name("slides"))).unwrap();
+            let parts = parts(&compiled.output.expect("a PPTX build writes a file"));
+            let frames = |text: &String| {
+                let frames = text.split("<a:off ").skip(1);
+                let frames = frames.filter_map(|at| at.split("</a:xfrm>").next());
+                frames.map(str::to_owned).collect::<Vec<_>>()
+            };
+            (1..)
+                .map_while(|n| {
+                    let slide = format!("ppt/slides/slide{n}.xml");
+                    parts.iter().find(|(name, _)| *name == slide)
+                })
+                .map(|(_, text)| frames(text))
+                .collect::<Vec<_>>()
+        };
+        let (with, without) = (slides("#speaker(\"2\")[Wait.]"), slides(""));
+        // Without the notes, a deck that matches the PDF shows step 2 too.
+        assert!(
+            with.ends_with(&without),
+            "{office}: {with:?} and {without:?}"
+        );
+        assert!(
+            with[0].iter().all(|frame| with[1].contains(frame)),
+            "{office}: {with:?}"
+        );
+    }
+}
+
+#[test]
+fn a_handout_numbers_its_steps_with_those_of_the_notes() {
+    // The handout shows the last step, which the notes' `+` makes step 2.
+    let mut world = corpus("");
+    world
+        .set_source(
+            "main.fol",
+            "#slide[\n  == A\n\n  #only(\"1\")[Question]\n\n  #speaker(\"+\")[Vote.]\n\n  \
+             #only(\"+-\")[Answer]\n\n  #uncover(\".-\")[Reason]\n]\n",
+        )
+        .unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, Some(&name("handout"))).unwrap();
+    assert!(
+        compiled.diagnostics.iter().all(|d| !d.is_error()),
+        "{:?}",
+        compiled.diagnostics
+    );
+    let text = page_text(&world, "handout");
+    assert!(text.contains("Answer"), "{text}");
+    assert!(text.contains("Reason"), "{text}");
+    assert!(!text.contains("Question"), "{text}");
+    assert!(!text.contains("Vote"), "{text}");
+    let found = folio::check_leaks(&world, Target::Pdf, Some(&name("handout")), None).unwrap();
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_text_where_the_steps_go_is_an_error() {
+    for text in ["Ask why.", "3"] {
+        let text = format!("#slide[\n  == A\n\n  #speaker(\"{text}\")\n]\n");
+        let world = deck("editable", "", &text);
+        let compiled = folio::compile(&world, Target::Pdf, Some(&name("slides"))).unwrap();
+        let errors: Vec<_> = (compiled.diagnostics.iter())
+            .filter(|d| d.is_error())
+            .map(|d| d.message.as_str())
+            .collect();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].contains("holds no notes"), "{errors:?}");
+    }
+}

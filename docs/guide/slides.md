@@ -192,6 +192,7 @@ that the slide does not have yet is added. The PDF has a page for each step,
 and PowerPoint a slide for each one that only changes the notes. Where a
 PowerPoint slide shows several steps by clicks, the notes of one of them
 start with its number, such as *Step 2:*.
+The notes themselves always go in square brackets.
 [This project](examples/slides/notes) holds the slide.
 
 ## Masters, layouts and roles

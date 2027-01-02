@@ -1809,6 +1809,8 @@ impl Numbering<'_> {
     fn note(&mut self, slide: usize, node: &StyledNode, element: Option<&Element>) {
         let Some(element) = element else { return };
         let on = match crate::model::is_speaker(&element.name) {
+            // One without notes is an error of its own.
+            true if element.field(folio_component::BODY).is_none() => return,
             true => element.field("on"),
             false => None,
         };
