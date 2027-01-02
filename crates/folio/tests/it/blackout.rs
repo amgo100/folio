@@ -391,3 +391,28 @@ fn what_starts_on_a_black_step_is_on_screen_after_it() {
     assert_eq!(last(&places("start: on-step(2), ")), 0);
     assert!(last(&places("")) > 0);
 }
+
+#[test]
+fn a_sections_bookmark_opens_its_first_page() {
+    // Sections that open with a black slide, a slide of two steps and a
+    // slide whose first step is black.
+    let text = "= Zero\n\n#slide[== Open]\n\n\
+                = A\n\n#slide[#blackout #speaker[Hand out.]]\n\n#slide[== Close]\n\n\
+                = B\n\n#slide[\n  == Two\n\n  #uncover(\"2-\")[x]\n]\n\n\
+                = C\n\n#slide[\n  == Late\n\n  #blackout(\"1\")\n\n  #uncover(\"2-\")[x]\n]\n";
+    let world = deck("editable", "", text);
+    let compiled = folio::compile(&world, Target::Pdf, Some(&name("slides"))).unwrap();
+    let pdf = compiled.output.as_ref().expect("a PDF");
+    let outline = super::pdf::outline_pages(pdf);
+    let manifest = folio::deck_manifest(&world, Target::Pdf, Some(&name("slides")))
+        .unwrap()
+        .unwrap();
+    for (section, page) in manifest.sections.iter().zip([0, 1, 3, 5]) {
+        assert_eq!(manifest.slides[section.first].first_page, Some(page));
+        assert!(
+            outline.contains(&(section.title.clone(), page)),
+            "{}: {outline:?}",
+            section.title
+        );
+    }
+}
