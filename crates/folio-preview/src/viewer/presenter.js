@@ -1,5 +1,5 @@
 // The presenter view of `folio present` (SPEC §10.5, §11.4): the current
-// step, the next one, the slide's speaker notes, the time the
+// step, the next one, the step's speaker notes, the time the
 // presentation has taken and a navigator of the slides by deck section.
 // It shares one place with the audience view: it moves through the deck
 // as that view does (`nav.js`) and tells the server, which tells every
@@ -189,18 +189,31 @@ function slideTitle(i) {
   return slide && slide.title ? slide.title : "";
 }
 
-// The current slide's speaker notes, a paragraph each.
+// The paragraphs of the speaker notes that hold on the current step: those
+// of the whole slide and those of its step, in the order written.
+function notesAt(place) {
+  const slide = outline.slides[place.slide];
+  const on = (ranges) => !ranges || ranges.some(
+    ([from, to]) => place.step >= from && (to === null || place.step <= to));
+  return slide ? slide.notes.filter((n) => on(n.steps)).flatMap((n) => n.paragraphs) : [];
+}
+
+// The current step's speaker notes, a paragraph each. Notes that stay the
+// same from one step to the next keep their scroll position.
 let notesShown = null;
 function showNotes() {
   const slide = outline.slides[at.slide];
-  if (notesShown === slide) return;
-  notesShown = slide;
+  const notes = notesAt(at);
+  const shown = JSON.stringify([at.slide, notes]);
+  if (notesShown === shown) return;
+  notesShown = shown;
   notesEl.replaceChildren();
-  const notes = slide ? slide.notes : [];
   if (!notes.length) {
     const p = document.createElement("p");
     p.className = "none";
-    p.textContent = "No speaker notes on this slide.";
+    p.textContent = slide && slide.notes.length
+      ? "No speaker notes on this step."
+      : "No speaker notes on this slide.";
     notesEl.append(p);
   }
   for (const note of notes) {
@@ -278,7 +291,6 @@ function showNavigator() {
 function report(exact) {
   if (typeof window.folioPresenter !== "function") return;
   const next = nextPlace();
-  const slide = outline.slides[at.slide];
   window.folioPresenter({
     slide: at.slide,
     step: at.step,
@@ -288,7 +300,7 @@ function report(exact) {
     // The number of the painted page the current step shows, or null
     // where it shows its layout.
     painted: shownPage.list && shownPage.list === runtimeListAt(at) ? runtime.painted : null,
-    notes: slide ? slide.notes : [],
+    notes: notesAt(at),
     // Whether the notes and the sections have come.
     outline: outline.slides.length === steps.length && steps.length > 0,
     exact,

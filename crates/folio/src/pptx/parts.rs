@@ -54,17 +54,21 @@ pub(super) fn look(slide: &DeckSlide, part: usize) -> Option<DeckSlide> {
 
 /// The steps and parts a deck shows, in order, both counted from 0, of what
 /// the parts show on each step (`looks`). Something starts at `started`,
-/// steps counted from 1, which are shown whether they look new or not.
+/// steps counted from 1, which are shown whether they look new or not. The
+/// steps in `noted`, counted from 1, have speaker notes of their own, and
+/// are shown at least once.
 pub(super) fn order<T: PartialEq>(
     looks: &[Vec<Option<T>>],
     started: &BTreeSet<(u32, usize)>,
+    noted: &BTreeSet<u32>,
 ) -> Vec<(usize, usize)> {
     let look = |step: usize, part: usize| looks.get(step)?.get(part)?.as_ref();
     let count = looks.iter().map(Vec::len).max().unwrap_or(0);
     // The step each part was last shown at.
     let mut last: Vec<Option<usize>> = vec![None; count];
     let mut out: Vec<(usize, usize)> = Vec::new();
-    for (number, part) in places(looks, started) {
+    let mut places = places(looks, started).into_iter().peekable();
+    while let Some((number, part)) = places.next() {
         let step = (number as usize).saturating_sub(1);
         let Some(last) = last.get_mut(part) else {
             continue;
@@ -73,7 +77,10 @@ pub(super) fn order<T: PartialEq>(
         // takes away all the part on screen shows has the slide of another.
         let same = last.is_some_and(|last| look(last, part) == look(step, part));
         let gone = |&(_, on): &(usize, usize)| on != part && look(step, on).is_none();
-        if !same || started.contains(&(number, part)) || out.last().is_some_and(gone) {
+        let unseen = noted.contains(&number)
+            && places.peek().is_none_or(|(next, _)| *next != number)
+            && out.last().is_none_or(|(on, _)| *on != step);
+        if !same || started.contains(&(number, part)) || out.last().is_some_and(gone) || unseen {
             *last = Some(step);
             out.push((step, part));
         }
@@ -107,11 +114,13 @@ pub(super) fn starts(db: &dyn Db, build: Build<'_>) -> HashSet<(u32, Location)> 
 
 /// The slides a deck shows of `made`, a slide per step of `steps` for each
 /// part, part by part, each with its step. A step that something on a part
-/// starts on (`starts`) has a slide of that part, which plays it.
+/// starts on (`starts`) has a slide of that part, which plays it, and so has
+/// one whose speaker notes `noted` says are others than before.
 pub(super) fn seen(
     made: Vec<DeckSlide>,
     steps: &[u32],
     starts: &HashSet<(u32, Location)>,
+    noted: impl Fn(u32) -> bool,
     provenance: &[(Span, Location)],
 ) -> Vec<(DeckSlide, u32)> {
     let count = steps.len().max(1);
@@ -134,7 +143,9 @@ pub(super) fn seen(
         }
     }
     let mut made: Vec<Option<DeckSlide>> = made.into_iter().map(Some).collect();
-    let order = order(&looks, &started).into_iter();
+    let numbered = steps.iter().zip(1..);
+    let noted = numbered.filter(|(step, _)| noted(**step)).map(|(_, n)| n);
+    let order = order(&looks, &started, &noted.collect()).into_iter();
     order
         .filter_map(|(n, part)| {
             let slide = made.get_mut(part * count + n)?.take()?;
@@ -151,6 +162,8 @@ pub(super) struct Part {
     pub first: Option<DeckSlide>,
     /// See [`Self::first`].
     pub last: Option<DeckSlide>,
+    /// Whether the run starts with other speaker notes than the one before.
+    pub noted: bool,
 }
 
 impl Part {
@@ -183,7 +196,10 @@ pub(super) fn woven(mut runs: Vec<Vec<Part>>) -> Vec<DeckSlide> {
         }
         looks.push(own);
     }
-    let order = order(&looks, &moving).into_iter();
+    let noted = runs.iter().zip(1..);
+    let noted = noted.filter(|(run, _)| run.iter().any(|part| part.noted));
+    let noted = noted.map(|(_, n)| n).collect();
+    let order = order(&looks, &moving, &noted).into_iter();
     order
         .flat_map(|(run, part)| {
             let part = runs.get_mut(run).and_then(|run| run.get_mut(part));
@@ -224,6 +240,7 @@ mod tests {
         Part {
             first: Some(plain(&slide)),
             last: Some(plain(&slide)),
+            noted: false,
             slides: vec![slide],
         }
     }
@@ -260,17 +277,36 @@ mod tests {
     fn a_step_that_empties_the_part_on_screen_is_shown() {
         let none = BTreeSet::new();
         let looks = [vec![Some('a'), Some('b')], vec![Some('a'), None]];
-        assert_eq!(order(&looks, &none), [(0, 0), (0, 1), (1, 0)]);
+        assert_eq!(
+            order(&looks, &none, &BTreeSet::new()),
+            [(0, 0), (0, 1), (1, 0)]
+        );
         // And once only.
         let looks = [&looks[..], &looks[1..]].concat();
-        assert_eq!(order(&looks, &none), [(0, 0), (0, 1), (1, 0)]);
+        assert_eq!(
+            order(&looks, &none, &BTreeSet::new()),
+            [(0, 0), (0, 1), (1, 0)]
+        );
     }
 
     #[test]
     fn a_step_that_changes_nothing_has_no_slide() {
         let same = vec![Some('a'), Some('b')];
-        let order = order(&[same.clone(), same], &BTreeSet::new());
+        let order = order(&[same.clone(), same], &BTreeSet::new(), &BTreeSet::new());
         assert_eq!(order, [(0, 0), (0, 1)]);
+    }
+
+    #[test]
+    fn a_step_with_notes_of_its_own_has_a_slide() {
+        let same = vec![Some('a'), Some('b')];
+        let noted = BTreeSet::from([2]);
+        let looks = [same.clone(), same.clone(), same];
+        let order = order(&looks, &BTreeSet::new(), &noted);
+        assert_eq!(order, [(0, 0), (0, 1), (1, 1)]);
+        let mut again = still("a");
+        again.noted = true;
+        let slides = woven(vec![vec![still("a")], vec![again]]);
+        assert_eq!(texts(&slides), [("a", false), ("a", false)]);
     }
 
     #[test]

@@ -24,6 +24,16 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.74
+
+Speaker notes may hold on some steps of their slide only (SPEC §10.1,
+D-2275-1, #2275). A slide of the deck manifest (`Project.deckManifest`) has
+`notes` beside `speaker_notes`, and a slide of `Deck.outline` `staged_notes`
+beside `notes`: the same notes one by one, each `{ steps, paragraphs }`.
+`steps` is `null` for a note of the whole slide, or ranges `[first, last]`
+of steps counted from 1, `last` `null` where a range goes on to the end. The
+older lists still hold every note, whatever its steps. Breaks nothing.
+
 ## 0.2.73
 
 An element of `Deck.views`, `PresentSession.audience` and

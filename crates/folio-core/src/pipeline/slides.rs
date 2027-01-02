@@ -399,6 +399,9 @@ pub struct Slide {
     /// Its speaker notes: its elements whose `slide-role` is `notes`, which
     /// its pages leave out.
     pub notes: EcoVec<Location>,
+    /// The steps of those of its [`Self::notes`] that hold on some steps
+    /// only (`#speaker("3")[..]`, SPEC §10.1), in document order.
+    pub note_steps: EcoVec<(Location, super::steps::StepSet)>,
     /// Its handout notes (D-1014-5): the blocks outside the slides after
     /// it, up to the next slide or deck section, in document order. They
     /// are on no slide.
@@ -406,8 +409,8 @@ pub struct Slide {
     /// The deck section it is in: an index in [`Slides::sections`], or
     /// `None` for a slide before the first deck section.
     pub section: Option<usize>,
-    /// How many steps it has (§10.1): the highest step its controls name,
-    /// and at least 1, and in a deck one more for each of its
+    /// How many steps it has (§10.1): the highest step its controls and its
+    /// speaker notes name, and at least 1, and in a deck one more for each of its
     /// [`Self::moments`].
     pub steps: u32,
     /// The moments after its last step at which the dynamic elements that
@@ -1505,6 +1508,13 @@ fn undefined_master(span: Span, name: &str) -> Diagnostic {
 }
 
 impl Slide {
+    /// The steps a speaker note holds on, or `None` where it holds on all.
+    pub fn steps_of_note(&self, note: Location) -> Option<&super::steps::StepSet> {
+        self.note_steps
+            .iter()
+            .find_map(|(location, steps)| (*location == note).then_some(steps))
+    }
+
     /// What step `step` of the slide leaves out, hides and emphasises
     /// (SPEC §10.1): each with all it holds.
     pub fn state(&self, step: u32) -> StepState {
@@ -1700,12 +1710,15 @@ impl Numbering<'_> {
             }
             return;
         };
-        // Speaker notes are not on the slide's pages.
-        if role(self.styled, node) == Some(SlideRole::Notes) {
-            return;
-        }
         let builtin = name.namespace.is_none();
         let element = self.elements.get(&node.location).copied();
+        // Speaker notes are not on the slide's pages, but those of some
+        // steps name them, as a control does, so that they can move on while
+        // the slide stays as it is.
+        if role(self.styled, node) == Some(SlideRole::Notes) {
+            self.note(s, node, element);
+            return;
+        }
         if builtin && name.name.as_str() == "pause" {
             let step = self.counters[s].pause();
             self.record(s, node, ControlKind::Pause, steps_from(step));
@@ -1788,6 +1801,23 @@ impl Numbering<'_> {
             );
         for child in &node.children {
             self.visit(child, slide, from, reveals);
+        }
+    }
+
+    /// Numbers the steps of a speaker note on slide `slide`: those of a
+    /// `#speaker`'s `on`, or of any note's `steps:`.
+    fn note(&mut self, slide: usize, node: &StyledNode, element: Option<&Element>) {
+        let Some(element) = element else { return };
+        let on = match crate::model::is_speaker(&element.name) {
+            true => element.field("on"),
+            false => None,
+        };
+        let Some(crate::eval::Value::Str(text)) = on.or_else(|| element.field("steps")) else {
+            return;
+        };
+        match self.counters[slide].resolve(text) {
+            Ok(steps) => self.slides[slide].note_steps.push((node.location, steps)),
+            Err(message) => diag::report(self.db, Diagnostic::error(node.span, message)),
         }
     }
 
@@ -2037,6 +2067,7 @@ impl<'a> Plan<'a> {
                 title: None,
                 pictures: EcoVec::new(),
                 notes: EcoVec::new(),
+                note_steps: EcoVec::new(),
                 handout_notes: EcoVec::new(),
                 section: self.sections.len().checked_sub(1),
                 steps: 1,
@@ -2119,6 +2150,7 @@ impl<'a> Plan<'a> {
                     title: Some(node.location),
                     pictures: EcoVec::new(),
                     notes: EcoVec::new(),
+                    note_steps: EcoVec::new(),
                     handout_notes: EcoVec::new(),
                     section: Some(section),
                     steps: 1,

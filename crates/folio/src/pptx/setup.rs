@@ -488,6 +488,7 @@ fn one_slide(collected: &Collected) -> Slides {
             title: None,
             pictures: Default::default(),
             notes: Default::default(),
+            note_steps: Default::default(),
             handout_notes: Default::default(),
             section: None,
             steps: 1,

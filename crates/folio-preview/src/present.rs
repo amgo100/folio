@@ -98,9 +98,11 @@
 //!   state (0 for none; see "Sequence numbers" below), and why the slide
 //!   shown could not be laid out, if it could not;
 //! - to a presenter view, after it says it is one, `{"type": "notes",
-//!   "slides": [{"title": t | null, "notes": [p, ..]}, ..], "sections":
+//!   "slides": [{"title": t | null, "notes": [{"steps": [[a, b | null],
+//!   ..] | null, "paragraphs": [p, ..]}, ..]}, ..], "sections":
 //!   [{"title": t, "level": l, "first": s}, ..]}`: each slide's title and
-//!   speaker notes, a paragraph each, as plain text, and the deck
+//!   speaker notes, each with the steps it holds on (`null` for the whole
+//!   slide) and its paragraphs as plain text, and the deck
 //!   sections, each with its heading's text, its level and its first
 //!   slide; then `{"type": "clock", "elapsed": ms, "running": b}`, and
 //!   again whenever the clock starts, at the first move, or a presenter
@@ -1204,7 +1206,15 @@ struct NotesMessage<'a> {
 #[derive(Serialize)]
 struct NotesSlide<'a> {
     title: Option<&'a str>,
-    notes: &'a [String],
+    notes: Vec<StagedNote<'a>>,
+}
+
+/// A speaker note: the steps it holds on, as ranges, or `null` for the
+/// whole slide, and its paragraphs.
+#[derive(Serialize)]
+struct StagedNote<'a> {
+    steps: Option<&'a [(u32, Option<u32>)]>,
+    paragraphs: &'a [String],
 }
 
 #[derive(Serialize)]
@@ -1670,7 +1680,12 @@ async fn send_notes(
             .iter()
             .map(|slide| NotesSlide {
                 title: slide.title.as_deref(),
-                notes: &slide.notes,
+                notes: (slide.staged_notes.iter())
+                    .map(|note| StagedNote {
+                        steps: note.steps.as_deref(),
+                        paragraphs: &note.paragraphs,
+                    })
+                    .collect(),
             })
             .collect(),
         sections: outline

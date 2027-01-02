@@ -2635,12 +2635,14 @@ fn a_presenter_view_is_sent_the_notes_and_the_clock() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|n| n.as_str().unwrap())
+        .flat_map(|n| n["paragraphs"].as_array().unwrap())
+        .map(|p| p.as_str().unwrap())
         .collect();
     assert_eq!(first.len(), 2);
+    assert!(each[0]["notes"][0]["steps"].is_null());
     assert!(first[0].starts_with("Swing the bung"));
     assert_eq!(
-        each[1]["notes"][0],
+        each[1]["notes"][0]["paragraphs"][0],
         "Remind them that centripetal force is not a new kind of force."
     );
     assert_eq!(notes["sections"].as_array().unwrap().len(), 0);
@@ -2741,6 +2743,35 @@ fn a_presenter_view_shows_the_next_step_and_leads() {
         &["presenter", &lesson.url(), &lesson.presenter_url()],
     );
     lesson.stop();
+    presenter.stop();
+}
+
+#[test]
+fn notes_move_on_while_the_slide_stays() {
+    // `tests/present.cjs notes`: each press shows the notes of its step and
+    // leaves the slide as it is (#2275). Needs Node.js with Playwright and
+    // its Chromium.
+    if !playwright() {
+        eprintln!("skipped: Node.js with Playwright is not installed");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| std::fs::write(dir.path().join(path), text).unwrap();
+    write(
+        "folio.toml",
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.10\"\n\
+         lang = \"en-GB\"\n\n[variants.slides]\ntargets = [\"pdf\"]\n",
+    );
+    write(
+        "main.fol",
+        "#slide[\n  == Falling balls\n\n  Which lands first?\n\n  #speaker[General.]\n\n  \
+         #speaker(\"2\")[Second.]\n\n  #speaker(\"3\")[Third.]\n]\n",
+    );
+    let presenter = present_dir(dir.path());
+    node(
+        "present.cjs",
+        &["notes", &presenter.url(), &presenter.presenter_url()],
+    );
     presenter.stop();
 }
 

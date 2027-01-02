@@ -164,6 +164,36 @@ leak check makes sure of:
 
 A `#speaker` anywhere but in a `#slide` is an error.
 
+Notes can move on while the slide stays as it is. Each `#speaker("+")` takes
+a step of its own, the first of them the step the slide opens with, so each
+press brings up the next:
+
+```fol
+#slide[
+  == Falling balls
+
+  A heavy and a light ball are dropped together. Which lands first?
+
+  #speaker[Both balls are in the drawer.]
+
+  #speaker("+")[Take a vote.]
+
+  #speaker("+")[Ask someone from each side to explain.]
+
+  #speaker("+")[Drop the balls.]
+]
+```
+
+This slide has three steps that look the same. The presenter view shows
+the notes of the whole slide, here the first, and those of the current step.
+`#speaker("3")` and `#speaker("2-")` name their steps by number, as
+`#uncover` does, which ties a note to something that appears then. A step
+that the slide does not have yet is added. The PDF has a page for each step,
+and PowerPoint a slide for each one that only changes the notes. Where a
+PowerPoint slide shows several steps by clicks, the notes of one of them
+start with its number, such as *Step 2:*.
+[This project](examples/slides/notes) holds the slide.
+
 ## Masters, layouts and roles
 
 A slide master sets the slide size and the look of the title and body
@@ -1104,7 +1134,7 @@ pauses the timers.
 
 The second address opens the presenter view, for your own screen while
 the projector shows the first. It shows the current step and the next,
-the slide's speaker notes, the time since your first move (with buttons
+the current step's speaker notes, the time since your first move (with buttons
 to pause and reset it), and a list of the slides grouped by the headings
 between them, where a click goes to that slide. It moves the deck with
 the same keys, its Blank button blanks the projector,

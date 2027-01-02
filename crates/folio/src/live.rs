@@ -854,6 +854,19 @@ pub struct OutlineSlide {
     /// `#speaker` and each other element whose `slide-role` is `notes`.
     /// Never its handout notes.
     pub notes: Vec<String>,
+    /// The same notes one by one, each with its steps.
+    pub staged_notes: Vec<StagedNote>,
+}
+
+/// One of a slide's speaker notes: a `#speaker`, or another element whose
+/// `slide-role` is `notes`.
+#[derive(Debug, Clone, Default, Eq, PartialEq)]
+pub struct StagedNote {
+    /// The steps it holds on, each range from its first step to its last,
+    /// or on from its first; or `None` for a note of the whole slide.
+    pub steps: Option<Vec<(u32, Option<u32>)>>,
+    /// Its text, a paragraph each.
+    pub paragraphs: Vec<String>,
 }
 
 /// A deck section: its heading's text, its level and its slides.
@@ -908,8 +921,9 @@ fn live_outline(db: &dyn folio_core::db::Db, build: folio_core::db::Build<'_>) -
         .slides
         .iter()
         .map(|slide| {
-            let mut notes = Vec::new();
+            let mut staged_notes = Vec::new();
             for location in &slide.notes {
+                let mut notes = Vec::new();
                 let Some(element) = elements.get(location) else {
                     continue;
                 };
@@ -925,15 +939,26 @@ fn live_outline(db: &dyn folio_core::db::Db, build: folio_core::db::Build<'_>) -
                 } else {
                     notes.push(element_text(db, build, element));
                 }
+                notes.retain(|note| !note.is_empty());
+                if !notes.is_empty() {
+                    let steps = slide.steps_of_note(*location);
+                    staged_notes.push(StagedNote {
+                        steps: steps.map(|steps| steps.ranges.to_vec()),
+                        paragraphs: notes,
+                    });
+                }
             }
-            notes.retain(|note| !note.is_empty());
             OutlineSlide {
                 title: slide
                     .title
                     .as_ref()
                     .and_then(text)
                     .filter(|t| !t.is_empty()),
-                notes,
+                notes: staged_notes
+                    .iter()
+                    .flat_map(|note| note.paragraphs.iter().cloned())
+                    .collect(),
+                staged_notes,
             }
         })
         .collect();

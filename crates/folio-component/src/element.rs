@@ -74,16 +74,26 @@ impl ElementSchema {
     /// The field each positional argument of a call binds to, as
     /// evaluation binds them: in [`positional_order`](Self::positional_order),
     /// except that a content argument passes over a field the call gives
-    /// by name, so that `#only(on: "2-")[..]` gives its block to the body.
+    /// by name, so that `#only(on: "2-")[..]` gives its block to the body,
+    /// and over an optional string, so that `#speaker[..]` does too.
     /// `named` are the fields the call names, and `content[i]` says whether
     /// its `i`th positional argument is content. None for an argument past
     /// the last position.
     pub fn bind_positional(&self, named: &[&str], content: &[bool]) -> Vec<Option<&str>> {
         let mut order = self.positional_order();
+        let optional_text = |field: &str| {
+            let mut fields = self.fields.iter();
+            fields
+                .any(|f| f.name.as_str() == field && f.ty == FieldType::Str && f.default.is_some())
+        };
         content
             .iter()
             .map(|&is_content| {
-                order.find(|field| *field == BODY || !is_content || !named.contains(field))
+                order.find(|field| {
+                    *field == BODY
+                        || !is_content
+                        || !(named.contains(field) || optional_text(field))
+                })
             })
             .collect()
     }

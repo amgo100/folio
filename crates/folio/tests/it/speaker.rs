@@ -225,3 +225,151 @@ fn each_block_of_speaker_notes_is_a_paragraph() {
         assert!(notes.contains(text), "{text}: {notes}");
     }
 }
+
+/// A deck of one variant with `look` in its stylesheet and `text` as its
+/// content, whose PowerPoint file is written in mode `office`.
+fn deck(office: &str, look: &str, text: &str) -> World {
+    let mut world = World::new(&format!(
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"en-GB\"\nstyles = [\"look.fsty\"]\n\n\
+         [variants.slides]\ntargets = [\"pdf\", \"pptx\"]\n\n\
+         [output]\noffice = \"{office}\"\n"
+    ))
+    .unwrap();
+    world.set_source("look.fsty", look).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+const STAGED: &str = "#slide[\n  == Falling balls\n\n  Which lands first?\n\n  \
+    #uncover(\"2-\")[Together.]\n\n  \
+    #speaker[In the drawer.]\n\n  #speaker(\"1\")[Take a vote.]\n\n  \
+    #speaker(\"2\")[Ask why.]\n\n  #speaker(\"3\")[Drop them.]\n\n  \
+    #speaker(\"4-\")[Sum up.\n\n  Move on.]\n]\n";
+
+/// The paragraphs of each notes page of the PowerPoint file, in order.
+fn notes_pages(world: &World) -> Vec<Vec<String>> {
+    let compiled = folio::compile(world, Target::Pptx, Some(&name("slides"))).unwrap();
+    assert!(
+        compiled.diagnostics.iter().all(|d| !d.is_error()),
+        "{:?}",
+        compiled.diagnostics
+    );
+    let parts = parts(&compiled.output.expect("a PPTX build writes a file"));
+    (1..)
+        .map_while(|n| {
+            let page = format!("ppt/notesSlides/notesSlide{n}.xml");
+            let (_, text) = parts.iter().find(|(name, _)| *name == page)?;
+            let paragraphs = text.split("<a:p>").skip(1).map(|paragraph| {
+                let runs = paragraph.split("<a:t>").skip(1);
+                runs.filter_map(|run| run.split("</a:t>").next()).collect()
+            });
+            Some(paragraphs.filter(|p: &String| !p.is_empty()).collect())
+        })
+        .collect()
+}
+
+#[test]
+fn notes_of_some_steps_add_the_steps_they_name() {
+    let world = deck("editable", "", STAGED);
+    // The PDF slides have a page for each, though two of them look alike.
+    let manifest = folio::deck_manifest(&world, Target::Pdf, Some(&name("slides")))
+        .unwrap()
+        .unwrap();
+    let labels: Vec<&str> = manifest.pages.iter().map(|p| p.label.as_str()).collect();
+    assert_eq!(labels, ["1a", "1b", "1c", "1d"]);
+    let outline = folio::live::outline(&world, Some(&name("slides")))
+        .unwrap()
+        .unwrap();
+    let slide = &outline.slides[0];
+    assert_eq!(
+        slide.notes,
+        [
+            "In the drawer.",
+            "Take a vote.",
+            "Ask why.",
+            "Drop them.",
+            "Sum up.",
+            "Move on."
+        ]
+    );
+    assert_eq!(manifest.slides[0].notes, slide.staged_notes);
+    let steps: Vec<_> = (slide.staged_notes.iter())
+        .map(|note| (note.steps.clone(), note.paragraphs.len()))
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            (None, 1),
+            (Some(vec![(1, Some(1))]), 1),
+            (Some(vec![(2, Some(2))]), 1),
+            (Some(vec![(3, Some(3))]), 1),
+            (Some(vec![(4, None)]), 2),
+        ]
+    );
+}
+
+#[test]
+fn a_plus_moves_the_notes_on_by_a_step() {
+    let text = "#slide[\n  == A\n\n  #speaker(\"+\")[One.]\n\n  #speaker(\"+\")[Two.]\n\n  \
+                #uncover(\"+-\")[Seen.]\n\n  #speaker(steps: \".\")[Three.]\n]\n";
+    let outline = folio::live::outline(&deck("editable", "", text), Some(&name("slides")))
+        .unwrap()
+        .unwrap();
+    let steps: Vec<_> = (outline.slides[0].staged_notes.iter())
+        .map(|note| note.steps.clone().unwrap())
+        .collect();
+    assert_eq!(steps, [[(1, Some(1))], [(2, Some(2))], [(3, Some(3))]]);
+}
+
+#[test]
+fn steps_that_cannot_be_read_are_an_error_at_the_notes() {
+    let world = deck(
+        "editable",
+        "",
+        "#slide[\n  == A\n\n  #speaker(\"two\")[One.]\n]\n",
+    );
+    let compiled = folio::compile(&world, Target::Pdf, Some(&name("slides"))).unwrap();
+    assert!(
+        (compiled.diagnostics.iter())
+            .any(|d| d.is_error() && d.message.contains("not a step specification")),
+        "{:?}",
+        compiled.diagnostics
+    );
+}
+
+/// The two modes of a PowerPoint file.
+const MODES: [&str; 2] = ["editable", "match-pdf"];
+
+#[test]
+fn powerpoint_has_a_slide_for_a_step_that_only_changes_the_notes() {
+    for office in MODES {
+        assert_eq!(
+            notes_pages(&deck(office, "", STAGED)),
+            [
+                vec!["In the drawer.", "Step 1: Take a vote.", "Step 2: Ask why."],
+                vec!["In the drawer.", "Drop them."],
+                vec!["In the drawer.", "Sum up.", "Move on."],
+            ],
+            "{office}"
+        );
+    }
+}
+
+#[test]
+fn a_long_slide_keeps_the_notes_of_every_step() {
+    let filler = "A line of text that fills the slide.\n\n  ".repeat(40);
+    let text = format!(
+        "#slide[\n  == Long\n\n  {filler}\n\n  #speaker(\"1\")[One.]\n\n  \
+         #speaker(\"2\")[Two.]\n\n  #speaker(\"3\")[Three.]\n]\n"
+    );
+    for office in MODES {
+        let pages = notes_pages(&deck(office, "slide { slide-overflow: split; }", &text));
+        for note in ["One.", "Two.", "Three."] {
+            assert!(
+                pages.iter().any(|page| page.len() == 1 && page[0] == note),
+                "{office}: {pages:?}"
+            );
+        }
+    }
+}

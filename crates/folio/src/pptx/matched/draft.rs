@@ -23,6 +23,7 @@ use super::super::extents::margin_blocks;
 use super::super::figures::{Caption, holds_text, holds_words, paragraphs_of};
 use super::super::fit::Fitting;
 use super::super::looks::Look;
+use super::super::notes::{self, StagedNotes};
 use super::super::place::{Free, FreeKind};
 use super::super::placeholders::{
     area_frame, area_places, default_body, default_frame, stand_in, title_part,
@@ -166,6 +167,9 @@ pub(super) struct Drafts {
     pub changed: HashSet<usize>,
     /// The figures that picture placeholders hold whole, with their pictures.
     pub vacated: HashSet<Location>,
+    /// The speaker notes of each slide drafted, by its index, with those of
+    /// the slides of notes alone beside it.
+    pub notes: HashMap<usize, StagedNotes>,
 }
 
 /// Drafts the slides that `wanted_slide` names by their index.
@@ -187,14 +191,15 @@ pub(super) fn drafts<'a>(
             slides: Vec::with_capacity(setup.slides.slides.len()),
             changed: HashSet::new(),
             vacated: HashSet::new(),
+            notes: HashMap::new(),
         },
         cx,
         setup,
     };
     // The speaker notes of slides that are no slides, waiting for one.
-    let mut carried: Vec<Location> = Vec::new();
-    // Where the last slide's first step slide is.
-    let mut last_slide = 0;
+    let mut carried = StagedNotes::new();
+    // The last slide that is one.
+    let mut last_slide = None;
     // The last slide that held nothing but notes, for a slide of their own
     // where no slide takes them.
     let mut notes_from: Option<(usize, &Slide)> = None;
@@ -209,22 +214,23 @@ pub(super) fn drafts<'a>(
             if !slide.notes.is_empty() {
                 notes_from = Some((index, slide));
             }
-            carried.extend(slide.notes.iter().copied());
+            carried.extend(slide.notes.iter().map(|note| (*note, None)));
             continue;
         }
         let mut notes = std::mem::take(&mut carried);
         // The notes it would take are left out with it.
         left_out = !wanted_slide(index);
         if !left_out {
-            notes.extend(slide.notes.iter().copied());
-            last_slide = drafter.made.slides.len();
-            drafter.slide(index, slide, notes);
+            notes.extend(notes::staged(slide));
+            last_slide = Some(index);
+            drafter.made.notes.insert(index, notes);
+            drafter.slide(index, slide);
         }
     }
     // Notes after the last slide go with it: with each slide its steps split
     // into.
     if !left_out {
-        drafter.last_notes(&carried, notes_from, last_slide);
+        drafter.last_notes(carried, notes_from, last_slide);
     }
     drafter.made
 }
@@ -262,8 +268,6 @@ struct Source<'s> {
     title_style: &'s TextStyle,
     body_style: &'s TextStyle,
     background: Option<Color>,
-    /// Its speaker notes, the same on every slide its steps split into.
-    notes: Vec<Location>,
     /// The frames of its layout's picture placeholders.
     placeholders: Vec<Frame>,
     figures: Vec<Location>,
@@ -365,9 +369,9 @@ struct Pictures {
 }
 
 impl<'d, 'a> Drafter<'d, 'a> {
-    /// Drafts a slide with speaker notes, on each of its steps.
-    fn slide(&mut self, index: usize, slide: &'d Slide, notes: Vec<Location>) {
-        let mut source = self.source(index, slide, notes);
+    /// Drafts a slide, on each of its steps.
+    fn slide(&mut self, index: usize, slide: &'d Slide) {
+        let mut source = self.source(index, slide);
         self.start(&source);
         self.hold_pictures(&mut source);
         let first = self.made.slides.len();
@@ -425,7 +429,7 @@ impl<'d, 'a> Drafter<'d, 'a> {
         place.map_or(0, |k| k + 1)
     }
 
-    fn source(&mut self, index: usize, slide: &'d Slide, notes: Vec<Location>) -> Source<'d> {
+    fn source(&mut self, index: usize, slide: &'d Slide) -> Source<'d> {
         let setup = self.setup;
         let layout = self.layout(slide);
         let deck_layout = setup.layouts.get(layout);
@@ -465,7 +469,6 @@ impl<'d, 'a> Drafter<'d, 'a> {
             title_style: &of.title,
             body_style: &of.body,
             background: slide.background.map(rgb_color),
-            notes,
             placeholders: placeholders.map(|p| p.frame).collect(),
             figures,
             holding: HashMap::new(),
@@ -615,11 +618,6 @@ impl<'d, 'a> Drafter<'d, 'a> {
             _ => false,
         }) {
             free.rotate_left(before);
-        }
-        let font = setup.notes_font.as_deref();
-        let notes = self.cx.notes(&setup.note_elements, &source.notes, font);
-        if !notes.is_empty() {
-            out.notes = Some(notes);
         }
         let start = self.cx.blocks.get(&source.slide.start);
         Draft {
@@ -1137,26 +1135,27 @@ impl<'d, 'a> Drafter<'d, 'a> {
         }
     }
 
-    /// Writes the speaker notes after the last slide that is one, whose
-    /// drafts start at `last`. Where no slide holds anything, they go on a
-    /// slide of their own, blank but for them, rather than nowhere (#921):
-    /// that of the last one with notes, `from`.
-    fn last_notes(&mut self, notes: &[Location], from: Option<(usize, &Slide)>, last: usize) {
+    /// Gives the speaker notes after the last slide that is one to it. Where
+    /// no slide holds anything, they go on a slide of their own, blank but
+    /// for them, rather than nowhere (#921): that of the last one with notes,
+    /// `from`.
+    fn last_notes(
+        &mut self,
+        notes: StagedNotes,
+        from: Option<(usize, &Slide)>,
+        last: Option<usize>,
+    ) {
         if notes.is_empty() {
             return;
         }
-        if self.made.slides.is_empty()
-            && let Some((index, slide)) = from
-        {
+        let blank = from.filter(|_| self.made.slides.is_empty());
+        if let Some((index, slide)) = blank {
             let blank = self.blank(index, slide);
             self.made.slides.push(blank);
         }
-        let setup = self.setup;
-        for made in &mut self.made.slides[last..] {
-            let font = setup.notes_font.as_deref();
-            let more = self.cx.notes(&setup.note_elements, notes, font);
-            let own = made.out.notes.get_or_insert_with(TextBody::default);
-            own.paragraphs.extend(more.paragraphs);
+        let index = blank.map(|(index, _)| index).or(last);
+        if let Some(index) = index {
+            self.made.notes.entry(index).or_default().extend(notes);
         }
     }
 

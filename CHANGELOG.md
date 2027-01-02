@@ -243,7 +243,9 @@ warning that offers to move its pin.
 - **Present a lesson live**: `folio present` shows the slides in the
   browser, step by step, with countdowns, sliders and the drawings they
   change, and a presenter view with the next step, the speaker notes and
-  the time.
+  the time. Notes can move on while the slide stays as it is:
+  `#speaker("+")[…]` takes a step of its own, and PowerPoint gives a step
+  that only changes the notes a slide of its own.
 - **Play online videos on a slide** with `#video` of the `media`
   component: a YouTube or Vimeo address, a picture to show until it plays,
   and the part to play. A click, a step or the presenter view starts it. A

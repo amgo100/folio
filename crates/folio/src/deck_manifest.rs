@@ -118,6 +118,8 @@ pub struct ManifestSlide {
     /// Its speaker notes (D-1014-4), a paragraph each, as the presenter
     /// view shows them ([`crate::live::Outline`]).
     pub speaker_notes: Vec<String>,
+    /// The same notes one by one, each with the steps it holds on.
+    pub notes: Vec<crate::live::StagedNote>,
     /// Its handout notes (D-1014-5), a paragraph per block: the blocks
     /// outside the slides after it, up to the next slide or deck section.
     pub handout_notes: Vec<String>,
@@ -197,6 +199,7 @@ pub fn deck_manifest(
         if let Some(outline) = outline.filter(|o| o.slides.len() == manifest.slides.len()) {
             for (slide, outlined) in manifest.slides.iter_mut().zip(outline.slides) {
                 slide.speaker_notes = outlined.notes;
+                slide.notes = outlined.staged_notes;
                 if slide.title.is_none() {
                     slide.title = outlined.title;
                 }
@@ -339,6 +342,7 @@ fn manifest(
             section: slide.section,
             title: slide.title.as_ref().and_then(text),
             speaker_notes: Vec::new(),
+            notes: Vec::new(),
             handout_notes: notes(&slide.handout_notes),
             first_page: pages.iter().position(|page| page.slide == index),
         })
