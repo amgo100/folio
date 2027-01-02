@@ -32,6 +32,7 @@ struct Page<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     number: Option<u32>,
     part: usize,
+    black: bool,
 }
 
 #[derive(Serialize)]
@@ -85,6 +86,7 @@ fn page(page: &ManifestPage) -> Page<'_> {
         kind,
         number,
         part: page.part,
+        black: page.black,
     }
 }
 

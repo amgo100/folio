@@ -372,6 +372,8 @@ pub enum SplitReason {
     /// The slide's live regions have sample slides after its steps (SPEC
     /// §10.6), which follow each step as a slide of its own.
     Samples,
+    /// The screen goes black (`#blackout`) or comes back (SPEC §10.1).
+    Black,
 }
 
 /// Something on a slide that PowerPoint does not play ([`Coverage::still`]).

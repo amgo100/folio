@@ -42,7 +42,7 @@ pub(super) fn blank(slide: &DeckSlide) -> bool {
 /// the others repeat it.
 pub(super) fn look(slide: &DeckSlide, part: usize) -> Option<DeckSlide> {
     let titled = part == 0 && slide.title.as_ref().is_some_and(in_view);
-    if !titled && blank(slide) {
+    if !titled && !slide.black && blank(slide) {
         return None;
     }
     let mut look = plain(slide);

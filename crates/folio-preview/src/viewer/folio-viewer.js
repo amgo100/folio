@@ -1637,6 +1637,8 @@ async function drawThumbnail(list, resources, width, options = {}) {
 //
 // Under `prefers-reduced-motion: reduce`, an effect that moves (wipe,
 // fly-in, zoom) fades instead, and growing and pulsing are left out.
+/** Whether a step of a slide is black (`#blackout`): nothing of the slide shows, and its embeds wait. */
+const isBlack = (effects, step) => (effects?.black ?? []).some(([from, to]) => step >= from && (to === null || step <= to));
 /** How long an effect without a duration takes, in ms: PowerPoint's default. */
 const EFFECT_MS = 500;
 // How large `grow` makes what it emphasises, as PowerPoint's Grow/Shrink
@@ -2198,6 +2200,9 @@ const growsIn = (plan) => plan.pieces.some((pieces) => pieces.some((piece) => pi
 function stepPlan(effects, part, from, to) {
     const a = from.step;
     const b = to.step;
+    // The screen goes dark and comes back at once.
+    if (isBlack(effects, a) || isBlack(effects, b))
+        return placePlan(effects, part, to);
     const fromHeld = holdersOf(effects, a, part);
     const toHeld = holdersOf(effects, b, part);
     // Whether the step moves what it keeps: an `#only` that comes or goes
@@ -3236,6 +3241,7 @@ class EmbedLayer {
     #report;
     #shown = new Map();
     #blank = false;
+    #black = false;
     constructor(report) {
         this.#report = report;
         const layer = this.element = document.createElement("div");
@@ -3248,6 +3254,17 @@ class EmbedLayer {
     /** Shows a place's embeds, or none. */
     show(place) {
         const { width = 0, height = 0 } = place ?? {};
+        this.#hold(this.#blank, place?.black ?? false);
+        if (place?.black) {
+            for (const [id, { view, box, key }] of this.#shown) {
+                if (key.startsWith(`${place.slide} `))
+                    continue;
+                this.#shown.delete(id);
+                view.dispose();
+                box.remove();
+            }
+            return;
+        }
         const elements = width > 0 && height > 0 ? place.elements.filter((e) => e.embed && !e.hidden) : [];
         const keyed = new Map(elements.map((e) => [e.id, `${place.slide} ${JSON.stringify(e.embed)}`]));
         for (const [id, { view, box, key }] of this.#shown) {
@@ -3280,7 +3297,7 @@ class EmbedLayer {
                 this.element.append(box);
                 shown = { view, box, key: keyed.get(id) };
                 this.#shown.set(id, shown);
-                view.pause(this.#blank);
+                view.pause(this.#blank || this.#black);
             }
             Object.assign(shown.box.style, {
                 left: `${(x / width) * 100}%`,
@@ -3295,11 +3312,17 @@ class EmbedLayer {
     }
     /** Holds the embeds while the screen is blank. */
     blank(on) {
-        if (on === this.#blank)
+        this.#hold(on, this.#black);
+    }
+    #hold(blank, black) {
+        const was = this.#blank || this.#black;
+        this.#blank = blank;
+        this.#black = black;
+        this.element.style.display = black ? "none" : "";
+        if (was === (blank || black))
             return;
-        this.#blank = on;
         for (const { view } of this.#shown.values())
-            view.pause(on);
+            view.pause(!was);
     }
     /** Hides them, as while a slide's transition plays; they stay as they are. */
     hide(on) {
@@ -3501,5 +3524,5 @@ function defineFolioPage(name = "folio-page") {
         customElements.define(name, FolioPageElement);
 }
 
-globalThis.FolioViewer = Object.freeze({ ACCENT, COMMENT, COMMENT_CHOSEN, CameraView, DecodeError, EMBEDS, EffectPlayer, EmbedLayer, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, MISSPELLING, OVERRIDE, OverlayView, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SELECTION, SEVERITY, SHOW_AFTER, areasOf, cameraEmbed, cameraProblem, clipRounded, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawItems, drawList, drawOriented, drawOverlay, drawPath, drawState, drawThumbnail, hitTest, pathBounds, pickCamera, picturesNamed, sourceAt, spanMap, videoEmbed, withSpans, withoutExif });
+globalThis.FolioViewer = Object.freeze({ ACCENT, COMMENT, COMMENT_CHOSEN, CameraView, DecodeError, EMBEDS, EffectPlayer, EmbedLayer, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, MISSPELLING, OVERRIDE, OverlayView, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SELECTION, SEVERITY, SHOW_AFTER, areasOf, cameraEmbed, cameraProblem, clipRounded, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawItems, drawList, drawOriented, drawOverlay, drawPath, drawState, drawThumbnail, hitTest, isBlack, pathBounds, pickCamera, picturesNamed, sourceAt, spanMap, videoEmbed, withSpans, withoutExif });
 })();

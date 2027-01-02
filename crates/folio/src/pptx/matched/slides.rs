@@ -396,6 +396,9 @@ impl<'f> Fitter<'f, '_> {
         let source = self.setup.slides.slides.get(group);
         let playing = self.playing(group);
         let count = made.owners.len();
+        if let Some(source) = source {
+            self.blacken(steps, source);
+        }
         let apart = self.split_steps(steps, count, source);
         // What the coverage says of the slide where the planner does not join
         // its steps (#127).
@@ -424,6 +427,22 @@ impl<'f> Fitter<'f, '_> {
             planning,
             samples: 0,
         });
+    }
+
+    /// Makes the slides of a slide's black steps black (SPEC §11.3): the
+    /// first part's, where its text's length splits it.
+    fn blacken(&mut self, steps: &Steps, source: &Slide) {
+        let count = steps.numbers.len().max(1);
+        for (n, slide) in self.out.slides[steps.start..].iter_mut().enumerate() {
+            let step = steps.numbers.get(n % count).copied().unwrap_or(1);
+            if source.is_black(step.max(1)) {
+                let (layout, master) = (slide.layout, slide.master);
+                *slide = match n < count {
+                    true => DeckSlide::black(layout, master),
+                    false => DeckSlide::new(layout),
+                };
+            }
+        }
     }
 
     /// The dynamic elements that a slide plays, and what they restyle.
@@ -467,7 +486,9 @@ impl<'f> Fitter<'f, '_> {
         }
         let starts = parts::starts(db, build);
         let made = out.slides.split_off(steps.start);
-        let noted = |step| source.is_some_and(|slide| notes::changes_at(slide, step));
+        let noted = |step| {
+            source.is_some_and(|slide| slide.is_black(step) || notes::changes_at(slide, step))
+        };
         let log = &self.cx.log.provenance;
         let seen = parts::seen(made, &steps.numbers, &starts, noted, log);
         let apart = seen.iter().skip(1).map(|(_, step)| *step).collect();

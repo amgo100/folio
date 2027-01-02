@@ -13,3 +13,21 @@
 
   #speaker("+")[Drop the balls.]
 ]
+
+#slide[
+  == What you saw
+
+  #blackout("1")
+
+  #speaker("1")[Drop the balls again, and watch the floor.]
+
+  #pause
+
+  Both balls land together.
+]
+
+#slide[
+  #blackout
+
+  #speaker[Hand out the worksheets.]
+]

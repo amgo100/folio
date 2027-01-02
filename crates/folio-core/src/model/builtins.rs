@@ -36,6 +36,12 @@ pub fn is_speaker(name: &QualifiedName) -> bool {
     name.namespace.is_none() && name.name.as_str() == "speaker"
 }
 
+/// Whether an element name is the built-in `blackout`, which makes steps of
+/// its slide black (SPEC §10.1, D-2277-1).
+pub fn is_blackout(name: &QualifiedName) -> bool {
+    name.namespace.is_none() && name.name.as_str() == "blackout"
+}
+
 /// Whether an instance of a kind is a block in the flow, rather than
 /// inline content in a paragraph. A note is anchored to its line, so it is
 /// inline.
@@ -366,6 +372,14 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .fields([optional("on", FieldType::Str)])
             .positional(["on", "body"])
             .body(content(Blocks))
+            .build(),
+        // A black screen (SPEC §10.1, D-2277-1): `#blackout("3")` makes
+        // step 3 of the slide it stands in an empty black page, and
+        // `#blackout` all of them. Like speaker notes, it stands only in a
+        // `#slide` and is on none of its pages.
+        element("blackout", Block, true)
+            .fields([optional("on", FieldType::Str)])
+            .positional(["on"])
             .build(),
         // Step controls (SPEC §10.1): `#pause` shows what follows it on its
         // slide from the next step; `#only(on: "2-4")[..]` is present on

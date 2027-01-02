@@ -298,7 +298,8 @@ export class FolioSlideElement extends HTMLElement {
     // A presenter's state says what comes next.
     const audience = state && !("next" in state) && this.show === "current" && this.isConnected;
     this.#embeds.show(audience && step
-      ? { slide: state.place.slide, width: step.width, height: step.height, elements: state.elements as EmbedElement[] }
+      ? { slide: state.place.slide, width: step.width, height: step.height, elements: state.elements as EmbedElement[],
+        black: state.black ?? false }
       : null);
     this.#embeds.blank(this.#screen.blank);
   }

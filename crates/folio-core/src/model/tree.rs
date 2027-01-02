@@ -652,6 +652,15 @@ impl Model<'_> {
                 ),
             );
         }
+        // A black screen is one of a slide's steps (SPEC §10.1).
+        if super::is_blackout(&element.name) && self.slides == 0 {
+            diag::report(
+                self.db,
+                Diagnostic::error(element.span, "`#blackout` belongs in a `#slide`").with_hint(
+                    "for a black screen between two slides, write `#slide[#blackout]` there",
+                ),
+            );
+        }
         // `#speaker("Ask why.")`: the text is where the steps go.
         if super::is_speaker(&element.name)
             && element.field(BODY).is_none()

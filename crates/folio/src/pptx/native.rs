@@ -230,8 +230,58 @@ const PLACED: Frame = Frame {
 /// The slides of a slide's steps as PowerPoint shows them: where the
 /// planner joins steps, one slide with a click for each change. What changes
 /// at its `moments`, whose slides are the last of `made`, plays on the last
-/// of them by time.
+/// of them by time. A black step is a slide of its own (SPEC §11.3), and the
+/// moments after one play nothing.
 pub(super) fn join(made: Vec<Made>, moments: &Moments<'_>, controls: &Controls<'_>) -> Joined {
+    if made.iter().all(|m| !m.slide.black) {
+        return join_lit(made, moments, controls);
+    }
+    let steps = made.len().saturating_sub(moments.causes.len());
+    let dark = steps.checked_sub(1).and_then(|last| made.get(last));
+    let plays = dark.is_some_and(|m| !m.slide.black);
+    let still = Moments {
+        causes: &[],
+        plays: moments.plays,
+    };
+    let mut left = made
+        .into_iter()
+        .take(if plays { usize::MAX } else { steps });
+    let mut next = left.next();
+    let mut out = Joined::default();
+    let mut before = 0u32;
+    while let Some(first) = next.take() {
+        let black = first.slide.black;
+        let mut run = vec![first];
+        next = left.next();
+        while let Some(own) = next.take_if(|own| !black && !own.slide.black) {
+            run.push(own);
+            next = left.next();
+        }
+        let count = u32::try_from(run.len()).unwrap_or(u32::MAX);
+        let moments = match next.is_none() && plays {
+            true => moments,
+            false => &still,
+        };
+        let own = join_lit(run, moments, controls);
+        if before > 0 {
+            let split = (before + 1, SplitReason::Black, None);
+            out.planned.splits.push(split);
+        }
+        let splits = own.planned.splits.into_iter();
+        let splits = splits.map(|(step, reason, part)| (step + before, reason, part));
+        out.planned.splits.extend(splits);
+        out.planned.swaps += own.planned.swaps;
+        let slides = own.slides.into_iter();
+        let slides = slides.map(|(slide, on)| (slide, on.start() + before..=on.end() + before));
+        out.slides.extend(slides);
+        (out.timed, out.clicked, out.unplayed) = (own.timed, own.clicked, own.unplayed);
+        before += count;
+    }
+    out
+}
+
+/// [`join`], where no step is black.
+fn join_lit(made: Vec<Made>, moments: &Moments<'_>, controls: &Controls<'_>) -> Joined {
     let steps = made.len().saturating_sub(moments.causes.len());
     if made.len() < 2 {
         let slides = made.into_iter().map(|m| (m.slide, 1..=1)).collect();

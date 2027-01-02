@@ -531,6 +531,7 @@ impl<'a> Gather<'a> {
                 "doc"
                     | "slide"
                     | "speaker"
+                    | "blackout"
                     | "cell"
                     | "list-item"
                     | "enum-item"
@@ -593,7 +594,9 @@ impl<'a> Gather<'a> {
             None if matches!(element.name.name.as_str(), "slide" | "speaker") => {
                 Some("a slide or its speaker notes")
             }
-            None if is_builtin(element, "pause") => Some("a slide step"),
+            None if is_builtin(element, "pause") || is_builtin(element, "blackout") => {
+                Some("a slide step")
+            }
             Some(_) if crate::runtime::is_dynamic(self.db, self.project, element) => {
                 Some("a live element")
             }

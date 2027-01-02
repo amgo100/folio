@@ -8,6 +8,8 @@ body { background: #1e1e1e; color: #eee; overflow: hidden; }
 .bar { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .bar #place { font-weight: 600; margin-right: auto; }
 .clock { font: 600 24px ui-monospace, monospace; }
+.off { color: #ffb4a8; }
+.off[hidden] { display: none; }
 .bar button { font: inherit; padding: 4px 10px; background: #333; color: #eee; border: 1px solid #777; border-radius: 4px; }
 .bar button[aria-pressed="true"] { background: #2b5fab; }
 .bar button:focus-visible { outline: 3px solid #ffbf47; outline-offset: 2px; }

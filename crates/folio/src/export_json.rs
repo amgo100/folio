@@ -362,6 +362,7 @@ pub fn split_name(reason: SplitReason) -> Option<&'static str> {
         SplitReason::Partial => "partial",
         SplitReason::Unsupported => "unsupported",
         SplitReason::Still => "still",
+        SplitReason::Black => "black",
         SplitReason::Overflow => "overflow",
         SplitReason::Samples => "samples",
         _ => return None,

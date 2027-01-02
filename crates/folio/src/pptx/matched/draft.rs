@@ -209,7 +209,7 @@ pub(super) fn drafts<'a>(
         // A slide that holds nothing, such as an empty `#slide` or one of
         // speaker notes alone, is no slide, as it is no page of the PDF
         // slides.
-        if slide.blocks.is_empty() && slide.title.is_none() && slide.pictures.is_empty() {
+        if slide.is_empty() {
             // Its speaker notes go with the next slide that is one.
             if !slide.notes.is_empty() {
                 notes_from = Some((index, slide));
@@ -371,13 +371,27 @@ struct Pictures {
 impl<'d, 'a> Drafter<'d, 'a> {
     /// Drafts a slide, on each of its steps.
     fn slide(&mut self, index: usize, slide: &'d Slide) {
+        if slide.flat_step().is_none() {
+            // Its steps are black slides (`#blackout`), whatever it holds.
+            for step in 1..=slide.steps.max(1) {
+                let mut draft = self.blank(index, slide);
+                draft.step = if slide.steps > 1 { step } else { 0 };
+                self.made.slides.push(draft);
+            }
+            return;
+        }
         let mut source = self.source(index, slide);
         self.start(&source);
         self.hold_pictures(&mut source);
         let first = self.made.slides.len();
         for step in 1..=source.steps() {
-            self.cx.slide.step = source.step(step);
-            let draft = self.step(&source);
+            // A black step is drafted as the one before it, for the others to
+            // be fitted with, and is a black slide in the end.
+            self.cx.slide.step = source.step(slide.lit_step(step).unwrap_or(step));
+            let mut draft = self.step(&source);
+            if draft.step > 0 {
+                draft.step = step;
+            }
             self.made.slides.push(draft);
         }
         self.cx.slide.step = None;
@@ -522,7 +536,7 @@ impl<'d, 'a> Drafter<'d, 'a> {
             return;
         }
         let mut loose: HashSet<Location> = HashSet::new();
-        for step in 1..=source.steps() {
+        for step in (1..=source.steps()).filter(|step| !source.slide.is_black(*step)) {
             cx.slide.step = source.step(step);
             let mut held = 0;
             for location in &source.figures {

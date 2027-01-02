@@ -136,6 +136,28 @@ fn an_element_of_a_package_answers_a_host_s_clicks() {
 }
 
 #[test]
+fn the_states_say_which_steps_are_black() {
+    // `#blackout` in the guide's example: step 1 of the second slide, and
+    // all of the third (#2277).
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/slides/notes");
+    let mut host = open_in_memory(&dir);
+    let deck = host
+        .deck(Some("slides"))
+        .expect("lays out")
+        .expect("a deck");
+    let mut present = Present::new(deck);
+    let outline = present.deck().outline().expect("an outline");
+    let black: Vec<_> = outline.slides.iter().map(|s| s.black.clone()).collect();
+    assert_eq!(black, [vec![], vec![(1, Some(1))], vec![(1, None)]]);
+    for (slide, step, black) in [(0, 3, false), (1, 1, true), (1, 2, false), (2, 1, true)] {
+        present.go_to(slide, step, 0);
+        let (audience, presenter) = (present.audience(), present.presenter());
+        assert_eq!(audience.expect("started").black, black, "{slide} {step}");
+        assert_eq!(presenter.expect("started").black, black, "{slide} {step}");
+    }
+}
+
+#[test]
 fn the_audience_state_keeps_to_what_the_audience_sees() {
     let mut present = lesson();
     let _ = slider(&mut present);

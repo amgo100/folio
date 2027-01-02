@@ -180,7 +180,11 @@ function showPlace(next) {
     const nextTitle = slideTitle(next.slide);
     nextLabel.textContent = `Next: slide ${next.slide + 1}${nextTitle ? `: ${nextTitle}` : ""}`;
   }
-  blankedEl.hidden = !blank;
+  // A black step is the deck's, and the Blank button the presenter's.
+  const black = (outline.slides[at.slide]?.black || []).some(
+    ([from, to]) => at.step >= from && (to === null || at.step <= to));
+  blankedEl.hidden = !blank && !black;
+  blankedEl.textContent = blank ? "The audience screen is blank" : "Screen off on this step";
   blankButton.setAttribute("aria-pressed", String(blank));
 }
 

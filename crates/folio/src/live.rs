@@ -856,6 +856,9 @@ pub struct OutlineSlide {
     pub notes: Vec<String>,
     /// The same notes one by one, each with its steps.
     pub staged_notes: Vec<StagedNote>,
+    /// Its black steps (`#blackout`, SPEC §10.1), each range from its first
+    /// step to its last, or on from its first.
+    pub black: Vec<(u32, Option<u32>)>,
 }
 
 /// One of a slide's speaker notes: a `#speaker`, or another element whose
@@ -959,6 +962,7 @@ fn live_outline(db: &dyn folio_core::db::Db, build: folio_core::db::Build<'_>) -
                     .flat_map(|note| note.paragraphs.iter().cloned())
                     .collect(),
                 staged_notes,
+                black: slide.black.ranges.to_vec(),
             }
         })
         .collect();

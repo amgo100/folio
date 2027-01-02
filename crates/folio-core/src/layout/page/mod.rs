@@ -1398,6 +1398,9 @@ pub fn slide_step_pages(
     let pages = pages(db, stepped).as_ref()?;
     let tree = step_styled(db, stepped)?;
     let range = slide_ranges(pages, slides).get(slide)?.clone();
+    if of.is_black(at) {
+        return Some(vec![Page::black(pages, range.start)]);
+    }
     let hides = StepHides::new(db, stepped, of, at, !range.is_empty())?;
     // Select left it out of every other target.
     let unseen = match build.target(db) {
@@ -1744,7 +1747,7 @@ pub fn handout_slides(db: &dyn Db, build: Build<'_>) -> Option<HandoutSlides> {
     for (index, (slide, range)) in slides.slides.iter().zip(&ranges).enumerate() {
         let fragment = match pages.pages.get(range.start).filter(|_| !range.is_empty()) {
             Some(page) => {
-                let at = slide.steps;
+                let at = slide.flat_step().unwrap_or(slide.steps);
                 let hidden = crate::pipeline::steps::hidden(slide, at, &tree.root);
                 let state = slide.state(at);
                 let after_pause = if state.pauses.is_empty() {

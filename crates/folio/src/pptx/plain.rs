@@ -305,7 +305,7 @@ fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>) -> Built {
     let mut carried = StagedNotes::new();
     let mut sources = Vec::new();
     for (index, slide) in of.slides.slides.iter().enumerate() {
-        if slide.blocks.is_empty() && slide.title.is_none() && slide.pictures.is_empty() {
+        if slide.is_empty() {
             carried.extend(slide.notes.iter().map(|note| (*note, None)));
             continue;
         }
@@ -362,11 +362,19 @@ fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>) -> Built {
         };
         let mut runs = Vec::new();
         for (n, steps) in segments(slide, last).into_iter().enumerate() {
+            let first = *steps.start();
+            let black = slide.is_black(first);
             if n > 0 {
-                let split = (*steps.start(), SplitReason::Moved, None);
-                maker.planned.splits.push(split);
+                let reason = match black || slide.is_black(first - 1) {
+                    true => SplitReason::Black,
+                    false => SplitReason::Moved,
+                };
+                maker.planned.splits.push((first, reason, None));
             }
-            runs.extend(maker.segment(cx, steps));
+            runs.extend(match black {
+                true => maker.black(cx, steps),
+                false => maker.segment(cx, steps),
+            });
         }
         out.slides.extend(parts::woven(runs));
         if let Some(shrunk) = maker.shrunk {
@@ -438,7 +446,8 @@ fn controls(slide: &Slide) -> Vec<StepControl> {
 }
 
 /// The runs of a slide's steps that one arrangement of it can show: what
-/// leaves makes room for what comes after it on another slide.
+/// leaves makes room for what comes after it on another slide. A black step
+/// is a run of its own.
 fn segments(slide: &Slide, last: u32) -> Vec<std::ops::RangeInclusive<u32>> {
     let gone = |step: u32| -> HashSet<Location> {
         let state = slide.state(step);
@@ -453,6 +462,11 @@ fn segments(slide: &Slide, last: u32) -> Vec<std::ops::RangeInclusive<u32>> {
     let mut before = gone(1);
     for step in 2..=last {
         let now = gone(step);
+        if slide.is_black(step) || slide.is_black(step - 1) {
+            out.push(start..=step - 1);
+            (start, left, before) = (step, false, now);
+            continue;
+        }
         left |= now.iter().any(|l| !before.contains(l));
         let comes = left && before.iter().any(|l| !now.contains(l));
         if comes {
@@ -492,12 +506,13 @@ fn measure<'a>(
             continue;
         }
         cx.slide.changes = false;
-        for step in 1..=last {
+        let lit = || (1..=last).filter(|step| !source.slide.is_black(*step));
+        for step in lit() {
             cx.slide.step = Some(view(of, *source, step));
             placed_by(cx, of, *source);
         }
         if std::mem::take(&mut cx.slide.changes) {
-            changing.extend((1..=last).map(|step| (source.index, step, own.clone())));
+            changing.extend(lit().map(|step| (source.index, step, own.clone())));
         }
     }
     cx.slide.step = None;
@@ -1283,6 +1298,24 @@ impl<'a> Maker<'_, 'a, '_> {
             }
         })?;
         Some(Object::Together(shapes, around))
+    }
+
+    /// The slide of a black step, `steps` being that one alone.
+    fn black(
+        &self,
+        cx: &mut Cx<'a>,
+        steps: std::ops::RangeInclusive<u32>,
+    ) -> Vec<Vec<parts::Part>> {
+        let own = DeckSlide::black(self.source.layout, self.source.master);
+        let look = Some(native::plain(&own));
+        let mut slides = [(own, *steps.start())];
+        self.note(cx, &mut slides, *steps.end());
+        vec![vec![parts::Part {
+            slides: slides.into_iter().map(|(slide, _)| slide).collect(),
+            first: look.clone(),
+            last: look,
+            noted: true,
+        }]]
     }
 
     /// The slides of steps that one arrangement shows, and where it cannot,

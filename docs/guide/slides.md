@@ -195,6 +195,44 @@ start with its number, such as *Step 2:*.
 The notes themselves always go in square brackets.
 [This project](examples/slides/notes) holds the slide.
 
+### A black screen
+
+`#blackout` turns the screen black while you show or say something. With
+steps, those steps of the slide are black:
+
+```fol
+#slide[
+  == What you saw
+
+  #blackout("1")
+
+  #speaker("1")[Drop the balls again, and watch the floor.]
+
+  #pause
+
+  Both balls land together.
+]
+```
+
+The slide opens black, and the next press shows it: `#pause` gives it that
+step. `#blackout("+")` goes
+black at the next step. On its own in a slide, `#blackout` makes a stop
+between two slides:
+
+```fol
+#slide[
+  #blackout
+
+  #speaker[Hand out the worksheets.]
+]
+```
+
+The presenter view shows the notes and says that the screen is off. A
+video on the slide waits, and goes on after it. The PDF has an empty black
+page for a black step and PowerPoint a black slide, with its notes. A
+handout leaves them out.
+
+
 ## Masters, layouts and roles
 
 A slide master sets the slide size and the look of the title and body

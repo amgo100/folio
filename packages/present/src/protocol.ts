@@ -54,6 +54,11 @@ export interface AudienceElement {
 export interface AudienceState {
   place: Place;
   /**
+   * Whether the step is black (`#blackout`), apart from `Screen.blank`.
+   * Absent from a core before host API 0.2.75.
+   */
+  black?: boolean;
+  /**
    * The session's time in microseconds when the state was sent: a tick that
    * changes nothing else sends none.
    */
@@ -79,6 +84,8 @@ export interface PresenterState {
   place: Place;
   /** What the next press shows: the next step, or the next page of a long slide. */
   next: Place | null;
+  /** Whether the step shown is black (`#blackout`). Absent from a core before host API 0.2.75. */
+  black?: boolean;
   now: number;
   elements: PresenterElement[];
   /** The elements and timelines waiting for the start key. */

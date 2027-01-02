@@ -24,6 +24,17 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.75
+
+Steps may be black (`#blackout`, SPEC §10.1, D-2277-1, #2277). A page of the
+deck manifest (`Project.deckManifest`) and the states of
+`PresentSession.audience` and `PresentSession.presenter` have `black`, whether
+the step shows nothing; the blank screen of a session's controller is apart
+from it. A slide of `Deck.outline` has `black`, and a slide's effects `black`
+where it has black steps: their ranges `[first, last]`, counted from 1, `last`
+`null` where a range goes on to the end. A host that draws embeds itself
+pauses and hides them on a black step. Breaks nothing.
+
 ## 0.2.74
 
 Speaker notes may hold on some steps of their slide only (SPEC §10.1,

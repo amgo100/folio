@@ -245,7 +245,9 @@ warning that offers to move its pin.
   change, and a presenter view with the next step, the speaker notes and
   the time. Notes can move on while the slide stays as it is:
   `#speaker("+")[…]` takes a step of its own, and PowerPoint gives a step
-  that only changes the notes a slide of its own.
+  that only changes the notes a slide of its own. `#blackout` turns the
+  screen black for a step or a whole slide, in every output but handouts,
+  and a video waits behind it.
 - **Play online videos on a slide** with `#video` of the `media`
   component: a YouTube or Vimeo address, a picture to show until it plays,
   and the part to play. A click, a step or the presenter view starts it. A

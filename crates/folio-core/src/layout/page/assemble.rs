@@ -1653,6 +1653,18 @@ impl super::Page {
         page
     }
 
+    /// A black page of the size of page `at` of `pages`, which shows nothing
+    /// at all (`#blackout`, SPEC §10.1).
+    pub fn black(pages: &super::Pages, at: usize) -> Self {
+        let like = pages.pages.get(at);
+        let mut page = Self::empty(PageMaster {
+            background: Some(folio_component::Color::BLACK),
+            ..like.map_or(pages.master, |page| page.master)
+        });
+        page.master_name = like.and_then(|page| page.master_name.clone());
+        page
+    }
+
     /// What the page, or its form with what a state hides
     /// ([`Page::whole`](super::Page::whole)), shows of the document: a
     /// fragment of it without what its master puts on it, which is its

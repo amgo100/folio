@@ -322,7 +322,7 @@ pub(super) fn setup<'a>(db: &'a dyn Db, build: Build<'a>) -> Option<(Cx<'a>, Set
         let used: HashSet<&EcoString> = slides
             .slides
             .iter()
-            .filter(|s| !(s.blocks.is_empty() && s.title.is_none() && s.pictures.is_empty()))
+            .filter(|s| !s.is_empty())
             .filter_map(|s| s.master.as_ref())
             .filter(|name| Some(*name) != slides.master.as_ref())
             .collect();
@@ -489,6 +489,7 @@ fn one_slide(collected: &Collected) -> Slides {
             pictures: Default::default(),
             notes: Default::default(),
             note_steps: Default::default(),
+            black: Default::default(),
             handout_notes: Default::default(),
             section: None,
             steps: 1,
