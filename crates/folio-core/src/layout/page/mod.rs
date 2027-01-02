@@ -1298,7 +1298,8 @@ pub struct FirstPages {
 
 /// Where each slide of a deck starts in its pages: the page of the box of
 /// its `#slide` element, or of its heading for a section-header slide,
-/// found in one walk of the pages, or the first page for the first slide;
+/// found in one walk of the pages, or else the first page labelled as the
+/// slide's, as for a black slide, or the first page for the first slide;
 /// `None` for a later slide that has none, as a slide that shows nothing
 /// has none.
 pub fn slide_starts(pages: &Pages, slides: &Slides) -> Vec<Option<usize>> {
@@ -1307,7 +1308,12 @@ pub fn slide_starts(pages: &Pages, slides: &Slides) -> Vec<Option<usize>> {
         .pages_of(&all)
         .into_iter()
         .enumerate()
-        .map(|(i, first)| first.or((i == 0).then_some(0)))
+        .map(|(i, first)| {
+            // A slide that is black as a whole has pages without its box.
+            let own = |label: &SlideLabel| label.slide as usize == i + 1;
+            let first = first.or_else(|| pages.labels.iter().position(own));
+            first.or((i == 0).then_some(0))
+        })
         .collect()
 }
 

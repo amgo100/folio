@@ -215,8 +215,9 @@ steps, those steps of the slide are black:
 ```
 
 The slide opens black, and the next press shows it: `#pause` gives it that
-step. `#blackout("+")` goes
-black at the next step. On its own in a slide, `#blackout` makes a stop
+step. A number is the
+simplest way to say which step is black: after one `#pause`,
+`#blackout("3")` goes black once what follows the pause has been seen. On its own in a slide, `#blackout` makes a stop
 between two slides:
 
 ```fol

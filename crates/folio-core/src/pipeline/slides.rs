@@ -718,7 +718,7 @@ pub(crate) fn split(
     // its pages, each shown as a picture of the slide that its deck lays
     // out ([`Build::deck`], SPEC §10.4).
     if is_handout(styled) && !build.deck(db) {
-        let black = black_slides(&styled.root, &elements);
+        let black = black_slides(db, build, &elements);
         let mut root = handout_breaks(db, styled, &plan.slides, &plan.sections, &black);
         if !black.is_empty() {
             root = without_slides(&root, &black);
@@ -850,21 +850,25 @@ fn number_steps(db: &dyn Db, plan: &mut Plan<'_>, holds: &HashSet<Key>) {
     for (slide, counter) in numbering.slides.iter_mut().zip(&numbering.counters) {
         slide.steps = counter.highest;
     }
-    // A slide whose content no step shows.
     for (slide, &shown) in plan.slides.iter().zip(&plan.shown) {
-        if shown && slide.flat_step().is_none() {
-            diag::report(
-                db,
-                Diagnostic::warning(
-                    slide.span,
-                    "every step of this slide is black, so what it holds is never shown",
-                )
+        let message = if slide.black.ranges.is_empty() || !shown {
+            continue;
+        } else if slide.flat_step().is_none() {
+            "every step of this slide is black, so what it holds is never shown"
+        } else if slide.shows_only_when_black() {
+            "something on this slide comes only on steps that are black, so it is never shown"
+        } else {
+            continue;
+        };
+        diag::report(
+            db,
+            Diagnostic::warning(slide.span, message)
                 .with_code("black-slide")
                 .with_hint(
-                    "show it on another step: after `#blackout(\"1\")`, write `#pause` before it",
+                    "show it on a step after the black one: after `#blackout(\"1\")`, write \
+                     `#pause` or `#uncover(\"2-\")[..]`",
                 ),
-            );
-        }
+        );
     }
 }
 
@@ -1251,35 +1255,24 @@ fn section_titles(
         .collect()
 }
 
-/// The `#slide` elements in `node` that are black as a whole, which a
-/// handout leaves out (SPEC §10.4): those that hold a `#blackout` without
-/// steps.
-fn black_slides(node: &StyledNode, elements: &HashMap<Location, &Element>) -> HashSet<Location> {
-    fn walk(
-        node: &StyledNode,
-        slide: Option<Location>,
-        elements: &HashMap<Location, &Element>,
-        out: &mut HashSet<Location>,
-    ) {
-        let mut slide = slide;
-        if let NodeName::Element(name) = &node.name {
-            if name.namespace.is_none() && name.name.as_str() == "slide" {
-                slide = Some(node.location);
-            }
-            let whole = |element: &&Element| {
-                !matches!(element.field("on"), Some(crate::eval::Value::Str(_)))
-            };
-            if crate::model::is_blackout(name) && elements.get(&node.location).is_some_and(whole) {
-                out.extend(slide);
-            }
-        }
-        for child in &node.children {
-            walk(child, slide, elements, out);
-        }
+/// The `#slide` elements of a handout whose every step is black, which it
+/// leaves out (SPEC §10.4), as its deck numbers them.
+fn black_slides(
+    db: &dyn Db,
+    build: Build<'_>,
+    elements: &HashMap<Location, &Element>,
+) -> HashSet<Location> {
+    let blackout = |element: &&Element| crate::model::is_blackout(&element.name);
+    if !elements.values().any(blackout) {
+        return HashSet::new();
     }
-    let mut out = HashSet::new();
-    walk(node, None, elements, &mut out);
-    out
+    let deck = crate::pipeline::sequence(db, build.base(db).deck_of_handout(db)).as_ref();
+    let slides = deck.and_then(|sequenced| sequenced.slides.as_ref());
+    let slides = slides.into_iter().flat_map(|slides| &slides.slides);
+    slides
+        .filter(|slide| slide.flat_step().is_none())
+        .map(|slide| slide.start)
+        .collect()
 }
 
 /// `node` without the slides at `left_out`.
@@ -1337,7 +1330,7 @@ fn handout_breaks(
         // Before the deck's first slide, the section's heading follows
         // the document's title and the deck's introduction on their page,
         // as the slide does.
-        if section.first > 0 {
+        if slides.iter().take(section.first).any(|s| shown(&s)) {
             takes.insert(section.heading, slide.start);
         }
         opens.insert(slide.start);
@@ -1607,6 +1600,25 @@ impl Slide {
         let lit = |step: &u32| !self.is_black(*step);
         let before = (1..=step).rev().find(lit);
         before.or_else(|| (step + 1..=self.steps.max(1)).find(lit))
+    }
+
+    /// Whether something on it is in view on black steps alone.
+    fn shows_only_when_black(&self) -> bool {
+        // What no step of `steps` shows.
+        let gone = |black: bool| {
+            let steps = (1..=self.steps).filter(|step| self.is_black(*step) == black);
+            steps
+                .map(|step| {
+                    let state = self.state(step);
+                    // A `#pause` inside a paragraph may have no text after it.
+                    let gone = state.absent.into_iter().chain(state.hidden);
+                    gone.collect::<HashSet<Location>>()
+                })
+                .reduce(|a, b| a.intersection(&b).copied().collect())
+                .unwrap_or_default()
+        };
+        let dark = gone(true);
+        gone(false).iter().any(|at| !dark.contains(at))
     }
 
     /// Whether it holds nothing that a page shows, a black screen among it:

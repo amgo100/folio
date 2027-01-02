@@ -96,6 +96,7 @@ fn last_visible(
     slide: &Slide,
     location: Location,
 ) -> Option<Option<u32>> {
+    slide.flat_step()?;
     if slide.steps <= 1 && slide.controls.is_empty() {
         return Some(None);
     }

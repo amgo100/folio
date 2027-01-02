@@ -102,6 +102,11 @@ pub(super) fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>>
             out.add_sample(&deck, s, sample)?;
         }
     }
+    if out.pages.is_empty() && deck.flat.contains(&true) {
+        // Every slide is black, and a file has a page.
+        let mut set = SlidePages::new(&deck, 0, &out);
+        out.add_black(&deck, &mut set, 1);
+    }
     if out.pages.is_empty() {
         return Some(Some(with_transitions(plain, slides, &deck.flat)));
     }

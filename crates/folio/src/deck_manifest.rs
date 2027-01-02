@@ -289,10 +289,10 @@ fn manifest(
                 kind,
                 part,
                 black: kind == PageKind::Step
-                    && slides
-                        .slides
-                        .get(slide)
-                        .is_some_and(|s| s.is_black(step) && !flat[slide]),
+                    && (slides.slides.get(slide)).is_some_and(|s| match flat[slide] {
+                        true => s.flat_step().is_none(),
+                        false => s.is_black(step),
+                    }),
             });
         }
     }

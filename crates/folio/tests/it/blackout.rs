@@ -272,3 +272,122 @@ fn a_slide_that_never_shows_its_content_is_a_warning() {
     assert!(!warned("#blackout(\"1\") #pause"));
     assert!(!warned("#blackout(\"2\")"));
 }
+
+#[test]
+fn what_only_a_black_step_shows_is_a_warning() {
+    let text = "#slide[\n  == A\n\n  #uncover(\"2-\")[B]\n\n  #blackout(\"2\")\n]\n";
+    let compiled = |text: &str| {
+        folio::compile(
+            &deck("editable", "", text),
+            Target::Pdf,
+            Some(&name("slides")),
+        )
+        .unwrap()
+    };
+    let warns = |text: &str| {
+        let diagnostics = compiled(text).diagnostics;
+        diagnostics
+            .iter()
+            .any(|d| d.code.as_deref() == Some("black-slide"))
+    };
+    assert!(warns(text));
+    assert!(!warns(&text.replace("\"2\")\n", "\"3\")\n")));
+    // A pause with nothing but the black step after it loses nothing.
+    assert!(!warns(
+        "#slide[\n  == A\n\n  Text.\n\n  #pause\n\n  #blackout(\"2\")\n]\n"
+    ));
+    assert!(!warns(
+        "#slide[\n  == A\n\n  Text. #pause #blackout(\"2\")\n]\n"
+    ));
+}
+
+#[test]
+fn a_step_that_shows_nothing_is_not_black_live() {
+    let text = "#slide[\n  #blackout(\"1\")\n\n  #only(\"3\")[X]\n]\n";
+    let world = deck("editable", "", text);
+    let live = folio::live::slide(&world, Some(&name("slides")), 0)
+        .unwrap()
+        .unwrap();
+    let black: Vec<bool> = (1..=3)
+        .map(|step| live.at(step).pages[0].master.background == Some(Color::BLACK))
+        .collect();
+    assert_eq!(black, [true, false, false]);
+}
+
+#[test]
+fn a_handout_leaves_out_a_slide_whose_numbered_steps_are_all_black() {
+    let text = "#doc(title: [Lesson])\n\n#slide[\n  #blackout\n]\n\n== Part one\n\n\
+                #slide[\n  == Answer\n\n  #blackout(\"1-\")\n\n  Hidden.\n]\n\n\
+                #slide[\n  == Seen\n\n  Shown.\n]\n";
+    let world = deck("editable", "", text);
+    let pages = folio::deck_pages(&world, Target::Pdf, Some(&name("handout")))
+        .unwrap()
+        .unwrap();
+    // The section follows the title on its page, as no slide comes before.
+    let pages: Vec<_> = pages.pages.iter().map(|p| text_of(&p.fragment)).collect();
+    assert!(
+        pages[0].contains("Lesson") && pages[0].contains("Part one"),
+        "{pages:?}"
+    );
+    let all = pages.concat();
+    assert!(
+        all.contains("Shown.") && !all.contains("Hidden."),
+        "{pages:?}"
+    );
+}
+
+#[test]
+fn a_flattened_deck_of_black_slides_has_a_black_page() {
+    let text = "#slide[\n  #blackout\n\n  == Secret\n\n  Text\n]\n";
+    let world = deck("editable", "doc { animation: flatten; }\n", text);
+    let pages = folio::deck_pages(&world, Target::Pdf, Some(&name("slides")))
+        .unwrap()
+        .unwrap();
+    assert_eq!(pages.pages.len(), 1);
+    assert!(empty(&pages.pages[0].fragment));
+    let manifest = folio::deck_manifest(&world, Target::Pdf, Some(&name("slides")))
+        .unwrap()
+        .unwrap();
+    assert!(manifest.pages[0].black);
+}
+
+#[test]
+fn a_long_slide_goes_on_where_it_was_after_a_black_step() {
+    let filler = "A line of text that fills the slide.\n\n  ".repeat(25);
+    let text = format!(
+        "#slide[\n  == Long\n\n  {filler}\n\n  #blackout(\"2\")\n\n  \
+         #speaker(\"3\")[Three.]\n]\n"
+    );
+    let look = "slide { slide-overflow: split; }";
+    for office in MODES {
+        let slides = slides(&deck(office, look, &text));
+        let black = slides
+            .iter()
+            .position(|(slide, _)| is_black(slide))
+            .unwrap();
+        assert!(black >= 2, "{office}");
+        // One slide after the black one: the part shown before it.
+        assert_eq!(slides.len(), black + 2, "{office}");
+        let words = |at: usize| slides[at].0.matches("A line of text").count();
+        assert_eq!(words(black + 1), words(black - 1), "{office}");
+        assert_eq!(slides[black + 1].1, "Three.", "{office}");
+    }
+}
+
+#[test]
+fn what_starts_on_a_black_step_is_on_screen_after_it() {
+    let filler = "A line of text that fills the slide.\n\n  ".repeat(25);
+    let places = |start: &str| {
+        let text = format!(
+            "#slide[\n  == Long\n\n  #animate(to: 1s, {start}t => [\n    \
+             #draw(unit: 1cm, alt: \"A ball\")[#shape(circle((t / 1s, 0), 0.2))]\n  ])\n\n  {filler}\n\n  \
+             #blackout(\"2\")\n\n  #uncover(\"3-\")[End.]\n]\n"
+        );
+        let look = "slide { slide-overflow: split; }";
+        let live = folio::live::slide(&deck("editable", look, &text), Some(&name("slides")), 0);
+        live.unwrap().unwrap().places
+    };
+    let last = |places: &[(u32, usize)]| places.iter().find(|(step, _)| *step == 3).unwrap().1;
+    assert_eq!(last(&places("start: on-step(2), ")), 0);
+    assert!(last(&places("")) > 0);
+}

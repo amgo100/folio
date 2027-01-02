@@ -17,7 +17,7 @@ use folio_syntax::Span;
 
 use super::flipbook::location_of;
 use super::native::plain;
-use crate::live::places::places;
+use crate::live::places::places_around;
 
 /// Whether some of a text is in view.
 fn in_view(text: &TextBody) -> bool {
@@ -56,20 +56,30 @@ pub(super) fn look(slide: &DeckSlide, part: usize) -> Option<DeckSlide> {
 /// the parts show on each step (`looks`). Something starts at `started`,
 /// steps counted from 1, which are shown whether they look new or not. The
 /// steps in `noted`, counted from 1, have speaker notes of their own, and
-/// are shown at least once.
+/// are shown at least once. Those in `black`, counted from 1 too, are black
+/// slides, after which the part on screen before is shown again.
 pub(super) fn order<T: PartialEq>(
     looks: &[Vec<Option<T>>],
     started: &BTreeSet<(u32, usize)>,
     noted: &BTreeSet<u32>,
+    black: &BTreeSet<u32>,
 ) -> Vec<(usize, usize)> {
     let look = |step: usize, part: usize| looks.get(step)?.get(part)?.as_ref();
     let count = looks.iter().map(Vec::len).max().unwrap_or(0);
     // The step each part was last shown at.
     let mut last: Vec<Option<usize>> = vec![None; count];
     let mut out: Vec<(usize, usize)> = Vec::new();
-    let mut places = places(looks, started).into_iter().peekable();
+    let places = places_around(looks, started, &|step| black.contains(&step));
+    let mut places = places.into_iter().peekable();
+    let mut dark = false;
     while let Some((number, part)) = places.next() {
         let step = (number as usize).saturating_sub(1);
+        if black.contains(&number) {
+            dark = true;
+            out.push((step, part));
+            continue;
+        }
+        let back = std::mem::take(&mut dark);
         let Some(last) = last.get_mut(part) else {
             continue;
         };
@@ -80,7 +90,8 @@ pub(super) fn order<T: PartialEq>(
         let unseen = noted.contains(&number)
             && places.peek().is_none_or(|(next, _)| *next != number)
             && out.last().is_none_or(|(on, _)| *on != step);
-        if !same || started.contains(&(number, part)) || out.last().is_some_and(gone) || unseen {
+        let starts = started.contains(&(number, part));
+        if !same || starts || back || out.last().is_some_and(gone) || unseen {
             *last = Some(step);
             out.push((step, part));
         }
@@ -142,10 +153,15 @@ pub(super) fn seen(
             started.insert((n as u32 + 1, part));
         }
     }
+    let first = made.iter().take(count).zip(1..);
+    let made_black: Vec<u32> = (first.filter(|(slide, _)| slide.black))
+        .map(|(_, n)| n)
+        .collect();
     let mut made: Vec<Option<DeckSlide>> = made.into_iter().map(Some).collect();
     let numbered = steps.iter().zip(1..);
     let noted = numbered.filter(|(step, _)| noted(**step)).map(|(_, n)| n);
-    let order = order(&looks, &started, &noted.collect()).into_iter();
+    let black = made_black.into_iter().collect();
+    let order = order(&looks, &started, &noted.collect(), &black).into_iter();
     order
         .filter_map(|(n, part)| {
             let slide = made.get_mut(part * count + n)?.take()?;
@@ -182,24 +198,32 @@ pub(super) fn woven(mut runs: Vec<Vec<Part>>) -> Vec<DeckSlide> {
     let mut looks: Vec<Vec<Option<usize>>> = Vec::new();
     // The parts a run changes with clicks, which only its own slides play.
     let mut moving = BTreeSet::new();
+    let dark = |run: &[Part]| run.iter().any(|p| p.slides.iter().any(|s| s.black));
+    // The last run that is no black slide.
+    let mut lit: Option<usize> = None;
     for (n, run) in runs.iter().enumerate() {
         let mut own = Vec::new();
         for (at, part) in run.iter().enumerate() {
             if part.moves() {
                 moving.insert((u32::try_from(n + 1).unwrap_or(u32::MAX), at));
             }
-            let before = n.checked_sub(1).and_then(|before| {
+            let before = lit.and_then(|before| {
                 let kept = !part.moves() && runs[before].get(at)?.last == part.first;
                 looks[before].get(at).copied().flatten().filter(|_| kept)
             });
             own.push((!part.slides.is_empty()).then(|| before.unwrap_or(n)));
         }
         looks.push(own);
+        if !dark(run) {
+            lit = Some(n);
+        }
     }
+    let black = runs.iter().zip(1..).filter(|(run, _)| dark(run));
+    let black = black.map(|(_, n)| n).collect();
     let noted = runs.iter().zip(1..);
     let noted = noted.filter(|(run, _)| run.iter().any(|part| part.noted));
     let noted = noted.map(|(_, n)| n).collect();
-    let order = order(&looks, &moving, &noted).into_iter();
+    let order = order(&looks, &moving, &noted, &black).into_iter();
     order
         .flat_map(|(run, part)| {
             let part = runs.get_mut(run).and_then(|run| run.get_mut(part));
@@ -278,13 +302,13 @@ mod tests {
         let none = BTreeSet::new();
         let looks = [vec![Some('a'), Some('b')], vec![Some('a'), None]];
         assert_eq!(
-            order(&looks, &none, &BTreeSet::new()),
+            order(&looks, &none, &BTreeSet::new(), &BTreeSet::new()),
             [(0, 0), (0, 1), (1, 0)]
         );
         // And once only.
         let looks = [&looks[..], &looks[1..]].concat();
         assert_eq!(
-            order(&looks, &none, &BTreeSet::new()),
+            order(&looks, &none, &BTreeSet::new(), &BTreeSet::new()),
             [(0, 0), (0, 1), (1, 0)]
         );
     }
@@ -292,7 +316,12 @@ mod tests {
     #[test]
     fn a_step_that_changes_nothing_has_no_slide() {
         let same = vec![Some('a'), Some('b')];
-        let order = order(&[same.clone(), same], &BTreeSet::new(), &BTreeSet::new());
+        let order = order(
+            &[same.clone(), same],
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+        );
         assert_eq!(order, [(0, 0), (0, 1)]);
     }
 
@@ -301,7 +330,7 @@ mod tests {
         let same = vec![Some('a'), Some('b')];
         let noted = BTreeSet::from([2]);
         let looks = [same.clone(), same.clone(), same];
-        let order = order(&looks, &BTreeSet::new(), &noted);
+        let order = order(&looks, &BTreeSet::new(), &noted, &BTreeSet::new());
         assert_eq!(order, [(0, 0), (0, 1), (1, 1)]);
         let mut again = still("a");
         again.noted = true;

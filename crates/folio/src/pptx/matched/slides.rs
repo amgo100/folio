@@ -486,9 +486,7 @@ impl<'f> Fitter<'f, '_> {
         }
         let starts = parts::starts(db, build);
         let made = out.slides.split_off(steps.start);
-        let noted = |step| {
-            source.is_some_and(|slide| slide.is_black(step) || notes::changes_at(slide, step))
-        };
+        let noted = |step| source.is_some_and(|slide| notes::changes_at(slide, step));
         let log = &self.cx.log.provenance;
         let seen = parts::seen(made, &steps.numbers, &starts, noted, log);
         let apart = seen.iter().skip(1).map(|(_, step)| *step).collect();

@@ -124,7 +124,7 @@ Most diagnostics have no code yet. These have one:
 | `broken-keep-together` | warning | A page break falls inside a block despite `keep-together`. At the block. |
 | `crosses-spread` | warning | In a two-sided document, a block with `keep-on-spread` is on pages that do not face each other (SPEC §7.1). The message names its first and last page. At the block. |
 | `broken-unbreakable` | warning | A page break falls inside a block despite `breakable: false`. At the block. |
-| `black-slide` | warning | A `#blackout` makes every step of a slide black that holds something to show (SPEC §10.1). At the `#slide`. |
+| `black-slide` | warning | Something on a slide is never shown, since a `#blackout` makes every step black that shows it (SPEC §10.1). At the `#slide`. |
 | `page-overflow` | warning | Something is taller than the space a page has for it. At what does not fit. |
 | `align-point` | warning | A margin note or `wrap` float whose `align-point: baseline(<part>)` names a part it does not have in a block of its own; it stands by its own first baseline. At the note or float. Also a picture in a line with such a value: a picture has no parts, so its own baseline is used. At the picture. |
 | `align-center-limited` | warning | A picture that `align: center` cannot put with its `center` at the middle of its line, because the line has no room for it there; it stands as near as fits. At the picture. |

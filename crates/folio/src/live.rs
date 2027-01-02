@@ -190,7 +190,7 @@ impl LiveSlide {
 fn slide_places(
     db: &dyn folio_core::db::Db,
     build: folio_core::db::Build<'_>,
-    index: usize,
+    (index, slide): (usize, &Slide),
     layouts: &[StepLayout],
     steps: &[usize],
 ) -> (Vec<(u32, usize)>, Vec<places::StepPages<usize>>) {
@@ -260,6 +260,10 @@ fn slide_places(
         let Some(&folio_core::runtime::StartSite::Step(n)) = start else {
             return;
         };
+        // What starts while the slide is black is seen on the step after it.
+        let Some(n) = (n..=slide.steps).find(|step| !slide.is_black(*step)) else {
+            return;
+        };
         let layout = usize::try_from(n)
             .ok()
             .and_then(|n| steps.get(n.checked_sub(1)?));
@@ -285,7 +289,8 @@ fn slide_places(
     }
     let shown: Vec<places::StepPages<usize>> =
         steps.iter().map(|&layout| looks[layout].clone()).collect();
-    (places::places(&shown, &started), shown)
+    let places = places::places_around(&shown, &started, &|step| slide.is_black(step));
+    (places, shown)
 }
 
 /// Lays out every step of slide `slide` (counted from 0) of a variant of
@@ -329,7 +334,9 @@ fn live_slide(
         // A step that lays nothing out is a blank page of the slide's
         // master, as PDF's step page of it is.
         if pages.is_empty() {
-            let blank = match stepped.iter().flatten().next() {
+            let lit = stepped.iter().zip(1..);
+            let mut lit = lit.filter(|(_, step)| !slide.is_black(*step));
+            let blank = match lit.find_map(|(pages, _)| pages.first()) {
                 Some(page) => page.emptied(),
                 None => {
                     let plain = folio_core::layout::pages(db, build).as_ref()?;
@@ -369,7 +376,7 @@ fn live_slide(
         steps.push(at);
     }
     let chains = holding.chains;
-    let (places, looks) = slide_places(db, build, index, &layouts, &steps);
+    let (places, looks) = slide_places(db, build, (index, &slide), &layouts, &steps);
     Some(LiveSlide {
         index,
         slide,

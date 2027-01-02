@@ -89,6 +89,33 @@ pub(crate) fn places<T: PartialEq>(
     out
 }
 
+/// [`places`] of a slide some of whose steps are `black` (`#blackout`, SPEC
+/// §10.1): each of these has one place, and the steps around them go on as
+/// if they were not there, so that the page on screen before comes back.
+pub(crate) fn places_around<T: PartialEq>(
+    steps: &[StepPages<T>],
+    started: &BTreeSet<(u32, usize)>,
+    black: &dyn Fn(u32) -> bool,
+) -> Vec<(u32, usize)> {
+    let lit: Vec<u32> = (1..).take(steps.len()).filter(|s| !black(*s)).collect();
+    if lit.len() == steps.len() {
+        return places(steps, started);
+    }
+    let pages = |step: &u32| steps[*step as usize - 1].iter().map(Option::as_ref);
+    let own: Vec<StepPages<&T>> = lit.iter().map(|step| pages(step).collect()).collect();
+    let started = started.iter().filter_map(|(step, page)| {
+        let at = lit.binary_search(step).ok()?;
+        Some((u32::try_from(at + 1).ok()?, *page))
+    });
+    let found = places(&own, &started.collect());
+    let found = found.iter().map(|&(at, page)| (lit[at as usize - 1], page));
+    let dark = (1..).take(steps.len()).filter(|step| black(*step));
+    let mut out: Vec<(u32, usize)> = found.chain(dark.map(|step| (step, 0))).collect();
+    // The pages of a step stay in their order.
+    out.sort_by_key(|(step, _)| *step);
+    out
+}
+
 /// The place that shows a step at a page, or, where the slide has no such
 /// place, the last of the step's before the page asked for, else its
 /// first; the step is brought within the slide's.
@@ -134,6 +161,26 @@ mod tests {
         assert_eq!(
             at(&[vec![Some(1), Some(2)], vec![Some(1), Some(2)]]),
             [(1, 0), (1, 1), (2, 1)]
+        );
+    }
+
+    #[test]
+    fn the_page_on_screen_comes_back_after_a_black_step() {
+        let text = vec![Some(1), Some(2)];
+        let steps = [text.clone(), vec![Some(0)], text, vec![Some(1), Some(3)]];
+        let none = BTreeSet::new();
+        assert_eq!(
+            places_around(&steps, &none, &|step| step == 2),
+            [(1, 0), (1, 1), (2, 0), (3, 1), (4, 1)]
+        );
+        // What starts on a step after it is found there.
+        assert_eq!(
+            places_around(&steps, &BTreeSet::from([(3, 0)]), &|step| step == 2),
+            [(1, 0), (2, 0), (3, 0), (3, 1), (4, 1)]
+        );
+        assert_eq!(
+            places_around(&steps, &none, &|_| true),
+            [(1, 0), (2, 0), (3, 0), (4, 0)]
         );
     }
 

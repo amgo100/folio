@@ -277,6 +277,9 @@ pub(super) fn join(made: Vec<Made>, moments: &Moments<'_>, controls: &Controls<'
         (out.timed, out.clicked, out.unplayed) = (own.timed, own.clicked, own.unplayed);
         before += count;
     }
+    if !plays && !moments.causes.is_empty() {
+        out.unplayed.push(None);
+    }
     out
 }
 

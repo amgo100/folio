@@ -1314,7 +1314,7 @@ impl<'a> Maker<'_, 'a, '_> {
             slides: slides.into_iter().map(|(slide, _)| slide).collect(),
             first: look.clone(),
             last: look,
-            noted: true,
+            noted: false,
         }]]
     }
 
