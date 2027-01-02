@@ -432,3 +432,38 @@ fn a_slide_longer_than_its_page_is_presented_whole() {
     assert!(present.next_step());
     assert_eq!(present.deck_mut().animations()[0].run, "running");
 }
+
+#[test]
+fn notes_have_blocks_and_only_the_manifest_sources() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/slides/notes");
+    let mut host = open_in_memory(&dir);
+    let text = "#slide[\n  == A\n\n  #speaker[Use *bold* $F = m a$.]\n]\n";
+    host.set_source("main.fol", text).expect("a source");
+    let deck = host
+        .deck(Some("slides"))
+        .expect("lays out")
+        .expect("a deck");
+    let outline = deck.outline().expect("an outline");
+    let note = serde_json::to_value(&outline.slides[0].staged_notes[0]).unwrap();
+    let start = text.find("speaker").unwrap();
+    assert!(note["source"]["range"]["start"].as_u64().unwrap() <= start as u64);
+    assert_eq!(note["source"]["path"], "main.fol");
+    let runs = &note["blocks"][0]["runs"];
+    assert_eq!(note["blocks"][0]["type"], "paragraph");
+    assert_eq!(
+        runs[1],
+        serde_json::json!({ "text": "bold", "strong": true })
+    );
+    assert_eq!(runs[3]["math"]["display"], false);
+    assert!(
+        runs[3]["math"]["mathml"]
+            .as_str()
+            .unwrap()
+            .contains("<mi>F</mi>")
+    );
+    assert!(runs[3]["math"].get("source").is_none());
+    let manifest = host.deck_manifest("pdf", Some("slides")).unwrap().unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    let note = &manifest["slides"][0]["notes"][0];
+    assert_eq!(note["blocks"][0]["runs"][3]["math"]["source"], "$F = m a$");
+}

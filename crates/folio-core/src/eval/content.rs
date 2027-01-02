@@ -365,10 +365,24 @@ impl Content {
         out.finish()
     }
 
+    /// The content as [`Content::reading`] reads it, in runs that keep what
+    /// plain text loses: emphasis, code, links, formulas and line breaks,
+    /// each of these a line feed.
+    pub fn reading_runs(&self, reader: &Reader<'_>, at: &TextPlace<'_>) -> Vec<Run> {
+        let mut out = Reading {
+            runs: Some(Runs::default()),
+            ..Reading::default()
+        };
+        self.write_reading(reader, at, &mut out);
+        out.end();
+        out.runs.map(|runs| runs.done).unwrap_or_default()
+    }
+
     fn write_reading(&self, reader: &Reader<'_>, at: &TextPlace<'_>, out: &mut Reading) {
         for node in read_nodes(&self.nodes) {
             match node {
                 Node::Text { text, .. } => out.push(text),
+                Node::Linebreak(_) if out.runs.is_some() => out.push("\n"),
                 Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(" "),
                 Node::Quote { double, .. } => out.quote((reader.quotes)(at), *double),
                 Node::Element(element) => element_reading(element, reader, at, out),
@@ -927,45 +941,168 @@ impl Debug for Reader<'_> {
 struct Reading {
     text: EcoString,
     marks: folio_text::QuoteReader,
+    /// The text in runs, for [`Content::reading_runs`], which then is not in
+    /// `text`.
+    runs: Option<Runs>,
+}
+
+/// A run of text of one format, or a formula ([`Content::reading_runs`]).
+#[derive(Debug, Clone, Default, Eq, PartialEq)]
+pub struct Run {
+    /// Its text; a formula's reading.
+    pub text: EcoString,
+    /// Whether it is in a `strong` element.
+    pub strong: bool,
+    /// Whether it is in an `emph` element.
+    pub emph: bool,
+    /// Whether it is code.
+    pub code: bool,
+    /// The address of the link it is in.
+    pub link: Option<EcoString>,
+    /// The `math` element it is.
+    pub formula: Option<Element>,
+}
+
+/// The runs a reading has written.
+#[derive(Default)]
+struct Runs {
+    done: Vec<Run>,
+    /// The format of what is written next, a run without text.
+    format: Run,
+    /// That of the quotation mark that waits for what follows it.
+    waiting: Run,
+}
+
+impl Runs {
+    fn write(&mut self, text: &str, format: Run) {
+        match self.done.last_mut() {
+            _ if text.is_empty() => {}
+            Some(last)
+                if last.formula.is_none()
+                    && format.formula.is_none()
+                    && (last.strong, last.emph, last.code)
+                        == (format.strong, format.emph, format.code)
+                    && last.link == format.link =>
+            {
+                last.text.push_str(text);
+            }
+            _ => self.done.push(Run {
+                text: text.into(),
+                ..format
+            }),
+        }
+    }
 }
 
 impl Reading {
+    /// Writes a quotation mark that waited.
+    fn mark(&mut self, mark: Option<char>) {
+        let Some(mark) = mark else { return };
+        match &mut self.runs {
+            Some(runs) => {
+                let format = runs.waiting.clone();
+                runs.write(mark.encode_utf8(&mut [0; 4]), format);
+            }
+            None => self.text.push(mark),
+        }
+    }
+
+    fn write(&mut self, text: &str) {
+        match &mut self.runs {
+            Some(runs) => {
+                let format = runs.format.clone();
+                runs.write(text, format);
+            }
+            None => self.text.push_str(text),
+        }
+    }
+
     fn quote(&mut self, quotes: folio_text::Quotes, double: bool) {
-        self.text.extend(self.marks.quote(quotes, double));
+        let mark = self.marks.quote(quotes, double);
+        self.mark(mark);
+        if let Some(runs) = &mut self.runs {
+            runs.waiting = runs.format.clone();
+        }
     }
 
     fn push(&mut self, text: &str) {
-        self.text.extend(self.marks.text(text));
-        self.text.push_str(text);
+        let mark = self.marks.text(text);
+        self.mark(mark);
+        self.write(text);
     }
 
     /// Writes what an object reads as.
     fn object(&mut self, text: &str) {
-        self.text.extend(self.marks.object());
-        self.text.push_str(text);
+        let mark = self.marks.object();
+        self.mark(mark);
+        self.write(text);
+    }
+
+    /// Writes a formula, which reads as `text`.
+    fn formula(&mut self, element: &Element, text: &str) {
+        let mark = self.marks.object();
+        self.mark(mark);
+        match &mut self.runs {
+            Some(runs) => {
+                let formula = Some(element.clone());
+                let text = text.into();
+                let format = runs.format.clone();
+                runs.done.push(Run {
+                    text,
+                    formula,
+                    ..format
+                });
+            }
+            None => self.text.push_str(text),
+        }
+    }
+
+    /// Takes on the format an element gives its text; gives the one around
+    /// it, to return to.
+    fn format(&mut self, element: &Element) -> Option<Run> {
+        let runs = self.runs.as_mut()?;
+        if element.name.namespace.is_some() {
+            return None;
+        }
+        let around = runs.format.clone();
+        match element.name.name.as_str() {
+            "strong" => runs.format.strong = true,
+            "emph" => runs.format.emph = true,
+            "raw" => runs.format.code = true,
+            "link" => {
+                if let Some(Value::Str(dest)) = element.field("dest") {
+                    runs.format.link = Some(dest.clone());
+                }
+            }
+            _ => return None,
+        }
+        Some(around)
     }
 
     /// Notes a note's anchor, which reads as nothing.
     fn anchor(&mut self) {
-        self.text.extend(self.marks.anchor());
+        let mark = self.marks.anchor();
+        self.mark(mark);
     }
 
     /// Starts an element whose fields are read; gives the state of the line
     /// around a note, for [`Reading::leave`].
     fn enter(&mut self, element: &Element) -> Option<folio_text::QuoteReader> {
         let (mark, line) = enter(&mut self.marks, element);
-        self.text.extend(mark);
+        self.mark(mark);
         line
     }
 
     /// Ends an element whose fields were read.
     fn leave(&mut self, element: &Element, line: Option<folio_text::QuoteReader>) {
-        self.text.extend(leave(&mut self.marks, element, line));
+        let mark = leave(&mut self.marks, element, line);
+        self.mark(mark);
     }
 
     /// Ends the text written so far; what follows starts another.
     fn end(&mut self) {
-        self.text.extend(self.marks.end());
+        let mark = self.marks.end();
+        self.mark(mark);
     }
 
     fn finish(mut self) -> EcoString {
@@ -979,6 +1116,15 @@ impl Reading {
 /// a float or a block, has no text there, and a display is a block of its
 /// own; an inline element shows its body.
 fn element_reading(element: &Element, reader: &Reader<'_>, at: &TextPlace<'_>, out: &mut Reading) {
+    let around = out.format(element);
+    write_element(element, reader, at, out);
+    if let (Some(around), Some(runs)) = (around, &mut out.runs) {
+        runs.format = around;
+    }
+}
+
+/// [`element_reading`] in the format around it.
+fn write_element(element: &Element, reader: &Reader<'_>, at: &TextPlace<'_>, out: &mut Reading) {
     let builtin =
         |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
     if element.kind == ElementKind::Note {
@@ -1021,7 +1167,7 @@ fn element_reading(element: &Element, reader: &Reader<'_>, at: &TextPlace<'_>, o
     if builtin("math")
         && let Some(Value::Math(formula)) = element.field("tree")
     {
-        out.object(formula.reading(&reader.number).trim());
+        out.formula(element, formula.reading(&reader.number).trim());
     } else if builtin("image") || builtin("icon") {
         match element.field("alt") {
             Some(Value::Str(alt)) => out.object(alt),

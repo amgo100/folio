@@ -456,3 +456,114 @@ fn a_text_where_the_steps_go_is_an_error() {
         assert!(errors[0].contains("holds no notes"), "{errors:?}");
     }
 }
+
+#[test]
+fn notes_keep_their_format() {
+    use folio::live::NoteBlock;
+
+    let text = "#slide[\n  == A\n\n  #speaker(\"1\")[\n    Say \"*bold* and _so\n    on_\" at\n    \
+                #link(\"https://example.org\")[the site].\n\n    - Use $F = m a$.\n    - Two\n      \
+                + Deep\n\n    $ E = m c^2 $\n\n    `x = 1`\n  ]\n]\n";
+    let world = deck("editable", "", text);
+    let outline = folio::live::outline(&world, Some(&name("slides")))
+        .unwrap()
+        .unwrap();
+    let note = &outline.slides[0].staged_notes[0];
+    assert_eq!(
+        note.paragraphs,
+        [
+            "Say “bold and so on” at the site.",
+            "Use F = m a.",
+            "Two",
+            "Deep",
+            "E = m c^2",
+            "x = 1"
+        ]
+    );
+    let [
+        NoteBlock::Paragraph { runs: first },
+        NoteBlock::List { items },
+        NoteBlock::Paragraph { runs: display },
+        NoteBlock::Paragraph { runs: code },
+    ] = &note.blocks[..]
+    else {
+        panic!("{:#?}", note.blocks);
+    };
+    let texts: Vec<(&str, bool, bool)> = (first.iter())
+        .map(|run| (run.text.as_str(), run.strong, run.emph))
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            ("Say “", false, false),
+            ("bold", true, false),
+            (" and ", false, false),
+            ("so on", false, true),
+            ("” at ", false, false),
+            ("the site", false, false),
+            (".", false, false),
+        ]
+    );
+    assert_eq!(first[5].link.as_deref(), Some("https://example.org"));
+    let [NoteBlock::Paragraph { runs: used }] = &items[0].blocks[..] else {
+        panic!("{items:#?}");
+    };
+    let math = used[1].math.as_ref().unwrap();
+    assert_eq!(math.source.as_deref(), Some("$F = m a$"));
+    assert!(!math.display);
+    assert!(
+        math.mathml.as_ref().unwrap().starts_with("<math"),
+        "{math:?}"
+    );
+    assert!(
+        matches!(
+            &items[1].blocks[..],
+            [NoteBlock::Paragraph { .. }, NoteBlock::List { items }] if items[0].number == Some(1)
+        ),
+        "{items:#?}"
+    );
+    let math = display[0].math.as_ref().unwrap();
+    assert!(math.display);
+    assert!(math.mathml.as_ref().unwrap().contains("<msup>"), "{math:?}");
+    assert!(code[0].code);
+    let source = note.source.as_ref().unwrap();
+    assert_eq!(source.path, "main.fol");
+    assert!(text[source.range.clone()].contains("speaker(\"1\")"));
+}
+
+#[test]
+fn notes_set_vectors_and_numbers_as_the_deck_does() {
+    let text = "#slide[\n  == A\n\n  #speaker[Use $arrow(F) = 1.5$ and $vec(F)$.]\n]\n";
+    let mathml = |sheet: &str| {
+        let world = deck("editable", sheet, text);
+        let outline = folio::live::outline(&world, Some(&name("slides")))
+            .unwrap()
+            .unwrap();
+        let note = &outline.slides[0].staged_notes[0];
+        let runs = note.blocks.iter().flat_map(|block| block.runs());
+        runs.filter_map(|run| run.math.clone()?.mathml)
+            .collect::<String>()
+    };
+    let plain = mathml("");
+    assert!(plain.contains("1.5"), "{plain}");
+    let comma = mathml("math { decimal-marker: comma; }");
+    assert!(comma.contains("1,5"), "{comma}");
+    let arrows = mathml("math.vector { math-style: arrow; }");
+    assert_ne!(plain, arrows);
+}
+
+#[test]
+fn notes_number_the_items_of_their_lists_as_the_document_does() {
+    use folio::live::NoteBlock;
+
+    let text =
+        "#slide[\n  == A\n\n  #speaker[\n    + One\n    + \n    5. Five\n    + Six\n  ]\n]\n";
+    let outline = folio::live::outline(&deck("editable", "", text), Some(&name("slides")))
+        .unwrap()
+        .unwrap();
+    let [NoteBlock::List { items }] = &outline.slides[0].staged_notes[0].blocks[..] else {
+        panic!("{outline:#?}");
+    };
+    let numbers: Vec<_> = items.iter().map(|item| item.number).collect();
+    assert_eq!(numbers, [Some(1), Some(5), Some(6)]);
+}

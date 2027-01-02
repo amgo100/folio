@@ -3301,6 +3301,34 @@ fn a_black_step_hides_the_slide_and_holds_its_video_in_chromium() {
 }
 
 #[test]
+fn the_presenter_view_shows_notes_with_their_format_in_chromium() {
+    // `tests/present-notes.cjs` (#2279). Needs Node.js with Playwright and its
+    // Chromium.
+    if !playwright() {
+        eprintln!("skipped: Node.js with Playwright is not installed");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| std::fs::write(dir.path().join(path), text).unwrap();
+    write(
+        "folio.toml",
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.10\"\n\
+         lang = \"en-GB\"\nstyles = [\"deck.fsty\"]\n\n\
+         [variants.slides]\ntargets = [\"pdf\"]\n",
+    );
+    write("deck.fsty", "");
+    write(
+        "main.fol",
+        "#slide[\n  == Forces\n\n  Push.\n\n  #speaker(\"1\")[\n    Go *slowly* and _ask_:\n\n    \
+         + What is $F = m a$?\n      - Newton\n    + Why?\n\n    \
+         $ E = (m v^2) / 2 $\n  ]\n\n  #speaker(\"2\")[Plain.]\n]\n",
+    );
+    let presenter = present_dir(dir.path());
+    node("present-notes.cjs", &[&presenter.presenter_url()]);
+    presenter.stop();
+}
+
+#[test]
 fn a_presentation_shows_its_cameras_in_chromium() {
     // The audience view in Chromium (`tests/present-camera.cjs`) with the
     // cameras Chromium makes up. Needs Node.js with Playwright and its

@@ -49,12 +49,14 @@ struct Slide<'a> {
     first_page: Option<usize>,
 }
 
-/// A speaker note: its steps as ranges, `null` for the whole slide, and its
-/// text.
+/// A speaker note: its steps as ranges, `null` for the whole slide, its text
+/// as plain paragraphs and in blocks, and where it is written.
 #[derive(Serialize)]
 struct Note<'a> {
     steps: Option<&'a [(u32, Option<u32>)]>,
     paragraphs: &'a [String],
+    blocks: &'a [folio::live::NoteBlock],
+    source: Option<&'a folio::live::NoteSource>,
 }
 
 #[derive(Serialize)]
@@ -103,6 +105,8 @@ fn slide(slide: &ManifestSlide) -> Slide<'_> {
             .map(|note| Note {
                 steps: note.steps.as_deref(),
                 paragraphs: &note.paragraphs,
+                blocks: &note.blocks,
+                source: note.source.as_ref(),
             })
             .collect(),
         handout_notes: &slide.handout_notes,

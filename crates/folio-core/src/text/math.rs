@@ -164,6 +164,80 @@ pub fn math_weight(
     }
 }
 
+/// The formulas of `elements`, which are `math` elements of the build, as
+/// MathML by their locations, with their numbers and vectors as the style of
+/// each sets them, also where layout sets none of them, as in speaker notes
+/// (SPEC §10.1). A formula that has no MathML is left out.
+pub fn mathml_of(
+    db: &dyn crate::db::Db,
+    build: crate::db::Build<'_>,
+    elements: &[&Element],
+) -> std::collections::HashMap<Location, String> {
+    use std::collections::HashMap;
+
+    fn find<'a>(
+        node: &'a StyledNode,
+        wanted: &HashMap<Location, &Element>,
+        out: &mut Vec<&'a StyledNode>,
+    ) {
+        if matches!(node.name, crate::style::NodeName::Element(_))
+            && wanted.contains_key(&node.location)
+        {
+            out.push(node);
+        }
+        for child in &node.children {
+            find(child, wanted, out);
+        }
+    }
+    let wanted: HashMap<_, _> = elements.iter().map(|e| (e.location, *e)).collect();
+    let mut nodes = Vec::new();
+    // The slides' pages leave speaker notes out, but not the selected tree.
+    let styled = crate::pipeline::select(db, build.base(db))
+        .as_ref()
+        .map(|s| &s.styled);
+    if let Some(styled) = styled
+        && !wanted.is_empty()
+    {
+        find(&styled.root, &wanted, &mut nodes);
+    }
+    let nodes: HashMap<_, _> = nodes.into_iter().map(|n| (n.location, n)).collect();
+    let default = Lang::new(build.project(db).manifest(db).project.lang.v.as_str())
+        .unwrap_or_else(Lang::english);
+    let written = |(location, element): (_, &Element)| {
+        let Some(eval::Value::Math(formula)) = element.field("tree") else {
+            return None;
+        };
+        let display = element.kind == folio_component::ElementKind::Block;
+        let mathml = match (styled, nodes.get(&location)) {
+            (Some(styled), Some(node)) => {
+                let props = &styled.properties;
+                let lang = match node.style.value(props, props.builtin("lang")) {
+                    Some(Value::Str(tag)) => Lang::new(tag),
+                    _ => None,
+                };
+                let vector = node.vector_style().map(|v| &v.style);
+                let lang = lang.unwrap_or(default.clone());
+                let set = math_settings(formula, &node.style, vector, &lang, props);
+                let mathml = formula.mathml(&set.number, set.vector, display)?;
+                match !display && (set.display_style || formula.display_style()) {
+                    true => mathml.in_display_style(),
+                    false => mathml,
+                }
+            }
+            _ => {
+                let number = crate::locale::number_format(&default, None);
+                formula.mathml(
+                    &number,
+                    folio_math::layout::VectorStyle::BoldUpright,
+                    display,
+                )?
+            }
+        };
+        Some((location, mathml.to_xml()))
+    };
+    wanted.into_iter().filter_map(written).collect()
+}
+
 /// What `formula` is set with, from the computed style of its element.
 /// `vector` is the style of its part `vector`, where its formula has
 /// vectors, and `lang` the language of its text.

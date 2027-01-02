@@ -573,6 +573,11 @@ pub struct NoteInfo {
     pub steps: Option<Vec<(u32, Option<u32>)>>,
     /// Its text, a paragraph each.
     pub paragraphs: Vec<String>,
+    /// The same text in blocks that keep its format, its formulas as MathML
+    /// and without their sources.
+    pub blocks: Vec<folio::live::NoteBlock>,
+    /// Its path and its bytes there.
+    pub source: Option<folio::live::NoteSource>,
 }
 
 /// A deck section as [`Deck::outline`] gives it.
@@ -902,9 +907,12 @@ impl Deck {
                     title: s.title,
                     notes: s.notes,
                     staged_notes: (s.staged_notes.into_iter())
+                        .map(folio::live::StagedNote::for_clients)
                         .map(|note| NoteInfo {
                             steps: note.steps,
                             paragraphs: note.paragraphs,
+                            blocks: note.blocks,
+                            source: note.source,
                         })
                         .collect(),
                     black: s.black,

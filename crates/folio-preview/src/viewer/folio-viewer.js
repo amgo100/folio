@@ -3349,6 +3349,63 @@ class EmbedLayer {
     };
 }
 
+// ---- notes.ts
+// Speaker notes with their format (SPEC §11.4): draws the blocks of a note,
+// as the presenter views of `folio present` and Studio show them.
+/** A formula's element, or `null` where its MathML cannot be read. */
+function formula(mathml, doc) {
+    const read = new DOMParser().parseFromString(mathml, "application/xml").documentElement;
+    if (read.localName !== "math" || read.namespaceURI !== "http://www.w3.org/1998/Math/MathML")
+        return null;
+    return doc.importNode(read, true);
+}
+function drawRun(run, doc) {
+    const math = run.math?.mathml ? formula(run.math.mathml, doc) : null;
+    if (math && run.math?.display)
+        math.setAttribute("display", "block");
+    let node = math ?? doc.createTextNode(run.text);
+    const inside = (name) => {
+        const around = doc.createElement(name);
+        around.append(node);
+        node = around;
+        return around;
+    };
+    if (run.code)
+        inside("code");
+    if (run.emph)
+        inside("em");
+    if (run.strong)
+        inside("strong");
+    // Not a link to follow, which would leave the presentation.
+    if (run.link)
+        inside("u").title = run.link;
+    return node;
+}
+/**
+ * The elements that show a note's blocks: `p`, `h3` and the headings below it,
+ * `ul` and `ol`, with `strong`, `em`, `code`, `u` and `math` in them. Line
+ * breaks are line feeds, which `white-space: pre-wrap` shows.
+ */
+function drawNotes(blocks, doc = document) {
+    return blocks.map((block) => {
+        if (block.type === "list") {
+            const list = doc.createElement(block.items.some((item) => item.number !== null) ? "ol" : "ul");
+            for (const item of block.items) {
+                const li = doc.createElement("li");
+                if (item.number !== null)
+                    li.value = item.number;
+                li.append(...drawNotes(item.blocks, doc));
+                list.append(li);
+            }
+            return list;
+        }
+        const level = block.type === "heading" ? Math.min(Math.max(block.level, 1) + 2, 6) : 0;
+        const element = doc.createElement(level ? `h${level}` : "p");
+        element.append(...block.runs.map((run) => drawRun(run, doc)));
+        return element;
+    });
+}
+
 // ---- element.ts
 // `<folio-page>`: a framework-free web component that draws one page or
 // step, sized by its host, from lists and glyphs a transport gives it, with
@@ -3524,5 +3581,5 @@ function defineFolioPage(name = "folio-page") {
         customElements.define(name, FolioPageElement);
 }
 
-globalThis.FolioViewer = Object.freeze({ ACCENT, COMMENT, COMMENT_CHOSEN, CameraView, DecodeError, EMBEDS, EffectPlayer, EmbedLayer, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, MISSPELLING, OVERRIDE, OverlayView, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SELECTION, SEVERITY, SHOW_AFTER, areasOf, cameraEmbed, cameraProblem, clipRounded, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawItems, drawList, drawOriented, drawOverlay, drawPath, drawState, drawThumbnail, hitTest, isBlack, pathBounds, pickCamera, picturesNamed, sourceAt, spanMap, videoEmbed, withSpans, withoutExif });
+globalThis.FolioViewer = Object.freeze({ ACCENT, COMMENT, COMMENT_CHOSEN, CameraView, DecodeError, EMBEDS, EffectPlayer, EmbedLayer, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, MISSPELLING, OVERRIDE, OverlayView, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SELECTION, SEVERITY, SHOW_AFTER, areasOf, cameraEmbed, cameraProblem, clipRounded, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawItems, drawList, drawNotes, drawOriented, drawOverlay, drawPath, drawState, drawThumbnail, hitTest, isBlack, pathBounds, pickCamera, picturesNamed, sourceAt, spanMap, videoEmbed, withSpans, withoutExif });
 })();

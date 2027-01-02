@@ -7,6 +7,7 @@
 
 import { LAST_PART, PresentWindow, type PresenterMessage } from "@folio/present";
 import { defineFolioSlide, type FolioSlideElement } from "@folio/present/element";
+import { drawNotes, type NoteBlock } from "@folio/viewer";
 
 /** What the preload script exposes to a presentation window (`preload.cts`). */
 interface PresentBridge {
@@ -25,13 +26,13 @@ const bridge = () => (window as unknown as { studio: PresentBridge }).studio;
 interface OutlineSlide { title?: string | null; staged_notes?: StagedNote[]; steps?: number }
 
 /** A speaker note: the steps it holds on, as ranges, or `null` for the whole slide. */
-interface StagedNote { steps: [number, number | null][] | null; paragraphs: string[] }
+interface StagedNote { steps: [number, number | null][] | null; blocks: NoteBlock[] }
 
-/** The paragraphs of a slide's speaker notes that hold on a step. */
-function notesAt(slide: OutlineSlide | undefined, step: number): string[] {
+/** The blocks of a slide's speaker notes that hold on a step. */
+function notesAt(slide: OutlineSlide | undefined, step: number): NoteBlock[] {
   return (slide?.staged_notes ?? [])
     .filter(({ steps }) => !steps || steps.some(([from, to]) => step >= from && (to === null || step <= to)))
-    .flatMap((note) => note.paragraphs);
+    .flatMap((note) => note.blocks);
 }
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -68,6 +69,8 @@ export class PresentView {
   private blank = false;
   private laser = false;
   private running = true;
+  /** The notes shown, as JSON. */
+  private notes = "";
 
   constructor(role: "audience" | "presenter", control: MessagePort, calls: MessagePort) {
     this.role = role;
@@ -116,7 +119,7 @@ export class PresentView {
       + (steps > 1 ? `, step ${place.step} of ${steps}` : "")
       // A slide longer than its page: which page of it is on screen.
       + (pages > 1 ? `, page ${(place.part ?? 0) + 1} of ${pages}` : "") + title;
-    element("notes").textContent = notesAt(slide, place.step).join("\n\n");
+    this.showNotes(notesAt(slide, place.step));
     element("black").hidden = !message.state.black;
     element("last").hidden = next !== null;
     element("clock").textContent = clockText(message.clock.elapsed);
@@ -130,6 +133,14 @@ export class PresentView {
       element("error").textContent = stuck.problem;
       element("error").hidden = false;
     }
+  }
+
+  /** Shows notes; those that stay the same keep their scroll position. */
+  private showNotes(blocks: NoteBlock[]): void {
+    const key = JSON.stringify(blocks);
+    if (key === this.notes) return;
+    this.notes = key;
+    element("notes").replaceChildren(...drawNotes(blocks));
   }
 
   /** Sizes the slides to their room, keeping the slide's shape. */

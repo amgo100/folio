@@ -169,8 +169,20 @@ button[aria-pressed="true"] {
   font-size: 20px;
   line-height: 1.4;
 }
-#notes p {
+#notes p, #notes ul, #notes ol, #notes :is(h3, h4, h5, h6) {
   margin: 0 0 0.6em;
+}
+#notes p {
+  white-space: pre-wrap;
+}
+#notes :is(h3, h4, h5, h6) {
+  font-size: inherit;
+}
+#notes :is(ul, ol) {
+  padding-left: 1.4em;
+}
+#notes li > :is(p, ul, ol) {
+  margin-bottom: 0.2em;
 }
 #notes .none {
   color: #888;

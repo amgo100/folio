@@ -24,6 +24,21 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.76
+
+Speaker notes keep their format (SPEC §10.4, §11.4, D-2279-1, #2279). A note
+of the deck manifest's `notes` and of an outline's `staged_notes` has `blocks`
+and `source` beside `paragraphs`. A block is `{ type: "paragraph", runs }`,
+`{ type: "heading", level, runs }` or `{ type: "list", items }`, each item
+`{ number, blocks }`, `number` `null` in a list without numbers. A run is `{ text, strong, emph, code, link, math }`, where only `text` is always
+there; line breaks are line feeds. `math` is `{ source, mathml, display }`,
+with the formula's reading in `text` and `mathml` `null` for one too large. A
+formula's `source` is in the manifest only, never in the outline, which goes
+to windows: it may hold what the variant hides. A note's `source` is
+`{ path, range: { start, end } }`, the bytes of its element there, or `null`.
+`drawNotes(blocks)` of `@folio/viewer` makes the elements that show blocks.
+Breaks nothing.
+
 ## 0.2.75
 
 Steps may be black (`#blackout`, SPEC §10.1, D-2277-1, #2277). A page of the

@@ -35,6 +35,7 @@ use crate::{Failed, Page, Slide, Slides, World, stage};
 mod animate;
 mod dynamic;
 mod effects;
+mod notes;
 mod package;
 pub(crate) mod places;
 mod region;
@@ -877,6 +878,123 @@ pub struct StagedNote {
     pub steps: Option<Vec<(u32, Option<u32>)>>,
     /// Its text, a paragraph each.
     pub paragraphs: Vec<String>,
+    /// The same text with its format (D-2279-1).
+    pub blocks: Vec<NoteBlock>,
+    /// Where it is written, or `None` where no source of the world has it.
+    pub source: Option<NoteSource>,
+}
+
+impl StagedNote {
+    /// The note as a live client may have it: without the sources of its
+    /// formulas, which may hold what the variant hides (SPEC §6.4).
+    pub fn for_clients(mut self) -> Self {
+        self.blocks.iter_mut().for_each(NoteBlock::drop_sources);
+        self
+    }
+}
+
+/// A place in a source: the element of a [`StagedNote`].
+#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize)]
+pub struct NoteSource {
+    /// The source's path in the project.
+    pub path: String,
+    /// The bytes of its text.
+    pub range: std::ops::Range<usize>,
+}
+
+/// A block of a speaker note. What is none of these, such as a table or a
+/// picture, is paragraphs of its text.
+#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum NoteBlock {
+    /// A paragraph, which a display formula and a block of code are too.
+    Paragraph {
+        /// Its text.
+        runs: Vec<NoteRun>,
+    },
+    /// A heading.
+    Heading {
+        /// Its level.
+        level: i64,
+        /// Its text.
+        runs: Vec<NoteRun>,
+    },
+    /// A list.
+    List {
+        /// Its items.
+        items: Vec<NoteItem>,
+    },
+}
+
+/// An item of a list of a speaker note.
+#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize)]
+pub struct NoteItem {
+    /// Its number, or `None` in a list without numbers.
+    pub number: Option<u64>,
+    /// What it holds.
+    pub blocks: Vec<NoteBlock>,
+}
+
+impl NoteBlock {
+    /// Its runs, those of a list's items among them, in order.
+    pub fn runs(&self) -> Vec<&NoteRun> {
+        match self {
+            Self::Paragraph { runs } | Self::Heading { runs, .. } => runs.iter().collect(),
+            Self::List { items } => {
+                let blocks = items.iter().flat_map(|item| &item.blocks);
+                blocks.flat_map(Self::runs).collect()
+            }
+        }
+    }
+
+    fn drop_sources(&mut self) {
+        match self {
+            Self::Paragraph { runs } | Self::Heading { runs, .. } => {
+                for math in runs.iter_mut().filter_map(|run| run.math.as_mut()) {
+                    math.source = None;
+                }
+            }
+            Self::List { items } => {
+                let blocks = items.iter_mut().flat_map(|item| &mut item.blocks);
+                blocks.for_each(Self::drop_sources);
+            }
+        }
+    }
+}
+
+/// A run of text of one format in a [`NoteBlock`], or a formula.
+#[derive(Debug, Clone, Default, Eq, PartialEq, serde::Serialize)]
+pub struct NoteRun {
+    /// Its text, line breaks as line feeds; a formula's as it is read out.
+    pub text: String,
+    /// Whether it is strong.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub strong: bool,
+    /// Whether it is emphasised.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub emph: bool,
+    /// Whether it is code.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub code: bool,
+    /// The address of the link it is in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// The formula it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub math: Option<NoteMath>,
+}
+
+/// A formula of a speaker note.
+#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize)]
+pub struct NoteMath {
+    /// Its source as written, `$F = m a$`, or `None` where no source of the
+    /// world has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// It as a MathML `math` element, or `None` for one too large or empty.
+    pub mathml: Option<String>,
+    /// Whether it stands on lines of its own.
+    pub display: bool,
 }
 
 /// A deck section: its heading's text, its level and its slides.
@@ -898,12 +1016,17 @@ pub fn outline(world: &World, variant: Option<&Name>) -> Result<Option<Outline>,
     stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), Target::Live, variant.cloned());
-        live_outline(db, build)
+        live_outline(Some(world), db, build)
     })
 }
 
-/// [`outline`] on the database.
-fn live_outline(db: &dyn folio_core::db::Db, build: folio_core::db::Build<'_>) -> Option<Outline> {
+/// [`outline`] on the database; the places and sources in its notes are
+/// those of `world`, where there is one.
+fn live_outline(
+    world: Option<&World>,
+    db: &dyn folio_core::db::Db,
+    build: folio_core::db::Build<'_>,
+) -> Option<Outline> {
     use std::collections::{HashMap, HashSet};
 
     use folio_component::Location;
@@ -927,35 +1050,22 @@ fn live_outline(db: &dyn folio_core::db::Db, build: folio_core::db::Build<'_>) -
             .get(location)
             .map(|element| element_text(db, build, element))
     };
+    let noted = slides.slides.iter().flat_map(|slide| &slide.notes);
+    let noted: Vec<&Element> = noted.filter_map(|at| elements.get(at).copied()).collect();
+    let mut notes = notes::read(world, db, build, &noted);
     let outline_slides = slides
         .slides
         .iter()
         .map(|slide| {
             let mut staged_notes = Vec::new();
             for location in &slide.notes {
-                let mut notes = Vec::new();
-                let Some(element) = elements.get(location) else {
+                let Some(mut note) = notes.remove(location) else {
                     continue;
                 };
-                // A `#speaker`'s blocks are a paragraph each (D-1014-4);
-                // another note element is one.
-                if folio_core::model::is_speaker(&element.name) {
-                    for (name, value) in element.fields.iter() {
-                        if let folio_core::eval::Value::Content(content) = value {
-                            let at = TextPlace::new(element.location, name);
-                            note_blocks(db, build, &at, content, &mut notes);
-                        }
-                    }
-                } else {
-                    notes.push(element_text(db, build, element));
-                }
-                notes.retain(|note| !note.is_empty());
-                if !notes.is_empty() {
+                if !note.paragraphs.is_empty() {
                     let steps = slide.steps_of_note(*location);
-                    staged_notes.push(StagedNote {
-                        steps: steps.map(|steps| steps.ranges.to_vec()),
-                        paragraphs: notes,
-                    });
+                    note.steps = steps.map(|steps| steps.ranges.to_vec());
+                    staged_notes.push(note);
                 }
             }
             OutlineSlide {
@@ -1100,61 +1210,6 @@ fn read(
     content: &folio_core::eval::Content,
 ) -> String {
     collapse(&folio_core::model::reading(db, build, at, content).replace("\u{FFFC}", ""))
-}
-
-/// The paragraphs of blocks of speaker notes: one for each block that
-/// holds no blocks, such as a paragraph, a heading or a list's item, and
-/// one for each paragraph of inline content between blocks. A block that
-/// holds blocks gives those of each of its content fields.
-fn note_blocks(
-    db: &dyn folio_core::db::Db,
-    build: folio_core::db::Build<'_>,
-    at: &TextPlace<'_>,
-    content: &folio_core::eval::Content,
-    out: &mut Vec<String>,
-) {
-    use folio_core::eval::{Content, Node, Value};
-
-    let is_block =
-        |node: &Node| matches!(node, Node::Element(e) if folio_core::model::is_block(e.kind));
-    let holds_blocks = |content: &Content| content.nodes().iter().any(is_block);
-    let mut inline: Vec<Node> = Vec::new();
-    let flush = |inline: &mut Vec<Node>, out: &mut Vec<String>| {
-        if !inline.is_empty() {
-            let content: Content = inline.drain(..).collect();
-            out.push(read(db, build, at, &content));
-        }
-    };
-    for node in content.nodes() {
-        match node {
-            Node::Element(element) if folio_core::model::is_block(element.kind) => {
-                flush(&mut inline, out);
-                let fields: Vec<(&str, &Content)> = element
-                    .fields
-                    .iter()
-                    .filter_map(|(name, value)| match value {
-                        Value::Content(content) => Some((name.as_str(), content)),
-                        _ => None,
-                    })
-                    .collect();
-                if fields.iter().any(|(_, content)| holds_blocks(content)) {
-                    for (name, content) in fields {
-                        let at = TextPlace::new(element.location, name);
-                        if holds_blocks(content) {
-                            note_blocks(db, build, &at, content, out);
-                        } else {
-                            out.push(read(db, build, &at, content));
-                        }
-                    }
-                } else {
-                    out.push(element_text(db, build, element));
-                }
-            }
-            Node::Parbreak(_) => flush(&mut inline, out),
-            _ => inline.push(node.clone()),
-        }
-    }
-    flush(&mut inline, out);
 }
 
 /// Text with each run of white space one space, and none at its ends.

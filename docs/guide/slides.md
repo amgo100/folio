@@ -147,8 +147,8 @@ slide.title {
 Speaker notes go in a `#speaker` inside the slide. They are on none of
 the slide's pages. PowerPoint shows them on the slide's notes page, a
 paragraph for each of their blocks, the presenter view of `folio present`
-shows them beside the slide, and a handout leaves them out, which the
-leak check makes sure of:
+shows them beside the slide with their bold text, lists and formulas, and a
+handout leaves them out, which the leak check makes sure of:
 
 ```fol
 #slide[
