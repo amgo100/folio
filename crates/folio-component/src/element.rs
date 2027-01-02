@@ -341,7 +341,7 @@ mod tests {
     #[test]
     fn content_passes_over_an_optional_string() {
         let mut schema = only();
-        schema.fields[0].default = Some(Value::None);
+        schema.fields.make_mut()[0].default = Some(Value::None);
         // `#speaker[x]`, and `#speaker("2")[x]`.
         assert_eq!(schema.bind_positional(&[], &[true]), [Some(BODY)]);
         let both = [Some("on"), Some(BODY)];
