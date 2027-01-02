@@ -90,7 +90,7 @@ async function open(browser, url, problems, report = 'folioPresented', options =
     for (;;) {
       const found = reports.find(accept);
       if (found) return found;
-      if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+      if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}; last: ${JSON.stringify(reports.slice(-3))}`);
       await new Promise((resolve) => {
         wake = resolve;
         setTimeout(resolve, 100);
@@ -287,6 +287,41 @@ async function deckEffects() {
       if (names !== list) problems.push(`${what} played ${names}, not ${list}`);
       for (const r of page.played) if (r.phase === 'error') problems.push(`${what}: an effect failed: ${r.error}`);
     }
+    if (problems.length) throw new Error(problems.join('\n'));
+  } finally {
+    await browser.close();
+  }
+}
+
+// Notes that move on while the slide stays: each press shows those of its
+// step, and the audience view keeps its picture.
+async function stagedNotes() {
+  const [, url, presenterUrl] = process.argv.slice(2);
+  const browser = await chromium.launch();
+  const problems = [];
+  try {
+    const a = await open(browser, url, problems);
+    const p = await open(browser, presenterUrl, problems, 'folioPresenter');
+    const canvas = () => a.evaluate(() => document.querySelector('#slide canvas').toDataURL());
+    const shows = (step, notes) => p.until(
+      (r) => r.slide === 0 && r.step === step && JSON.stringify(r.notes) === JSON.stringify(notes),
+      `the notes of step ${step}`,
+    );
+    await a.until((r) => r.slide === 0 && r.step === 1 && !r.holes, 'the first step');
+    await shows(1, ['General.']);
+    const before = await canvas();
+    for (const [step, note] of [[2, 'Second.'], [3, 'Third.']]) {
+      a.reports.length = 0;
+      await a.keyboard.press('ArrowRight');
+      await a.until((r) => r.step === step && !r.holes, `step ${step}`);
+      await shows(step, ['General.', note]);
+      const text = await p.$eval('#notes', (e) => e.textContent);
+      if (text !== `General.${note}`) problems.push(`the notes of step ${step} read ${text}`);
+      if (await canvas() !== before) problems.push(`step ${step} changed the slide`);
+    }
+    p.reports.length = 0;
+    await a.keyboard.press('ArrowLeft');
+    await shows(2, ['General.', 'Second.']);
     if (problems.length) throw new Error(problems.join('\n'));
   } finally {
     await browser.close();
@@ -538,6 +573,7 @@ async function main() {
   if (process.argv[2] === 'presenter') return presenterView();
   if (process.argv[2] === 'sync') return sync();
   if (process.argv[2] === 'pages') return longSlides();
+  if (process.argv[2] === 'notes') return stagedNotes();
   if (process.argv[2] === 'effects') return effects();
   if (process.argv[2] === 'deck-effects') return deckEffects();
   const [url, count] = process.argv.slice(2);

@@ -286,6 +286,9 @@ pub(crate) fn select_ghosts(
 enum Shown {
     /// Left out.
     Removed,
+    /// Its content left out, and nothing in its place: the speaker notes of
+    /// some steps in a handout, whose slides are numbered with those steps.
+    Emptied,
     /// Its content replaced by a text.
     Placeholder(EcoString),
     /// Shown, condensed if it has `show-only`.
@@ -741,6 +744,12 @@ impl<'a> Select<'a> {
     fn element(&mut self, element: &Element, node: &StyledNode, only: Option<&Only>) -> Out {
         match self.shown(Some(element), node) {
             Shown::Removed => return Out::Removed,
+            Shown::Emptied => {
+                return Out::Changed(Box::new((
+                    replaced(element, Content::new()),
+                    placeholder_node(node),
+                )));
+            }
             Shown::Placeholder(text) => {
                 self.replaced.push(node.location);
                 return Out::Changed(Box::new((
@@ -1213,7 +1222,7 @@ impl<'a> Select<'a> {
             None => None,
         };
         match self.shown(None, node) {
-            Shown::Removed => {
+            Shown::Removed | Shown::Emptied => {
                 edits.parts.insert(key.clone(), None);
                 Some(None)
             }
@@ -1471,7 +1480,17 @@ impl<'a> Select<'a> {
             && element.is_some_and(|e| crate::model::is_speaker(&e.name))
             && !matches!(display, Some(Style::Keyword(k)) if matches!(k.as_str(), "block" | "inline" | "overlay"))
         {
-            return Shown::Removed;
+            // The steps they name are steps of their slide, which the
+            // controls after them count on (D-2275-1).
+            let steps = element.is_some_and(|e| {
+                let names = |field| matches!(e.field(field), Some(Value::Str(_)));
+                names("on") || names("steps")
+            });
+            return match display {
+                Some(Style::None) => Shown::Removed,
+                _ if steps => Shown::Emptied,
+                _ => Shown::Removed,
+            };
         }
         // What `visibility: hidden` hides reaches no output that shows no
         // element in a state (D-1712-1): its space is kept as `display:

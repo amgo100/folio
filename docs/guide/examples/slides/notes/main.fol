@@ -1,0 +1,15 @@
+#doc(title: [Falling balls], subject: "Year 11 physics")
+
+#slide[
+  == Falling balls
+
+  A heavy and a light ball are dropped together. Which lands first?
+
+  #speaker[Both balls are in the drawer.]
+
+  #speaker("+")[Take a vote.]
+
+  #speaker("+")[Ask someone from each side to explain.]
+
+  #speaker("+")[Drop the balls.]
+]

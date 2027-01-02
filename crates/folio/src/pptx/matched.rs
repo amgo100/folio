@@ -2,12 +2,13 @@
 //! §11.3): each step's slide with its content placed where Folio's layout
 //! has it, and the steps PowerPoint can animate joined into one slide.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use folio_component::Location;
 
 use super::cx::Cx;
 use super::finish::{MadeSlides, finish};
+use super::notes::StagedNotes;
 use super::place::shown_steps;
 use super::setup::Setup;
 use super::{Made, clock, flipbook, motion, samples};
@@ -42,6 +43,7 @@ pub(super) fn deck<'a>(
     let Drafts {
         mut slides,
         vacated,
+        notes,
         ..
     } = made;
     let mut sets = line_sets(&cx, &setup, &slides, &laid);
@@ -65,7 +67,7 @@ pub(super) fn deck<'a>(
         &dynamics,
         master_under,
     );
-    let made = animate(&mut cx, &setup, &laid, &dynamics, fitted);
+    let made = animate(&mut cx, &setup, &laid, &dynamics, fitted, &notes);
     finish(cx, setup, made)
 }
 
@@ -96,6 +98,7 @@ fn animate(
     laid: &LaidSlides,
     dynamics: &Dynamics,
     fitted: Fitted,
+    notes: &HashMap<usize, StagedNotes>,
 ) -> MadeSlides {
     let (db, build, boxes) = (cx.db, cx.build, &laid.boxes);
     let Fitted {
@@ -106,6 +109,23 @@ fn animate(
         mut unplayed,
     } = fitted;
     let shown = shown_steps(&groups, fitted.len(), &shown);
+    // The speaker notes of the steps that each slide shows.
+    let font = setup.notes_font.as_deref();
+    for (group, range, last) in &groups {
+        let Some(notes) = notes.get(group) else {
+            continue;
+        };
+        let last = u32::try_from(*last).unwrap_or(u32::MAX).max(1);
+        for at in range.clone() {
+            let (Some(slide), Some(own)) = (fitted.get_mut(at), shown.get(at)) else {
+                continue;
+            };
+            // The moments after the last step have its notes.
+            let own = (*own.start()).min(last)..=(*own.end()).min(last);
+            let notes = cx.notes(&setup.note_elements, notes, &own, font);
+            slide.notes = (!notes.is_empty()).then_some(notes);
+        }
+    }
     // The clicks that only start an online video (SPEC §13.10), which what
     // runs until the next click counts too.
     let mut paced = Vec::new();

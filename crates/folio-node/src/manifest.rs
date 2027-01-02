@@ -43,8 +43,17 @@ struct Slide<'a> {
     section: Option<usize>,
     title: Option<&'a str>,
     speaker_notes: &'a [String],
+    notes: Vec<Note<'a>>,
     handout_notes: &'a [String],
     first_page: Option<usize>,
+}
+
+/// A speaker note: its steps as ranges, `null` for the whole slide, and its
+/// text.
+#[derive(Serialize)]
+struct Note<'a> {
+    steps: Option<&'a [(u32, Option<u32>)]>,
+    paragraphs: &'a [String],
 }
 
 #[derive(Serialize)]
@@ -88,6 +97,12 @@ fn slide(slide: &ManifestSlide) -> Slide<'_> {
         section: slide.section,
         title: slide.title.as_deref(),
         speaker_notes: &slide.speaker_notes,
+        notes: (slide.notes.iter())
+            .map(|note| Note {
+                steps: note.steps.as_deref(),
+                paragraphs: &note.paragraphs,
+            })
+            .collect(),
         handout_notes: &slide.handout_notes,
         first_page: slide.first_page,
     }

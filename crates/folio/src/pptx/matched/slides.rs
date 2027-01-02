@@ -18,7 +18,7 @@ use super::super::fit::{INSET_Y, Kept, fit, kept_rooms, lowered};
 use super::super::measured::Measured;
 use super::super::seat::{Lift, across};
 use super::super::setup::Setup;
-use super::super::{Unplayed, clock, columns, coverage, native, parts, ruled, tall};
+use super::super::{Unplayed, clock, columns, coverage, native, notes, parts, ruled, tall};
 use super::draft::Draft;
 use super::layout::LaidSlides;
 use super::seated::{Bodies, RuledBoxes, Seated};
@@ -396,7 +396,7 @@ impl<'f> Fitter<'f, '_> {
         let source = self.setup.slides.slides.get(group);
         let playing = self.playing(group);
         let count = made.owners.len();
-        let apart = self.split_steps(steps, count);
+        let apart = self.split_steps(steps, count, source);
         // What the coverage says of the slide where the planner does not join
         // its steps (#127).
         let planning = match source {
@@ -452,7 +452,7 @@ impl<'f> Fitter<'f, '_> {
     /// steps that show something new on it (D-2128-1); a sample's deck keeps
     /// them all, by whose place its slides are found. Gives the step that each
     /// slide after the first shows, where they are not joined.
-    fn split_steps(&mut self, steps: &Steps, count: usize) -> Vec<u32> {
+    fn split_steps(&mut self, steps: &Steps, count: usize, source: Option<&Slide>) -> Vec<u32> {
         let (db, build) = (self.cx.db, self.cx.build);
         let out = &mut self.out;
         if !steps.overflowed {
@@ -467,7 +467,9 @@ impl<'f> Fitter<'f, '_> {
         }
         let starts = parts::starts(db, build);
         let made = out.slides.split_off(steps.start);
-        let seen = parts::seen(made, &steps.numbers, &starts, &self.cx.log.provenance);
+        let noted = |step| source.is_some_and(|slide| notes::changes_at(slide, step));
+        let log = &self.cx.log.provenance;
+        let seen = parts::seen(made, &steps.numbers, &starts, noted, log);
         let apart = seen.iter().skip(1).map(|(_, step)| *step).collect();
         for (slide, step) in seen {
             out.shown.insert(out.slides.len(), step..=step);

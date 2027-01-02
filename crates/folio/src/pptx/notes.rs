@@ -1,9 +1,12 @@
 //! Speaker notes, as plain text.
 
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 
 use folio_component::Location;
 use folio_core::eval::{Content, Element, Node};
+use folio_core::pipeline::slides::Slide;
+use folio_core::pipeline::steps::StepSet;
 use folio_core::style::{TextPlace, languages};
 use folio_ooxml::deck::{DeckRun, Paragraph, TextBody, TextStyle};
 use folio_syntax::Span;
@@ -87,18 +90,73 @@ impl NoteText {
     }
 }
 
+/// A slide's speaker notes, each with the steps it holds on where that is
+/// not all of them (SPEC §10.1).
+pub(super) type StagedNotes = Vec<(Location, Option<StepSet>)>;
+
+/// A slide's own speaker notes, with their steps.
+pub(super) fn staged(slide: &Slide) -> impl Iterator<Item = (Location, Option<StepSet>)> + '_ {
+    let notes = slide.notes.iter();
+    notes.map(|&note| (note, slide.steps_of_note(note).cloned()))
+}
+
+/// Whether other speaker notes hold on step `step` of a slide than on the
+/// step before it.
+pub(super) fn changes_at(slide: &Slide, step: u32) -> bool {
+    let mut notes = slide.note_steps.iter();
+    step > 1 && notes.any(|(_, on)| on.contains(step) != on.contains(step - 1))
+}
+
+/// What the notes page of a PowerPoint slide that shows `steps` says before
+/// a note that holds on `on`: nothing where it holds on all of them, or else
+/// on which (`Step 2: `); `None` for a note of other steps.
+fn stage(on: Option<&StepSet>, steps: &RangeInclusive<u32>) -> Option<String> {
+    let Some(on) = on else {
+        return Some(String::new());
+    };
+    let own: Vec<u32> = steps.clone().filter(|step| on.contains(*step)).collect();
+    if own.len() == steps.clone().count() {
+        return Some(String::new());
+    }
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for step in own {
+        match runs.last_mut() {
+            Some((_, to)) if *to + 1 == step => *to = step,
+            _ => runs.push((step, step)),
+        }
+    }
+    let word = match runs[..] {
+        [] => return None,
+        [(from, to)] if from == to => "Step",
+        _ => "Steps",
+    };
+    let runs: Vec<String> = (runs.iter())
+        .map(|(from, to)| match from == to {
+            true => from.to_string(),
+            false => format!("{from}–{to}"),
+        })
+        .collect();
+    Some(format!("{word} {}: ", runs.join(", ")))
+}
+
 impl<'a> Cx<'a> {
-    /// The speaker notes of note elements, a paragraph each, as plain
-    /// text, in `font`, the theme's body font where Folio knows it: a
-    /// quantity's powers raised.
+    /// The speaker notes of a PowerPoint slide that shows `steps` of its
+    /// source slide: those of `notes` that hold on some of them, a paragraph
+    /// each, as plain text, in `font`, the theme's body font where Folio
+    /// knows it: a quantity's powers raised.
     pub(super) fn notes(
         &mut self,
         elements: &HashMap<Location, &Element>,
-        locations: &[Location],
+        notes: &[(Location, Option<StepSet>)],
+        steps: &RangeInclusive<u32>,
         font: Option<&str>,
     ) -> TextBody {
+        let staged = notes;
         let mut notes = TextBody::default();
-        for location in locations {
+        for (location, on) in staged {
+            let Some(mut label) = stage(on.as_ref(), steps) else {
+                continue;
+            };
             if let Some(element) = elements.get(location).copied() {
                 let id = self.id(element.span, element.location);
                 // A `#speaker`'s blocks are a paragraph each (D-1014-4);
@@ -117,8 +175,11 @@ impl<'a> Cx<'a> {
                     texts.push(text);
                 }
                 for text in texts {
-                    let pieces = text.trimmed();
+                    let mut pieces = text.trimmed();
                     if !pieces.is_empty() {
+                        if !label.is_empty() {
+                            pieces.insert(0, (std::mem::take(&mut label), false));
+                        }
                         let text: String = pieces.iter().map(|(t, _)| t.as_str()).collect();
                         self.piece(element.span, element.location, &text);
                         self.piece(Span::detached(), Location::DETACHED, "");

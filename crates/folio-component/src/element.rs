@@ -74,18 +74,31 @@ impl ElementSchema {
     /// The field each positional argument of a call binds to, as
     /// evaluation binds them: in [`positional_order`](Self::positional_order),
     /// except that a content argument passes over a field the call gives
-    /// by name, so that `#only(on: "2-")[..]` gives its block to the body.
+    /// by name, so that `#only(on: "2-")[..]` gives its block to the body,
+    /// and over an optional string where the call has fewer arguments than
+    /// there are positions left, so that `#speaker[..]` does too.
     /// `named` are the fields the call names, and `content[i]` says whether
     /// its `i`th positional argument is content. None for an argument past
     /// the last position.
     pub fn bind_positional(&self, named: &[&str], content: &[bool]) -> Vec<Option<&str>> {
-        let mut order = self.positional_order();
-        content
-            .iter()
-            .map(|&is_content| {
-                order.find(|field| *field == BODY || !is_content || !named.contains(field))
-            })
-            .collect()
+        let order: Vec<&str> = self.positional_order().collect();
+        let optional_text = |name: &str| {
+            let field = self.field(name);
+            field.is_some_and(|f| f.ty == FieldType::Str && f.default.is_some())
+        };
+        let mut at = 0;
+        let bound = content.iter().enumerate().map(|(i, &is_content)| {
+            while let Some(&field) = order.get(at) {
+                let short = content.len() - i < order.len() - at;
+                at += 1;
+                let passes = named.contains(&field) || short && optional_text(field);
+                if field == BODY || !is_content || !passes {
+                    return Some(field);
+                }
+            }
+            None
+        });
+        bound.collect()
     }
 }
 
@@ -323,5 +336,21 @@ mod tests {
             schema.bind_positional(&[], &[false, true, true]),
             [Some("on"), Some(BODY), None]
         );
+    }
+
+    #[test]
+    fn content_passes_over_an_optional_string() {
+        let mut schema = only();
+        let on = Name::new("on").unwrap();
+        schema.fields = [FieldDecl::with_default(on, FieldType::Str, Value::None)]
+            .into_iter()
+            .collect();
+        // `#speaker[x]`, and `#speaker("2")[x]`.
+        assert_eq!(schema.bind_positional(&[], &[true]), [Some(BODY)]);
+        let both = [Some("on"), Some(BODY)];
+        assert_eq!(schema.bind_positional(&[], &[false, true]), both);
+        // `#speaker(when)[x]`, where the editor cannot tell what `when` is.
+        assert_eq!(schema.bind_positional(&[], &[true, true]), both);
+        assert_eq!(schema.bind_positional(&["on"], &[true]), [Some(BODY)]);
     }
 }

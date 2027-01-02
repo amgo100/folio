@@ -22,7 +22,17 @@ declare global {
 const bridge = () => (window as unknown as { studio: PresentBridge }).studio;
 
 /** A slide of the presenter's outline. */
-interface OutlineSlide { title?: string | null; notes?: string[]; steps?: number }
+interface OutlineSlide { title?: string | null; staged_notes?: StagedNote[]; steps?: number }
+
+/** A speaker note: the steps it holds on, as ranges, or `null` for the whole slide. */
+interface StagedNote { steps: [number, number | null][] | null; paragraphs: string[] }
+
+/** The paragraphs of a slide's speaker notes that hold on a step. */
+function notesAt(slide: OutlineSlide | undefined, step: number): string[] {
+  return (slide?.staged_notes ?? [])
+    .filter(({ steps }) => !steps || steps.some(([from, to]) => step >= from && (to === null || step <= to)))
+    .flatMap((note) => note.paragraphs);
+}
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -106,7 +116,7 @@ export class PresentView {
       + (steps > 1 ? `, step ${place.step} of ${steps}` : "")
       // A slide longer than its page: which page of it is on screen.
       + (pages > 1 ? `, page ${(place.part ?? 0) + 1} of ${pages}` : "") + title;
-    element("notes").textContent = (slide?.notes ?? []).join("\n\n");
+    element("notes").textContent = notesAt(slide, place.step).join("\n\n");
     element("last").hidden = next !== null;
     element("clock").textContent = clockText(message.clock.elapsed);
     this.running = message.clock.running;

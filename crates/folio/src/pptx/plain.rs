@@ -19,7 +19,7 @@ use folio_component::{Location, Mapping, Value};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::Element;
 use folio_core::pipeline::slides::{Slide, SlideLayout, SlideSheet, Slides};
-use folio_core::pipeline::steps::{Effect, StepControl, StepStyles};
+use folio_core::pipeline::steps::{Effect, SlideSteps, StepControl, StepSet, StepStyles};
 use folio_core::style::Styled;
 use folio_core::text::{TableRole, TextBlock, TextFlow, collect_text};
 use folio_ooxml::content::PictureShape;
@@ -50,6 +50,7 @@ use super::lines::{
 };
 use super::looks::Look;
 use super::measured::{Measured, space_points};
+use super::notes::{self, StagedNotes};
 use super::place::{Drawings, Free, FreeKind, LaidOut, place, with_paragraphs_of};
 use super::placeholders::{
     area_frame, area_places, default_body, default_frame, frame_of_area, stand_in, title_part,
@@ -301,11 +302,11 @@ fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>) -> Built {
         .template
         .map(|_| crate::pptx_template::Matcher::new(of.declared, &of.sheet.layouts));
     // Speaker notes of slides that hold nothing else go with the next.
-    let mut carried: Vec<Location> = Vec::new();
+    let mut carried = StagedNotes::new();
     let mut sources = Vec::new();
     for (index, slide) in of.slides.slides.iter().enumerate() {
         if slide.blocks.is_empty() && slide.title.is_none() && slide.pictures.is_empty() {
-            carried.extend(slide.notes.iter().copied());
+            carried.extend(slide.notes.iter().map(|note| (*note, None)));
             continue;
         }
         let name = slide.layout.as_ref();
@@ -318,10 +319,7 @@ fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>) -> Built {
         let other = slide.master.as_ref();
         let other = other.filter(|name| Some(*name) != of.slides.master.as_ref());
         let master = other.and_then(|name| of.others.iter().position(|(n, _)| n == name));
-        let notes: Vec<Location> = carried
-            .drain(..)
-            .chain(slide.notes.iter().copied())
-            .collect();
+        let notes: StagedNotes = carried.drain(..).chain(notes::staged(slide)).collect();
         let source = Source {
             slide,
             index,
@@ -349,7 +347,6 @@ fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>) -> Built {
         cx.db.unwind_if_revision_cancelled();
         let slide = source.slide;
         let last = slide.last_step().max(1);
-        let notes = cx.notes(of.note_elements, notes, of.notes_font);
         cx.slide.changed = changed(cx, &of, *source);
         let start = out.slides.len();
         let mut maker = Maker {
@@ -359,6 +356,8 @@ fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>) -> Built {
             layouts: &mut layouts,
             planned: native::Planned::default(),
             controls: controls(slide),
+            notes,
+            styles: of.step_styles.and_then(|all| all.slides.get(source.index)),
             shrunk: None,
         };
         let mut runs = Vec::new();
@@ -377,9 +376,6 @@ fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>) -> Built {
             1 => coverage::Planning::One,
             _ => coverage::Planning::Joined(maker.planned),
         };
-        for slide in &mut out.slides[start..] {
-            slide.notes = (!notes.is_empty()).then(|| notes.clone());
-        }
         let range = start..out.slides.len();
         out.plannings.push(coverage::Recorded {
             group: source.index,
@@ -395,7 +391,7 @@ fn slides<'a>(cx: &mut Cx<'a>, of: Of<'a, '_>, declared: Vec<Layout>) -> Built {
         && let Some(last) = of.slides.slides.len().checked_sub(1)
     {
         let mut blank = DeckSlide::new(0);
-        blank.notes = Some(cx.notes(of.note_elements, &carried, of.notes_font));
+        blank.notes = Some(cx.notes(of.note_elements, &carried, &(1..=1), of.notes_font));
         out.slides.push(blank);
         out.groups.push((last, 0..1, 1));
         out.plannings.push(coverage::Recorded {
@@ -458,7 +454,8 @@ fn segments(slide: &Slide, last: u32) -> Vec<std::ops::RangeInclusive<u32>> {
     for step in 2..=last {
         let now = gone(step);
         left |= now.iter().any(|l| !before.contains(l));
-        if left && before.iter().any(|l| !now.contains(l)) {
+        let comes = left && before.iter().any(|l| !now.contains(l));
+        if comes {
             out.push(start..=step - 1);
             (start, left) = (step, false);
         }
@@ -473,7 +470,7 @@ fn segments(slide: &Slide, last: u32) -> Vec<std::ops::RangeInclusive<u32>> {
 fn measure<'a>(
     cx: &mut Cx<'a>,
     of: &Of<'a, '_>,
-    sources: &[(Source<'_>, Vec<Location>)],
+    sources: &[(Source<'_>, StagedNotes)],
 ) -> Measures {
     let mut wanted: HashSet<Location> = HashSet::new();
     let mut natives: HashSet<Location> = HashSet::new();
@@ -979,6 +976,10 @@ struct Maker<'m, 'a, 'b> {
     layouts: &'m mut Layouts,
     planned: native::Planned,
     controls: Vec<StepControl>,
+    /// Its speaker notes, with their steps.
+    notes: &'m [(Location, Option<StepSet>)],
+    /// What its steps restyle.
+    styles: Option<&'m SlideSteps>,
     /// How far the smallest of its text is shrunk.
     shrunk: Option<Shrink>,
 }
@@ -1332,11 +1333,7 @@ impl<'a> Maker<'_, 'a, '_> {
                 .with_hint("shorten it, or set `slide-overflow: shrink` on the slide (SPEC §11.3)"),
             );
         }
-        let mut out = Vec::new();
-        let mut starts = BTreeSet::new();
-        let mut planned = native::Planned::default();
-        let paged = arranged.pages.len() > 1;
-        for (n, page) in arranged.pages.iter().enumerate() {
+        for page in &arranged.pages {
             for slot in &page.slots {
                 if let What::Text {
                     shrink: Some(own), ..
@@ -1346,33 +1343,90 @@ impl<'a> Maker<'_, 'a, '_> {
                     self.shrunk = Some(*own);
                 }
             }
-            let (slides, [first, last], own) =
-                self.page(cx, page, full, &walks, paged.then_some(n));
-            planned.splits.extend(own.splits);
-            planned.swaps += own.swaps;
-            starts.extend(slides.iter().map(|(_, first)| *first));
-            let slides = slides.into_iter().map(|(slide, _)| slide).collect();
-            out.push(parts::Part {
-                slides,
-                first,
-                last,
-            });
         }
-        starts.insert(first);
+        let mut runs = Vec::new();
+        let mut starts = BTreeSet::from([first]);
+        let mut planned = native::Planned::default();
+        let paged = arranged.pages.len() > 1;
+        // A step that changes only the speaker notes starts other slides of
+        // the same arrangement.
+        let chunks: Vec<_> = walks.chunk_by(|_, (step, _)| !self.stays(*step)).collect();
+        for walks in chunks {
+            let (Some((own, _)), Some((end, _))) = (walks.first(), walks.last()) else {
+                continue;
+            };
+            let noted = notes::changes_at(self.source.slide, *own);
+            if *own != first {
+                planned.splits.push((*own, SplitReason::Still, None));
+            }
+            let mut out = Vec::new();
+            for (n, page) in arranged.pages.iter().enumerate() {
+                let (mut slides, [first, last], joined) =
+                    self.page(cx, page, full, walks, paged.then_some(n));
+                self.note(cx, &mut slides, *end);
+                planned.splits.extend(joined.splits);
+                planned.swaps += joined.swaps;
+                starts.extend(slides.iter().map(|(_, first)| *first));
+                let slides = slides.into_iter().map(|(slide, _)| slide).collect();
+                out.push(parts::Part {
+                    slides,
+                    first,
+                    last,
+                    noted,
+                });
+            }
+            runs.push(out);
+        }
+        starts.retain(|step| *step == first || !self.stays(*step));
         // Steps that take several slides go through them one after the other,
         // not through all of them for each run of steps (D-2128-1).
         if starts.len() > 1 && !single && !paged {
             let starts: Vec<u32> = starts.into_iter().collect();
             let ends = starts.iter().skip(1).map(|s| s - 1).chain([*steps.end()]);
             let parts: Vec<_> = starts.iter().zip(ends).map(|(s, e)| *s..=e).collect();
+            planned
+                .splits
+                .retain(|(_, reason, _)| *reason != SplitReason::Still);
             self.planned.splits.extend(planned.splits);
             return self.apart_joined(cx, parts);
         }
         self.planned.swaps += planned.swaps;
-        if paged {
-            self.planned.splits.extend(planned.splits);
+        planned
+            .splits
+            .retain(|(_, reason, _)| paged || *reason == SplitReason::Still);
+        self.planned.splits.extend(planned.splits);
+        runs
+    }
+
+    /// Whether only the speaker notes change at step `step` of the slide: it
+    /// then is a slide of its own, as nothing plays on a click into it.
+    fn stays(&self, step: u32) -> bool {
+        let slide = self.source.slide;
+        let style = |step: u32| {
+            let own = self.styles?.steps.get(step as usize - 1)?;
+            Some((&own.restyled, &own.parts))
+        };
+        step > 1
+            && notes::changes_at(slide, step)
+            && slide.state(step) == slide.state(step - 1)
+            && style(step) == style(step - 1)
+    }
+
+    /// Writes the speaker notes of the steps that each of a page's slides
+    /// shows, up to `end`, which is the last of them.
+    fn note(&self, cx: &mut Cx<'a>, slides: &mut [(DeckSlide, u32)], end: u32) {
+        let mut next = end + 1;
+        for (slide, first) in slides.iter_mut().rev() {
+            let steps = *first..=(next - 1).max(*first);
+            let notes = cx.notes(
+                self.of.note_elements,
+                self.notes,
+                &steps,
+                self.of.notes_font,
+            );
+            slide.notes = (!notes.is_empty()).then_some(notes);
+            next = *first;
         }
-        vec![out]
     }
 
     /// The slides of runs of steps that no one slide shows.
@@ -1382,7 +1436,11 @@ impl<'a> Maker<'_, 'a, '_> {
         parts: Vec<std::ops::RangeInclusive<u32>>,
     ) -> Vec<Vec<parts::Part>> {
         for part in parts.iter().skip(1) {
-            let split = (*part.start(), SplitReason::Partial, None);
+            let reason = match self.stays(*part.start()) {
+                true => SplitReason::Still,
+                false => SplitReason::Partial,
+            };
+            let split = (*part.start(), reason, None);
             self.planned.splits.push(split);
         }
         self.apart_joined(cx, parts)

@@ -558,6 +558,19 @@ pub struct SlideInfo {
     pub title: Option<String>,
     /// Its speaker notes, a paragraph each.
     pub notes: Vec<String>,
+    /// The same notes one by one, each with the steps it holds on.
+    pub staged_notes: Vec<NoteInfo>,
+}
+
+/// A speaker note of a [`SlideInfo`].
+#[derive(Debug, Clone, Serialize)]
+pub struct NoteInfo {
+    /// The steps it holds on: each range its first step and its last, or
+    /// `null` for one that goes on to the end; `null` for a note of the
+    /// whole slide.
+    pub steps: Option<Vec<(u32, Option<u32>)>>,
+    /// Its text, a paragraph each.
+    pub paragraphs: Vec<String>,
 }
 
 /// A deck section as [`Deck::outline`] gives it.
@@ -884,6 +897,12 @@ impl Deck {
                     steps: steps(i),
                     title: s.title,
                     notes: s.notes,
+                    staged_notes: (s.staged_notes.into_iter())
+                        .map(|note| NoteInfo {
+                            steps: note.steps,
+                            paragraphs: note.paragraphs,
+                        })
+                        .collect(),
                 })
                 .collect(),
             sections: sections
