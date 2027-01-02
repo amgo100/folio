@@ -3821,12 +3821,10 @@ fn a_float_in_a_containers_column_is_read_where_it_is_drawn() {
     assert_eq!(text.matches("Caption of the figure").count(), 1);
 }
 
-/// The outline of a PDF as an indented list of its bookmarks' titles, two
-/// spaces a level, in order.
-fn outline_tree(pdf: &[u8]) -> String {
-    let text = String::from_utf8_lossy(pdf);
+/// The objects of a PDF by number, as text.
+fn objects_of(text: &str) -> HashMap<u32, &str> {
     let mut objects: HashMap<u32, &str> = HashMap::new();
-    let mut rest: &str = &text;
+    let mut rest: &str = text;
     while let Some(at) = rest.find(" 0 obj") {
         let number = rest[..at]
             .rsplit(|c: char| !c.is_ascii_digit())
@@ -3839,6 +3837,33 @@ fn outline_tree(pdf: &[u8]) -> String {
         }
         rest = &body[end..];
     }
+    objects
+}
+
+/// The bookmarks of a PDF of few pages, each its title and the page it
+/// opens, counted from 0.
+pub(crate) fn outline_pages(pdf: &[u8]) -> Vec<(String, usize)> {
+    let text = String::from_utf8_lossy(pdf);
+    let objects = objects_of(&text);
+    let number = |text: &str| -> Option<u32> { text.trim_start().split(' ').next()?.parse().ok() };
+    let pages = objects.values().find(|o| o.contains("/Type/Pages"));
+    let (_, kids) = pages.and_then(|o| o.split_once("/Kids[")).expect("pages");
+    let (kids, _) = kids.split_once(']').expect("an array");
+    let kids: Vec<u32> = kids.split('R').filter_map(number).collect();
+    let bookmark = |dict: &&str| {
+        let (title, rest) = dict.split_once("/Title(")?.1.split_once(')')?;
+        let target = objects.get(&number(rest.split_once("/Dest")?.1)?)?;
+        let page = number(target.split_once('[')?.1)?;
+        Some((title.to_owned(), kids.iter().position(|kid| *kid == page)?))
+    };
+    objects.values().filter_map(bookmark).collect()
+}
+
+/// The outline of a PDF as an indented list of its bookmarks' titles, two
+/// spaces a level, in order.
+fn outline_tree(pdf: &[u8]) -> String {
+    let text = String::from_utf8_lossy(pdf);
+    let objects = objects_of(&text);
     // The object a key of a dictionary refers to.
     let reference = |dict: &str, key: &str| -> Option<u32> {
         let at = dict.find(key)? + key.len();

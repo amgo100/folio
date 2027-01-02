@@ -1296,24 +1296,29 @@ pub struct FirstPages {
     pub complete: bool,
 }
 
-/// Where each slide of a deck starts in its pages: the page of the box of
-/// its `#slide` element, or of its heading for a section-header slide,
-/// found in one walk of the pages, or else the first page labelled as the
-/// slide's, as for a black slide, or the first page for the first slide;
-/// `None` for a later slide that has none, as a slide that shows nothing
-/// has none.
+/// Where each slide of a deck starts in its pages: the first page labelled
+/// as the slide's, which a step page that copies a later one and the empty
+/// page of a black step are too. In pages without labels, the page of the
+/// box of its `#slide` element, or of its heading for a section-header
+/// slide, found in one walk of the pages, or the first page for the first
+/// slide. `None` for a later slide that has none, as a slide that shows
+/// nothing has none.
 pub fn slide_starts(pages: &Pages, slides: &Slides) -> Vec<Option<usize>> {
+    if !pages.labels.is_empty() {
+        let mut firsts = vec![None; slides.slides.len()];
+        for (page, label) in pages.labels.iter().enumerate().rev() {
+            if let Some(first) = firsts.get_mut((label.slide as usize).wrapping_sub(1)) {
+                *first = Some(page);
+            }
+        }
+        return firsts;
+    }
     let all: Vec<Location> = slides.slides.iter().map(|slide| slide.start).collect();
     pages
         .pages_of(&all)
         .into_iter()
         .enumerate()
-        .map(|(i, first)| {
-            // A slide that is black as a whole has pages without its box.
-            let own = |label: &SlideLabel| label.slide as usize == i + 1;
-            let first = first.or_else(|| pages.labels.iter().position(own));
-            first.or((i == 0).then_some(0))
-        })
+        .map(|(i, first)| first.or((i == 0).then_some(0)))
         .collect()
 }
 
