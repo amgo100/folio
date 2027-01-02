@@ -202,15 +202,34 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
         }
     }
     // The presenter view's notes.
-    if let Some(outline) = live_outline(db, build) {
+    if let Some(outline) = live_outline(None, db, build) {
         for slide in outline.slides {
             sent.strings.extend(slide.title);
             sent.strings.extend(slide.notes);
+            for note in &slide.staged_notes {
+                // Blocks hold more than the paragraphs of an element that is
+                // no `#speaker`.
+                super::notes::plain(&note.blocks, &mut sent.strings);
+                let runs = note.blocks.iter().flat_map(super::NoteBlock::runs);
+                for run in runs {
+                    sent.strings.extend(run.link.clone());
+                    let mathml = run.math.as_ref().and_then(|math| math.mathml.as_deref());
+                    sent.strings.extend(mathml.map(untagged));
+                }
+            }
         }
         sent.strings
             .extend(outline.sections.into_iter().map(|s| s.title));
     }
     Some(sent)
+}
+
+/// The text of MathML, without its tags.
+fn untagged(mathml: &str) -> String {
+    let parts = mathml.split('<');
+    parts
+        .map(|part| part.split_once('>').map_or(part, |p| p.1))
+        .collect()
 }
 
 /// The text of a published value that a client shows as text.

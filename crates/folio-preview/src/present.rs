@@ -99,11 +99,12 @@
 //!   shown could not be laid out, if it could not;
 //! - to a presenter view, after it says it is one, `{"type": "notes",
 //!   "slides": [{"title": t | null, "notes": [{"steps": [[a, b | null],
-//!   ..] | null, "paragraphs": [p, ..]}, ..], "black": [[a, b | null],
-//!   ..]}, ..], "sections":
+//!   ..] | null, "paragraphs": [p, ..], "blocks": [b, ..]}, ..], "black":
+//!   [[a, b | null], ..]}, ..], "sections":
 //!   [{"title": t, "level": l, "first": s}, ..]}`: each slide's title and
 //!   speaker notes, each with the steps it holds on (`null` for the whole
-//!   slide) and its paragraphs as plain text, its black steps, and the deck
+//!   slide), its paragraphs as plain text and the same text in blocks with
+//!   its format ([`folio::live::NoteBlock`]), its black steps, and the deck
 //!   sections, each with its heading's text, its level and its first
 //!   slide; then `{"type": "clock", "elapsed": ms, "running": b}`, and
 //!   again whenever the clock starts, at the first move, or a presenter
@@ -1212,11 +1213,12 @@ struct NotesSlide<'a> {
 }
 
 /// A speaker note: the steps it holds on, as ranges, or `null` for the
-/// whole slide, and its paragraphs.
+/// whole slide, its paragraphs as plain text and its blocks.
 #[derive(Serialize)]
 struct StagedNote<'a> {
     steps: Option<&'a [(u32, Option<u32>)]>,
     paragraphs: &'a [String],
+    blocks: Vec<folio::live::NoteBlock>,
 }
 
 #[derive(Serialize)]
@@ -1686,6 +1688,7 @@ async fn send_notes(
                     .map(|note| StagedNote {
                         steps: note.steps.as_deref(),
                         paragraphs: &note.paragraphs,
+                        blocks: note.clone().for_clients().blocks,
                     })
                     .collect(),
                 black: &slide.black,

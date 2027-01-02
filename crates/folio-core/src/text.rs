@@ -107,7 +107,7 @@ pub use self::draw::{
     BackdropItem, DrawGridLevel, DrawItem, DrawKind, DrawLabel, DrawLegend, DrawPoint, HeadSpec,
     LabelAt, LegendCorner, LegendSlot, LineFraction, Look, TextBackdrop, TextDrawing,
 };
-pub use self::math::{MathChunk, MathSettings, TextMath, math_weight};
+pub use self::math::{MathChunk, MathSettings, TextMath, math_weight, mathml_of};
 pub use self::page_backdrop::{TextPageBackdrop, TextPageBackdropItem, TextPageBackdropLabel};
 pub use self::role::is_margin_note;
 pub use self::types::{

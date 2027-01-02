@@ -193,16 +193,16 @@ function slideTitle(i) {
   return slide && slide.title ? slide.title : "";
 }
 
-// The paragraphs of the speaker notes that hold on the current step: those
-// of the whole slide and those of its step, in the order written.
+// The speaker notes that hold on a step: those of the whole slide and those
+// of the step, in the order written.
 function notesAt(place) {
   const slide = outline.slides[place.slide];
   const on = (ranges) => !ranges || ranges.some(
     ([from, to]) => place.step >= from && (to === null || place.step <= to));
-  return slide ? slide.notes.filter((n) => on(n.steps)).flatMap((n) => n.paragraphs) : [];
+  return slide ? slide.notes.filter((n) => on(n.steps)) : [];
 }
 
-// The current step's speaker notes, a paragraph each. Notes that stay the
+// The current step's speaker notes with their format. Notes that stay the
 // same from one step to the next keep their scroll position.
 let notesShown = null;
 function showNotes() {
@@ -220,11 +220,7 @@ function showNotes() {
       : "No speaker notes on this slide.";
     notesEl.append(p);
   }
-  for (const note of notes) {
-    const p = document.createElement("p");
-    p.textContent = note;
-    notesEl.append(p);
-  }
+  notesEl.append(...FolioViewer.drawNotes(notes.flatMap((n) => n.blocks)));
   notesEl.scrollTop = 0;
 }
 
@@ -304,7 +300,7 @@ function report(exact) {
     // The number of the painted page the current step shows, or null
     // where it shows its layout.
     painted: shownPage.list && shownPage.list === runtimeListAt(at) ? runtime.painted : null,
-    notes: notesAt(at),
+    notes: notesAt(at).flatMap((n) => n.paragraphs),
     // Whether the notes and the sections have come.
     outline: outline.slides.length === steps.length && steps.length > 0,
     exact,

@@ -17,6 +17,26 @@ use crate::style::{TextPlace, languages};
 /// `decimal-marker` of its root, and its quotation marks as the language of
 /// each text does (SPEC §4.4, §7.2, §11.1). The content is `at`.
 pub fn reading(db: &dyn Db, build: Build<'_>, at: &TextPlace<'_>, content: &Content) -> EcoString {
+    with_reader(db, build, |reader| content.reading(reader, at))
+}
+
+/// Content as [`reading`] gives it, in runs that keep its emphasis, code,
+/// links and formulas ([`Content::reading_runs`]).
+pub fn reading_runs(
+    db: &dyn Db,
+    build: Build<'_>,
+    at: &TextPlace<'_>,
+    content: &Content,
+) -> Vec<crate::eval::Run> {
+    with_reader(db, build, |reader| content.reading_runs(reader, at))
+}
+
+/// Calls `read` with what reads the build's content.
+fn with_reader<T>(
+    db: &dyn Db,
+    build: Build<'_>,
+    read: impl FnOnce(&crate::eval::Reader<'_>) -> T,
+) -> T {
     let default = folio_text::Lang::new(build.project(db).manifest(db).project.lang.v.as_str())
         .unwrap_or_else(folio_text::Lang::english);
     let number = match step_styled(db, build) {
@@ -66,7 +86,7 @@ pub fn reading(db: &dyn Db, build: Build<'_>, at: &TextPlace<'_>, content: &Cont
         quotes: &|at| languages(db, build).quotes(at),
         shown: &shown,
     };
-    content.reading(&reader, at)
+    read(&reader)
 }
 
 /// The text a `link` element shows: its body as it reads ([`reading`]),

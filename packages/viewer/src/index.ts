@@ -19,3 +19,4 @@ export * from "./camera.js";
 export * from "./port.js";
 export * from "./video.js";
 export * from "./embeds.js";
+export * from "./notes.js";

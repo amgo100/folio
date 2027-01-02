@@ -160,7 +160,7 @@ use folio_component::Name;
 use folio_syntax::ast;
 
 pub(crate) use self::content::is_object;
-pub use self::content::{Content, Element, Node, Reader, Slot, enter, leave, read_nodes};
+pub use self::content::{Content, Element, Node, Reader, Run, Slot, enter, leave, read_nodes};
 pub(crate) use self::content::{
     HSPACE, SCRIPT_DATE, SCRIPT_NUMBER, is_script_value, link_address, script_date, script_number,
 };
