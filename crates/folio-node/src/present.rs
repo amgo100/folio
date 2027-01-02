@@ -155,6 +155,9 @@ impl From<&ElementView> for AudienceElement {
 pub struct AudienceState {
     /// The place shown.
     pub place: Place,
+    /// Whether the step shown is black (`#blackout`): what plays on the
+    /// slide waits. Apart from the screen a presenter blanks.
+    pub black: bool,
     /// The session's time in microseconds.
     pub now: u64,
     /// The dynamic elements of the slide shown, in document order.
@@ -180,6 +183,8 @@ pub struct PresenterState {
     /// The place after it, which the next press shows, or `None` at the
     /// deck's last.
     pub next: Option<Place>,
+    /// Whether the step shown is black (`#blackout`).
+    pub black: bool,
     /// The session's time in microseconds.
     pub now: u64,
     /// The dynamic elements of the slide shown with their source labels
@@ -351,11 +356,13 @@ impl Present {
             slide,
             step,
             part,
+            black,
             now,
             elements,
         } = self.deck.views()?;
         Some(AudienceState {
             place: Place { slide, step, part },
+            black,
             now,
             elements: elements.iter().map(AudienceElement::from).collect(),
         })
@@ -368,6 +375,7 @@ impl Present {
             slide,
             step,
             part,
+            black,
             now,
             elements,
         } = self.deck.views()?;
@@ -375,6 +383,7 @@ impl Present {
         Some(PresenterState {
             place: Place { slide, step, part },
             next: self.next(),
+            black,
             now,
             elements,
             waiting: session

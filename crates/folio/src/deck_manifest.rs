@@ -59,6 +59,9 @@ pub struct ManifestPage {
     /// its body takes more than one page at a step (SPEC §11.3), each
     /// with the same label.
     pub part: usize,
+    /// Whether the step is black (`#blackout`, SPEC §10.1): the page shows
+    /// nothing.
+    pub black: bool,
 }
 
 impl ManifestPage {
@@ -247,10 +250,14 @@ fn manifest(
                 step: 1,
                 kind: PageKind::Step,
                 part,
+                // A deck with a black step labels its pages by step.
+                black: false,
             });
             part += 1;
         }
     } else {
+        // A flattened slide shows its last step that is not black.
+        let flat = slides.flattened(&sequenced.styled);
         let mut last: Option<(u32, Option<u32>, PageKind)> = None;
         let mut part = 0;
         for (index, label) in deck.labels.iter().enumerate() {
@@ -281,6 +288,11 @@ fn manifest(
                 step,
                 kind,
                 part,
+                black: kind == PageKind::Step
+                    && (slides.slides.get(slide)).is_some_and(|s| match flat[slide] {
+                        true => s.flat_step().is_none(),
+                        false => s.is_black(step),
+                    }),
             });
         }
     }

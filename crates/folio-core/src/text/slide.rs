@@ -73,7 +73,7 @@ impl Collector<'_> {
         let number = found.map_or(self.handout_slides, |(index, _)| index + 1);
         let unseen: HashSet<Location> = found
             .map(|(_, slide)| {
-                let state = slide.state(slide.steps);
+                let state = slide.state(slide.flat_step().unwrap_or(slide.steps));
                 state.absent.into_iter().chain(state.hidden).collect()
             })
             .unwrap_or_default();

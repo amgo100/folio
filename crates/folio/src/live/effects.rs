@@ -28,6 +28,11 @@ pub struct SlideEffects {
     /// differently, the index of each glyph's. A page whose list is empty
     /// here has no controls.
     holders: Vec<Vec<Vec<Held>>>,
+    /// Its black steps (`#blackout`, SPEC §10.1), as ranges: nothing plays
+    /// as one comes or goes, and its embeds wait. Left out where it has
+    /// none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    black: Vec<(u32, Option<u32>)>,
 }
 
 /// A step control.
@@ -81,6 +86,7 @@ impl SlideEffects {
             controls,
             chains: slide.chains.clone(),
             layouts: slide.steps.clone(),
+            black: slide.slide.black.ranges.to_vec(),
             holders: slide
                 .layouts
                 .iter()

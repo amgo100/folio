@@ -96,10 +96,14 @@ fn last_visible(
     slide: &Slide,
     location: Location,
 ) -> Option<Option<u32>> {
+    slide.flat_step()?;
     if slide.steps <= 1 && slide.controls.is_empty() {
         return Some(None);
     }
-    for step in (1..=slide.steps).rev() {
+    for step in (1..=slide.steps)
+        .rev()
+        .filter(|step| !slide.is_black(*step))
+    {
         let stepped = build.base(db).with_step(db, step);
         let Some(tree) = crate::pipeline::step_styled(db, stepped) else {
             continue;

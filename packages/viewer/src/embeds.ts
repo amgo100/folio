@@ -54,6 +54,8 @@ export interface EmbedPlace {
   width: number;
   height: number;
   elements: readonly EmbedElement[];
+  /** Whether the step is black (`#blackout`): the slide's embeds wait, unseen, and go on after it. */
+  black?: boolean;
 }
 
 /**
@@ -66,6 +68,7 @@ export class EmbedLayer {
   readonly #report: (id: string, word: string) => void;
   readonly #shown = new Map<string, { view: EmbedView; box: HTMLElement; key: string }>();
   #blank = false;
+  #black = false;
 
   constructor(report: (id: string, word: string) => void) {
     this.#report = report;
@@ -80,6 +83,16 @@ export class EmbedLayer {
   /** Shows a place's embeds, or none. */
   show(place: EmbedPlace | null): void {
     const { width = 0, height = 0 } = place ?? {};
+    this.#hold(this.#blank, place?.black ?? false);
+    if (place?.black) {
+      for (const [id, { view, box, key }] of this.#shown) {
+        if (key.startsWith(`${place.slide} `)) continue;
+        this.#shown.delete(id);
+        view.dispose();
+        box.remove();
+      }
+      return;
+    }
     const elements = width > 0 && height > 0 ? place!.elements.filter((e) => e.embed && !e.hidden) : [];
     const keyed = new Map(elements.map((e) => [e.id, `${place!.slide} ${JSON.stringify(e.embed)}`]));
     for (const [id, { view, box, key }] of this.#shown) {
@@ -109,7 +122,7 @@ export class EmbedLayer {
         this.element.append(box);
         shown = { view, box, key: keyed.get(id)! };
         this.#shown.set(id, shown);
-        view.pause(this.#blank);
+        view.pause(this.#blank || this.#black);
       }
       Object.assign(shown.box.style, {
         left: `${(x / width) * 100}%`,
@@ -125,9 +138,16 @@ export class EmbedLayer {
 
   /** Holds the embeds while the screen is blank. */
   blank(on: boolean): void {
-    if (on === this.#blank) return;
-    this.#blank = on;
-    for (const { view } of this.#shown.values()) view.pause(on);
+    this.#hold(on, this.#black);
+  }
+
+  #hold(blank: boolean, black: boolean): void {
+    const was = this.#blank || this.#black;
+    this.#blank = blank;
+    this.#black = black;
+    this.element.style.display = black ? "none" : "";
+    if (was === (blank || black)) return;
+    for (const { view } of this.#shown.values()) view.pause(!was);
   }
 
   /** Hides them, as while a slide's transition plays; they stay as they are. */

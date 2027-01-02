@@ -3267,6 +3267,40 @@ fn a_presentation_plays_its_online_videos_in_chromium() {
 }
 
 #[test]
+fn a_black_step_hides_the_slide_and_holds_its_video_in_chromium() {
+    // `tests/present-blackout.cjs`: `#blackout` in both views (#2277), with a
+    // stand-in for the video's player. Needs Node.js with Playwright and its
+    // Chromium.
+    if !playwright() {
+        eprintln!("skipped: Node.js with Playwright is not installed");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| std::fs::write(dir.path().join(path), text).unwrap();
+    write(
+        "folio.toml",
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.10\"\n\
+         lang = \"en-GB\"\nstyles = [\"deck.fsty\"]\n\n[components]\nmedia = {}\n\n\
+         [variants.slides]\ntargets = [\"pdf\"]\n",
+    );
+    write("deck.fsty", "video image { width: 40%; }\n");
+    write(
+        "main.fol",
+        "#slide[\n  == A feather and a hammer\n\n  \
+         #video(\"https://www.youtube.com/watch?v=aqz-KE-bpKQ\", alt: \"A drop on the Moon\")\n\n  \
+         #blackout(\"2\")\n\n  #uncover(\"3-\")[Together.]\n\n  #speaker[General.]\n\n  \
+         #speaker(\"2\")[Drop them.]\n]\n\n\
+         #slide[\n  #blackout\n  #speaker[Hand out the sheets.]\n]\n",
+    );
+    let presenter = present_dir(dir.path());
+    node(
+        "present-blackout.cjs",
+        &[&presenter.url(), &presenter.presenter_url()],
+    );
+    presenter.stop();
+}
+
+#[test]
 fn a_presentation_shows_its_cameras_in_chromium() {
     // The audience view in Chromium (`tests/present-camera.cjs`) with the
     // cameras Chromium makes up. Needs Node.js with Playwright and its

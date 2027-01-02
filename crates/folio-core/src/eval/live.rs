@@ -1397,7 +1397,7 @@ fn sealed(
         } else if element.name.namespace.is_none() {
             match element.name.name.as_str() {
                 "heading" => Some("a heading"),
-                "pause" | "only" | "uncover" | "alert" => Some("a step control"),
+                "pause" | "only" | "uncover" | "alert" | "blackout" => Some("a step control"),
                 "speaker" => Some("speaker notes"),
                 LIVE => Some("a live region"),
                 _ => None,

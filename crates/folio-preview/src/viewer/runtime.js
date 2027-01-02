@@ -27,9 +27,11 @@ pointerEl.before(embeds.element);
 // to it: until then those of the step before go on.
 function drawEmbeds() {
   const { list } = shownPage;
+  // But on a black step nothing of them shows.
+  const black = FolioViewer.isBlack(slides.get(at.slide)?.effects, at.step);
   if (!runtime || runtime.slide !== at.slide || !list) embeds.show(null);
-  else if (samePlace(runtime, at)) {
-    embeds.show({ slide: at.slide, width: list.width, height: list.height, elements: runtime.elements });
+  else if (black || samePlace(runtime, at)) {
+    embeds.show({ slide: at.slide, width: list.width, height: list.height, elements: runtime.elements, black });
   }
   screenEmbeds();
 }

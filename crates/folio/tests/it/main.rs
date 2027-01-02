@@ -17,6 +17,7 @@ mod animate;
 mod answer_space;
 mod base_style;
 mod baseline_grid;
+mod blackout;
 mod border_color;
 mod box_insets;
 mod break_cost;

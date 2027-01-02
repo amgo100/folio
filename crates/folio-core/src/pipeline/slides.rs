@@ -402,6 +402,9 @@ pub struct Slide {
     /// The steps of those of its [`Self::notes`] that hold on some steps
     /// only (`#speaker("3")[..]`, SPEC §10.1), in document order.
     pub note_steps: EcoVec<(Location, super::steps::StepSet)>,
+    /// Its black steps (`#blackout`, SPEC §10.1): each is an empty black
+    /// page, whatever the slide holds.
+    pub black: super::steps::StepSet,
     /// Its handout notes (D-1014-5): the blocks outside the slides after
     /// it, up to the next slide or deck section, in document order. They
     /// are on no slide.
@@ -715,7 +718,11 @@ pub(crate) fn split(
     // its pages, each shown as a picture of the slide that its deck lays
     // out ([`Build::deck`], SPEC §10.4).
     if is_handout(styled) && !build.deck(db) {
-        let root = handout_breaks(db, styled, &plan.slides, &plan.sections);
+        let black = black_slides(db, build, &elements);
+        let mut root = handout_breaks(db, styled, &plan.slides, &plan.sections, &black);
+        if !black.is_empty() {
+            root = without_slides(&root, &black);
+        }
         return Some((
             Styled {
                 root,
@@ -842,6 +849,26 @@ fn number_steps(db: &dyn Db, plan: &mut Plan<'_>, holds: &HashSet<Key>) {
     numbering.visit(&plan.styled.root, None, 1, false);
     for (slide, counter) in numbering.slides.iter_mut().zip(&numbering.counters) {
         slide.steps = counter.highest;
+    }
+    for (slide, &shown) in plan.slides.iter().zip(&plan.shown) {
+        let message = if slide.black.ranges.is_empty() || !shown {
+            continue;
+        } else if slide.flat_step().is_none() {
+            "every step of this slide is black, so what it holds is never shown"
+        } else if slide.shows_only_when_black() {
+            "something on this slide comes only on steps that are black, so it is never shown"
+        } else {
+            continue;
+        };
+        diag::report(
+            db,
+            Diagnostic::warning(slide.span, message)
+                .with_code("black-slide")
+                .with_hint(
+                    "show it on a step after the black one: after `#blackout(\"1\")`, write \
+                     `#pause` or `#uncover(\"2-\")[..]`",
+                ),
+        );
     }
 }
 
@@ -1228,6 +1255,42 @@ fn section_titles(
         .collect()
 }
 
+/// The `#slide` elements of a handout whose every step is black, which it
+/// leaves out (SPEC §10.4), as its deck numbers them.
+fn black_slides(
+    db: &dyn Db,
+    build: Build<'_>,
+    elements: &HashMap<Location, &Element>,
+) -> HashSet<Location> {
+    let blackout = |element: &&Element| crate::model::is_blackout(&element.name);
+    if !elements.values().any(blackout) {
+        return HashSet::new();
+    }
+    let deck = crate::pipeline::sequence(db, build.base(db).deck_of_handout(db)).as_ref();
+    let slides = deck.and_then(|sequenced| sequenced.slides.as_ref());
+    let slides = slides.into_iter().flat_map(|slides| &slides.slides);
+    slides
+        .filter(|slide| slide.flat_step().is_none())
+        .map(|slide| slide.start)
+        .collect()
+}
+
+/// `node` without the slides at `left_out`.
+fn without_slides(node: &StyledNode, left_out: &HashSet<Location>) -> StyledNode {
+    let children = node.children.iter();
+    let children = children.filter(|child| {
+        !(matches!(&child.name, NodeName::Element(name)
+            if name.namespace.is_none() && name.name.as_str() == "slide")
+            && left_out.contains(&child.location))
+    });
+    StyledNode {
+        children: children
+            .map(|child| without_slides(child, left_out))
+            .collect(),
+        ..node.clone()
+    }
+}
+
 /// The styled tree of a handout (SPEC §10.4) with the page break of each
 /// slide that opens the deck or a deck section moved: the slide follows
 /// the document's title and the deck's introduction, or its section's
@@ -1240,12 +1303,14 @@ fn handout_breaks(
     styled: &Styled,
     slides: &[Slide],
     sections: &[DeckSection],
+    black: &HashSet<Location>,
 ) -> StyledNode {
     // What to restyle: each heading by the slide whose break it takes,
     // and each slide whose break moves or goes.
     let mut takes: HashMap<Location, Location> = HashMap::new();
     let mut opens: HashSet<Location> = HashSet::new();
-    if let Some(first) = slides.first()
+    let shown = |slide: &&Slide| !black.contains(&slide.start);
+    if let Some(first) = slides.iter().find(shown)
         && first.section.is_none()
     {
         opens.insert(first.start);
@@ -1254,7 +1319,7 @@ fn handout_breaks(
         // A section-header slide is the heading itself (§11.3): the slide
         // after it is the section's first picture.
         let first = section.first + usize::from(section.slide.is_some());
-        let Some(slide) = slides.get(first) else {
+        let Some(slide) = slides.iter().skip(first).find(shown) else {
             continue;
         };
         // The first of the headings that stand before the slide takes
@@ -1265,7 +1330,7 @@ fn handout_breaks(
         // Before the deck's first slide, the section's heading follows
         // the document's title and the deck's introduction on their page,
         // as the slide does.
-        if section.first > 0 {
+        if slides.iter().take(section.first).any(|s| shown(&s)) {
             takes.insert(section.heading, slide.start);
         }
         opens.insert(slide.start);
@@ -1515,6 +1580,56 @@ impl Slide {
             .find_map(|(location, steps)| (*location == note).then_some(steps))
     }
 
+    /// Whether step `step` is black (`#blackout`).
+    pub fn is_black(&self, step: u32) -> bool {
+        self.black.contains(step)
+    }
+
+    /// The step a handout and a flattened slide show (SPEC §10.4): the last
+    /// that is not black, or `None` where all are.
+    pub fn flat_step(&self) -> Option<u32> {
+        (1..=self.steps.max(1))
+            .rev()
+            .find(|step| !self.is_black(*step))
+    }
+
+    /// The step whose content stands in for that of step `step` where that is
+    /// black: the nearest before it that is not, or else after it. `None`
+    /// where all are black.
+    pub fn lit_step(&self, step: u32) -> Option<u32> {
+        let lit = |step: &u32| !self.is_black(*step);
+        let before = (1..=step).rev().find(lit);
+        before.or_else(|| (step + 1..=self.steps.max(1)).find(lit))
+    }
+
+    /// Whether something on it is in view on black steps alone.
+    fn shows_only_when_black(&self) -> bool {
+        // What no step of `steps` shows.
+        let gone = |black: bool| {
+            let steps = (1..=self.steps).filter(|step| self.is_black(*step) == black);
+            steps
+                .map(|step| {
+                    let state = self.state(step);
+                    // A `#pause` inside a paragraph may have no text after it.
+                    let gone = state.absent.into_iter().chain(state.hidden);
+                    gone.collect::<HashSet<Location>>()
+                })
+                .reduce(|a, b| a.intersection(&b).copied().collect())
+                .unwrap_or_default()
+        };
+        let dark = gone(true);
+        gone(false).iter().any(|at| !dark.contains(at))
+    }
+
+    /// Whether it holds nothing that a page shows, a black screen among it:
+    /// it is no slide then.
+    pub fn is_empty(&self) -> bool {
+        self.blocks.is_empty()
+            && self.title.is_none()
+            && self.pictures.is_empty()
+            && self.black.ranges.is_empty()
+    }
+
     /// What step `step` of the slide leaves out, hides and emphasises
     /// (SPEC §10.1): each with all it holds.
     pub fn state(&self, step: u32) -> StepState {
@@ -1717,6 +1832,17 @@ impl Numbering<'_> {
         // the slide stays as it is.
         if role(self.styled, node) == Some(SlideRole::Notes) {
             self.note(s, node, element);
+            return;
+        }
+        if crate::model::is_blackout(name) {
+            let on = match element.and_then(|e| e.field("on")) {
+                Some(crate::eval::Value::Str(text)) => text.clone(),
+                _ => "1-".into(),
+            };
+            match self.counters[s].resolve(&on) {
+                Ok(steps) => self.slides[s].black.ranges.extend(steps.ranges),
+                Err(message) => diag::report(self.db, Diagnostic::error(node.span, message)),
+            }
             return;
         }
         if builtin && name.name.as_str() == "pause" {
@@ -2070,6 +2196,7 @@ impl<'a> Plan<'a> {
                 pictures: EcoVec::new(),
                 notes: EcoVec::new(),
                 note_steps: EcoVec::new(),
+                black: Default::default(),
                 handout_notes: EcoVec::new(),
                 section: self.sections.len().checked_sub(1),
                 steps: 1,
@@ -2091,10 +2218,11 @@ impl<'a> Plan<'a> {
             self.ask(node, true, &mut asks);
             self.asks.push(asks);
             // What a slide's pages show: anything other than speaker notes.
-            self.shown.push(node.children.iter().any(|child| {
-                !(matches!(child.name, NodeName::Element(_))
-                    && role(self.styled, child) == Some(SlideRole::Notes))
-            }));
+            self.shown.push(
+                node.children
+                    .iter()
+                    .any(|child| !off_pages(self.styled, child)),
+            );
             self.slide_of.insert(key, index);
             self.owner = Owner::Slide(index);
             return;
@@ -2153,6 +2281,7 @@ impl<'a> Plan<'a> {
                     pictures: EcoVec::new(),
                     notes: EcoVec::new(),
                     note_steps: EcoVec::new(),
+                    black: Default::default(),
                     handout_notes: EcoVec::new(),
                     section: Some(section),
                     steps: 1,
@@ -2209,10 +2338,10 @@ impl<'a> Plan<'a> {
                 self.nested(child);
                 continue;
             };
-            let mut role = role(self.styled, child);
-            if role == Some(SlideRole::Notes) {
+            if off_pages(self.styled, child) {
                 continue;
             }
+            let mut role = role(self.styled, child);
             let builtin = name.namespace.is_none();
             let paragraph = builtin && name.name.as_str() == "paragraph";
             // A picture alone in its paragraph, as an image is.
@@ -2354,7 +2483,7 @@ impl<'a> Plan<'a> {
     fn nested(&mut self, node: &StyledNode) {
         for child in &node.children {
             if matches!(child.name, NodeName::Element(_)) {
-                if role(self.styled, child) == Some(SlideRole::Notes) {
+                if off_pages(self.styled, child) {
                     continue;
                 }
                 if slide_area(self.styled, child).is_some() {
@@ -2418,7 +2547,7 @@ fn top_blocks(styled: &Styled, node: &StyledNode) -> EcoVec<Location> {
     let mut out = EcoVec::new();
     for child in &node.children {
         match &child.name {
-            NodeName::Element(_) if role(styled, child) == Some(SlideRole::Notes) => {}
+            NodeName::Element(_) if off_pages(styled, child) => {}
             NodeName::Element(name)
                 if name.namespace.is_none() && name.name.as_str() == "section" =>
             {
@@ -2440,6 +2569,13 @@ enum SlideRole {
     Picture,
     /// Speaker notes.
     Notes,
+}
+
+/// Whether a node is an element that none of its slide's pages show:
+/// speaker notes, and a `#blackout`.
+fn off_pages(styled: &Styled, node: &StyledNode) -> bool {
+    matches!(&node.name, NodeName::Element(name) if crate::model::is_blackout(name)
+        || role(styled, node) == Some(SlideRole::Notes))
 }
 
 /// The slide role of a node, if it has one. A `#speaker` element's is
@@ -2714,8 +2850,7 @@ fn rewrite(node: &StyledNode, on: &Rewriting<'_>, restyler: &mut Restyler<'_>) -
                 on.slide_of
                     .contains_key(&(child.location, child.name.clone()))
             } else {
-                !(matches!(child.name, NodeName::Element(_))
-                    && role(on.styled, child) == Some(SlideRole::Notes))
+                !off_pages(on.styled, child)
             }
         })
         .map(|child| rewrite(child, on, restyler))

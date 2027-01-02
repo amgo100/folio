@@ -560,6 +560,8 @@ pub struct SlideInfo {
     pub notes: Vec<String>,
     /// The same notes one by one, each with the steps it holds on.
     pub staged_notes: Vec<NoteInfo>,
+    /// Its black steps (`#blackout`), ranges as in [`NoteInfo::steps`].
+    pub black: Vec<(u32, Option<u32>)>,
 }
 
 /// A speaker note of a [`SlideInfo`].
@@ -644,6 +646,8 @@ pub struct Views {
     pub step: u32,
     /// The page of the step on screen, counted from 0.
     pub part: usize,
+    /// Whether the step is black (`#blackout`): the page shows nothing.
+    pub black: bool,
     /// The session's time in microseconds.
     pub now: u64,
     /// Its dynamic elements, in document order.
@@ -903,6 +907,7 @@ impl Deck {
                             paragraphs: note.paragraphs,
                         })
                         .collect(),
+                    black: s.black,
                 })
                 .collect(),
             sections: sections
@@ -1267,6 +1272,7 @@ impl Deck {
             slide,
             step,
             part,
+            black: (self.presentation.slides().slides.get(slide)).is_some_and(|s| s.is_black(step)),
             now: runtime.now().as_micros(),
             elements,
         })

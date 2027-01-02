@@ -1001,6 +1001,8 @@ pub struct DeckSlide {
     /// progress: drawn behind everything, with the master's and layout's
     /// shapes hidden (`showMasterSp="0"`). `None` shows theirs.
     pub backdrop: Option<Vec<BackdropShape>>,
+    /// Whether it is a black screen ([`Self::black`]).
+    pub black: bool,
 }
 
 /// A text box of a slide's furniture (#1638): a header's or footer's line,
@@ -1062,6 +1064,20 @@ impl DeckSlide {
             furniture: Vec::new(),
             furniture_drawings: Vec::new(),
             backdrop: None,
+            black: false,
+        }
+    }
+
+    /// A slide that shows nothing but black, whatever its layout and the
+    /// slide master `master` draw (SPEC §11.3).
+    pub fn black(layout: usize, master: usize) -> Self {
+        Self {
+            master,
+            background: Some(Color::Rgb(Rgb(0, 0, 0))),
+            footer: Some(Vec::new()),
+            backdrop: Some(Vec::new()),
+            black: true,
+            ..Self::new(layout)
         }
     }
 

@@ -81,6 +81,10 @@ pub(super) fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>>
         let mut set = SlidePages::new(&deck, s, &out);
         for step in &steps {
             set.go_on();
+            if slide.is_black(step.at) && !deck.flat[s] {
+                out.add_black(&deck, &mut set, step.at);
+                continue;
+            }
             if step.range.is_empty() {
                 out.add_blank(&deck, &mut set, step.at);
                 continue;
@@ -97,6 +101,11 @@ pub(super) fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>>
         for sample in &samples[s] {
             out.add_sample(&deck, s, sample)?;
         }
+    }
+    if out.pages.is_empty() && deck.flat.contains(&true) {
+        // Every slide is black, and a file has a page.
+        let mut set = SlidePages::new(&deck, 0, &out);
+        out.add_black(&deck, &mut set, 1);
     }
     if out.pages.is_empty() {
         return Some(Some(with_transitions(plain, slides, &deck.flat)));
@@ -157,7 +166,11 @@ impl<'db> Deck<'db> {
             .iter()
             .enumerate()
             .map(|(s, slide)| {
-                slide.steps == 1 && slide.controls.is_empty() && !animated[s] && !restyled(s)
+                slide.steps == 1
+                    && slide.controls.is_empty()
+                    && !slide.is_black(1)
+                    && !animated[s]
+                    && !restyled(s)
             })
             .collect();
         Self {
@@ -176,8 +189,9 @@ impl<'db> Deck<'db> {
     /// of its live regions.
     fn is_plain(&self) -> bool {
         !self.animated.contains(&true)
-            && (self.slides.slides.iter().enumerate())
-                .all(|(s, slide)| self.plain_slides[s] || (slide.steps == 1 && !self.flat[s]))
+            && (self.slides.slides.iter().enumerate()).all(|(s, slide)| {
+                self.plain_slides[s] || (slide.steps == 1 && !self.flat[s] && !slide.is_black(1))
+            })
     }
 
     /// The steps slide `s` is shown at, each with the key of its build
@@ -187,7 +201,11 @@ impl<'db> Deck<'db> {
         if self.plain_slides[s] {
             vec![(0, 1)]
         } else if self.flat[s] {
-            vec![(crate::db::HANDOUT, steps)]
+            // One that is all black has no page.
+            let step = self.slides.slides[s].flat_step();
+            step.map(|step| (crate::db::HANDOUT, step))
+                .into_iter()
+                .collect()
         } else {
             (1..=steps).map(|k| (k, k)).collect()
         }
@@ -244,7 +262,7 @@ impl<'db> Deck<'db> {
         let mut starts: HashMap<Location, u32> = HashMap::new();
         for step in steps {
             let framed = self.frames(s, step.key);
-            if framed.is_empty() {
+            if framed.is_empty() || self.slides.slides[s].is_black(step.at) {
                 continue;
             }
             for page in &step.pages.pages[step.range.clone()] {
@@ -518,6 +536,14 @@ impl DeckPages {
                 }
             }
         }
+        set.places.push(set.place);
+        let hash = shown_hash(&page);
+        self.push(page, hash, set.label(at, None));
+    }
+
+    /// Adds the page of a black step (`#blackout`, SPEC §10.1).
+    fn add_black(&mut self, deck: &Deck<'_>, set: &mut SlidePages, at: u32) {
+        let page = Page::black(deck.plain, deck.ranges[set.slide].start);
         set.places.push(set.place);
         let hash = shown_hash(&page);
         self.push(page, hash, set.label(at, None));

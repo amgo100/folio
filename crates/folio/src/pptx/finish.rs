@@ -247,6 +247,14 @@ pub(super) fn finish(mut cx: Cx<'_>, setup: Setup<'_>, made: MadeSlides) -> Made
             );
         }
     }
+    // A black screen has none of this.
+    for slide in deck_slides.iter_mut().filter(|slide| slide.black) {
+        *slide = DeckSlide {
+            notes: slide.notes.take(),
+            transition: slide.transition,
+            ..DeckSlide::black(slide.layout, slide.master)
+        };
+    }
     let mut backdrop_text = Vec::new();
     for shape in backdrops
         .iter()

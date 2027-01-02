@@ -903,7 +903,11 @@ pub(crate) fn at_step(
         let flat = slides.flattened(styled);
         for (slide, _) in slides.slides.iter().zip(&flat).filter(|(_, flat)| **flat) {
             for control in &slide.controls {
-                if control.kind != ControlKind::Only || control.steps.contains(slide.steps) {
+                if control.kind != ControlKind::Only
+                    || control
+                        .steps
+                        .contains(slide.flat_step().unwrap_or(slide.steps))
+                {
                     continue;
                 }
                 if keep.contains(&control.location) {
@@ -929,7 +933,7 @@ pub(crate) fn at_step(
     let mut restyled = StylesAt::default();
     for (s, slide) in slides.slides.iter().enumerate() {
         let at = if handout {
-            slide.steps
+            slide.flat_step().unwrap_or(slide.steps)
         } else {
             step.min(slide.steps)
         };

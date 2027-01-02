@@ -636,6 +636,7 @@ fn split(
             furniture,
             furniture_drawings,
             backdrop,
+            black: _,
         } = slide;
         // Every step's paragraphs go in the part of their block, never
         // back to an earlier part than the paragraph before.

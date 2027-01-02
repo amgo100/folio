@@ -99,10 +99,11 @@
 //!   shown could not be laid out, if it could not;
 //! - to a presenter view, after it says it is one, `{"type": "notes",
 //!   "slides": [{"title": t | null, "notes": [{"steps": [[a, b | null],
-//!   ..] | null, "paragraphs": [p, ..]}, ..]}, ..], "sections":
+//!   ..] | null, "paragraphs": [p, ..]}, ..], "black": [[a, b | null],
+//!   ..]}, ..], "sections":
 //!   [{"title": t, "level": l, "first": s}, ..]}`: each slide's title and
 //!   speaker notes, each with the steps it holds on (`null` for the whole
-//!   slide) and its paragraphs as plain text, and the deck
+//!   slide) and its paragraphs as plain text, its black steps, and the deck
 //!   sections, each with its heading's text, its level and its first
 //!   slide; then `{"type": "clock", "elapsed": ms, "running": b}`, and
 //!   again whenever the clock starts, at the first move, or a presenter
@@ -1207,6 +1208,7 @@ struct NotesMessage<'a> {
 struct NotesSlide<'a> {
     title: Option<&'a str>,
     notes: Vec<StagedNote<'a>>,
+    black: &'a [(u32, Option<u32>)],
 }
 
 /// A speaker note: the steps it holds on, as ranges, or `null` for the
@@ -1686,6 +1688,7 @@ async fn send_notes(
                         paragraphs: &note.paragraphs,
                     })
                     .collect(),
+                black: &slide.black,
             })
             .collect(),
         sections: outline

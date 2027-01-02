@@ -117,6 +117,7 @@ export class PresentView {
       // A slide longer than its page: which page of it is on screen.
       + (pages > 1 ? `, page ${(place.part ?? 0) + 1} of ${pages}` : "") + title;
     element("notes").textContent = notesAt(slide, place.step).join("\n\n");
+    element("black").hidden = !message.state.black;
     element("last").hidden = next !== null;
     element("clock").textContent = clockText(message.clock.elapsed);
     this.running = message.clock.running;

@@ -1550,10 +1550,11 @@ impl<'a> Vm<'a> {
                 match value? {
                     // A formula shows as an inline equation.
                     Value::Math(formula) => self.math_content(formula, false, span)?,
-                    // `#pause` takes no arguments: written bare, it is a
-                    // call (SPEC §10.1).
+                    // `#pause` and `#blackout` need no arguments: written
+                    // bare, they are calls (SPEC §10.1).
                     Value::Func(Func::Element(name))
-                        if name.namespace.is_none() && name.name.as_str() == "pause" =>
+                        if name.namespace.is_none()
+                            && matches!(name.name.as_str(), "pause" | "blackout") =>
                     {
                         match self.call(
                             Func::Element(name),

@@ -215,7 +215,11 @@ impl Reader<'_, '_> {
     fn step(&mut self, made: &Draft, plain: &Pages, pass: Build<'_>) {
         let (db, scale) = (self.cx.db, self.setup.scale);
         let at = (made.group, made.step);
-        let pages = folio_core::layout::slide_step_pages(db, pass, made.group, made.step);
+        // A black step's own page shows nothing to place.
+        let slide = self.setup.slides.slides.get(made.group);
+        let lit = slide.and_then(|slide| slide.lit_step(made.step));
+        let step = lit.unwrap_or(made.step);
+        let pages = folio_core::layout::slide_step_pages(db, pass, made.group, step);
         let Some(pages) = pages else {
             return;
         };
@@ -233,7 +237,7 @@ impl Reader<'_, '_> {
         // Its text is measured on the step build's own pages, before what the
         // step hides is left out of them: a picture it hides keeps its space
         // there, as on its PDF step page.
-        let stepped = pass.base(db).with_step(db, made.step);
+        let stepped = pass.base(db).with_step(db, step);
         if let Some(laid) = folio_core::layout::pages(db, stepped).as_ref() {
             self.note_moves(laid, Some(at));
             let measured = wanted.into_iter().chain(made.measured()).collect();

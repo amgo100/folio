@@ -64,7 +64,13 @@ export interface SlideEffects {
   layouts: number[];
   /** For each layout, each page and each item of its display list, what holds it. */
   holders: Held[][][];
+  /** Its black steps (`#blackout`), as ranges; absent where it has none. */
+  black?: [number, number | null][];
 }
+
+/** Whether a step of a slide is black (`#blackout`): nothing of the slide shows, and its embeds wait. */
+export const isBlack = (effects: SlideEffects | null | undefined, step: number): boolean =>
+  (effects?.black ?? []).some(([from, to]) => step >= from && (to === null || step <= to));
 
 /** A page of a step. */
 export interface StepPage {
@@ -705,6 +711,8 @@ const growsIn = (plan: Plan): boolean => plan.pieces.some((pieces) => pieces.som
 function stepPlan(effects: SlideEffects, part: number, from: StepPage, to: StepPage): Plan {
   const a = from.step;
   const b = to.step;
+  // The screen goes dark and comes back at once.
+  if (isBlack(effects, a) || isBlack(effects, b)) return placePlan(effects, part, to);
   const fromHeld = holdersOf(effects, a, part);
   const toHeld = holdersOf(effects, b, part);
   // Whether the step moves what it keeps: an `#only` that comes or goes
